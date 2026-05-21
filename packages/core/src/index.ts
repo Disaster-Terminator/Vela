@@ -241,6 +241,8 @@ export const VerifyCommandResultSchema = z.object({
   failedReason: z.string().optional()
 });
 
+export type VerifyCommandResult = z.infer<typeof VerifyCommandResultSchema>;
+
 export const VerifyReportSchema = z.object({
   schemaVersion: z.literal("vela.verify.v1"),
   commands: z.array(VerifyCommandResultSchema).min(1),

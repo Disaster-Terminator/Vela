@@ -1,0 +1,73 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { discoverPackageScripts, runVerifier } from "../src/index.js";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("verifier", () => {
+  it("discovers root and workspace npm scripts", () => {
+    const cwd = createPackageFixture();
+
+    expect(discoverPackageScripts(cwd)).toEqual({
+      root: ["test"],
+      workspaces: {
+        frontend: ["build"]
+      }
+    });
+  });
+
+  it("runs configured verifier commands and reports missing lint honestly", () => {
+    const cwd = createPackageFixture();
+    const run = vi.fn((command: string) => {
+      return command.includes("build")
+        ? { exitCode: 0, stdout: "built", stderr: "" }
+        : { exitCode: 0, stdout: "tested", stderr: "" };
+    });
+
+    const report = runVerifier({
+      cwd,
+      commands: ["npm run test", "npm run build -w frontend", "npm run lint"],
+      run
+    });
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(report.status).toBe("passed");
+    expect(report.commands.map((result) => result.status)).toEqual(["passed", "passed", "not_configured"]);
+    expect(report.commands[2]?.failedReason).toBe("No lint script in package.json");
+  });
+
+  it("fails the report when a configured command exits non-zero", () => {
+    const cwd = createPackageFixture();
+
+    const report = runVerifier({
+      cwd,
+      commands: ["npm run test"],
+      run: () => ({ exitCode: 1, stdout: "", stderr: "failed" })
+    });
+
+    expect(report.status).toBe("failed");
+    expect(report.commands[0]).toMatchObject({
+      command: "npm run test",
+      exitCode: 1,
+      status: "failed",
+      failedReason: "failed"
+    });
+  });
+});
+
+function createPackageFixture(): string {
+  const root = mkdtempSync(join(tmpdir(), "vela-verifier-"));
+  tempDirs.push(root);
+  mkdirSync(join(root, "frontend"));
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "vitest" } }));
+  writeFileSync(join(root, "frontend", "package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+  return root;
+}
