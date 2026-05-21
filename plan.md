@@ -1259,6 +1259,31 @@ docs/spikes/storage.md
 docs/spikes/pr.md
 ```
 
+当前 spike 结论：
+
+```txt
+OpenCode Runner:
+  P0 使用 per-task opencode serve。
+  shared server 只作为 P1 优化。
+  已确认 server / SDK API 足够支撑 session、prompt_async、SSE、permission response、diff、abort。
+  仍需 live probe 确认 permission 阻塞/恢复、SSE event shape、进程回收和大 diff 行为。
+
+Conduit verifier:
+  真实命令是 npm run test 与 npm run build -w frontend。
+  当前试验田没有 node_modules，首次验证前需要安装依赖。
+  没有 lint/typecheck script，不伪造质量门禁。
+
+Storage:
+  P0 采用 Drizzle + better-sqlite3。
+  task_events / artifacts / execution_runs / permission_requests 是首批核心表。
+  better-sqlite3 native 安装失败时，sql.js 是应急 fallback。
+
+PR:
+  P0 采用后端 Octokit。
+  GitHub token 只在后端环境变量中出现。
+  前端只调用 Vela API 并展示 PR URL。
+```
+
 ### Phase 1：项目初始化
 
 ```txt
