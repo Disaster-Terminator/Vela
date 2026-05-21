@@ -65,7 +65,7 @@ P1/P2 再考虑多执行 Agent、team mode、对抗式 review、历史需求召�
 | 写入 Conduit 实仓 | 每个 Task 创建 Conduit worktree，真实落盘 diff | 必做 |
 | Lint / 单测通过率 | Verifier Agent 运行 Skill 指定命令，产出 `verify-report.json` | 必做 |
 | 提交 PR | Vela 后端提供 Create PR 入口，成功后记录 PR artifact | 必做 |
-| 前端对话页 | Codex Web-like 任务页，chat + timeline + permission gate + artifacts | 必做 |
+| 前端对话页 | Codex Web-like task transcript + bottom steering input + resizable Diff/Logs side panel | 必做 |
 | Node 后端 | Vela API / Orchestrator / storage / runner adapter | 必做 |
 | AI 编排层 | Skill / Agent / Orchestrator 三层真实实现 | 必做 |
 | 新需求模式注册 | 新增 Skill 文件定义 slots、DSL、context、change policy、verify | 必做 |
@@ -127,34 +127,43 @@ GitHub token 输入
 推荐布局：
 
 ```txt
-左侧：Chat / Clarification
-中间：Current Step / Timeline / Permission Gate
-右侧：Artifacts Tabs
+顶部：task title / repo / branch / diff stats / Create PR
+主体：居中的 Codex Web-like task transcript
+底部：单一 task input，运行中可 steering / stop，完成后可 follow-up
+侧栏：可关闭、可拖动调整宽度的 review panel
 ```
 
-Artifacts tabs：
+Transcript 内容：
 
 ```txt
-Requirement
-DSL
-Skill
-Context
-Plan
-OpenCode
-Change Artifact
+初始需求卡片
+澄清消息
+计划确认
+执行过程摘要
+OpenCode-derived tool / shell / permission events
+最终 Summary
+Testing
+changed files / diff file array
+```
+
+Review side panel：
+
+```txt
 Diff
-Verify
-PR
 Logs
 ```
 
-默认显示：
+侧栏行为：
 
 ```txt
-当前需要用户理解或裁定的事项。
+任务运行中默认关闭或显示日志摘要。
+点击 runtime/status component 打开 Logs。
+点击最终回复里的 changed files / diff file array 打开 Diff。
+任务完成时自动打开侧栏，默认 Diff。
+侧栏宽度至少占页面一半以上，和 transcript 宽度可左右拖动调整。
 ```
 
-不是默认显示 diff。diff 是交付证据，不是 PM 首屏。
+不做工程后台式三栏布局。Timeline / artifacts / permission 以 transcript 消息、inline cards、review panel 的形式出现。
 
 ---
 
@@ -1348,11 +1357,12 @@ beads / Serena 作为开发辅助初始化，不阻塞 P0 主链路
 
 ```txt
 首页单输入框
-任务页三栏布局
-timeline
-artifact tabs
-permission dialog
-diff viewer 接 Vela API
+任务页 transcript-first 布局
+底部 steering/stop 输入框
+运行中 OpenCode-derived 执行流
+inline permission cards
+完成后自动打开 resizable Diff/Logs side panel
+右上角 Create PR
 ```
 
 ### Phase 3：需求编排
