@@ -1,22 +1,31 @@
-# Context Agent Boundary Hypothesis
+# Context Agent Boundary
 
 ## Status
 
-This is a working hypothesis, not a locked implementation decision.
+This boundary is locked for Phase 1 scaffolding.
 
-See also `docs/spikes/runtime-orchestrator-boundary.md`, which narrows the proposed decision:
+See also:
+
+```txt
+docs/spikes/runtime-orchestrator-boundary.md
+docs/spikes/opencode-runner.md
+docs/spikes/backend-start-gate.md
+```
+
+The settled decision:
 
 ```txt
 Vela should not self-author a generic agent runtime.
 Vela should self-author the workflow loop and context contract.
-OpenCode should provide the tool-capable runtime loop.
+OpenCode should provide the tool-capable runtime loop and read-only child-agent exploration.
 ```
 
-The unresolved question is how much of Vela's context work should be self-authored versus delegated to OpenCode server/tooling. The current direction is:
+The P0 context boundary is stronger-lite:
 
 ```txt
-Vela owns the Context Agent stage and context artifact.
-OpenCode server may provide tool/model/runtime capability for that stage.
+Vela local deterministic candidate generation first.
+OpenCode read-only child agent evidence filling second.
+Vela validation and artifact persistence last.
 ```
 
 The important boundary is ownership of the contract, not whether the implementation calls OpenCode.
@@ -79,8 +88,8 @@ It can use:
 ```txt
 local repo index
 rg / git / parser-based search
-OpenCode server read-only tools
-OpenCode model/tool session
+OpenCode read-only child agent tools
+OpenCode model/tool child session
 ```
 
 It outputs:
@@ -105,7 +114,7 @@ known unknowns
 
 OpenCode is allowed to power the Context Agent implementation, but it does not own the context contract.
 
-For context discovery, OpenCode should run under a read-only policy. It may search/read/summarize, but it does not edit code and does not decide the Vela artifact graph.
+For context discovery, OpenCode must run as a read-only child session, not as a generic session with a read-only prompt. It may search/read/summarize, but it does not edit code and does not decide the Vela artifact graph.
 
 For coding, OpenCode receives the execution packet containing:
 
@@ -140,11 +149,11 @@ This gives evaluators something concrete to inspect: why these files were select
 
 During execution, the page input is an OpenCode steering input inside a Vela-governed session.
 
-Default:
+P0 default:
 
 ```txt
-user steering text is forwarded verbatim to the active OpenCode session
-Vela records it as a steering event
+plain execution text is recorded as a Vela execution_followup event
+the message body is forwarded to the active execution child session under current worktree and permission policy
 ```
 
 Vela still intercepts structured controls:
@@ -190,35 +199,25 @@ Low-confidence action classification should prefer pass-through.
 Structured controls should be explicit and visibly acknowledged.
 ```
 
-Current unresolved design axis:
+Resolved P0 behavior:
 
 ```txt
-Execution-time free text:
-  Option 1: raw pass-through inside Vela-governed session
-  Option 2: TaskMessage -> OrchestratorCommand -> append controlled execution_followup
-  Option 3: hybrid, with explicit modes or confidence thresholds
+buttons and permission cards are structured Vela controls
+plain execution text becomes execution_followup
+requirement/plan changes require stopping execution and returning upstream
 ```
 
-This decision should be gated before implementation of the execution input. The rest of the backend skeleton can still proceed if the input boundary is kept behind a small interface.
+## P0 Context Decision
 
-## Open Question
-
-The main design question is whether P0 Context Agent should be:
-
-```txt
-A. mostly local deterministic repo index/search with model ranking
-B. a read-only OpenCode session that performs tool-based context search
-C. hybrid: local candidates first, OpenCode/read-only model verification second
-```
-
-The current recommendation is now the hybrid shape:
+The P0 context implementation is:
 
 ```txt
 Vela repo index + Skill hints first
-OpenCode read-only exploration second when needed
+Vela top-k candidate files/surfaces
+OpenCode read-only child agent evidence and missing candidates
 Vela ContextManifest validation always
 ```
 
-This is close to C, but with an explicit ownership rule: OpenCode may draft or verify context evidence, but Vela must own candidate generation inputs, manifest schema, validation, and artifact persistence.
+OpenCode may draft or verify context evidence, but Vela must own candidate generation inputs, manifest schema, validation, and artifact persistence.
 
-Retinue反方 recommends locking P0 to A for stronger self-authored evidence and pushing C to P1. That is likely the safer judging posture unless implementation time allows C without weakening Vela ownership.
+This resolves the earlier minimum-vs-stronger question in favor of stronger-lite. Full local relevance ranking and historical context recall remain P1.

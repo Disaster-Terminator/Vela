@@ -59,6 +59,14 @@ Vela owns the workflow loop.
 OpenCode owns the tool-capable runtime loop.
 ```
 
+Phase 1 开工门控记录在 `docs/spikes/backend-start-gate.md`：
+
+```txt
+Vela owns context contract and gate.
+OpenCode owns read-only agentic exploration.
+Read-only is enforced by child-session permissions, not prompt text.
+```
+
 ---
 
 ## 1. 赛题需求符合性矩阵

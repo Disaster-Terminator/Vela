@@ -93,21 +93,22 @@ They may be available in an admin/debug log panel as raw references, but not as 
 
 ## Steering Semantics
 
-User steering enters through Vela chat or a small execution input.
+User steering enters through the Vela task input.
 
-Vela classifies it before touching OpenCode:
+P0 uses deterministic routing rather than a heavy natural-language classifier:
 
 ```txt
 permission_response:
   call OpenCode permission reply through adapter
 
 execution_followup:
-  append a controlled message to the active OpenCode session if safe
-  otherwise queue it for the next execution prompt
+  record the user text as a Vela execution_followup event
+  forward the message body to the active execution child session under current worktree and permission policy
 
 requirement_change:
   do not pass straight to OpenCode
-  update requirement/plan artifacts and mark downstream artifacts stale
+  ask the user to stop execution and return to requirement/plan stage
+  then update requirement/plan artifacts and mark downstream artifacts stale
 
 cancel:
   call OpenCode abort
@@ -116,7 +117,7 @@ retry:
   create a new Vela execution_run
 ```
 
-This preserves PM-chat semantics while still giving the user a responsive execution control panel.
+This preserves Codex Web-like steering while still keeping Vela as the control plane. P1 may add richer intent classification, but P0 should not silently rewrite accepted requirement or plan artifacts during an active execution run.
 
 ## OpenCode Rollback / Replay Evidence
 

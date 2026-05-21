@@ -2,9 +2,9 @@
 
 ## Status
 
-This is the proposed backend selection gate for `Vela-60o`.
+Accepted Phase 1 backend start gate.
 
-It should be treated as accepted only after the user, GPT web review, Retinue review, and the main Codex review agree that it matches the competition requirements and does not create a future rewrite.
+The implementation can begin with the interfaces listed in `docs/spikes/backend-start-gate.md`. Remaining OpenCode live probes validate adapter behavior; they are not product abstraction blockers.
 
 ## Decision Shape
 
@@ -345,28 +345,26 @@ Repo/worktree interface
 PR service interface
 ```
 
-These should wait until this gate is accepted:
+These should wait until live probes or later gates:
 
 ```txt
 exact planning-session prompt compiler
-exact ContextManifest candidate generation flow
 execution-time free-text classification beyond the P0 rules above
 any direct frontend control surface for OpenCode internals
 any replay UI depending on OpenCode fork/revert/session-restore
 ```
 
-## Open Questions Before Lock
+## Locked Context Boundary
 
-The remaining decision is not whether Vela self-authors a generic agent runtime. It should not.
-
-The remaining decision is how much P0 context candidate generation is local before using OpenCode:
+P0 context uses stronger-lite:
 
 ```txt
-Minimum: local repo index + Skill hints + OpenCode read-only exploration + Vela validation
-Stronger: local repo index ranks candidates first, then OpenCode verifies and fills evidence
+Vela deterministic repo index + Skill hints generate top-k candidates.
+OpenCode read-only child agent fills evidence and proposes missingContextCandidates.
+Vela validator decides the final ContextManifest.
 ```
 
-The stronger option is better for judging, but the minimum option is acceptable if the Vela validator and manifest evidence are real.
+This is the accepted boundary for Phase 1 scaffolding.
 
 ## Retinue Cross-Check
 
@@ -408,3 +406,13 @@ no-tools-framework-choice-rerun
 ```
 
 These returned directionally useful text, but Retinue marked them `stalled` because the read-only child emitted patch/write intent or failed recovery. They are not counted as formal evidence.
+
+Full-plan Retinue audit on 2026-05-21:
+
+```txt
+full-requirements-plan-contradiction-review
+full-opencode-readonly-boundary-review
+full-implementation-readiness-review
+```
+
+All three returned useful advisory text but were marked `stalled` by Retinue because the read-only child emitted patch/write intent. They are not counted as formal evidence. Their advisory content did not identify a blocker after the stronger-lite context boundary and child-session permission boundary were written into the docs.
