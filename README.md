@@ -30,6 +30,37 @@ Frontend: async-code-web shell reshaped to Vela protocol
 
 OpenCode is not exposed to the frontend. Frontend code uses only Vela API types and never imports OpenCode SDK/types or stores GitHub tokens.
 
+## Workspace
+
+Phase 1 uses a pnpm monorepo:
+
+```txt
+apps/api
+apps/web
+packages/core
+packages/storage
+packages/dsl
+packages/skills
+packages/orchestrator
+packages/model-adapter
+packages/opencode-runner
+packages/repo-runner
+packages/verifier
+packages/artifacts
+packages/pr
+```
+
+Setup and verification:
+
+```bash
+pnpm install
+pnpm run build
+pnpm run typecheck
+pnpm run test
+```
+
+The initial app packages are TypeScript placeholders. Next.js, Fastify, Drizzle, and OpenCode SDK dependencies should be introduced by the follow-up package-specific beads when their contracts are implemented.
+
 ## Phase 0.5 Spikes
 
 Boundary spike results are documented in:

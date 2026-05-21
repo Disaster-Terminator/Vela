@@ -3,3 +3,18 @@
 .dolt/
 *.db
 .beads-credential-key
+
+# Node / TypeScript
+node_modules/
+dist/
+coverage/
+.turbo/
+.next/
+pnpm-debug.log*
+npm-debug.log*
+
+# Vela runtime state
+.env
+.env.*
+!.env.example
+.vela/
