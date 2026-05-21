@@ -22,13 +22,13 @@ Enter 后进入任务页
 
 ```txt
 Vela owns the delivery protocol.
-OpenCode is an execution backend.
+OpenCode is a runtime backend.
 ```
 
 P0 定案：
 
 ```txt
-Single execution agent, multi-stage logical agents.
+Single execution runtime, multi-stage workflow agents.
 
 不是 parallel multi-agent system。
 不是 bare OpenCode wrapper。
@@ -39,17 +39,25 @@ Single execution agent, multi-stage logical agents.
 
 ```txt
 一个 Vela Task 只有一个主执行 workspace / worktree。
-代码执行阶段由一个 OpenCode session 承担。
+代码工具调用、文件编辑、bash、diff、权限等通用 agent runtime 能力由 OpenCode 承担。
 但 Vela 内部有真实的 Skill / Agent / Orchestrator 分层：
   Clarifier Agent
   Planner Agent
   Context Locator Agent
-  Coder Agent(OpenCode)
+  Coder Agent(OpenCode-backed)
   Auditor Agent
   Verifier Agent
 ```
 
 P1/P2 再考虑多执行 Agent、team mode、对抗式 review、历史需求召回和跨栈自动类型联动。
+
+当前后端选型门控记录在 `docs/spikes/runtime-orchestrator-boundary.md`：
+
+```txt
+Vela does not own the generic agent loop.
+Vela owns the workflow loop.
+OpenCode owns the tool-capable runtime loop.
+```
 
 ---
 
@@ -82,7 +90,8 @@ P1/P2 再考虑多执行 Agent、team mode、对抗式 review、历史需求召�
 只把 prompt 丢给 OpenCode 一次到底 = 不满足赛题。
 
 Vela 自研澄清、Skill、DSL、计划、上下文、审计、验证、PR 状态机，
-OpenCode 只执行澄清后的代码任务 = 满足赛题。
+Vela 用 artifact gate / Skill / ContextManifest / Verifier 接管交付协议，
+OpenCode 作为 runtime adapter 执行被批准的阶段任务 = 满足赛题。
 ```
 
 ---
@@ -287,7 +296,15 @@ PR:
 
 ### 5.1 Vela 自研
 
-Vela 自研的是交付协议，不是通用 Agent runtime。
+Vela 自研的是交付协议和 workflow orchestrator，不是通用 Agent runtime。
+
+核心边界：
+
+```txt
+Vela does not own the generic agent loop.
+Vela owns the workflow loop.
+OpenCode owns the tool-capable runtime loop.
+```
 
 自研范围：
 
@@ -308,9 +325,25 @@ Replay/stale dependency graph
 PR creation and handoff
 ```
 
+Vela 最小工作流循环：
+
+```txt
+runStage(stage, inputs):
+  load task state and upstream artifacts
+  bind matching Skill contract
+  render stage prompt and schema
+  call model or OpenCode runtime adapter
+  parse artifact candidate
+  validate locally
+  persist event and artifact version
+  transition, retry, or ask for human gate
+```
+
+这不是通用 agent loop。工具调用、文件编辑、bash、diff、权限、abort、message stream 等运行时能力交给 OpenCode。
+
 ### 5.2 OpenCode 借用
 
-OpenCode 是执行后端。
+OpenCode 是 tool-capable runtime backend。
 
 借用范围：
 
@@ -323,6 +356,14 @@ permission allow/ask/deny 机制
 session messages and tool events
 session abort/fork/revert/diff APIs
 OpenCode server / SDK
+```
+
+不自研这些能力的原因：
+
+```txt
+它们不是赛题差异化重点。
+OpenCode 已经是成熟实现。
+仓促自研更容易不稳定，也更难在 3 周内交付。
 ```
 
 ### 5.3 前端耦合边界
@@ -428,7 +469,20 @@ opencodeMessageId
 
 ## 6. AI 编排层
 
-P0 使用多阶段逻辑 Agent，而不是并行多 worker。
+P0 使用多阶段逻辑 Agent，而不是并行多 worker，也不是自研通用 autonomous agent framework。
+
+Agent 在 Vela 中表示一个可测试的 workflow stage component：
+
+```txt
+input schema
+runtime adapter
+artifact output schema
+local validator
+transition rule
+event/audit emission
+```
+
+OpenCode 内部可以有自己的工具调用 agent loop；Vela 不复制它。
 
 ```txt
 Clarifier Agent
@@ -442,6 +496,7 @@ Planner Agent
 Context Locator Agent
   input: requirement.md + skill retrieval hints + repo index + optional history
   output: context-manifest.json
+  runtime: Vela context pipeline, optionally backed by OpenCode read-only exploration
 
 Coder Agent
   input: execution packet
@@ -457,7 +512,7 @@ Verifier Agent
   output: verify-report.json
 ```
 
-Agent 不一定等于独立进程。P0 可以由 Node 后端直接调用 Doubao API 实现 Clarifier/Planner/Context/Auditor，由 OpenCode 实现 Coder，由 Node command runner 实现 Verifier。
+Agent 不一定等于独立进程。P0 可以由 Node 后端直接调用 Doubao API 实现 Clarifier/Planner/Auditor，由 Vela context pipeline + optional OpenCode read-only session 实现 Context，由 OpenCode 实现 Coder，由 Node command runner 实现 Verifier。
 
 这满足赛题的 Agent 分层，同时避免过早引入并行多 agent 复杂度。
 
@@ -475,9 +530,9 @@ Planner Agent:
   model role: fill human-readable plan details
 
 Context Locator Agent:
-  real code: builds repo candidates, runs search/read tools, ranks evidence, records file sha, validates paths exist
-  model role: rank ambiguous candidates and explain why files matter when needed
-  implementation: may use local tools, a read-only OpenCode session, or both
+  real code: builds repo candidates from repo index and Skill hints, invokes read-only exploration when needed, records evidence and file sha, validates paths exist
+  model/runtime role: rank ambiguous candidates and explain why files matter when needed
+  implementation: Vela owns ContextManifest schema and validator; OpenCode may provide read-only exploration/runtime support
 
 Coder Agent:
   real code: builds execution packet, starts OpenCode session, enforces adapter boundary

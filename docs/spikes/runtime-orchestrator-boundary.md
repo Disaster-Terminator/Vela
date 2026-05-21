@@ -1,0 +1,325 @@
+# Runtime / Orchestrator Boundary
+
+## Status
+
+This is the proposed backend selection gate for `Vela-60o`.
+
+It should be treated as accepted only after the user, GPT web review, Retinue review, and the main Codex review agree that it matches the competition requirements and does not create a future rewrite.
+
+## Decision Shape
+
+Vela should not build a general agent runtime.
+
+```txt
+Vela does not own the generic agent loop.
+Vela owns the workflow loop.
+OpenCode owns the tool-capable runtime loop.
+```
+
+In practice:
+
+```txt
+Vela Workflow Orchestrator
+  -> stage state
+  -> artifact schemas
+  -> Skill binding
+  -> context contract
+  -> local validators
+  -> audit / verifier / PR handoff
+
+OpenCode Runtime Adapter
+  -> model/provider config
+  -> tool-call loop
+  -> file read/write/edit tools
+  -> bash/tool execution
+  -> permissions
+  -> messages/events/diff/abort
+```
+
+This avoids the two bad extremes:
+
+```txt
+Bad A: Vela builds a weak homegrown AutoGPT/OpenCode runtime.
+Bad B: Vela forwards PM text to OpenCode and calls the result a product.
+```
+
+## Why This Is Not Just Chat
+
+The product surface is a task conversation, but the backend unit of progress is not a chat message.
+
+The backend unit of progress is:
+
+```txt
+Task
+Stage
+Artifact
+Gate
+ExecutionRun
+VerifierRun
+PrArtifact
+```
+
+The minimum Vela loop is:
+
+```txt
+runStage(stage, inputs):
+  load task state and upstream artifacts
+  bind matching Skill contract
+  render stage prompt and schema
+  call model or OpenCode runtime adapter
+  parse artifact candidate
+  validate locally
+  persist events and artifact version
+  transition, retry, or ask for human gate
+```
+
+This is a workflow loop, not a generic agent loop. The tool-use loop stays inside OpenCode.
+
+## What Vela Must Not Rebuild
+
+Vela should not self-author these runtime capabilities:
+
+```txt
+generic LLM tool-calling loop
+file read/edit/write tools
+bash runner
+diff engine
+permission transport
+abort/session/message streaming runtime
+coding-agent edit strategy
+provider/model configuration stack
+```
+
+Those are not the competition's differentiator, and a rushed implementation would be weaker than OpenCode.
+
+## What Vela Must Own
+
+Vela must self-author these product and evaluation-facing contracts:
+
+```txt
+Task state machine
+Skill schema / registry / matcher
+clarification slot policy
+RequirementSpec schema
+ContextManifest schema
+DeliveryPlan schema
+ExecutionContract schema
+artifact versioning and stale graph
+stage gates and validators
+change policy auditor
+verifier report
+PR handoff
+observability events
+```
+
+This is the boundary that prevents Vela from becoming an OpenCode wrapper.
+
+## Context Assembly
+
+Context assembly should be hybrid, but Vela must own the contract.
+
+Recommended P0:
+
+```txt
+RequirementSpec
+  -> Skill retrieval hints
+  -> Vela repo index candidate generation
+  -> OpenCode read-only exploration if needed
+  -> ContextManifest candidate
+  -> Vela validator
+  -> ExecutionContract
+```
+
+Vela-owned pieces:
+
+```txt
+repo index: files, package scripts, routes, API surfaces, models, tests, imports/exports where practical
+Skill hints: likely layers, allowed globs, forbidden globs, verification commands
+ContextManifest schema: selected files, reasons, evidence, hashes, confidence, unknowns
+Validator: path existence, repo containment, policy fit, evidence presence, file hashes
+```
+
+OpenCode-owned pieces:
+
+```txt
+read-only repository exploration
+tool-based file/search inspection
+ambiguity explanation
+candidate manifest drafting
+execution of approved implementation contract
+```
+
+This is not a claim that Vela's context search is smarter than mature coding agents. It is a claim that Vela can make context selection auditable, bounded, and aligned with a Skill contract.
+
+## Session Topology
+
+P0 should prefer two OpenCode sessions per task:
+
+```txt
+planning session:
+  read-only / plan-oriented
+  used for clarification phrasing, context exploration, plan drafting
+
+execution session:
+  build-oriented
+  receives only the approved ExecutionContract
+  performs code changes in the task worktree
+```
+
+The frontend still renders one continuous Codex Web-like task transcript. The user does not need to know how many OpenCode sessions are used.
+
+The two-session split is useful because it proves that execution is not launched directly from raw PM text. Execution starts from Vela artifacts.
+
+OpenCode may be used as the runtime behind a Vela planning stage, but it must not receive the PM request as an unconstrained "do the whole task" prompt. Raw PM text can appear only as one input inside a Vela stage prompt that includes the stage goal, Skill constraints, required schema, and stop condition.
+
+The execution session has a stricter rule:
+
+```txt
+Execution never starts from raw PM text.
+Execution starts from an approved ExecutionContract.
+```
+
+## Model Behavior Control
+
+Vela should not rely on prompt quality alone.
+
+Correct behavior is enforced through:
+
+```txt
+stage isolation
+schema-constrained artifact output
+local validation
+read-only planning policy
+execution policy and permissions
+artifact gates
+Vela-owned verifier runs
+human confirmation gates
+auditable events
+```
+
+If a model returns an invalid artifact, the stage does not progress. The orchestrator can retry with validation errors, ask a clarification question, or surface the failure.
+
+Additional P0 rules:
+
+```txt
+stage transitions are computed by Vela, not by model text
+model output can propose an artifact, but cannot directly choose the next stage
+stage prompts receive only explicit upstream artifacts, not the full raw chat history by default
+OpenCode runtime side effects enter Vela only through adapter events and validated artifacts
+```
+
+## Steering Boundary
+
+During execution, the task input remains one input, not separate Chat/OpenCode modes.
+
+P0 behavior:
+
+```txt
+Stop button -> Vela abort endpoint -> OpenCode abort through adapter
+permission card -> Vela permission endpoint -> OpenCode permission reply through adapter
+Run Verify -> Vela verifier
+Retry -> new Vela execution run
+plain execution text -> Vela records an execution_followup event and forwards the message body to OpenCode
+requirement/plan change -> ask user to stop and return to the upstream artifact stage
+```
+
+This preserves the Codex Web-like steering intuition while keeping Vela as the control plane.
+
+## Framework Choice
+
+Do not make LangGraph, LangChain, Mastra, or a similar framework the main P0 orchestrator unless a later spike proves a concrete advantage.
+
+Reason:
+
+```txt
+The hard part here is not a generic graph executor.
+The hard part is Vela's artifact protocol, Skill contract, context manifest, OpenCode adapter boundary, and Conduit verifier.
+```
+
+A large agent framework would add another runtime abstraction above OpenCode and make ownership harder to explain. Vela's workflow loop is small enough to implement directly.
+
+Allowed:
+
+```txt
+Use small libraries for schemas, persistence, queues, SSE, logging, or command execution.
+Borrow design ideas from mature agent frameworks.
+Keep the OpenCode adapter replaceable.
+```
+
+Not allowed for P0:
+
+```txt
+Let a framework own the Vela task state model.
+Let a framework hide stage artifacts.
+Let OpenCode or any framework decide when a task is deliverable without Vela gates.
+```
+
+## Implementation Interfaces That Can Proceed
+
+These are safe to scaffold before every detail is final:
+
+```txt
+Task / TaskEvent / Artifact core types
+Stage enum and transition reducer
+Skill registry interface
+Artifact store interface
+ContextManifest schema and validator
+ExecutionContract schema
+OpenCodeRunner interface
+Verifier interface
+Repo/worktree interface
+PR service interface
+```
+
+These should wait until this gate is accepted:
+
+```txt
+exact planning-session prompt compiler
+exact ContextManifest candidate generation flow
+execution-time free-text classification beyond the P0 rules above
+any direct frontend control surface for OpenCode internals
+any replay UI depending on OpenCode fork/revert/session-restore
+```
+
+## Open Questions Before Lock
+
+The remaining decision is not whether Vela self-authors a generic agent runtime. It should not.
+
+The remaining decision is how much P0 context candidate generation is local before using OpenCode:
+
+```txt
+Minimum: local repo index + Skill hints + OpenCode read-only exploration + Vela validation
+Stronger: local repo index ranks candidates first, then OpenCode verifies and fills evidence
+```
+
+The stronger option is better for judging, but the minimum option is acceptable if the Vela validator and manifest evidence are real.
+
+## Retinue Cross-Check
+
+Retinue review was run on 2026-05-21.
+
+Trusted completed review:
+
+```txt
+review-workflow-runtime-boundary
+```
+
+It agreed with the proposed boundary and highlighted four P0 hard lines:
+
+```txt
+OpenCode must not receive PM text as an unconstrained do-the-whole-task prompt.
+Artifact validation must stay in Vela; OpenCode output is only a candidate.
+Execution must start from Vela's ExecutionContract, not planning chat history.
+Vela Verifier is the delivery gate; OpenCode self-report is not enough.
+```
+
+Additional Retinue attempts:
+
+```txt
+review-agent-loop-risk
+review-context-framework-choice
+no-tools-agent-loop-risk-rerun
+no-tools-framework-choice-rerun
+```
+
+These returned directionally useful text, but Retinue marked them `stalled` because the read-only child emitted patch/write intent or failed recovery. They are not counted as formal evidence.

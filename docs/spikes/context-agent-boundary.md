@@ -4,6 +4,14 @@
 
 This is a working hypothesis, not a locked implementation decision.
 
+See also `docs/spikes/runtime-orchestrator-boundary.md`, which narrows the proposed decision:
+
+```txt
+Vela should not self-author a generic agent runtime.
+Vela should self-author the workflow loop and context contract.
+OpenCode should provide the tool-capable runtime loop.
+```
+
 The unresolved question is how much of Vela's context work should be self-authored versus delegated to OpenCode server/tooling. The current direction is:
 
 ```txt
@@ -203,6 +211,14 @@ B. a read-only OpenCode session that performs tool-based context search
 C. hybrid: local candidates first, OpenCode/read-only model verification second
 ```
 
-The current recommendation is C if time allows, A if implementation time is tight.
+The current recommendation is now the hybrid shape:
+
+```txt
+Vela repo index + Skill hints first
+OpenCode read-only exploration second when needed
+Vela ContextManifest validation always
+```
+
+This is close to C, but with an explicit ownership rule: OpenCode may draft or verify context evidence, but Vela must own candidate generation inputs, manifest schema, validation, and artifact persistence.
 
 Retinue反方 recommends locking P0 to A for stronger self-authored evidence and pushing C to P1. That is likely the safer judging posture unless implementation time allows C without weakening Vela ownership.
