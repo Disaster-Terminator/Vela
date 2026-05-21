@@ -14,7 +14,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "probe:live": "node scripts/live-probe.mjs"
   },
   "dependencies": {
     "@vela/core": "workspace:*"
