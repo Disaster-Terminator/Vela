@@ -1,0 +1,86 @@
+import { mkdtempSync, existsSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRepoRunner, createRepoRunnerFromEnv } from "../src/index.js";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("repo worktree runner", () => {
+  it("creates an isolated task worktree from a base repo and collects diffs", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    const runner = createRepoRunner({ baseRepoPath, worktreeRoot });
+    const baseSha = git(baseRepoPath, "rev-parse", "HEAD");
+
+    const worktree = runner.createTaskWorktree({ taskId: "task-1" });
+    writeFileSync(join(worktree.path, "README.md"), "hello from task\n");
+
+    const diff = runner.collectDiff(worktree.path);
+
+    expect(worktree.baseSha).toBe(baseSha);
+    expect(worktree.branch).toBe("vela/task-1");
+    expect(worktree.path).toBe(resolve(worktreeRoot, "task-1"));
+    expect(diff.full).toContain("+hello from task");
+    expect(diff.stat).toContain("README.md");
+  });
+
+  it("keeps task ids inside the configured worktree root", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    const runner = createRepoRunner({ baseRepoPath, worktreeRoot });
+
+    const worktree = runner.createTaskWorktree({ taskId: "../escape/task" });
+
+    expect(worktree.path.startsWith(resolve(worktreeRoot))).toBe(true);
+    expect(worktree.path).toBe(resolve(worktreeRoot, "escape-task"));
+  });
+
+  it("removes only managed worktrees inside the configured root", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    const runner = createRepoRunner({ baseRepoPath, worktreeRoot });
+    const worktree = runner.createTaskWorktree({ taskId: "cleanup-task" });
+
+    expect(existsSync(worktree.path)).toBe(true);
+    runner.cleanupWorktree(worktree.path);
+
+    expect(existsSync(worktree.path)).toBe(false);
+    expect(() => runner.cleanupWorktree(resolve(worktreeRoot, "../outside"))).toThrow(/outside worktree root/);
+  });
+
+  it("constructs the runner from explicit Vela environment variables", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    const runner = createRepoRunnerFromEnv({
+      VELA_SANDBOX_REPO_PATH: baseRepoPath,
+      VELA_WORKTREE_ROOT: worktreeRoot
+    });
+
+    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(worktreeRoot, "env-task"));
+    expect(() => createRepoRunnerFromEnv({ VELA_SANDBOX_REPO_PATH: baseRepoPath })).toThrow(/VELA_WORKTREE_ROOT/);
+  });
+});
+
+function createFixtureRepo(): { baseRepoPath: string; worktreeRoot: string } {
+  const root = mkdtempSync(join(tmpdir(), "vela-repo-runner-"));
+  tempDirs.push(root);
+  const baseRepoPath = join(root, "repo");
+  const worktreeRoot = join(root, "worktrees");
+  mkdirSync(baseRepoPath);
+  mkdirSync(worktreeRoot);
+  git(baseRepoPath, "init", "-b", "main");
+  git(baseRepoPath, "config", "user.email", "vela@example.test");
+  git(baseRepoPath, "config", "user.name", "Vela Test");
+  writeFileSync(join(baseRepoPath, "README.md"), "hello\n");
+  git(baseRepoPath, "add", "README.md");
+  git(baseRepoPath, "commit", "-m", "initial");
+  return { baseRepoPath, worktreeRoot };
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}

@@ -1,1 +1,134 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+
 export const repoRunnerPackageName = "@vela/repo-runner";
+
+export type RepoRunnerOptions = {
+  baseRepoPath: string;
+  worktreeRoot: string;
+};
+
+export type CreateTaskWorktreeInput = {
+  taskId: string;
+  baseRef?: string;
+};
+
+export type TaskWorktree = {
+  taskId: string;
+  branch: string;
+  path: string;
+  baseSha: string;
+};
+
+export type WorktreeDiff = {
+  stat: string;
+  full: string;
+};
+
+export type RepoRunner = {
+  createTaskWorktree(input: CreateTaskWorktreeInput): TaskWorktree;
+  collectDiff(worktreePath: string): WorktreeDiff;
+  cleanupWorktree(worktreePath: string): void;
+  resolveWorktreePath(taskId: string): string;
+};
+
+export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
+  const baseRepoPath = resolve(options.baseRepoPath);
+  const worktreeRoot = resolve(options.worktreeRoot);
+
+  if (!existsSync(baseRepoPath)) {
+    throw new Error(`Base repo path does not exist: ${baseRepoPath}`);
+  }
+
+  mkdirSync(worktreeRoot, { recursive: true });
+  git(baseRepoPath, "rev-parse", "--git-dir");
+
+  return {
+    createTaskWorktree(input: CreateTaskWorktreeInput): TaskWorktree {
+      const safeTaskId = sanitizeTaskId(input.taskId);
+      const worktreePath = resolveManagedPath(worktreeRoot, safeTaskId);
+      const baseRef = input.baseRef ?? "HEAD";
+      const baseSha = git(baseRepoPath, "rev-parse", baseRef);
+      const branch = `vela/${safeTaskId}`;
+
+      git(baseRepoPath, "worktree", "add", "-b", branch, worktreePath, baseSha);
+
+      return {
+        taskId: input.taskId,
+        branch,
+        path: worktreePath,
+        baseSha
+      };
+    },
+    collectDiff(worktreePath: string): WorktreeDiff {
+      const managedPath = assertInsideRoot(worktreeRoot, worktreePath);
+      return {
+        stat: git(managedPath, "diff", "--stat"),
+        full: git(managedPath, "diff", "--")
+      };
+    },
+    cleanupWorktree(worktreePath: string): void {
+      const managedPath = assertInsideRoot(worktreeRoot, worktreePath);
+      git(baseRepoPath, "worktree", "remove", "--force", managedPath);
+    },
+    resolveWorktreePath(taskId: string): string {
+      return resolveManagedPath(worktreeRoot, sanitizeTaskId(taskId));
+    }
+  };
+}
+
+export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): RepoRunner {
+  const baseRepoPath = env.VELA_SANDBOX_REPO_PATH ?? env.VELA_BASE_REPO_PATH;
+  const worktreeRoot = env.VELA_WORKTREE_ROOT;
+
+  if (!baseRepoPath) {
+    throw new Error("VELA_SANDBOX_REPO_PATH is required");
+  }
+
+  if (!worktreeRoot) {
+    throw new Error("VELA_WORKTREE_ROOT is required");
+  }
+
+  return createRepoRunner({ baseRepoPath, worktreeRoot });
+}
+
+function sanitizeTaskId(taskId: string): string {
+  const sanitized = taskId
+    .split(/[\\/]+/)
+    .filter((part) => part !== ".." && part !== ".")
+    .join("-")
+    .replace(/[^A-Za-z0-9._-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  if (!sanitized) {
+    throw new Error(`Invalid task id for worktree path: ${taskId}`);
+  }
+
+  return sanitized;
+}
+
+function resolveManagedPath(root: string, childName: string): string {
+  return assertInsideRoot(root, resolve(root, childName));
+}
+
+function assertInsideRoot(root: string, target: string): string {
+  const resolvedRoot = resolve(root);
+  const resolvedTarget = resolve(target);
+  const pathFromRoot = relative(resolvedRoot, resolvedTarget);
+
+  if (pathFromRoot === "" || (!pathFromRoot.startsWith("..") && !isAbsolute(pathFromRoot))) {
+    return resolvedTarget;
+  }
+
+  throw new Error(`Path is outside worktree root: ${resolvedTarget}`);
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  }).trim();
+}
