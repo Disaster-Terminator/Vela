@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "Vela",
+  "project_id": "e16d9044-f4dc-4f96-bb71-6edea3992c41"
+}
