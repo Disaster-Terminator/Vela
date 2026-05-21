@@ -1,0 +1,1351 @@
+# Vela 计划：Codex Web-like 的 PM-to-PR 需求交付系统
+
+## 0. 当前定案
+
+Vela 的产品抽象不是通用项目管理后台，也不是 OpenCode / Codex Web 的简单套壳。
+
+一句话：
+
+```txt
+Vela = Codex Web for PM-to-PR delivery
+```
+
+核心形态：
+
+```txt
+首页一个需求输入框
+Enter 后进入任务页
+任务页完成澄清、方案、执行、权限裁定、验证、PR
+```
+
+核心边界：
+
+```txt
+Vela owns the delivery protocol.
+OpenCode is an execution backend.
+```
+
+P0 定案：
+
+```txt
+Single execution agent, multi-stage logical agents.
+
+不是 parallel multi-agent system。
+不是 bare OpenCode wrapper。
+不是 async-code 换皮。
+```
+
+含义：
+
+```txt
+一个 Vela Task 只有一个主执行 workspace / worktree。
+代码执行阶段由一个 OpenCode session 承担。
+但 Vela 内部有真实的 Skill / Agent / Orchestrator 分层：
+  Clarifier Agent
+  Planner Agent
+  Context Locator Agent
+  Coder Agent(OpenCode)
+  Auditor Agent
+  Verifier Agent
+```
+
+P1/P2 再考虑多执行 Agent、team mode、对抗式 review、历史需求召回和跨栈自动类型联动。
+
+---
+
+## 1. 赛题需求符合性矩阵
+
+| 赛题要求 | Vela 对应实现 | P0 状态 |
+| --- | --- | --- |
+| PM 自然语言输入 | 首页单输入框创建 Task | 必做 |
+| 澄清 Agent | Skill slot 驱动的 Clarifier Agent，产出 `requirement.md` | 必做 |
+| 方案 | Planner Agent 产出 `delivery-plan.md` | 必做 |
+| 模块定位 | Context Locator Agent 产出 `context-manifest.json` | 必做 |
+| 代码生成 | Coder Agent 通过 OpenCode 在 worktree 中执行 | 必做 |
+| 写入 Conduit 实仓 | 每个 Task 创建 Conduit worktree，真实落盘 diff | 必做 |
+| Lint / 单测通过率 | Verifier Agent 运行 Skill 指定命令，产出 `verify-report.json` | 必做 |
+| 提交 PR | Vela 后端提供 Create PR 入口，成功后记录 PR artifact | 必做 |
+| 前端对话页 | Codex Web-like 任务页，chat + timeline + permission gate + artifacts | 必做 |
+| Node 后端 | Vela API / Orchestrator / storage / runner adapter | 必做 |
+| AI 编排层 | Skill / Agent / Orchestrator 三层真实实现 | 必做 |
+| 新需求模式注册 | 新增 Skill 文件定义 slots、DSL、context、change policy、verify | 必做 |
+| 人工介入 | 澄清、方案确认、权限审批、失败重试、下游重放 | 必做 |
+| 过程留痕 | Task events + artifacts + model calls + OpenCode session metadata | 必做 |
+| 可观测性 | 阶段耗时、模型 tokens/latency/cost、工具事件、验证命令 | P0 轻量 |
+| 断点重放 | artifact stale/replay 机制；P0 支持从 requirement/plan/execution/verify 重跑 | P0 轻量 |
+| 跨栈一致性 | P1 做 fullstack skill，例如 Article `coverImage` | P1 |
+| 业务上下文反哺 | P1/P2 做历史 requirement/dsl/plan 召回 | P1/P2 |
+
+风险判断：
+
+```txt
+只把 prompt 丢给 OpenCode 一次到底 = 不满足赛题。
+
+Vela 自研澄清、Skill、DSL、计划、上下文、审计、验证、PR 状态机，
+OpenCode 只执行澄清后的代码任务 = 满足赛题。
+```
+
+---
+
+## 2. 产品信息架构
+
+### 2.1 首页
+
+首页尽量贴近 Codex Web 语义：
+
+```txt
+一个主输入框
+一个默认 Conduit sandbox 提示
+一个可折叠设置入口
+```
+
+默认不展示工程师配置项。
+
+隐藏设置：
+
+```txt
+Repository: Conduit sandbox
+Base branch
+Execution mode: safe-yolo
+Skill mode: auto
+Model/provider: Doubao via OpenCode
+```
+
+首页不做：
+
+```txt
+项目管理后台
+多 agent 对比入口
+GitHub token 输入
+复杂表单式任务创建
+```
+
+### 2.2 任务页
+
+任务页是 Vela 的核心。
+
+推荐布局：
+
+```txt
+左侧：Chat / Clarification
+中间：Current Step / Timeline / Permission Gate
+右侧：Artifacts Tabs
+```
+
+Artifacts tabs：
+
+```txt
+Requirement
+DSL
+Skill
+Context
+Plan
+OpenCode
+Change Artifact
+Diff
+Verify
+PR
+Logs
+```
+
+默认显示：
+
+```txt
+当前需要用户理解或裁定的事项。
+```
+
+不是默认显示 diff。diff 是交付证据，不是 PM 首屏。
+
+---
+
+## 3. async-code-web 的使用边界
+
+`/home/raystorm/projects/async-code/async-code-web` 是目前最像 Codex Web 的前端轮子，可以作为 Vela web 的起点，但必须改造。
+
+保留：
+
+```txt
+Next.js / React / Tailwind 基础
+任务列表结构
+任务详情页布局骨架
+status badge
+diff viewer
+toast / dialog / card / button 等 UI 组件
+PR 入口概念
+轮询/加载状态模式
+```
+
+删除或替换：
+
+```txt
+Supabase auth/types/storage
+Python Flask API client
+前端 localStorage GitHub token
+Project / Agent 选择表单
+一次到底 startTask 模型
+只做 tracking 的 Task Messages
+原 createPullRequest 前端 token 传递
+```
+
+重塑：
+
+```txt
+首页：Prompt + config surface -> single requirement box
+详情页：Task Information / Code Changes / Task Messages -> delivery workflow page
+消息：tracking note -> interactive Vela chat / steering input
+状态：pending/running/completed/failed -> Vela stage state machine
+```
+
+---
+
+## 4. 系统架构
+
+```txt
+apps/
+  web/                 # Codex Web-like Vela UI, based on async-code-web
+  api/                 # Node API and orchestrator host
+
+packages/
+  core/                # shared task/event/artifact types
+  storage/             # SQLite persistence
+  skills/              # declarative Skill registry
+  dsl/                 # DSL schemas and validators
+  orchestrator/        # task state machine and stage transitions
+  model-adapter/       # Doubao/OpenAI-compatible direct calls for planning stages
+  opencode-runner/     # adapter around OpenCode server/sdk
+  repo-runner/         # worktree, git diff, commit, PR handoff
+  verifier/            # lint/test/build command runner
+  artifacts/           # artifact builders and auditors
+
+sandbox-repo/
+  conduit/             # Conduit fork/base clone
+```
+
+技术栈：
+
+```txt
+Node / TypeScript
+pnpm workspace
+SQLite
+Zod
+OpenCode SDK/server
+Doubao seed 2.0 lite
+git worktree
+Octokit or gh CLI for PR
+```
+
+P0 不引入容器集群。隔离方式先用：
+
+```txt
+Conduit base clone
+git worktree per task
+task branch
+OpenCode started/connected with task worktree as directory
+```
+
+### 4.1 P0 初始化硬决策
+
+这些不是后续细节，而是 MVP 能否跑通的前置决策。
+
+```txt
+Conduit repo:
+  sandbox-repo/conduit 是 TonyMckes/conduit-realworld-example-app 的 fork/clone。
+  P0 可以裁剪子集，但必须保留真实 Conduit git history / package scripts / app layout。
+
+Branching:
+  base branch: main 或 demo-base，初始化时固定。
+  task branch: vela/task-{taskId}-{slug}。
+  worktree path: .vela/worktrees/{taskId} 或 workspace 外同等受控目录。
+
+Verifier:
+  初始化后立即读取 Conduit package scripts。
+  Skill verify.commands 必须引用真实存在的 scripts。
+  如果 Conduit 没有 lint script，P0 不伪造 lint 绿勾，而是在 README 说明实际验证命令。
+
+PR:
+  P0 优先使用 gh CLI 或 Octokit 二选一，不保留双实现。
+  GitHub token 只在后端环境变量/安全配置中出现。
+  前端只展示 PR 状态和链接。
+```
+
+初始化完成前必须把以上内容写入 README / env 示例 / task completion checklist。
+
+---
+
+## 5. 分层边界
+
+### 5.1 Vela 自研
+
+Vela 自研的是交付协议，不是通用 Agent runtime。
+
+自研范围：
+
+```txt
+Task state machine
+Task event schema
+Artifact schema and versioning
+Skill schema / registry / matcher
+Clarification slot policy
+DSL schema / validator
+Context Manifest builder
+Delivery Plan builder
+OpenCode execution packet builder
+Permission event bridge
+Change Artifact auditor
+Verifier policy
+Replay/stale dependency graph
+PR creation and handoff
+```
+
+### 5.2 OpenCode 借用
+
+OpenCode 是执行后端。
+
+借用范围：
+
+```txt
+Doubao 驱动的 coding agent
+model/provider configuration
+file read/edit/write tools
+bash/grep/glob/lsp 等工具链
+permission allow/ask/deny 机制
+session messages and tool events
+session abort/fork/revert/diff APIs
+OpenCode server / SDK
+```
+
+### 5.3 前端耦合边界
+
+前端不直接依赖 OpenCode server/sdk。
+
+前端只认识 Vela 协议：
+
+```ts
+Task
+TaskEvent
+Artifact
+PermissionRequest
+ExecutionStatus
+DiffSummary
+VerifyReport
+PrArtifact
+```
+
+后端通过 adapter 连接 OpenCode：
+
+```txt
+Web UI
+  -> Vela API
+    -> Vela Orchestrator
+      -> OpenCodeRunner adapter
+        -> OpenCode server/sdk
+```
+
+禁止：
+
+```txt
+Web UI 直接调用 /session/:id/message
+Web UI 直接持有 OpenCode permissionID
+Web UI 直接使用 OpenCode Part/FileDiff 类型
+```
+
+原因：
+
+```txt
+OpenCode 是可替换执行后端。
+Vela task protocol 才是产品协议。
+```
+
+### 5.4 Adapter 隔离规则
+
+`OpenCodeRunner` 只存在于后端实现层，不进入 API DTO 和前端类型系统。
+
+```txt
+API layer cannot export OpenCode SDK types.
+Storage cannot require OpenCode session objects to replay a task.
+Frontend cannot import OpenCode types "just for typing".
+```
+
+OpenCodeRunner 只能向 Vela 返回领域事件：
+
+```ts
+type ExecutionEvent =
+  | { type: "execution_started"; executionId: string; worktreePath: string }
+  | { type: "tool_call"; tool: string; summary: string; rawRef?: string }
+  | { type: "permission_required"; request: PermissionRequest }
+  | { type: "execution_message"; summary: string; rawRef?: string }
+  | { type: "execution_failed"; category: "provider" | "permission" | "tool" | "timeout" | "unknown"; retryable: boolean; summary: string }
+  | { type: "execution_completed"; diffRef?: string };
+```
+
+OpenCode 原始对象只允许存入：
+
+```txt
+rawPayload
+rawRef
+opencodeSessionId
+opencodeMessageId
+```
+
+它们是审计证据，不是 Vela 的控制模型。
+
+---
+
+## 6. AI 编排层
+
+P0 使用多阶段逻辑 Agent，而不是并行多 worker。
+
+```txt
+Clarifier Agent
+  input: raw PM requirement + selected/possible skills
+  output: clarification questions, requirement.md
+
+Planner Agent
+  input: requirement.md + skill contract
+  output: delivery-plan.md
+
+Context Locator Agent
+  input: requirement.md + skill context hints + Conduit repo index
+  output: context-manifest.json
+
+Coder Agent
+  input: execution packet
+  runtime: OpenCode
+  output: edits, tool logs, OpenCode session metadata
+
+Auditor Agent
+  input: git diff + skill change policy + DSL
+  output: change-artifact.json
+
+Verifier Agent
+  input: skill verify contract + worktree path
+  output: verify-report.json
+```
+
+Agent 不一定等于独立进程。P0 可以由 Node 后端直接调用 Doubao API 实现 Clarifier/Planner/Context/Auditor，由 OpenCode 实现 Coder，由 Node command runner 实现 Verifier。
+
+这满足赛题的 Agent 分层，同时避免过早引入并行多 agent 复杂度。
+
+### 6.1 逻辑 Agent 必须是真组件
+
+为避免被评为“只是 prompt 串联”，每个逻辑 Agent 必须有真实代码入口、输入 schema、输出 schema、artifact 写入和可测试行为。
+
+```txt
+Clarifier Agent:
+  real code: loads Skill slots, computes missing required slots, validates answers
+  model role: phrase questions and summarize answers
+
+Planner Agent:
+  real code: reads requirement + skill planTemplate, emits bounded plan structure
+  model role: fill human-readable plan details
+
+Context Locator Agent:
+  real code: applies skill fileGlobs/symbolHints, records file sha, validates paths exist
+  model role: explain why files matter when needed
+
+Coder Agent:
+  real code: builds execution packet, starts OpenCode session, enforces adapter boundary
+  model role: OpenCode coding behavior
+
+Auditor Agent:
+  real code: parses git diff, checks allowed/forbidden globs and maxFilesChanged
+  model role: summarize risk in human language
+
+Verifier Agent:
+  real code: runs commands, captures exit codes, durations, stdout/stderr summaries
+  model role: optional failure explanation
+```
+
+P0 tests should cover at least:
+
+```txt
+Skill matching and required-slot detection
+DSL validation
+Context manifest path validation
+Change policy audit
+Verifier report generation from command results
+OpenCodeRunner event translation with mocked SDK events
+```
+
+---
+
+## 7. Skill 设计
+
+Skill 是 Vela 的核心抽象。
+
+一个 Skill 至少定义：
+
+```ts
+type Skill = {
+  id: string;
+  name: string;
+  match: {
+    intents: string[];
+    entities: string[];
+    layers: Array<"frontend" | "backend" | "db" | "test">;
+    examples: string[];
+  };
+  clarificationSlots: Array<{
+    name: string;
+    question: string;
+    required: boolean;
+    defaultValue?: unknown;
+  }>;
+  dsl: {
+    intent: string;
+    entity: string;
+  };
+  context: {
+    fileGlobs: string[];
+    symbolHints: string[];
+  };
+  planTemplate: Array<{
+    title: string;
+    layer: "frontend" | "backend" | "db" | "test" | "repo";
+    fileRoles: string[];
+  }>;
+  changePolicy: {
+    allowedFileGlobs: string[];
+    forbiddenFileGlobs: string[];
+    maxFilesChanged: number;
+  };
+  verify: {
+    commands: string[];
+  };
+};
+```
+
+P0 Skills：
+
+```txt
+frontend-display-derived-field
+frontend-highlight-list-items
+frontend-add-tab
+```
+
+对应公开 L1：
+
+```txt
+文章详情页新增字数统计
+Popular Tags 侧边栏前 5 个打标
+个人主页新增 About Me Tab
+```
+
+P1 Skills：
+
+```txt
+fullstack-add-article-field
+fullstack-add-comment-action
+fullstack-add-article-status
+```
+
+---
+
+## 8. Artifact 协议
+
+聊天只是输入方式，artifact 才是推进依据。
+
+P0 artifacts：
+
+```txt
+requirement.md
+dsl.json
+skill-match.json
+context-manifest.json
+delivery-plan.md
+opencode-execution.json
+change-artifact.json
+verify-report.json
+pr-artifact.json
+```
+
+### 8.0 Chat 到 Artifact 的协议
+
+Vela 不是“聊天窗口贴模型输出”。每条用户消息都会被 Orchestrator 解释成命令，并最终产生 artifact 变更或显式等待。
+
+```txt
+TaskMessage
+  -> OrchestratorCommand
+  -> AgentStage
+  -> ArtifactMutation
+  -> TaskEvent
+  -> UI update
+```
+
+最小类型：
+
+```ts
+type TaskMessage = {
+  id: string;
+  taskId: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  stage: TaskStage;
+  createdAt: string;
+};
+
+type OrchestratorCommand =
+  | { type: "answer_clarification"; slot: string; value: unknown }
+  | { type: "revise_requirement"; instruction: string }
+  | { type: "approve_requirement" }
+  | { type: "approve_plan" }
+  | { type: "execution_followup"; instruction: string }
+  | { type: "respond_permission"; permissionId: string; response: "once" | "always" | "reject" }
+  | { type: "replay"; from: "requirement" | "plan" | "execution" | "verify" }
+  | { type: "cancel" };
+
+type ArtifactMutation = {
+  artifact: ArtifactKind;
+  previousVersion?: number;
+  nextVersion: number;
+  reason: string;
+  sourceMessageId?: string;
+  sourceAgent: "clarifier" | "planner" | "context" | "coder" | "auditor" | "verifier" | "system";
+};
+```
+
+UI 必须能展示：
+
+```txt
+这条消息更新了哪个 artifact。
+哪些下游 artifact 因此 stale。
+下一步等待用户、模型、OpenCode 还是 verifier。
+```
+
+### 8.1 requirement.md
+
+内容：
+
+```txt
+原始需求
+澄清问题
+用户回答
+需求摘要
+明确做什么
+明确不做什么
+验收标准
+```
+
+### 8.2 dsl.json
+
+职责：
+
+```txt
+Skill matching
+Context selection
+Plan generation
+Change audit
+Verifier selection
+Replay dependency
+```
+
+### 8.3 context-manifest.json
+
+内容：
+
+```json
+{
+  "files": [
+    {
+      "path": "frontend/src/...",
+      "role": "article_detail",
+      "reason": "renders Article.body",
+      "sha": "..."
+    }
+  ]
+}
+```
+
+### 8.4 delivery-plan.md
+
+参考 Oh My OpenAgent / Prometheus 的启发，但压缩为 Vela 单执行 Agent 计划。
+
+必须包含：
+
+```txt
+目标
+涉及文件
+执行步骤
+不做事项
+验证命令
+风险点
+```
+
+### 8.5 opencode-execution.json
+
+这是交给 OpenCode 的完整任务包。
+
+内容：
+
+```json
+{
+  "taskId": "...",
+  "worktreePath": "...",
+  "requirementArtifact": "...",
+  "dslArtifact": "...",
+  "contextManifest": "...",
+  "planArtifact": "...",
+  "skillPolicy": {
+    "allowedFileGlobs": [],
+    "forbiddenFileGlobs": [],
+    "maxFilesChanged": 4
+  },
+  "instructions": "Implement only the approved plan. Do not change forbidden files. Run suggested verification if safe."
+}
+```
+
+### 8.6 change-artifact.json
+
+内容：
+
+```txt
+baseSha
+headSha
+filesChanged
+diff summary
+skill policy result
+forbidden files touched
+risk flags
+audit status
+```
+
+### 8.7 verify-report.json
+
+内容：
+
+```txt
+commands
+cwd
+exitCode
+durationMs
+stdout/stderr summary
+status
+failedReason
+```
+
+---
+
+## 9. Task 状态机
+
+P0 状态：
+
+```txt
+created
+clarifying
+requirement_ready
+dsl_ready
+skill_matched
+context_ready
+plan_ready
+waiting_user
+executing
+waiting_permission
+execution_done
+auditing
+audit_passed
+verifying
+verified
+pr_ready
+pr_created
+failed
+cancelled
+```
+
+典型流：
+
+```txt
+created
+-> clarifying
+-> requirement_ready
+-> dsl_ready
+-> skill_matched
+-> context_ready
+-> plan_ready
+-> waiting_user
+-> executing
+-> execution_done
+-> auditing
+-> audit_passed
+-> verifying
+-> verified
+-> pr_ready
+-> pr_created
+```
+
+`waiting_permission` 可以在 `executing` 中间插入多次。
+
+---
+
+## 10. OpenCode 执行与权限桥
+
+### 10.1 执行方式
+
+Vela 后端为每个 Task：
+
+```txt
+1. 创建 worktree
+2. 创建/连接 OpenCode server
+3. 创建 OpenCode session
+4. 发送 execution packet
+5. 监听 global event / session messages
+6. 转换为 Vela TaskEvent
+7. 执行结束后读取 OpenCode diff
+```
+
+OpenCode 可观测性必须进入 Vela 证据链：
+
+```txt
+opencodeSessionId
+opencodeServerVersion
+worktreePath
+executionId
+message/tool summaries
+permission request summaries
+diff collection timestamp
+```
+
+这些信息用于审计和答辩，但不作为 replay 的控制状态。
+
+### 10.2 权限策略
+
+P0 目标：
+
+```txt
+yolo accept edits
+safe commands auto-run
+dangerous commands ask
+clearly forbidden commands deny
+```
+
+初始建议：
+
+```txt
+edit: allow inside task worktree
+read: allow, .env denied by OpenCode defaults
+external_directory: ask/deny
+webfetch/websearch: ask
+task: deny
+skill: deny unless Vela explicitly provides OpenCode-side skill
+bash:
+  pnpm test/build/lint: allow
+  npm test/build/lint: allow
+  git status/diff/log/show: allow
+  git commit: ask or Vela-owned only
+  git push: deny
+  rm/sudo/chmod/chown/curl/wget: ask or deny depending policy
+```
+
+最终危险命令表后续单独设计。
+
+### 10.3 Permission bridge
+
+OpenCode permission request 转换成 Vela：
+
+```ts
+type PermissionRequest = {
+  id: string;
+  taskId: string;
+  opencodeSessionId: string;
+  opencodePermissionId: string;
+  tool: string;
+  inputSummary: string;
+  riskLevel: "low" | "medium" | "high";
+  reason: string;
+  suggestedResponses: Array<"once" | "always" | "reject">;
+  createdAt: string;
+};
+```
+
+前端展示后，用户选择：
+
+```txt
+approve once
+approve always for suggested pattern
+reject
+```
+
+后端再调用 OpenCode permission response API。
+
+---
+
+## 11. Steering 与打断边界
+
+### 11.1 澄清阶段
+
+完全由 Vela chat 处理。
+
+用户输入会更新：
+
+```txt
+requirement.md
+dsl.json
+delivery-plan.md
+```
+
+下游 artifacts 自动标记 stale。
+
+### 11.2 执行阶段
+
+用户不直接和 OpenCode 裸聊。
+
+Vela chat 收到新消息后先分类：
+
+```txt
+permission_response
+requirement_change
+execution_followup
+cancel
+retry
+```
+
+处理：
+
+```txt
+requirement_change:
+  abort OpenCode session
+  更新 requirement
+  下游重放
+
+execution_followup:
+  追加到同一个 OpenCode session
+  同时记录为 Vela steering event
+
+cancel:
+  abort session
+  保留 artifacts and logs
+
+retry:
+  根据 replay point 重新创建/复用 worktree
+```
+
+### 11.3 测试后回流
+
+OpenCode 可以尝试跑测试，但最终可信验证由 Vela Verifier 重新跑。
+
+原因：
+
+```txt
+评审需要看到 Vela 的 verify-report，不是 OpenCode 自述。
+```
+
+---
+
+## 12. 断点重放
+
+P0 做轻量 replay，不做完整事件溯源 UI。
+
+Artifact dependency：
+
+```txt
+requirement.md
+  -> dsl.json
+  -> skill-match.json
+  -> context-manifest.json
+  -> delivery-plan.md
+  -> opencode-execution.json
+  -> change-artifact.json
+  -> verify-report.json
+  -> pr-artifact.json
+```
+
+Replay points：
+
+```txt
+Replay from requirement:
+  用户修改澄清文档
+  invalidates all downstream artifacts
+
+Replay from plan:
+  保留 requirement/dsl/skill
+  重建 context/plan/execution
+
+Replay execution:
+  保留 requirement/dsl/context/plan
+  创建新 worktree 或 reset task worktree
+  新建 OpenCode session
+
+Replay verify:
+  保留 diff/change artifact
+  只重跑 verifier
+```
+
+每个 artifact 记录：
+
+```txt
+version
+sourceArtifactVersions
+status: current | stale | superseded
+```
+
+P0 明确不绑定 OpenCode fork/revert 语义。
+
+```txt
+OpenCode session fork/revert 是可选优化，不进入 P0。
+P0 replay 以 Vela artifact graph 为准：
+  new worktree
+  new OpenCode session
+  new execution artifact
+```
+
+这样 Vela 的断点重放不会被 OpenCode 内部 session 模型锁死。
+
+---
+
+## 13. 可观测性
+
+P0 轻量可观测性必须有。
+
+Vela-level metrics：
+
+```txt
+stage start/end/duration
+model calls tokens/latency/cost
+artifact version changes
+replay count
+permission requests and decisions
+verifier command durations
+failure reasons
+```
+
+OpenCode-level telemetry：
+
+```txt
+server url / version
+session id
+message ids
+tool call summaries
+permission ids
+command logs
+diff summary
+execution duration
+```
+
+OpenCode 错误必须在 adapter 边界翻译：
+
+```txt
+provider/rate limit/session expired -> failed(retryable=true)
+permission rejected -> blocked_permission or failed(retryable=true)
+tool error -> failed(retryable depends on tool)
+timeout -> failed(retryable=true)
+unknown -> failed(retryable=false until classified)
+```
+
+用户侧文案展示 Vela 任务状态，不直接暴露 OpenCode 内部错误名，除非在 Logs/Raw 视图中查看。
+
+存储方式：
+
+```txt
+task_events table:
+  id
+  taskId
+  type
+  stage
+  summary
+  payload
+  rawPayload
+  createdAt
+```
+
+前端先展示 timeline 和 artifact status，P1 再做成本/时延面板。
+
+---
+
+## 14. P0 端到端演示链路
+
+主链路：
+
+```txt
+文章详情页新增字数统计 + 预计阅读时间
+```
+
+原因：
+
+```txt
+纯前端
+上下文小
+不涉及数据库
+适合 Skill slot 澄清
+适合展示 DSL / Context / Change Artifact / Verify
+可在合理时间内现场演示
+```
+
+演示流：
+
+```txt
+1. 首页输入：“文章详情页展示字数统计和预计阅读时间”
+2. Clarifier 询问统计位置/阅读速度/无正文展示策略
+3. 用户回答
+4. Vela 生成 requirement.md
+5. Vela 生成 dsl.json
+6. Vela 匹配 frontend-display-derived-field
+7. Vela 定位 Conduit 文章详情相关文件
+8. Vela 生成 delivery-plan.md
+9. 用户确认计划
+10. Vela 创建 worktree and OpenCode session
+11. OpenCode 执行代码修改
+12. 如有危险命令，前端审批
+13. Vela 读取 diff，生成 change-artifact.json
+14. Vela Verifier 跑测试/构建
+15. 通过后显示 Create PR
+16. 用户点击创建 PR
+```
+
+备用链路：
+
+```txt
+Popular Tags 侧边栏前 5 个打标
+```
+
+P1 冲分链路：
+
+```txt
+Article 加 coverImage 字段
+```
+
+---
+
+## 15. API 草案
+
+Task：
+
+```txt
+POST   /api/tasks
+GET    /api/tasks
+GET    /api/tasks/:id
+GET    /api/tasks/:id/events
+POST   /api/tasks/:id/messages
+POST   /api/tasks/:id/confirm-requirement
+POST   /api/tasks/:id/approve-plan
+POST   /api/tasks/:id/replay
+POST   /api/tasks/:id/cancel
+POST   /api/tasks/:id/retry
+```
+
+Artifacts：
+
+```txt
+GET    /api/tasks/:id/artifacts
+GET    /api/tasks/:id/artifacts/:kind
+POST   /api/tasks/:id/artifacts/:kind/accept
+```
+
+Execution：
+
+```txt
+POST   /api/tasks/:id/execute
+POST   /api/tasks/:id/permissions/:permissionId/respond
+GET    /api/tasks/:id/diff
+GET    /api/tasks/:id/logs
+POST   /api/tasks/:id/verify
+POST   /api/tasks/:id/pr
+```
+
+Server-sent events：
+
+```txt
+GET    /api/tasks/:id/stream
+```
+
+---
+
+## 16. P0 里程碑
+
+### Phase 1：项目初始化
+
+```txt
+pnpm workspace
+apps/web from async-code-web
+apps/api Node service
+SQLite storage
+basic task/event/artifact schema
+beads 初始化
+Serena memories 初始化
+```
+
+### Phase 2：Codex Web-like 前端
+
+```txt
+首页单输入框
+任务页三栏布局
+timeline
+artifact tabs
+permission dialog
+diff viewer 接 Vela API
+```
+
+### Phase 3：需求编排
+
+```txt
+Skill registry
+Clarifier Agent
+requirement.md
+dsl.json
+Planner Agent
+context-manifest.json
+delivery-plan.md
+```
+
+### Phase 4：OpenCode execution
+
+```txt
+worktree runner
+OpenCodeRunner adapter
+session creation
+execution packet
+event bridge
+permission bridge
+diff collection
+```
+
+### Phase 5：交付闭环
+
+```txt
+Change Artifact
+Verifier
+PR creation
+README
+demo script
+AI usage log
+```
+
+---
+
+## 17. 非目标
+
+P0 不做：
+
+```txt
+parallel multi-agent execution
+OpenCode team mode
+多 Agent 结果比较
+容器集群
+完整成本监控仪表盘
+复杂历史需求召回
+跨栈自动类型生成
+完整事件溯源编辑器
+前端直接耦合 OpenCode API
+```
+
+P0 保留扩展口：
+
+```txt
+OpenCodeRunner adapter can be replaced
+Task artifacts are versioned
+Replay points are explicit
+Skill schema supports fullstack
+Task event payload supports raw OpenCode events
+```
+
+---
+
+## 18. 最大风险与对策
+
+### 风险 1：被评为 OpenCode 套壳
+
+对策：
+
+```txt
+Vela 自研 Clarifier / DSL / Skill / Context / Plan / Audit / Verify / PR state machine。
+OpenCode 只在 Coder Agent 阶段出现。
+```
+
+### 风险 2：不满足 Agent 分层
+
+对策：
+
+```txt
+明确多阶段逻辑 Agent：
+Clarifier / Planner / Context / Coder / Auditor / Verifier。
+每个 Agent 有输入、输出和 artifact。
+```
+
+### 风险 3：前端耦合 OpenCode 导致返工
+
+对策：
+
+```txt
+前端只用 Vela protocol。
+OpenCode types 不出 adapter。
+```
+
+### 风险 4：模型澄清自由发挥导致不可控
+
+对策：
+
+```txt
+Skill slot 驱动澄清。
+模型只负责表达和补充，不决定核心字段。
+```
+
+### 风险 5：OpenCode 执行越界
+
+对策：
+
+```txt
+worktree 隔离。
+OpenCode permission policy。
+Skill changePolicy audit。
+Vela Verifier 独立验证。
+```
+
+### 风险 6：现场演示不稳定
+
+对策：
+
+```txt
+P0 选择 L1 纯前端链路。
+准备备用 Popular Tags 链路。
+保留 replay execution。
+OpenCode 失败时可从 plan 重新执行。
+```
+
+### 风险 7：逻辑 Agent 被认为不真实
+
+对策：
+
+```txt
+每个逻辑 Agent 都有代码入口、schema、artifact 写入和单元测试。
+LLM 只承担语言和推理填充，不能替代 Skill matching / validation / audit / verifier。
+```
+
+### 风险 8：OpenCode session 状态污染 Vela 领域模型
+
+对策：
+
+```txt
+OpenCodeRunner 返回 Vela ExecutionEvent。
+OpenCode 原始 session/message/part/permission 对象只存 rawPayload/rawRef。
+Replay 以 TaskIntent + artifacts 为准，不恢复 OpenCode session。
+```
+
+---
+
+## 19. 当前待后续细化
+
+这些不阻塞项目初始化，但需要单独设计：
+
+```txt
+危险命令 allow/ask/deny 详细表
+OpenCode server lifecycle: per task vs shared pool
+```
+
+已经收敛的 P0 决策：
+
+```txt
+Conduit fork/layout、Verifier 真实命令、PR 机制必须在 Phase 1 固化。
+P0 replay 使用新 worktree + 新 OpenCode session，不依赖 OpenCode fork/revert。
+前端不直连 OpenCode API。
+```
+
+---
+
+## 20. 最终原则
+
+```txt
+Codex Web-like UX.
+Vela-owned delivery protocol.
+OpenCode-backed code execution.
+Skill-driven clarification.
+Artifact-gated workflow.
+Real Conduit PR.
+```
