@@ -226,12 +226,14 @@ sandbox-repo/
 ```txt
 Node / TypeScript
 pnpm workspace
+Fastify
 SQLite
+Drizzle + better-sqlite3
 Zod
 OpenCode SDK/server
 Doubao seed 2.0 lite
 git worktree
-Octokit or gh CLI for PR
+Octokit for PR
 ```
 
 P0 不引入容器集群。隔离方式先用：
@@ -263,7 +265,7 @@ Verifier:
   如果 Conduit 没有 lint script，P0 不伪造 lint 绿勾，而是在 README 说明实际验证命令。
 
 PR:
-  P0 优先使用 gh CLI 或 Octokit 二选一，不保留双实现。
+  P0 使用 Octokit，不保留 gh CLI 双实现。
   GitHub token 只在后端环境变量/安全配置中出现。
   前端只展示 PR 状态和链接。
 ```
@@ -780,11 +782,24 @@ created
 
 ### 10.1 执行方式
 
+P0 默认采用 per-task OpenCode server。
+
+原因：
+
+```txt
+每个 task 一个 worktree + 一个 opencode serve 进程。
+一个 SSE stream 对应一个 Vela Task，permission routing 简单。
+进程边界减少 session/config/permission cache 污染。
+abort 可以直接停止 session 或回收进程。
+```
+
+只有在 spike 证明 shared server 的 directory/session/permission 语义稳定后，P1 才考虑 server pool。
+
 Vela 后端为每个 Task：
 
 ```txt
 1. 创建 worktree
-2. 创建/连接 OpenCode server
+2. 在 task worktree 启动/连接 OpenCode server
 3. 创建 OpenCode session
 4. 发送 execution packet
 5. 监听 global event / session messages
@@ -1102,6 +1117,62 @@ P1 冲分链路：
 Article 加 coverImage 字段
 ```
 
+### 14.1 Conduit 实仓事实
+
+当前本机真实试验田：
+
+```txt
+/home/raystorm/projects/conduit-realworld-example-app
+origin:   https://github.com/Disaster-Terminator/conduit-realworld-example-app.git
+upstream: https://github.com/TonyMckes/conduit-realworld-example-app.git
+```
+
+已确认 scripts：
+
+```txt
+root:
+  npm run test
+  npm run build -w frontend
+  npm run dev
+  npm run start
+
+frontend:
+  npm run build
+  npm run dev
+  npm run preview
+
+backend:
+  npm run dev
+  npm run start
+  npm run sqlz
+```
+
+未发现 lint script。P0 verifier 不展示虚假的 lint 绿勾。
+
+P0 verifier 默认：
+
+```txt
+npm run test
+npm run build -w frontend
+```
+
+主演示上下文：
+
+```txt
+frontend/src/routes/Article/Article.jsx
+frontend/src/components/ArticleTags/ArticleTags.jsx
+frontend/src/components/ArticleMeta/ArticleMeta.jsx
+frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx
+```
+
+备用演示上下文：
+
+```txt
+frontend/src/components/PopularTags/PopularTags.jsx
+frontend/src/components/PopularTags/TagButton.jsx
+frontend/src/services/getTags.js
+```
+
 ---
 
 ## 15. API 草案
@@ -1150,6 +1221,44 @@ GET    /api/tasks/:id/stream
 
 ## 16. P0 里程碑
 
+### Phase 0.5：轮子边界 spike
+
+这一步必须先做，控制在半天内。目标是锁定基础设施边界，不写业务功能。
+
+```txt
+OpenCode Runner spike:
+  per-task server cold start
+  create session
+  prompt_async
+  global SSE event shape
+  permission request/response
+  session diff
+  abort/cleanup
+  directory/worktree binding
+
+Conduit verifier spike:
+  npm run test
+  npm run build -w frontend
+  记录耗时、失败点、是否需要 fixture/env
+
+Storage spike:
+  Drizzle + better-sqlite3
+  tasks / task_events / artifacts / model_calls / permission_requests
+
+PR spike:
+  Octokit pull request creation
+  token only in backend env
+```
+
+Phase 0.5 产出：
+
+```txt
+docs/spikes/opencode-runner.md
+docs/spikes/conduit-verifier.md
+docs/spikes/storage.md
+docs/spikes/pr.md
+```
+
 ### Phase 1：项目初始化
 
 ```txt
@@ -1158,8 +1267,7 @@ apps/web from async-code-web
 apps/api Node service
 SQLite storage
 basic task/event/artifact schema
-beads 初始化
-Serena memories 初始化
+beads / Serena 作为开发辅助初始化，不阻塞 P0 主链路
 ```
 
 ### Phase 2：Codex Web-like 前端
