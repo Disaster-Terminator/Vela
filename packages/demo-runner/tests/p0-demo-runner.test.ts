@@ -22,7 +22,11 @@ describe("P0 Article demo runner", () => {
       requirement: "文章详情页展示字数统计和预计阅读时间",
       storage,
       repoRunner,
+      prepareWorktree: async ({ worktree }) => {
+        writeFileSync(join(worktree.path, "prepared.txt"), "prepared");
+      },
       executeChange: async ({ worktreePath }) => {
+        expect(readFileSync(join(worktreePath, "prepared.txt"), "utf8")).toBe("prepared");
         const articlePath = join(worktreePath, "frontend/src/routes/Article/Article.jsx");
         const current = readFileSync(articlePath, "utf8");
         writeFileSync(

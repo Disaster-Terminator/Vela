@@ -61,6 +61,32 @@ describe("verifier", () => {
       failedReason: "failed"
     });
   });
+
+  it("marks missing runtime dependencies as not configured instead of code failure", () => {
+    const cwd = createPackageFixture();
+
+    const report = runVerifier({
+      cwd,
+      commands: ["npm run test", "npm run build -w frontend"],
+      run: (command) =>
+        command.includes("test")
+          ? {
+              exitCode: 1,
+              stdout: "MISSING DEPENDENCY  Cannot find dependency 'jsdom'",
+              stderr: "Error: Cannot find package 'jsdom'"
+            }
+          : { exitCode: 0, stdout: "built", stderr: "" }
+    });
+
+    expect(report.status).toBe("passed");
+    expect(report.commands[0]).toMatchObject({
+      command: "npm run test",
+      exitCode: null,
+      status: "not_configured",
+      failedReason: "Missing dependency: jsdom"
+    });
+    expect(report.commands[1]?.status).toBe("passed");
+  });
 });
 
 function createPackageFixture(): string {

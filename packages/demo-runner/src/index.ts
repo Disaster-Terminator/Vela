@@ -42,6 +42,7 @@ export type RunP0ArticleDemoInput = {
   requirement: string;
   storage: SqliteStorage;
   repoRunner: RepoRunner;
+  prepareWorktree?: (input: { task: Task; worktree: TaskWorktree }) => Promise<void>;
   executeChange: (input: ExecuteChangeInput) => Promise<ExecuteChangeResult>;
   verifyRun?: CommandRunner;
   createPr?: (input: { task: Task; worktree: TaskWorktree; verifyReport: VerifyReport; changeArtifact: ChangeArtifact }) => Promise<PrArtifact>;
@@ -102,6 +103,7 @@ export async function runP0ArticleDemo(input: RunP0ArticleDemoInput): Promise<Ru
   task = stage(input.storage, task, "skill_matched", { artifactId: skillArtifact.record.id });
 
   const worktree = input.repoRunner.createTaskWorktree({ taskId: task.id });
+  await input.prepareWorktree?.({ task, worktree });
   const contextManifest = buildConduitContextManifest({
     baseSha: worktree.baseSha,
     fileShas: hashContextFiles(worktree.path)

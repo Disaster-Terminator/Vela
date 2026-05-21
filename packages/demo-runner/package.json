@@ -14,12 +14,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests --exclude '**/.vela/**'",
+    "demo:live": "node scripts/p0-live-demo.mjs"
   },
   "dependencies": {
     "@vela/artifacts": "workspace:*",
     "@vela/core": "workspace:*",
     "@vela/opencode-runner": "workspace:*",
+    "@vela/pr": "workspace:*",
     "@vela/repo-runner": "workspace:*",
     "@vela/skills": "workspace:*",
     "@vela/storage": "workspace:*",

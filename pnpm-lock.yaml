@@ -83,6 +83,9 @@ importers:
       '@vela/opencode-runner':
         specifier: workspace:*
         version: link:../opencode-runner
+      '@vela/pr':
+        specifier: workspace:*
+        version: link:../pr
       '@vela/repo-runner':
         specifier: workspace:*
         version: link:../repo-runner

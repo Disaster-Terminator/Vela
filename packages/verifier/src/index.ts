@@ -61,6 +61,18 @@ export function runVerifier(input: RunVerifierInput): VerifyReport {
     const commandStarted = Date.now();
     const result = run(command, input.cwd);
     const durationMs = Date.now() - commandStarted;
+    const missingDependency = missingDependencyReason(result.stderr || result.stdout);
+    if (result.exitCode !== 0 && missingDependency) {
+      return {
+        command,
+        cwd: input.cwd,
+        exitCode: null,
+        durationMs,
+        status: "not_configured",
+        failedReason: missingDependency
+      };
+    }
+
     const failedReason = result.exitCode === 0 ? undefined : result.stderr || result.stdout || `Exit code ${result.exitCode}`;
     return {
       command,
@@ -95,6 +107,16 @@ function missingScriptReason(command: string, scripts: PackageScripts): string |
   return parsed.workspace
     ? `No ${parsed.script} script in ${parsed.workspace}/package.json`
     : `No ${parsed.script} script in package.json`;
+}
+
+function missingDependencyReason(output: string): string | undefined {
+  const dependencyMatch =
+    output.match(/Cannot find dependency ['"]([^'"]+)['"]/) ?? output.match(/Cannot find package ['"]([^'"]+)['"]/);
+  if (!dependencyMatch?.[1]) {
+    return undefined;
+  }
+
+  return `Missing dependency: ${dependencyMatch[1]}`;
 }
 
 function parseNpmRunCommand(command: string): { script: string; workspace?: string } | undefined {
