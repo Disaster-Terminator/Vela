@@ -358,6 +358,30 @@ OpenCode 是可替换执行后端。
 Vela task protocol 才是产品协议。
 ```
 
+但这不等于隐藏 OpenCode 状态。
+
+P0 前端应该有一个 OpenCode-derived execution panel：
+
+```txt
+OpenCode/tool event stream
+current execution status
+pending permission card
+abort button
+steering input
+retry button
+diff/log views
+```
+
+这些是 Vela 控制面，不是 raw OpenCode 控制面：
+
+```txt
+用户感觉是在直接操作执行器。
+前端实际调用 Vela API。
+Vela 再翻译为 OpenCode abort / permission reply / prompt_async / diff 等调用。
+```
+
+禁止的是前端绕过 Vela 直连 OpenCode server，不是禁止展示 OpenCode 事件。
+
 ### 5.4 Adapter 隔离规则
 
 `OpenCodeRunner` 只存在于后端实现层，不进入 API DTO 和前端类型系统。
@@ -903,6 +927,19 @@ delivery-plan.md
 
 用户不直接和 OpenCode 裸聊。
 
+执行阶段有两个入口：
+
+```txt
+按钮控制：
+  Abort
+  Retry
+  Run Verify
+  Approve / Reject Permission
+
+文本 steering：
+  Vela chat / execution input
+```
+
 Vela chat 收到新消息后先分类：
 
 ```txt
@@ -922,7 +959,8 @@ requirement_change:
   下游重放
 
 execution_followup:
-  追加到同一个 OpenCode session
+  如果当前 OpenCode session 可安全接收，追加到同一个 OpenCode session
+  如果当前 session 正忙或追加语义不稳定，排队到下一次 execution prompt
   同时记录为 Vela steering event
 
 cancel:
@@ -996,6 +1034,7 @@ P0 明确不绑定 OpenCode fork/revert 语义。
 
 ```txt
 OpenCode session fork/revert 是可选优化，不进入 P0。
+OpenCode experimental workspace session-restore 是可选优化，不进入 P0。
 P0 replay 以 Vela artifact graph 为准：
   new worktree
   new OpenCode session
@@ -1003,6 +1042,16 @@ P0 replay 以 Vela artifact graph 为准：
 ```
 
 这样 Vela 的断点重放不会被 OpenCode 内部 session 模型锁死。
+
+P0 最低要求不是完整断点重放，而是：
+
+```txt
+execution 可 abort
+execution 可 retry
+verify 可 rerun
+diff/log/message/permission events 可追溯
+artifact stale 状态明确
+```
 
 ---
 

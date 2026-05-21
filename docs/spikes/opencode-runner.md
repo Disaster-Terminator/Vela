@@ -107,6 +107,21 @@ PrArtifact
 
 OpenCode session/message/part/permission objects may be stored only as raw payloads or raw references for debugging. They must not become replay control state.
 
+The UI can still expose an OpenCode-derived execution panel:
+
+```txt
+status
+logs
+tool events
+permission cards
+abort
+steering input
+retry
+diff
+```
+
+Those controls call Vela API endpoints. They do not call OpenCode server directly.
+
 ## Permission Bridge
 
 OpenCode permission requests map to Vela permission requests:
@@ -143,3 +158,4 @@ abort and close
 
 The docs/source confirm the API surface; the live probe confirms event payload shape and routing details.
 
+Related boundary note: `docs/spikes/opencode-control-surface.md`.
