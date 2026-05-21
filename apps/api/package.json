@@ -10,7 +10,15 @@
     "dev": "tsc -p tsconfig.json --watch"
   },
   "dependencies": {
-    "@vela/core": "workspace:*"
-  },
-  "devDependencies": {}
+    "@vela/core": "workspace:*",
+    "@vela/dsl": "workspace:*",
+    "@vela/opencode-runner": "workspace:*",
+    "@vela/orchestrator": "workspace:*",
+    "@vela/pr": "workspace:*",
+    "@vela/repo-runner": "workspace:*",
+    "@vela/skills": "workspace:*",
+    "@vela/storage": "workspace:*",
+    "@vela/verifier": "workspace:*",
+    "fastify": "^5.8.5"
+  }
 }

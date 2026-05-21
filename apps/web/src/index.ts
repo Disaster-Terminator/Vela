@@ -1,7 +1,167 @@
-import { workspacePackageName } from "@vela/core";
+import type { ArtifactKind, ArtifactStatus, TaskStage } from "@vela/core";
 
 export const webAppName = "@vela/web";
 
 export function describeWebApp(): string {
-  return `${webAppName} uses ${workspacePackageName}`;
+  return `${webAppName} renders Vela API DTOs`;
+}
+
+export type TaskPageViewModel = {
+  task: {
+    id: string;
+    title: string;
+    stage: TaskStage;
+  };
+  transcript: Array<{
+    id: string;
+    role: "user" | "assistant" | "system";
+    text: string;
+  }>;
+  artifacts: Array<{
+    id: string;
+    kind: ArtifactKind;
+    status: ArtifactStatus;
+  }>;
+  permissions: Array<{
+    id: string;
+    title: string;
+    command?: string;
+    risk?: string;
+  }>;
+  controls: {
+    canStop: boolean;
+    canVerify: boolean;
+    canRetry: boolean;
+    canCreatePr: boolean;
+  };
+  sidePanel: {
+    open: boolean;
+    activeTab: "diff" | "logs";
+    filesChanged: string[];
+    unifiedDiff: string;
+    logLines: string[];
+  };
+};
+
+export function renderHomePage(): string {
+  return pageShell(`
+    <main class="home">
+      <form method="post" action="/api/tasks" data-vela-api="create-task">
+        <textarea name="requirement" aria-label="Requirement" autofocus></textarea>
+        <button type="submit" aria-label="Start task">Enter</button>
+      </form>
+    </main>
+  `);
+}
+
+export function renderTaskPage(model: TaskPageViewModel): string {
+  return pageShell(`
+    <header class="task-topbar">
+      <a href="/" aria-label="Back">←</a>
+      <h1>${escapeHtml(model.task.title)}</h1>
+      <span data-stage="${model.task.stage}">${model.task.stage}</span>
+      ${model.controls.canCreatePr ? '<button data-action="create-pr">Create PR</button>' : ""}
+    </header>
+    <main class="task-layout" data-task-id="${escapeHtml(model.task.id)}">
+      <section class="transcript" aria-label="Task transcript">
+        ${model.transcript
+          .map(
+            (entry) => `
+              <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
+                ${escapeHtml(entry.text)}
+              </article>
+            `
+          )
+          .join("")}
+        <form data-vela-api="steering">
+          <textarea name="message" aria-label="请求更改或提出问题" placeholder="请求更改或提出问题"></textarea>
+          ${model.controls.canStop ? '<button type="button" data-action="stop">Stop</button>' : ""}
+          <button type="submit" data-action="send">Send</button>
+        </form>
+        ${renderPermissionCards(model)}
+        <nav class="artifact-chain" aria-label="Artifact chain">
+          ${model.artifacts
+            .map(
+              (artifact) => `
+                <button data-artifact-id="${escapeHtml(artifact.id)}" data-artifact-kind="${artifact.kind}" data-status="${artifact.status}">
+                  ${artifact.kind}
+                </button>
+              `
+            )
+            .join("")}
+        </nav>
+        <div class="task-controls">
+          ${model.controls.canVerify ? '<button data-action="verify">Verify</button>' : ""}
+          ${model.controls.canRetry ? '<button data-action="retry">Retry</button>' : ""}
+        </div>
+      </section>
+      ${renderSidePanel(model)}
+    </main>
+  `);
+}
+
+function renderSidePanel(model: TaskPageViewModel): string {
+  if (!model.sidePanel.open) {
+    return "";
+  }
+
+  return `
+    <aside class="side-panel" data-active-tab="${model.sidePanel.activeTab}">
+      <div class="side-panel-tabs">
+        <button data-panel-tab="diff">Diff</button>
+        <button data-panel-tab="logs">Logs</button>
+      </div>
+      <section data-panel-content="diff">
+        ${model.sidePanel.filesChanged.map((file) => `<div data-file-path="${escapeHtml(file)}">${escapeHtml(file)}</div>`).join("")}
+        <pre>${escapeHtml(model.sidePanel.unifiedDiff)}</pre>
+      </section>
+      <section data-panel-content="logs">
+        ${model.sidePanel.logLines.map((line) => `<div data-log-line>${escapeHtml(line)}</div>`).join("")}
+      </section>
+    </aside>
+  `;
+}
+
+function renderPermissionCards(model: TaskPageViewModel): string {
+  if (model.permissions.length === 0) {
+    return "";
+  }
+
+  return `
+    <section class="permissions" aria-label="Permission requests">
+      ${model.permissions
+        .map(
+          (permission) => `
+            <article data-permission-id="${escapeHtml(permission.id)}">
+              <h2>${escapeHtml(permission.title)}</h2>
+              ${permission.command ? `<code>${escapeHtml(permission.command)}</code>` : ""}
+              ${permission.risk ? `<p>${escapeHtml(permission.risk)}</p>` : ""}
+              <button data-action="allow-permission">Allow</button>
+              <button data-action="deny-permission">Deny</button>
+            </article>
+          `
+        )
+        .join("")}
+    </section>
+  `;
+}
+
+function pageShell(body: string): string {
+  return `<!doctype html>
+  <html lang="zh-CN">
+    <head>
+      <meta charset="utf-8" />
+      <title>Vela</title>
+    </head>
+    <body>${body}</body>
+  </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }

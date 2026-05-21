@@ -1,7 +1,446 @@
-import { workspacePackageName } from "@vela/core";
+import Fastify, { type FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
+import {
+  type ArtifactKind,
+  type ChangeArtifact,
+  type RequirementArtifact,
+  type RequirementDsl,
+  type SkillMatchArtifact,
+  type Task,
+  type TaskEvent
+} from "@vela/core";
+import { matchSkill } from "@vela/skills";
+import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
+import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
+import { runVerifier, type CommandRunner } from "@vela/verifier";
 
 export const apiAppName = "@vela/api";
 
 export function describeApiApp(): string {
-  return `${apiAppName} uses ${workspacePackageName}`;
+  return `${apiAppName} exposes Vela API routes`;
+}
+
+export type BuildApiAppOptions = {
+  databasePath: string;
+  verifyRun?: CommandRunner;
+};
+
+const artifactOrder: ArtifactKind[] = [
+  "requirement",
+  "dsl",
+  "skill_match",
+  "context_manifest",
+  "delivery_plan",
+  "opencode_execution",
+  "change_artifact",
+  "verify_report",
+  "pr_artifact"
+];
+
+export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
+  const app = Fastify({ logger: false });
+  const storage = createSqliteStorage({ databasePath: options.databasePath });
+  storage.migrate();
+
+  app.addHook("onClose", async () => {
+    storage.close();
+  });
+
+  app.post<{ Body: { requirement?: string } }>("/api/tasks", async (request, reply) => {
+    const rawRequirement = request.body.requirement?.trim();
+    if (!rawRequirement) {
+      return reply.code(400).send({ error: "requirement is required" });
+    }
+
+    const now = new Date().toISOString();
+    const task: Task = {
+      id: randomUUID(),
+      title: titleFromRequirement(rawRequirement),
+      stage: "created",
+      createdAt: now,
+      updatedAt: now
+    };
+    storage.createTask(task);
+    appendEvent(storage, task.id, "message_received", "created", { requirement: rawRequirement });
+
+    const requirement = buildRequirementArtifact(rawRequirement);
+    const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+
+    const dsl = buildRequirementDsl(rawRequirement);
+    const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
+
+    const matched = matchSkill(dsl);
+    const skillMatch: SkillMatchArtifact = {
+      schemaVersion: "vela.skill_match.v1",
+      skillId: matched.skill.id,
+      skillName: matched.skill.name,
+      confidence: Math.min(1, matched.score / 16),
+      matchedIntents: matched.reasons.filter((reason) => reason.startsWith("intent:")),
+      matchedEntities: matched.reasons.filter((reason) => reason.startsWith("entity:"))
+    };
+    const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: skillMatch });
+
+    let taskState = createInitialTaskState(task.id);
+    taskState = transitionTaskStage(taskState, "clarifying");
+    taskState = transitionTaskStage(taskState, "requirement_ready");
+    taskState = recordArtifact(taskState, requirementArtifact.record);
+    taskState = transitionTaskStage(taskState, "dsl_ready");
+    taskState = recordArtifact(taskState, dslArtifact.record);
+    taskState = transitionTaskStage(taskState, "skill_matched");
+    taskState = recordArtifact(taskState, skillArtifact.record);
+
+    const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
+
+    return reply.code(201).send({
+      task: updatedTask,
+      artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact)
+    });
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    return { task, artifacts: artifactsForTask(storage, task.id) };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    return { events: storage.listEvents(task.id) };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/artifacts", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    return { artifacts: artifactsForTask(storage, task.id) };
+  });
+
+  app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/messages", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    const message = request.body.message?.trim();
+    if (!message) {
+      return reply.code(400).send({ error: "message is required" });
+    }
+
+    appendEvent(storage, task.id, "message_received", task.stage, { message });
+    return reply.code(202).send({
+      accepted: true,
+      forwardedToExecution: isExecutionStage(task.stage)
+    });
+  });
+
+  app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/steer", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    const message = request.body.message?.trim();
+    if (!message) {
+      return reply.code(400).send({ error: "message is required" });
+    }
+
+    appendEvent(storage, task.id, "message_received", task.stage, { message });
+    return reply.code(202).send({
+      accepted: true,
+      forwardedToExecution: isExecutionStage(task.stage)
+    });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/abort", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (!isExecutionStage(task.stage)) {
+      return reply.code(409).send({ error: "no active execution to abort" });
+    }
+
+    const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_abort" });
+    return { task: updatedTask };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/cancel", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (!isExecutionStage(task.stage)) {
+      return reply.code(409).send({ error: "no active execution to abort" });
+    }
+
+    const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_cancel" });
+    return { task: updatedTask };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/retry", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (!["failed", "cancelled"].includes(task.stage)) {
+      return reply.code(409).send({ error: "task is not retryable from current stage" });
+    }
+
+    const updatedTask = storage.updateTaskStage(task.id, "requirement_ready", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "requirement_ready", { reason: "retry_requested" });
+    return { task: updatedTask };
+  });
+
+  app.post<{ Params: { id: string }; Body: { decision?: "allow" | "deny"; permissionId?: string } }>(
+    "/api/tasks/:id/permissions",
+    async (request, reply) => {
+      const task = storage.getTask(request.params.id);
+      if (!task) {
+        return reply.code(404).send({ error: "task not found" });
+      }
+
+      if (task.stage !== "waiting_permission") {
+        return reply.code(409).send({ error: "task is not waiting for permission" });
+      }
+
+      const decision = request.body.decision;
+      if (decision !== "allow" && decision !== "deny") {
+        return reply.code(400).send({ error: "decision must be allow or deny" });
+      }
+
+      appendEvent(storage, task.id, "permission_resolved", task.stage, {
+        permissionId: request.body.permissionId ?? "unknown",
+        decision
+      });
+      return { accepted: true };
+    }
+  );
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/permissions", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    const resolvedIds = new Set(
+      storage
+        .listEvents(task.id)
+        .filter((event) => event.type === "permission_resolved" && typeof event.payload.permissionId === "string")
+        .map((event) => event.payload.permissionId as string)
+    );
+    const permissions = storage
+      .listEvents(task.id)
+      .filter((event) => event.type === "permission_requested" && typeof event.payload.permissionId === "string")
+      .filter((event) => !resolvedIds.has(event.payload.permissionId as string))
+      .map((event) => event.payload);
+
+    return { permissions };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/diff", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
+    if (!change) {
+      return { files: [], unifiedDiff: "", source: "no_change_artifact" };
+    }
+
+    return {
+      files: change.filesChanged.map((file) => file.path),
+      unifiedDiff: change.diffSummary,
+      source: "change_artifact"
+    };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/logs", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    const events = storage.listEvents(task.id);
+    return {
+      events,
+      text: events.map((event) => `${event.createdAt} ${event.stage} ${event.type}`).join("\n")
+    };
+  });
+
+  app.post<{ Params: { id: string }; Body: { cwd?: string } }>("/api/tasks/:id/verify", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    const cwd = request.body.cwd?.trim();
+    if (!cwd) {
+      return reply.code(409).send({ error: "verification cwd is required" });
+    }
+
+    const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
+    if (!dsl) {
+      return reply.code(409).send({ error: "task has no DSL artifact to verify" });
+    }
+
+    storage.updateTaskStage(task.id, "verifying", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "verifying", { reason: "verify_requested" });
+    const report = runVerifier({ cwd, commands: dsl.verify.commands, run: options.verifyRun });
+    const artifact = storage.saveArtifact({ taskId: task.id, kind: "verify_report", payload: report });
+    appendEvent(storage, task.id, "verification_completed", "verifying", { status: report.status, artifactId: artifact.record.id });
+    const updatedTask = storage.updateTaskStage(task.id, report.status === "passed" ? "verified" : "failed", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason: "verification_completed" });
+
+    return { task: updatedTask, artifact: artifact.record, report };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/pr", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (task.stage !== "pr_ready") {
+      return reply.code(409).send({ error: "task is not ready for PR creation" });
+    }
+
+    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/create-pr", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (task.stage !== "pr_ready") {
+      return reply.code(409).send({ error: "task is not ready for PR creation" });
+    }
+
+    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
+  });
+
+  return app;
+}
+
+function artifactsForTask(storage: SqliteStorage, taskId: string) {
+  return storage
+    .listArtifactRecords(taskId)
+    .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind))
+    .map((record) => {
+      const stored = storage.getArtifact(record.id);
+      return {
+        ...record,
+        payload: stored?.payload
+      };
+    });
+}
+
+function appendEvent(
+  storage: SqliteStorage,
+  taskId: string,
+  type: TaskEvent["type"],
+  stage: TaskEvent["stage"],
+  payload: Record<string, unknown>
+): void {
+  storage.appendEvent({
+    id: randomUUID(),
+    taskId,
+    type,
+    stage,
+    createdAt: new Date().toISOString(),
+    payload
+  });
+}
+
+function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: ArtifactKind): T | undefined {
+  const record = storage
+    .listArtifactRecords(taskId)
+    .filter((artifact) => artifact.kind === kind && artifact.status === "current")
+    .sort((left, right) => right.version - left.version)[0];
+
+  if (!record) {
+    return undefined;
+  }
+
+  return storage.getArtifact(record.id)?.payload as T | undefined;
+}
+
+function isExecutionStage(stage: Task["stage"]): boolean {
+  return stage === "executing" || stage === "waiting_permission";
+}
+
+function buildRequirementArtifact(rawRequirement: string): RequirementArtifact {
+  return {
+    schemaVersion: "vela.requirement.v1",
+    rawRequirement,
+    clarificationQuestions: [],
+    clarificationAnswers: [],
+    summary: rawRequirement,
+    inScope: [rawRequirement],
+    outOfScope: ["backend persistence", "database schema changes"],
+    acceptanceCriteria: ["Vela records a bounded frontend change request"]
+  };
+}
+
+function buildRequirementDsl(rawRequirement: string): RequirementDsl {
+  if (/Popular Tags|标签|Tags/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.highlight_list_items",
+      entity: "Tag",
+      layers: ["frontend"],
+      surfaces: [{ kind: "popular_tags", componentHint: "PopularTags" }],
+      fields: [{ name: "highlightedTopFive", source: "derived:tags.slice(0,5)" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["前 5 个标签有视觉标识"],
+      verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    };
+  }
+
+  if (/About Me|Tab|个人主页/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.add_tab",
+      entity: "User",
+      layers: ["frontend"],
+      surfaces: [{ kind: "profile_page", route: "/profile/:username", componentHint: "Profile" }],
+      fields: [{ name: "aboutMe", source: "User.bio" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["Profile 页面出现 About Me Tab"],
+      verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    };
+  }
+
+  return {
+    schemaVersion: "vela.dsl.v1",
+    intent: "frontend.display_derived_field",
+    entity: "Article",
+    layers: ["frontend"],
+    surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+    fields: [{ name: "wordCount", source: "derived:Article.body" }],
+    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+    acceptanceCriteria: ["正文下方展示字数"],
+    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+  };
+}
+
+function titleFromRequirement(requirement: string): string {
+  return requirement.length > 48 ? `${requirement.slice(0, 48)}...` : requirement;
 }

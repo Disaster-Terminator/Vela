@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildApiApp } from "../src/index.js";
+
+describe("Vela API", () => {
+  it("creates a task from a raw requirement and returns Vela artifacts", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计，展示在正文下方" }
+    });
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    expect(body.task.stage).toBe("skill_matched");
+    expect(body.artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement", "dsl", "skill_match"]);
+    expect(JSON.stringify(body)).not.toContain("opencode");
+    await app.close();
+  });
+
+  it("exposes task events and artifact payloads without raw OpenCode control state", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "Popular Tags 侧边栏前 5 个打标高亮" }
+    });
+    const taskId = created.json().task.id;
+
+    const task = await app.inject({ method: "GET", url: `/api/tasks/${taskId}` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+
+    expect(task.statusCode).toBe(200);
+    expect(events.json().events[0].type).toBe("message_received");
+    expect(artifacts.json().artifacts[1].payload.intent).toBe("frontend.highlight_list_items");
+    expect(JSON.stringify(task.json())).not.toContain("GITHUB_TOKEN");
+    await app.close();
+  });
+
+  it("returns 404 for unknown tasks", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const response = await app.inject({ method: "GET", url: "/api/tasks/missing" });
+
+    expect(response.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("accepts steering messages through the Vela API without exposing raw OpenCode", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/messages`,
+      payload: { message: "把字数显示改成中文格式" }
+    });
+    const steerAlias = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/steer`,
+      payload: { message: "保留正文下方位置" }
+    });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual({ accepted: true, forwardedToExecution: false });
+    expect(steerAlias.statusCode).toBe(202);
+    expect(events.json().events.map((event: { payload: { message?: string } }) => event.payload.message)).toContain(
+      "把字数显示改成中文格式"
+    );
+    expect(JSON.stringify(response.json())).not.toContain("4096");
+    await app.close();
+  });
+
+  it("exposes honest diff, log, and permission endpoints before execution has produced changes", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
+    const logs = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/logs` });
+    const permissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
+
+    expect(diff.statusCode).toBe(200);
+    expect(diff.json()).toEqual({ files: [], unifiedDiff: "", source: "no_change_artifact" });
+    expect(logs.statusCode).toBe(200);
+    expect(logs.json().events.length).toBeGreaterThan(0);
+    expect(logs.json().text).toContain("message_received");
+    expect(permissions.statusCode).toBe(200);
+    expect(permissions.json()).toEqual({ permissions: [] });
+    await app.close();
+  });
+
+  it("runs verification from the current DSL when a workspace cwd is supplied", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "vela-api-verify-"));
+    mkdirSync(join(workspace, "frontend"));
+    writeFileSync(join(workspace, "package.json"), JSON.stringify({ scripts: { test: "vitest" } }));
+    writeFileSync(join(workspace, "frontend", "package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      verifyRun: (command, cwd) => ({ exitCode: 0, stdout: `${command} in ${cwd}`, stderr: "" })
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/verify`,
+      payload: { cwd: workspace }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().task.stage).toBe("verified");
+    expect(response.json().artifact.kind).toBe("verify_report");
+    expect(response.json().report.commands.map((command: { status: string }) => command.status)).toEqual(["passed", "passed"]);
+    await app.close();
+  });
+
+  it("returns explicit precondition failures for abort and PR controls", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const abort = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+    const cancelAlias = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/cancel` });
+    const pr = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr` });
+    const createPrAlias = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/create-pr` });
+
+    expect(abort.statusCode).toBe(409);
+    expect(abort.json()).toEqual({ error: "no active execution to abort" });
+    expect(cancelAlias.statusCode).toBe(409);
+    expect(pr.statusCode).toBe(409);
+    expect(pr.json()).toEqual({ error: "task is not ready for PR creation" });
+    expect(createPrAlias.statusCode).toBe(409);
+    await app.close();
+  });
+});
