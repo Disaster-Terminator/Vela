@@ -35,15 +35,22 @@ OpenCode is not exposed to the frontend. Frontend code uses only Vela API types 
 Boundary spike results are documented in:
 
 ```txt
+docs/spikes/design-freeze.md
+docs/spikes/backend-start-gate.md
+docs/spikes/runtime-orchestrator-boundary.md
+docs/spikes/context-agent-boundary.md
+docs/spikes/opencode-control-surface.md
 docs/spikes/opencode-runner.md
 docs/spikes/conduit-verifier.md
 docs/spikes/storage.md
 docs/spikes/pr.md
+docs/spikes/frontend-task-page.md
 ```
 
 Key conclusions:
 
 ```txt
+Design Freeze: P0 architecture is frozen; remaining blocker is implementation evidence, not architecture.
 OpenCode Runner: per-task opencode serve in P0; shared server deferred.
 Conduit Verifier: npm run test and npm run build -w frontend; no fake lint gate.
 Storage: Drizzle + better-sqlite3; sql.js fallback if native install blocks demo.

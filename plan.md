@@ -67,6 +67,14 @@ OpenCode owns read-only agentic exploration.
 Read-only is enforced by child-session permissions, not prompt text.
 ```
 
+P0 设计冻结记录在 `docs/spikes/design-freeze.md`：
+
+```txt
+meta.md / pro.md / Retinue 三路审查一致同意当前 P0 架构可以冻结。
+冻结范围是产品边界、workflow/orchestrator 主权、stronger-lite context、OpenCode child-session 权限边界、artifact 协议、per-task server、Vela API 控制面、诚实 verifier、P0 replay 范围和 L1 demo 选择。
+剩余风险是实现进度，不是架构阻塞。
+```
+
 ---
 
 ## 1. 赛题需求符合性矩阵
@@ -260,6 +268,7 @@ OpenCode SDK/server
 Doubao seed 2.0 lite
 git worktree
 Octokit for PR
+Conduit version/scripts discovered from sandbox-repo/package.json at runtime
 ```
 
 P0 不引入容器集群。隔离方式先用：
@@ -279,6 +288,7 @@ OpenCode started/connected with task worktree as directory
 Conduit repo:
   sandbox-repo/conduit 是 TonyMckes/conduit-realworld-example-app 的 fork/clone。
   P0 可以裁剪子集，但必须保留真实 Conduit git history / package scripts / app layout。
+  实际 repo path 由 VELA_SANDBOX_REPO_PATH 指定；技术版本以目标仓库 package.json 为准。
 
 Branching:
   base branch: main 或 demo-base，初始化时固定。
@@ -577,12 +587,16 @@ Skill 是 Vela 的核心抽象。
 ```ts
 type Skill = {
   id: string;
+  schemaVersion: string;
+  version: string;
   name: string;
+  description: string;
   match: {
     intents: string[];
     entities: string[];
     layers: Array<"frontend" | "backend" | "db" | "test">;
     examples: string[];
+    keywords?: string[];
   };
   clarificationSlots: Array<{
     name: string;
@@ -590,9 +604,9 @@ type Skill = {
     required: boolean;
     defaultValue?: unknown;
   }>;
-  dsl: {
-    intent: string;
-    entity: string;
+  dslSchema: {
+    schemaVersion: string;
+    jsonSchema: unknown;
   };
   contextStrategy: {
     likelyFileGlobs: string[];
@@ -600,6 +614,7 @@ type Skill = {
     routeHints?: string[];
     searchTerms?: string[];
     excludeGlobs?: string[];
+    evidenceRequired: boolean;
   };
   planTemplate: Array<{
     title: string;
@@ -610,9 +625,11 @@ type Skill = {
     allowedFileGlobs: string[];
     forbiddenFileGlobs: string[];
     maxFilesChanged: number;
+    requireHumanApprovalWhen?: string[];
   };
   verify: {
     commands: string[];
+    expectedSignals?: string[];
   };
 };
 ```
@@ -741,20 +758,76 @@ Verifier selection
 Replay dependency
 ```
 
+P0 DSL 是半强约束，不是自然语言备注。
+
+最小结构：
+
+```json
+{
+  "schemaVersion": "vela.dsl.v1",
+  "intent": "frontend.display_derived_field",
+  "entity": "Article",
+  "layers": ["frontend"],
+  "surfaces": [
+    {
+      "kind": "article_detail",
+      "route": "/article/:slug",
+      "componentHint": "Article"
+    }
+  ],
+  "fields": [
+    {
+      "name": "wordCount",
+      "source": "derived:Article.body"
+    },
+    {
+      "name": "readingMinutes",
+      "source": "derived:Article.body"
+    }
+  ],
+  "constraints": {
+    "backendChange": false,
+    "persistence": false,
+    "fakeDataAllowed": false
+  },
+  "acceptanceCriteria": [
+    "正文下方展示字数",
+    "展示预计阅读时间",
+    "正文为空时不破版"
+  ],
+  "verify": {
+    "commands": ["npm run test", "npm run build -w frontend"]
+  }
+}
+```
+
 ### 8.3 context-manifest.json
 
 内容：
 
 ```json
 {
+  "schemaVersion": "vela.context.v1",
+  "repo": "conduit",
+  "baseSha": "...",
   "files": [
     {
       "path": "frontend/src/...",
       "role": "article_detail",
       "reason": "renders Article.body",
-      "sha": "..."
+      "sha": "...",
+      "selectedBy": "skill:frontend-display-derived-field",
+      "confidence": 0.9
     }
-  ]
+  ],
+  "rejectedCandidates": [
+    {
+      "path": "backend/controllers/articles.js",
+      "reason": "backendChange=false"
+    }
+  ],
+  "missingEvidence": [],
+  "unknowns": []
 }
 ```
 
@@ -842,7 +915,7 @@ plan_ready
 waiting_user
 executing
 waiting_permission
-execution_done
+diff_ready
 auditing
 audit_passed
 verifying
@@ -865,7 +938,7 @@ created
 -> plan_ready
 -> waiting_user
 -> executing
--> execution_done
+-> diff_ready
 -> auditing
 -> audit_passed
 -> verifying
@@ -1289,12 +1362,12 @@ Article 加 coverImage 字段
 
 ### 14.1 Conduit 实仓事实
 
-当前本机真实试验田：
+当前本机真实试验田由环境变量指定，默认建议：
 
 ```txt
-/home/raystorm/projects/conduit-realworld-example-app
-origin:   https://github.com/Disaster-Terminator/conduit-realworld-example-app.git
-upstream: https://github.com/TonyMckes/conduit-realworld-example-app.git
+VELA_SANDBOX_REPO_PATH=/home/raystorm/projects/conduit-realworld-example-app
+VELA_WORKTREE_ROOT=.vela/worktrees
+origin/upstream 以目标仓库 git remote 为准
 ```
 
 已确认 scripts：

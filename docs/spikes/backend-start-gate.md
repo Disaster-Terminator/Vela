@@ -2,9 +2,11 @@
 
 ## Decision
 
-The backend architecture is ready to start Phase 1 scaffolding.
+The backend architecture is ready to start Phase 1 scaffolding, and the P0 design is frozen.
 
 This gate does not mean every prompt or policy is final. It means the core ownership boundary is settled enough that implementation can begin without likely architectural rewrite.
+
+The final freeze record is `docs/spikes/design-freeze.md`. It incorporates the local `meta.md` / `pro.md` reviews and three completed Retinue cross-checks from 2026-05-21.
 
 Retinue full-plan audits on 2026-05-21 returned advisory support for this gate, but all three jobs were marked `stalled` because read-only child sessions emitted patch/write intent. Those outputs are treated as advisory only, not formal evidence. The formal decision rests on the locally reviewed requirements, plan, and completed Retinue boundary reviews recorded in `docs/spikes/runtime-orchestrator-boundary.md`.
 
