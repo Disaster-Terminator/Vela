@@ -1,1 +1,259 @@
+import { spawn as nodeSpawn } from "node:child_process";
+
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
+
+export type OpenCodeStage = "context" | "planning" | "execution";
+export type PermissionReply = "once" | "always" | "reject";
+export type PermissionAction = "allow" | "deny" | "ask";
+
+export type PermissionRule = {
+  permission: string;
+  pattern: string;
+  action: PermissionAction;
+};
+
+export type OpenCodeSession = {
+  id: string;
+  parentID?: string | null;
+  title?: string;
+};
+
+export type PromptAsyncInput = {
+  model?: string;
+  agent?: string;
+  noReply?: boolean;
+  system?: string;
+  parts: Array<Record<string, unknown>>;
+};
+
+export type OpenCodeHttpClientOptions = {
+  baseUrl: string;
+  worktreePath: string;
+  fetch?: FetchLike;
+};
+
+export type OpenCodeHttpClient = {
+  createSession(input: {
+    title?: string;
+    parentID?: string;
+    agent?: string;
+    model?: string;
+    permission?: PermissionRule[];
+  }): Promise<OpenCodeSession>;
+  promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
+  respondPermission(sessionId: string, permissionId: string, response: PermissionReply): Promise<boolean>;
+  abort(sessionId: string): Promise<boolean>;
+  getDiff(sessionId: string): Promise<unknown>;
+  dispose(): Promise<boolean>;
+};
+
+type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): OpenCodeHttpClient {
+  const fetchImpl = options.fetch ?? fetch;
+  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+
+  return {
+    async createSession(input) {
+      return requestJson<OpenCodeSession>(fetchImpl, withDirectory(baseUrl, "/session", options.worktreePath), {
+        method: "POST",
+        body: JSON.stringify(removeUndefined(input))
+      });
+    },
+    async promptAsync(sessionId, input) {
+      await requestNoContent(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/prompt_async`, options.worktreePath), {
+        method: "POST",
+        body: JSON.stringify(removeUndefined(input))
+      });
+    },
+    async respondPermission(sessionId, permissionId, response) {
+      return requestJson<boolean>(
+        fetchImpl,
+        withDirectory(baseUrl, `/session/${sessionId}/permissions/${permissionId}`, options.worktreePath),
+        {
+          method: "POST",
+          body: JSON.stringify({ response })
+        }
+      );
+    },
+    async abort(sessionId) {
+      return requestJson<boolean>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/abort`, options.worktreePath), {
+        method: "POST"
+      });
+    },
+    async getDiff(sessionId) {
+      return requestJson<unknown>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/diff`, options.worktreePath), {
+        method: "GET"
+      });
+    },
+    async dispose() {
+      return requestJson<boolean>(fetchImpl, withDirectory(baseUrl, "/instance/dispose", options.worktreePath), {
+        method: "POST"
+      });
+    }
+  };
+}
+
+export type OpenCodeGlobalEvent = {
+  directory: string;
+  payload: {
+    type?: string;
+    properties?: Record<string, unknown>;
+  };
+};
+
+export type VelaOpenCodeEvent =
+  | {
+      type: "permission_requested";
+      sessionId: string;
+      permissionId: string;
+      permission: string;
+      patterns: string[];
+      metadata: Record<string, unknown>;
+    }
+  | {
+      type: "raw_event";
+      eventType: string;
+      payload: unknown;
+    };
+
+export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCodeEvent {
+  const eventType = event.payload.type ?? "unknown";
+  const properties = event.payload.properties ?? {};
+
+  if (eventType === "permission.asked") {
+    return {
+      type: "permission_requested",
+      sessionId: requireString(properties.sessionID, "sessionID"),
+      permissionId: requireString(properties.id, "id"),
+      permission: requireString(properties.permission, "permission"),
+      patterns: Array.isArray(properties.patterns) ? properties.patterns.map(String) : [],
+      metadata: isRecord(properties.metadata) ? properties.metadata : {}
+    };
+  }
+
+  return { type: "raw_event", eventType, payload: event.payload };
+}
+
+export function buildStagePermissionRules(stage: OpenCodeStage): PermissionRule[] {
+  if (stage === "execution") {
+    return [
+      { permission: "edit", pattern: "*", action: "allow" },
+      { permission: "write", pattern: "*", action: "allow" },
+      { permission: "bash", pattern: "npm run *", action: "allow" },
+      { permission: "bash", pattern: "pnpm *", action: "allow" },
+      { permission: "bash", pattern: "git status*", action: "allow" },
+      { permission: "bash", pattern: "git diff*", action: "allow" },
+      { permission: "bash", pattern: "git push*", action: "ask" },
+      { permission: "bash", pattern: "rm *", action: "ask" },
+      { permission: "external_directory", pattern: "*", action: "deny" },
+      { permission: "task", pattern: "*", action: "deny" },
+      { permission: "todowrite", pattern: "*", action: "deny" }
+    ];
+  }
+
+  return [
+    { permission: "read", pattern: "*", action: "allow" },
+    { permission: "glob", pattern: "*", action: "allow" },
+    { permission: "grep", pattern: "*", action: "allow" },
+    { permission: "list", pattern: "*", action: "allow" },
+    { permission: "lsp", pattern: "*", action: "allow" },
+    { permission: "edit", pattern: "*", action: "deny" },
+    { permission: "write", pattern: "*", action: "deny" },
+    { permission: "bash", pattern: "*", action: "deny" },
+    { permission: "external_directory", pattern: "*", action: "deny" },
+    { permission: "task", pattern: "*", action: "deny" },
+    { permission: "todowrite", pattern: "*", action: "deny" }
+  ];
+}
+
+export type TaskScopedOpenCodeServerOptions = {
+  opencodeBin: string;
+  hostname: string;
+  port: number;
+  worktreePath: string;
+  env?: NodeJS.ProcessEnv;
+  spawn?: SpawnLike;
+};
+
+export type TaskScopedOpenCodeServer = {
+  url: string;
+  close(): Promise<void>;
+};
+
+type SpawnedProcess = {
+  pid?: number;
+  kill(signal?: NodeJS.Signals): boolean | void;
+};
+
+type SpawnLike = (
+  command: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["ignore", "pipe", "pipe"] }
+) => SpawnedProcess;
+
+export function createTaskScopedOpenCodeServer(options: TaskScopedOpenCodeServerOptions): TaskScopedOpenCodeServer {
+  const spawnImpl = options.spawn ?? nodeSpawn;
+  const child = spawnImpl(
+    options.opencodeBin,
+    ["serve", "--hostname", options.hostname, "--port", String(options.port)],
+    {
+      cwd: options.worktreePath,
+      env: options.env ?? process.env,
+      stdio: ["ignore", "pipe", "pipe"]
+    }
+  );
+
+  return {
+    url: `http://${options.hostname}:${options.port}`,
+    async close() {
+      child.kill("SIGTERM");
+    }
+  };
+}
+
+function withDirectory(baseUrl: string, path: string, directory: string): string {
+  const url = new URL(path, `${baseUrl}/`);
+  url.searchParams.set("directory", directory);
+  return url.toString();
+}
+
+async function requestJson<T>(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<T> {
+  const response = await fetchImpl(url, withJsonHeaders(init));
+  if (!response.ok) {
+    throw new Error(`OpenCode request failed ${response.status}: ${url}`);
+  }
+  return (await response.json()) as T;
+}
+
+async function requestNoContent(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<void> {
+  const response = await fetchImpl(url, withJsonHeaders(init));
+  if (!response.ok) {
+    throw new Error(`OpenCode request failed ${response.status}: ${url}`);
+  }
+}
+
+function withJsonHeaders(init: RequestInit): RequestInit {
+  return {
+    ...init,
+    headers: {
+      "content-type": "application/json",
+      ...(init.headers ?? {})
+    }
+  };
+}
+
+function removeUndefined<T extends Record<string, unknown>>(input: T): T {
+  return Object.fromEntries(Object.entries(input).filter((entry) => entry[1] !== undefined)) as T;
+}
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`OpenCode event missing string field: ${field}`);
+  }
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
