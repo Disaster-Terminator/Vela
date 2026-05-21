@@ -94,6 +94,8 @@ foreign_keys = ON
 
 `better-sqlite3` is a native package. The likely failure modes are missing build tools, a new Node version before prebuilt binaries are available, or cached `node_modules` from another platform.
 
+Implementation note: the repository allows the `better-sqlite3` install script in `.npmrc` because local pnpm policy may otherwise block native binding generation. If the binding is still missing on Node 24+, run `pnpm exec node-gyp rebuild --release` from the installed `better-sqlite3` package directory before falling back.
+
 Fallback if native install blocks the demo:
 
 ```txt
@@ -107,4 +109,3 @@ The fallback is slower and less ergonomic, but acceptable for P0 scale.
 ## Boundary
 
 Storage persists Vela domain state. OpenCode raw objects must stay as raw payload references or raw event blobs; replay must use Vela artifacts and events, not OpenCode internal session state.
-
