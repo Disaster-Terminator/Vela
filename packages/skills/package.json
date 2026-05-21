@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@vela/core": "workspace:*",
-    "@vela/dsl": "workspace:*"
+    "@vela/dsl": "workspace:*",
+    "zod": "^3.25.28"
   }
 }

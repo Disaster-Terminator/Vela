@@ -17,6 +17,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@vela/core": "workspace:*"
+    "@vela/core": "workspace:*",
+    "zod": "^3.25.28"
   }
 }

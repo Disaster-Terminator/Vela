@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  getP0Skills,
+  matchSkill,
+  SkillDefinitionSchema
+} from "../src/index.js";
+
+describe("P0 skill registry and matcher", () => {
+  it("loads the three frozen P0 skills as valid declarative definitions", () => {
+    const skills = getP0Skills();
+
+    expect(skills.map((skill) => skill.id)).toEqual([
+      "frontend-display-derived-field",
+      "frontend-highlight-list-items",
+      "frontend-add-tab"
+    ]);
+
+    for (const skill of skills) {
+      expect(SkillDefinitionSchema.safeParse(skill).success).toBe(true);
+      expect(skill.contextStrategy.evidenceRequired).toBe(true);
+      expect(skill.verify.commands).toContain("npm run test");
+    }
+  });
+
+  it("matches the Article word-count DSL to the derived-field skill", () => {
+    const match = matchSkill({
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_derived_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+      fields: [{ name: "wordCount", source: "derived:Article.body" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["正文下方展示字数"],
+      verify: { commands: ["npm run test"] }
+    });
+
+    expect(match.skill.id).toBe("frontend-display-derived-field");
+    expect(match.score).toBeGreaterThan(0);
+    expect(match.reasons).toContain("intent:frontend.display_derived_field");
+  });
+
+  it("matches Popular Tags highlighting to the list-highlighting skill", () => {
+    const match = matchSkill({
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.highlight_list_items",
+      entity: "Tag",
+      layers: ["frontend"],
+      surfaces: [{ kind: "popular_tags", componentHint: "PopularTags" }],
+      fields: [{ name: "highlightedTopFive", source: "derived:tags.slice(0,5)" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["前 5 个标签有视觉标识"],
+      verify: { commands: ["npm run test"] }
+    });
+
+    expect(match.skill.id).toBe("frontend-highlight-list-items");
+  });
+
+  it("throws when no registered skill matches the DSL", () => {
+    expect(() =>
+      matchSkill({
+        schemaVersion: "vela.dsl.v1",
+        intent: "backend.add_payment_provider",
+        entity: "Payment",
+        layers: ["backend"],
+        surfaces: [{ kind: "api" }],
+        fields: [],
+        constraints: { backendChange: true, persistence: true, fakeDataAllowed: false },
+        acceptanceCriteria: ["unsupported"],
+        verify: { commands: ["npm run test"] }
+      })
+    ).toThrow(/No matching skill/);
+  });
+});
