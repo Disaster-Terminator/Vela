@@ -440,7 +440,7 @@ Planner Agent
   output: delivery-plan.md
 
 Context Locator Agent
-  input: requirement.md + skill context hints + Conduit repo index
+  input: requirement.md + skill retrieval hints + repo index + optional history
   output: context-manifest.json
 
 Coder Agent
@@ -475,8 +475,9 @@ Planner Agent:
   model role: fill human-readable plan details
 
 Context Locator Agent:
-  real code: applies skill fileGlobs/symbolHints, records file sha, validates paths exist
-  model role: explain why files matter when needed
+  real code: builds repo candidates, runs search/read tools, ranks evidence, records file sha, validates paths exist
+  model role: rank ambiguous candidates and explain why files matter when needed
+  implementation: may use local tools, a read-only OpenCode session, or both
 
 Coder Agent:
   real code: builds execution packet, starts OpenCode session, enforces adapter boundary
@@ -530,9 +531,12 @@ type Skill = {
     intent: string;
     entity: string;
   };
-  context: {
-    fileGlobs: string[];
+  contextStrategy: {
+    likelyFileGlobs: string[];
     symbolHints: string[];
+    routeHints?: string[];
+    searchTerms?: string[];
+    excludeGlobs?: string[];
   };
   planTemplate: Array<{
     title: string;
@@ -936,6 +940,8 @@ delivery-plan.md
 
 用户不直接和 OpenCode 裸聊。
 
+更准确地说：用户不直接连接 raw OpenCode server，但执行中的文本输入是 OpenCode steering。
+
 执行阶段有两个入口：
 
 ```txt
@@ -946,38 +952,39 @@ delivery-plan.md
   Approve / Reject Permission
 
 文本 steering：
-  Vela chat / execution input
+  Vela-governed OpenCode steering input
 ```
 
-Vela chat 收到新消息后先分类：
+执行期文本默认处理：
 
 ```txt
-permission_response
-requirement_change
-execution_followup
-cancel
-retry
+记录 Vela steering event
+原样转发给 active OpenCode session
+由 OpenCode 在当前受控 session / worktree / permission policy 下处理
 ```
 
-处理：
+Vela 只拦截结构化控制：
 
 ```txt
-requirement_change:
-  abort OpenCode session
-  更新 requirement
-  下游重放
+Stop / Abort:
+  调 OpenCode abort API
 
-execution_followup:
-  如果当前 OpenCode session 可安全接收，追加到同一个 OpenCode session
-  如果当前 session 正忙或追加语义不稳定，排队到下一次 execution prompt
-  同时记录为 Vela steering event
+Permission approve / reject:
+  调 OpenCode permission reply API
 
-cancel:
-  abort session
-  保留 artifacts and logs
+Run Verify:
+  调 Vela Verifier，不让 OpenCode 自述替代验证报告
 
-retry:
-  根据 replay point 重新创建/复用 worktree
+Retry:
+  创建新的 Vela execution_run
+```
+
+如果用户在执行期提出已确认 requirement / plan 的变更，P0 不静默改写当前执行。推荐行为：
+
+```txt
+提示用户 Stop 当前 execution 后回到 requirement / plan 阶段
+保留当前 execution logs / diff
+标记下游 artifacts stale
 ```
 
 ### 11.3 测试后回流
