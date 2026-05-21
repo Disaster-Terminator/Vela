@@ -72,6 +72,27 @@ importers:
         specifier: ^3.25.28
         version: 3.25.76
 
+  packages/demo-runner:
+    dependencies:
+      '@vela/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@vela/core':
+        specifier: workspace:*
+        version: link:../core
+      '@vela/repo-runner':
+        specifier: workspace:*
+        version: link:../repo-runner
+      '@vela/skills':
+        specifier: workspace:*
+        version: link:../skills
+      '@vela/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@vela/verifier':
+        specifier: workspace:*
+        version: link:../verifier
+
   packages/dsl:
     dependencies:
       '@vela/core':
