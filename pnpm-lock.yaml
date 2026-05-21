@@ -80,6 +80,9 @@ importers:
       '@vela/core':
         specifier: workspace:*
         version: link:../core
+      '@vela/opencode-runner':
+        specifier: workspace:*
+        version: link:../opencode-runner
       '@vela/repo-runner':
         specifier: workspace:*
         version: link:../repo-runner

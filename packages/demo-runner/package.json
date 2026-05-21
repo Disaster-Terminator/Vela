@@ -19,6 +19,7 @@
   "dependencies": {
     "@vela/artifacts": "workspace:*",
     "@vela/core": "workspace:*",
+    "@vela/opencode-runner": "workspace:*",
     "@vela/repo-runner": "workspace:*",
     "@vela/skills": "workspace:*",
     "@vela/storage": "workspace:*",

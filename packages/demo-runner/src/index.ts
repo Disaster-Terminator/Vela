@@ -21,6 +21,7 @@ import type { RepoRunner, TaskWorktree } from "@vela/repo-runner";
 import { matchSkill } from "@vela/skills";
 import type { SqliteStorage } from "@vela/storage";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
+import { buildStagePermissionRules, type OpenCodeHttpClient } from "@vela/opencode-runner";
 
 export const demoRunnerPackageName = "@vela/demo-runner";
 
@@ -52,6 +53,13 @@ export type RunP0ArticleDemoResult = {
   changeArtifact: ChangeArtifact;
   verifyReport: VerifyReport;
   prArtifact?: PrArtifact;
+};
+
+export type CreateOpenCodeDemoExecutorInput = {
+  client: OpenCodeHttpClient;
+  agent?: string;
+  waitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 };
 
 const articleContextPaths = [
@@ -165,6 +173,45 @@ export async function runP0ArticleDemo(input: RunP0ArticleDemoInput): Promise<Ru
   }
 
   return { task, worktree, changeArtifact, verifyReport, prArtifact };
+}
+
+export function createOpenCodeDemoExecutor(input: CreateOpenCodeDemoExecutorInput): RunP0ArticleDemoInput["executeChange"] {
+  const agent = input.agent ?? "build";
+  const waitMs = input.waitMs ?? 30_000;
+  const sleep = input.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  return async ({ task, worktreePath, dsl, executionContract }) => {
+    const session = await input.client.createSession({
+      title: `Vela execution ${task.id}`,
+      agent,
+      permission: buildStagePermissionRules("execution")
+    });
+
+    await input.client.promptAsync(session.id, {
+      agent,
+      parts: [
+        {
+          type: "text",
+          text: [
+            "You are executing a Vela PM-to-PR task in the provided git worktree.",
+            "Apply only the requested change. Do not create commits or PRs.",
+            `Worktree: ${worktreePath}`,
+            `DSL: ${JSON.stringify(dsl)}`,
+            `Execution contract: ${JSON.stringify(executionContract)}`,
+            executionContract.instructions
+          ].join("\n\n")
+        }
+      ]
+    });
+
+    await sleep(waitMs);
+    const diff = await input.client.getDiff(session.id);
+    const diffShape = Array.isArray(diff) ? "array" : typeof diff;
+
+    return {
+      logs: [`opencode session: ${session.id}`, `opencode diff shape: ${diffShape}`]
+    };
+  };
 }
 
 function stage(storage: SqliteStorage, task: Task, stageName: Task["stage"], payload: Record<string, unknown>): Task {
