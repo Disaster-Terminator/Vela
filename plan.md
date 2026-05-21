@@ -892,11 +892,14 @@ Vela 后端为每个 Task：
 ```txt
 1. 创建 worktree
 2. 在 task worktree 启动/连接 OpenCode server
-3. 创建 OpenCode session
-4. 发送 execution packet
-5. 监听 global event / session messages
-6. 转换为 Vela TaskEvent
-7. 执行结束后读取 OpenCode diff
+3. 读取 OpenCode /agent metadata
+4. 创建 parent/root session 作为关系容器
+5. 为 context / planning / execution 创建 stage child session
+6. 根据 parent session、parent agent、child agent 和 Vela stage policy 派生 permission
+7. 向 child session 发送 stage prompt / schema / execution packet
+8. 监听 global event / session messages
+9. 转换为 Vela TaskEvent
+10. 执行结束后读取 OpenCode diff
 ```
 
 OpenCode 可观测性必须进入 Vela 证据链：
@@ -923,6 +926,45 @@ safe commands auto-run
 dangerous commands ask
 clearly forbidden commands deny
 ```
+
+重要边界：
+
+```txt
+只读不是 prompt 约定。
+只读必须由 OpenCode child session permission 保证。
+```
+
+Vela 复用 Retinue 的 OpenCode 子代理经验：
+
+```txt
+不要随意 spawn 一个 OpenCode session 后只在 prompt 里说 read-only。
+通过 OpenCodeRunner 创建 parentID 关联的 direct child session。
+根据 parent session permission、parent agent permission、child agent permission 派生权限。
+再叠加 Vela stage policy 收窄。
+```
+
+Context / Planning child session：
+
+```txt
+allow: read / glob / grep / list / lsp
+allow optional readonly_git bash: pwd, git status, targeted git diff, git show metadata, git ls-files
+deny: edit / write / patch / apply_patch
+deny: task unless Vela 显式设计 nested topology
+deny: todowrite unless child agent 和 Vela stage policy 都允许
+deny: external_directory / doom_loop / interactive question
+deny: arbitrary bash
+```
+
+Execution child session：
+
+```txt
+allow: task worktree 内按 ExecutionContract 编辑
+allow/ask: test/build/status commands
+ask/deny: external writes, network-sensitive commands, destructive commands, git commit/push
+deny by default: nested task / external_directory / doom_loop
+```
+
+Prompt 中可以重复只读约束，但只是 defense-in-depth。真正边界是 OpenCode child session permission。
 
 初始建议：
 

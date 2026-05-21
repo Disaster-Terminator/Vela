@@ -151,16 +151,88 @@ execution of approved implementation contract
 
 This is not a claim that Vela's context search is smarter than mature coding agents. It is a claim that Vela can make context selection auditable, bounded, and aligned with a Skill contract.
 
+P0 context should use the stronger-lite boundary:
+
+```txt
+Vela local deterministic candidate generation first.
+OpenCode read-only child agent exploration second.
+Vela validation and artifact persistence last.
+```
+
+Vela's local work is intentionally small and deterministic:
+
+```txt
+build repo index: files, package scripts, route/API/model/test surfaces where practical
+apply Skill hints: likely layers, allowed globs, forbidden globs, verification commands
+generate top-k candidate files or surfaces from RequirementSpec + Skill hints + repo index
+```
+
+OpenCode is still the main agentic context worker. It should inspect, reason, and fill evidence, but from inside a Vela-created stage boundary:
+
+```txt
+input: RequirementSpec, Skill hints, Vela top-k candidates, required ContextManifestCandidate schema
+output: evidence, relevance reasons, confidence, known unknowns, missingContextCandidates
+```
+
+OpenCode cannot directly replace the Vela candidate set or promote its own output to a final artifact. Vela decides whether missing candidates are accepted and whether the final ContextManifest passes.
+
+## Read-Only Child Agent Boundary
+
+Read-only is not a prompt convention.
+
+```txt
+Read-only must be a runtime permission structure.
+```
+
+Vela should reuse the Retinue lesson from OpenCode native child sessions:
+
+```txt
+create an OpenCode parent/root session as a relationship container when needed
+create a direct child session for the stage agent
+derive child permissions from:
+  parent session permission rules
+  parent agent permission rules
+  requested child agent permission rules
+overlay Vela stage policy
+```
+
+For read-only context/planning child sessions:
+
+```txt
+allow: read, glob, grep, list, lsp if available
+allow optional readonly_git bash: pwd, git status, targeted git diff, git show metadata, git ls-files
+deny: edit, write, patch, apply_patch
+deny: task unless Vela explicitly allows a nested topology
+deny: todowrite unless the requested child agent explicitly allows it and Vela also allows it
+deny: external_directory
+deny: doom_loop
+deny: interactive question
+deny: arbitrary bash
+```
+
+This means Vela should not create a generic OpenCode session and merely prompt "please be read-only". It should create a child session whose OpenCode permissions make write attempts impossible or visible as violations.
+
+For execution child sessions:
+
+```txt
+allow: edits inside task worktree according to ExecutionContract
+allow: verifier-related safe commands only when policy permits
+ask/deny: external writes, destructive commands, network-sensitive commands, git commit/push
+deny by default: nested task, external_directory, doom_loop
+```
+
+If P1 introduces nested OpenCode task/subagents, that topology must be explicit in Vela's stage policy. P0 should not allow arbitrary nested `task` from context/planning/execution stages.
+
 ## Session Topology
 
 P0 should prefer two OpenCode sessions per task:
 
 ```txt
-planning session:
+planning child session:
   read-only / plan-oriented
   used for clarification phrasing, context exploration, plan drafting
 
-execution session:
+execution child session:
   build-oriented
   receives only the approved ExecutionContract
   performs code changes in the task worktree
@@ -178,6 +250,8 @@ The execution session has a stricter rule:
 Execution never starts from raw PM text.
 Execution starts from an approved ExecutionContract.
 ```
+
+Avoid using OpenCode `SubtaskPartInput` as the normal Vela stage runner in P0. Retinue's latest analysis found that subtask prompt parts run inside the parent prompt loop and may wake the parent agent after the subtask completes. Vela should prefer direct child sessions with `parentID` and collect output from the child session itself.
 
 ## Model Behavior Control
 
@@ -302,6 +376,8 @@ Trusted completed review:
 
 ```txt
 review-workflow-runtime-boundary
+vela-retinue-permission-reuse-review
+vela-context-opencode-main-agent-review
 ```
 
 It agreed with the proposed boundary and highlighted four P0 hard lines:
@@ -311,6 +387,15 @@ OpenCode must not receive PM text as an unconstrained do-the-whole-task prompt.
 Artifact validation must stay in Vela; OpenCode output is only a candidate.
 Execution must start from Vela's ExecutionContract, not planning chat history.
 Vela Verifier is the delivery gate; OpenCode self-report is not enough.
+```
+
+The Retinue permission reuse reviews added these design constraints:
+
+```txt
+Read-only must be enforced by child-session permissions, not prompt text.
+Vela should derive child permissions from parent session/agent and requested child agent, then overlay stage policy.
+Context should use stronger-lite: Vela top-k candidates first, OpenCode read-only child agent fills evidence and missing candidates, Vela validator decides.
+P0 should deny arbitrary nested task from read-only and execution stages unless explicitly designed.
 ```
 
 Additional Retinue attempts:
