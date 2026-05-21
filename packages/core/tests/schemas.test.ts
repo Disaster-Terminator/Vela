@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import {
+  ArtifactKindSchema,
+  ChangeArtifactSchema,
+  ContextManifestSchema,
+  DeliveryPlanSchema,
+  ExecutionContractSchema,
+  PrArtifactSchema,
+  RequirementArtifactSchema,
+  RequirementDslSchema,
+  SkillMatchArtifactSchema,
+  TaskEventSchema,
+  TaskSchema,
+  TaskStateSchema,
+  TaskStageSchema,
+  VerifyReportSchema
+} from "../src/index.js";
+
+describe("P0 core schemas", () => {
+  it("locks the task stages and artifact kinds from the frozen design", () => {
+    expect(TaskStageSchema.options).toContain("diff_ready");
+    expect(TaskStageSchema.options).toContain("pr_created");
+
+    expect(ArtifactKindSchema.options).toEqual([
+      "requirement",
+      "dsl",
+      "skill_match",
+      "context_manifest",
+      "delivery_plan",
+      "opencode_execution",
+      "change_artifact",
+      "verify_report",
+      "pr_artifact"
+    ]);
+  });
+
+  it("accepts a slot-resolved requirement artifact", () => {
+    expect(
+      RequirementArtifactSchema.parse({
+        schemaVersion: "vela.requirement.v1",
+        rawRequirement: "文章详情页展示字数统计和预计阅读时间",
+        clarificationQuestions: ["展示在正文下方可以吗？"],
+        clarificationAnswers: [{ slot: "placement", value: "正文下方" }],
+        summary: "在文章详情页正文下方展示字数和预计阅读时间。",
+        inScope: ["计算 Article.body 的字数", "展示预计阅读时间"],
+        outOfScope: ["不修改后端", "不持久化字段"],
+        acceptanceCriteria: ["正文为空时不破版"]
+      }).summary
+    ).toContain("文章详情页");
+  });
+
+  it("requires semi-strong DSL fields for policy and verification", () => {
+    const validDsl = {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_derived_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+      fields: [
+        { name: "wordCount", source: "derived:Article.body" },
+        { name: "readingMinutes", source: "derived:Article.body" }
+      ],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["正文下方展示字数"],
+      verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    };
+
+    expect(RequirementDslSchema.safeParse(validDsl).success).toBe(true);
+    expect(RequirementDslSchema.safeParse({ ...validDsl, constraints: undefined }).success).toBe(false);
+  });
+
+  it("captures selected and rejected context evidence", () => {
+    const manifest = ContextManifestSchema.parse({
+      schemaVersion: "vela.context.v1",
+      repo: "conduit",
+      baseSha: "abc123",
+      files: [
+        {
+          path: "frontend/src/routes/Article/Article.jsx",
+          role: "article_detail",
+          reason: "renders Article.body",
+          sha: "def456",
+          selectedBy: "skill:frontend-display-derived-field",
+          confidence: 0.9
+        }
+      ],
+      rejectedCandidates: [{ path: "backend/controllers/articles.js", reason: "backendChange=false" }],
+      missingEvidence: [],
+      unknowns: []
+    });
+
+    expect(manifest.files[0]?.path).toContain("Article.jsx");
+    expect(ContextManifestSchema.safeParse({ ...manifest, files: [] }).success).toBe(false);
+  });
+
+  it("validates task and event envelopes", () => {
+    expect(
+      TaskSchema.parse({
+        id: "task-1",
+        title: "Article word count",
+        stage: "created",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:00.000Z"
+      }).stage
+    ).toBe("created");
+
+    expect(
+      TaskStateSchema.parse({
+        taskId: "task-1",
+        stage: "created",
+        artifacts: {}
+      }).taskId
+    ).toBe("task-1");
+
+    expect(
+      TaskEventSchema.parse({
+        id: "event-1",
+        taskId: "task-1",
+        type: "artifact_recorded",
+        stage: "dsl_ready",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        payload: { artifactKind: "dsl", artifactId: "artifact-dsl" }
+      }).type
+    ).toBe("artifact_recorded");
+  });
+
+  it("validates skill match and delivery plan artifacts", () => {
+    expect(
+      SkillMatchArtifactSchema.parse({
+        schemaVersion: "vela.skill_match.v1",
+        skillId: "frontend-display-derived-field",
+        skillName: "Frontend display derived field",
+        confidence: 0.92,
+        matchedIntents: ["frontend.display_derived_field"],
+        matchedEntities: ["Article"]
+      }).skillId
+    ).toBe("frontend-display-derived-field");
+
+    expect(
+      DeliveryPlanSchema.parse({
+        schemaVersion: "vela.plan.v1",
+        goal: "Display word count and reading minutes below the article body.",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["Add a local word counter helper", "Render metadata below the body"],
+        outOfScope: ["No backend changes"],
+        verifyCommands: ["npm run test"],
+        risks: ["Article.body may be empty"]
+      }).steps
+    ).toHaveLength(2);
+  });
+
+  it("validates execution, change, verify, and PR artifacts", () => {
+    expect(
+      ExecutionContractSchema.parse({
+        schemaVersion: "vela.execution.v1",
+        taskId: "task-1",
+        worktreePath: ".vela/worktrees/task-1",
+        requirementArtifactId: "artifact-requirement",
+        dslArtifactId: "artifact-dsl",
+        contextManifestArtifactId: "artifact-context",
+        planArtifactId: "artifact-plan",
+        skillPolicy: {
+          allowedFileGlobs: ["frontend/src/**"],
+          forbiddenFileGlobs: ["backend/**"],
+          maxFilesChanged: 4
+        },
+        instructions: "Implement only the approved plan."
+      }).skillPolicy.maxFilesChanged
+    ).toBe(4);
+
+    expect(
+      ChangeArtifactSchema.parse({
+        schemaVersion: "vela.change.v1",
+        baseSha: "base",
+        headSha: "head",
+        filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+        diffSummary: "Adds derived reading metadata.",
+        forbiddenFilesTouched: [],
+        riskFlags: [],
+        auditStatus: "passed"
+      }).auditStatus
+    ).toBe("passed");
+
+    expect(
+      VerifyReportSchema.parse({
+        schemaVersion: "vela.verify.v1",
+        commands: [
+          { command: "npm run test", cwd: ".vela/worktrees/task-1", exitCode: 0, durationMs: 1200, status: "passed" },
+          {
+            command: "npm run lint",
+            cwd: ".vela/worktrees/task-1",
+            exitCode: null,
+            durationMs: 0,
+            status: "not_configured",
+            failedReason: "No lint script in package.json"
+          }
+        ],
+        status: "passed"
+      }).commands[1]?.status
+    ).toBe("not_configured");
+
+    expect(
+      PrArtifactSchema.parse({
+        schemaVersion: "vela.pr.v1",
+        provider: "github",
+        owner: "Disaster-Terminator",
+        repo: "conduit-realworld-example-app",
+        branch: "vela/task-1-word-count",
+        commitSha: "commit",
+        url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/1",
+        status: "created"
+      }).status
+    ).toBe("created");
+  });
+});
