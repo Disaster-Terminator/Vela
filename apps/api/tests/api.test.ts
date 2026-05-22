@@ -426,6 +426,175 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("creates a PR artifact from a pr_ready task and returns the existing PR on retry", async () => {
+    const createPrCalls: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "modified Article.jsx",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      }),
+      createPr: async ({ task, binding }) => {
+        createPrCalls.push(task.id);
+        return {
+          schemaVersion: "vela.pr.v1",
+          provider: "github",
+          owner: "Disaster-Terminator",
+          repo: "conduit-realworld-example-app",
+          branch: binding.worktree.branch,
+          commitSha: "commit-sha",
+          url: `https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/${createPrCalls.length}`,
+          status: "created"
+        };
+      },
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    const first = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr` });
+    const second = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/create-pr` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json().task.stage).toBe("pr_created");
+    expect(first.json().artifact.kind).toBe("pr_artifact");
+    expect(first.json().pr.url).toContain("/pull/1");
+    expect(second.statusCode).toBe(200);
+    expect(second.json().idempotent).toBe(true);
+    expect(second.json().pr.url).toContain("/pull/1");
+    expect(createPrCalls).toEqual([taskId]);
+    expect(snapshot.json().pr).toEqual({ status: "created", url: first.json().pr.url });
+    expect(JSON.stringify(first.json())).not.toContain("GITHUB_TOKEN");
+    await app.close();
+  });
+
+  it("returns an explicit 501 when a pr_ready task has no PR provider configured", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {},
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "modified Article.jsx",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr` });
+
+    expect(response.statusCode).toBe(501);
+    expect(response.json()).toEqual({ error: "github PR creation is not wired through the API yet" });
+    await app.close();
+  });
+
+  it("uses the built-in GitHub PR provider without returning backend credentials", async () => {
+    const gitCalls: Array<{ cwd: string; args: string[] }> = [];
+    const prRequests: Array<{ url: string; init?: RequestInit }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_GITHUB_TOKEN: "server-only-token",
+        VELA_GITHUB_REPO: "Disaster-Terminator/conduit-realworld-example-app",
+        VELA_GITHUB_BASE_BRANCH: "main"
+      },
+      gitRun: (cwd, args) => {
+        gitCalls.push({ cwd, args });
+        return { stdout: args[0] === "rev-parse" ? "commit-sha\n" : "" };
+      },
+      fetch: async (url, init) => {
+        prRequests.push({ url: String(url), init });
+        return new Response(
+          JSON.stringify({
+            number: 9,
+            html_url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/9"
+          }),
+          { status: 201, headers: { "content-type": "application/json" } }
+        );
+      },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "modified Article.jsx",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/pr`,
+      payload: { title: "Ship word count", body: "Verified by Vela" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(gitCalls.map((call) => call.args)).toEqual([
+      ["add", "-A"],
+      ["commit", "-m", "Vela: 文章详情页新增字数统计"],
+      ["rev-parse", "HEAD"],
+      ["push", "origin", `vela/${taskId}`]
+    ]);
+    expect(prRequests).toHaveLength(1);
+    expect(prRequests[0]?.url).toBe("https://api.github.com/repos/Disaster-Terminator/conduit-realworld-example-app/pulls");
+    expect(JSON.parse(String(prRequests[0]?.init?.body))).toMatchObject({
+      title: "Ship word count",
+      head: `vela/${taskId}`,
+      base: "main",
+      body: "Verified by Vela"
+    });
+    expect(response.json().pr.url).toContain("/pull/9");
+    expect(JSON.stringify(response.json())).not.toContain("server-only-token");
+    await app.close();
+  });
+
   it("exposes honest diff, log, and permission endpoints before execution has produced changes", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({

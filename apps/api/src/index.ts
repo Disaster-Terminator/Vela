@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { randomUUID } from "node:crypto";
 import {
   type ArtifactKind,
@@ -6,6 +6,7 @@ import {
   type ContextManifest,
   type DeliveryPlan,
   type ExecutionContract,
+  type PrArtifact,
   type RequirementArtifact,
   type RequirementDsl,
   type SkillMatchArtifact,
@@ -19,6 +20,7 @@ import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
 import { translateOpenCodeEvent, type OpenCodeGlobalEvent } from "@vela/opencode-runner";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
+import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type GitRunner } from "@vela/pr";
 
 export const apiAppName = "@vela/api";
 
@@ -32,7 +34,26 @@ export type BuildApiAppOptions = {
   clarificationGate?: boolean;
   bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
   runTask?: (input: { task: Task; binding: TaskRuntimeBinding; executionContract: ExecutionContract }) => Promise<RunTaskResult>;
+  createPr?: (input: CreatePrInput) => Promise<PrArtifact>;
+  githubEnv?: Record<string, string | undefined>;
+  gitRun?: GitRunner;
+  fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
+};
+
+export type CreatePrInput = {
+  task: Task;
+  binding: TaskRuntimeBinding;
+  changeArtifact: ChangeArtifact;
+  verifyReport: VerifyReport;
+  request: CreatePrRequest;
+};
+
+export type CreatePrRequest = {
+  title?: string;
+  body?: string;
+  headBranch?: string;
+  baseBranch?: string;
 };
 
 export type RunTaskResult = {
@@ -589,33 +610,158 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return { task: updatedTask, artifact: artifact.record, report };
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/pr", async (request, reply) => {
+  app.post<{ Params: { id: string }; Body?: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
       return reply.code(404).send({ error: "task not found" });
     }
 
-    if (task.stage !== "pr_ready") {
-      return reply.code(409).send({ error: "task is not ready for PR creation" });
-    }
-
-    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
+    return createPrForTask(storage, options, task, request.body ?? {}, reply);
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/create-pr", async (request, reply) => {
+  app.post<{ Params: { id: string }; Body?: CreatePrRequest }>("/api/tasks/:id/create-pr", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
       return reply.code(404).send({ error: "task not found" });
     }
 
-    if (task.stage !== "pr_ready") {
-      return reply.code(409).send({ error: "task is not ready for PR creation" });
-    }
-
-    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
+    return createPrForTask(storage, options, task, request.body ?? {}, reply);
   });
 
   return app;
+}
+
+async function createPrForTask(
+  storage: SqliteStorage,
+  options: BuildApiAppOptions,
+  task: Task,
+  request: CreatePrRequest,
+  reply: FastifyReply
+) {
+  const existingPrRecord = currentArtifactRecord(storage, task.id, "pr_artifact");
+  const existingPr = existingPrRecord ? (storage.getArtifact(existingPrRecord.id)?.payload as PrArtifact | undefined) : undefined;
+  if (existingPr) {
+    return {
+      task,
+      artifact: existingPrRecord,
+      pr: existingPr,
+      idempotent: true
+    };
+  }
+
+  if (task.stage !== "pr_ready") {
+    return reply.code(409).send({ error: "task is not ready for PR creation" });
+  }
+
+  const createPr = options.createPr ?? createGithubPrProvider(options);
+  if (!createPr) {
+    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
+  }
+
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding) {
+    return reply.code(409).send({ error: "task has no runtime binding" });
+  }
+
+  const changeArtifact = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
+  if (!changeArtifact) {
+    return reply.code(409).send({ error: "task has no change artifact" });
+  }
+
+  const verifyReport = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  if (!verifyReport) {
+    return reply.code(409).send({ error: "task has no verify report" });
+  }
+
+  let pr: PrArtifact;
+  try {
+    pr = await createPr({ task, binding, changeArtifact, verifyReport, request });
+  } catch (error) {
+    const kind = mapGithubError(error as { status?: number });
+    appendEvent(storage, task.id, "error", task.stage, { error: kind });
+    return reply.code(502).send({ error: kind });
+  }
+  const artifact = storage.saveArtifact({ taskId: task.id, kind: "pr_artifact", payload: pr });
+  const updatedTask = storage.updateTaskStage(task.id, "pr_created", new Date().toISOString());
+  appendEvent(storage, task.id, "pr_created", "pr_created", {
+    artifactId: artifact.record.id,
+    url: pr.url,
+    status: pr.status
+  });
+  appendEvent(storage, task.id, "stage_transitioned", "pr_created", { reason: "pr_created" });
+
+  return {
+    task: updatedTask,
+    artifact: artifact.record,
+    pr,
+    idempotent: false
+  };
+}
+
+function createGithubPrProvider(options: BuildApiAppOptions): BuildApiAppOptions["createPr"] | undefined {
+  const env = options.githubEnv ?? process.env;
+  const token = env.VELA_GITHUB_TOKEN ?? env.GITHUB_TOKEN;
+  const repoConfig = parseGithubRepo(env.VELA_GITHUB_REPO ?? env.GITHUB_REPO);
+  const owner = env.VELA_GITHUB_OWNER ?? repoConfig?.owner;
+  const repo = env.VELA_GITHUB_REPO_NAME ?? repoConfig?.repo;
+  if (!token || !owner || !repo) {
+    return undefined;
+  }
+
+  return async ({ task, binding, request }) => {
+    const commit = commitAndPushBranch({
+      cwd: binding.worktree.path,
+      branch: request.headBranch?.trim() || binding.worktree.branch,
+      message: `Vela: ${task.title}`,
+      run: options.gitRun
+    });
+
+    return createPullRequestArtifact({
+      octokit: {
+        async request(_route, prRequest) {
+          const fetchImpl = options.fetch ?? fetch;
+          const response = await fetchImpl(`https://api.github.com/repos/${prRequest.owner}/${prRequest.repo}/pulls`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${token}`,
+              accept: "application/vnd.github+json",
+              "content-type": "application/json"
+            },
+            body: JSON.stringify({
+              title: prRequest.title,
+              head: prRequest.head,
+              base: prRequest.base,
+              body: prRequest.body
+            })
+          });
+
+          if (!response.ok) {
+            const error = new Error(`GitHub PR request failed: ${response.status}`) as Error & { status?: number };
+            error.status = response.status;
+            throw error;
+          }
+
+          return { data: (await response.json()) as { number: number; html_url: string } };
+        }
+      },
+      owner,
+      repo,
+      headBranch: commit.branch,
+      baseBranch: request.baseBranch?.trim() || env.VELA_GITHUB_BASE_BRANCH || env.GITHUB_BASE_BRANCH || "main",
+      title: request.title?.trim() || task.title,
+      body: request.body ?? "Created by Vela.",
+      commitSha: commit.commitSha
+    });
+  };
+}
+
+function parseGithubRepo(value: string | undefined): { owner: string; repo: string } | undefined {
+  const [owner, repo] = value?.split("/", 2) ?? [];
+  if (!owner || !repo) {
+    return undefined;
+  }
+
+  return { owner, repo };
 }
 
 function artifactsForTask(storage: SqliteStorage, taskId: string) {
