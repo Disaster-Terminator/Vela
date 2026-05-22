@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import {
   type ArtifactKind,
   type ChangeArtifact,
+  type ContextManifest,
+  type DeliveryPlan,
   type RequirementArtifact,
   type RequirementDsl,
   type SkillMatchArtifact,
@@ -25,6 +27,7 @@ export function describeApiApp(): string {
 export type BuildApiAppOptions = {
   databasePath: string;
   verifyRun?: CommandRunner;
+  clarificationGate?: boolean;
   bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
   runtimeAdapter?: RuntimeAdapter;
 };
@@ -77,6 +80,20 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const requirement = buildRequirementArtifact(rawRequirement);
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
 
+    if (options.clarificationGate) {
+      let taskState = createInitialTaskState(task.id);
+      taskState = transitionTaskStage(taskState, "clarifying");
+      taskState = recordArtifact(taskState, requirementArtifact.record);
+      const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
+      bindRuntimeForTask(storage, options, updatedTask, rawRequirement);
+
+      return reply.code(201).send({
+        task: updatedTask,
+        artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact)
+      });
+    }
+
     const dsl = buildRequirementDsl(rawRequirement);
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
 
@@ -103,17 +120,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     let updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
 
-    const runtimeBinding = options.bindRuntime?.({
-      task: updatedTask,
-      requirement: rawRequirement,
-      now: new Date().toISOString()
-    });
-    if (runtimeBinding) {
-      storage.createRuntimeBinding(runtimeBinding);
-      if (runtimeBinding.runtime.status === "executing") {
-        updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
-        appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "runtime_bound" });
-      }
+    const runtimeBinding = bindRuntimeForTask(storage, options, updatedTask, rawRequirement);
+    if (runtimeBinding?.runtime.status === "executing") {
+      updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "runtime_bound" });
     }
 
     return reply.code(201).send({
@@ -167,6 +177,99 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     return { artifacts: artifactsForTask(storage, task.id) };
+  });
+
+  app.post<{
+    Params: { id: string };
+    Body: { answers?: Array<{ slot?: string; value?: unknown }> };
+  }>("/api/tasks/:id/clarifications", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (task.stage !== "clarifying") {
+      return reply.code(409).send({ error: "task is not waiting for clarification" });
+    }
+
+    const answers = (request.body.answers ?? [])
+      .filter((answer): answer is { slot: string; value: unknown } => typeof answer.slot === "string")
+      .map((answer) => ({ slot: answer.slot, value: answer.value }));
+    if (answers.length === 0) {
+      return reply.code(400).send({ error: "answers are required" });
+    }
+
+    const currentRequirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
+    if (!currentRequirement) {
+      return reply.code(409).send({ error: "task has no requirement artifact" });
+    }
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (!runtimeBinding) {
+      return reply.code(409).send({ error: "task has no runtime binding" });
+    }
+
+    const requirement = buildClarifiedRequirementArtifact(currentRequirement, answers);
+    const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+    const dsl = buildRequirementDsl(requirement.summary);
+    const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
+    const matched = matchSkill(dsl);
+    const skillMatch: SkillMatchArtifact = {
+      schemaVersion: "vela.skill_match.v1",
+      skillId: matched.skill.id,
+      skillName: matched.skill.name,
+      confidence: Math.min(1, matched.score / 16),
+      matchedIntents: matched.reasons.filter((reason) => reason.startsWith("intent:")),
+      matchedEntities: matched.reasons.filter((reason) => reason.startsWith("entity:"))
+    };
+    const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: skillMatch });
+    const contextArtifact = storage.saveArtifact({
+      taskId: task.id,
+      kind: "context_manifest",
+      payload: buildContextManifest(runtimeBinding, dsl)
+    });
+    const planArtifact = storage.saveArtifact({
+      taskId: task.id,
+      kind: "delivery_plan",
+      payload: buildDeliveryPlan(requirement.summary, dsl)
+    });
+
+    let taskState = createInitialTaskState(task.id);
+    taskState = { ...taskState, stage: "clarifying" };
+    taskState = transitionTaskStage(taskState, "requirement_ready");
+    taskState = recordArtifact(taskState, requirementArtifact.record);
+    taskState = transitionTaskStage(taskState, "dsl_ready");
+    taskState = recordArtifact(taskState, dslArtifact.record);
+    taskState = transitionTaskStage(taskState, "skill_matched");
+    taskState = recordArtifact(taskState, skillArtifact.record);
+    taskState = transitionTaskStage(taskState, "context_ready");
+    taskState = recordArtifact(taskState, contextArtifact.record);
+    taskState = transitionTaskStage(taskState, "plan_ready");
+    taskState = recordArtifact(taskState, planArtifact.record);
+    taskState = transitionTaskStage(taskState, "waiting_user");
+
+    const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason: "clarification_completed" });
+
+    return { task: updatedTask, artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact) };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (task.stage !== "waiting_user") {
+      return reply.code(409).send({ error: "task is not waiting for plan acceptance" });
+    }
+
+    if (!latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan")) {
+      return reply.code(409).send({ error: "task has no delivery plan" });
+    }
+
+    const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "plan_accepted" });
+    return { task: updatedTask };
   });
 
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/messages", async (request, reply) => {
@@ -482,6 +585,24 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
   };
 }
 
+function bindRuntimeForTask(
+  storage: SqliteStorage,
+  options: BuildApiAppOptions,
+  task: Task,
+  rawRequirement: string
+): TaskRuntimeBinding | undefined {
+  const runtimeBinding = options.bindRuntime?.({
+    task,
+    requirement: rawRequirement,
+    now: new Date().toISOString()
+  });
+  if (runtimeBinding) {
+    return storage.createRuntimeBinding(runtimeBinding);
+  }
+
+  return undefined;
+}
+
 function appendEvent(
   storage: SqliteStorage,
   taskId: string,
@@ -623,12 +744,26 @@ function buildRequirementArtifact(rawRequirement: string): RequirementArtifact {
   return {
     schemaVersion: "vela.requirement.v1",
     rawRequirement,
-    clarificationQuestions: [],
+    clarificationQuestions: [
+      "统计信息展示在正文上方还是下方？",
+      "正文为空时展示什么兜底文案？"
+    ],
     clarificationAnswers: [],
     summary: rawRequirement,
     inScope: [rawRequirement],
     outOfScope: ["backend persistence", "database schema changes"],
     acceptanceCriteria: ["Vela records a bounded frontend change request"]
+  };
+}
+
+function buildClarifiedRequirementArtifact(
+  requirement: RequirementArtifact,
+  answers: RequirementArtifact["clarificationAnswers"]
+): RequirementArtifact {
+  return {
+    ...requirement,
+    clarificationAnswers: [...requirement.clarificationAnswers, ...answers],
+    summary: `${requirement.rawRequirement}\n已澄清：${answers.map((answer) => `${answer.slot}=${String(answer.value)}`).join("；")}`
   };
 }
 
@@ -671,6 +806,45 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
     acceptanceCriteria: ["正文下方展示字数"],
     verify: { commands: ["npm run test", "npm run build -w frontend"] }
+  };
+}
+
+function buildDeliveryPlan(goal: string, dsl: RequirementDsl): DeliveryPlan {
+  return {
+    schemaVersion: "vela.plan.v1",
+    goal,
+    files: dsl.surfaces.map((surface) => surface.componentHint ?? surface.kind),
+    steps: [
+      "Apply the clarified requirement only within the matched frontend surface",
+      "Keep backend persistence and database schema unchanged",
+      "Run the configured verifier commands before PR handoff"
+    ],
+    outOfScope: ["backend persistence", "database schema changes"],
+    verifyCommands: dsl.verify.commands,
+    risks: ["The target component may need additional context before execution"]
+  };
+}
+
+function buildContextManifest(runtimeBinding: TaskRuntimeBinding, dsl: RequirementDsl): ContextManifest {
+  const surface = dsl.surfaces[0];
+  const component = surface?.componentHint ?? surface?.kind ?? "unknown";
+  return {
+    schemaVersion: "vela.context.v1",
+    repo: "task-worktree",
+    baseSha: runtimeBinding.worktree.baseSha,
+    files: [
+      {
+        path: component,
+        role: "primary_surface_candidate",
+        reason: "Read-only evidence is tied to the task runtime binding before execution is allowed",
+        sha: "pending-readonly-evidence",
+        selectedBy: "vela:primary-session-lineage",
+        confidence: 0.5
+      }
+    ],
+    rejectedCandidates: [],
+    missingEvidence: ["Full read-only OpenCode explorer evidence is not attached in the API test fixture"],
+    unknowns: []
   };
 }
 

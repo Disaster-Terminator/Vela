@@ -258,6 +258,72 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("gates execution until clarification answers are recorded and the delivery plan is accepted", async () => {
+    const runtimeCalls: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        steer: async () => {
+          runtimeCalls.push("steer");
+        },
+        abort: async () => true,
+        respondPermission: async () => undefined
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const earlySteer = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/steer`,
+      payload: { message: "先开始写" }
+    });
+    const clarified = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/clarifications`,
+      payload: {
+        answers: [
+          { slot: "placement", value: "正文下方" },
+          { slot: "emptyState", value: "正文为空时显示 0 字" }
+        ]
+      }
+    });
+    const blockedAbort = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const executionSteer = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/steer`,
+      payload: { message: "按已确认计划执行" }
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json().task.stage).toBe("clarifying");
+    expect(created.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement"]);
+    expect(earlySteer.json()).toEqual({ accepted: true, forwardedToExecution: false });
+    expect(clarified.statusCode).toBe(200);
+    expect(clarified.json().task.stage).toBe("waiting_user");
+    expect(clarified.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual([
+      "requirement",
+      "requirement",
+      "dsl",
+      "skill_match",
+      "context_manifest",
+      "delivery_plan"
+    ]);
+    expect(blockedAbort.statusCode).toBe(409);
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json().task.stage).toBe("executing");
+    expect(executionSteer.json()).toEqual({ accepted: true, forwardedToExecution: true });
+    expect(runtimeCalls).toEqual(["steer"]);
+    await app.close();
+  });
+
   it("exposes honest diff, log, and permission endpoints before execution has produced changes", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({
