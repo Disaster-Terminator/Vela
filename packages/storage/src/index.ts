@@ -40,6 +40,93 @@ export type StoredArtifact<TPayload = unknown> = {
   createdAt: string;
 };
 
+export type WorktreeRecord = {
+  id: string;
+  taskId: string;
+  repoId: string | null;
+  branch: string;
+  path: string;
+  baseSha: string;
+  status: string;
+  createdAt: string;
+  cleanedAt: string | null;
+};
+
+export type ExecutionRunRecord = {
+  id: string;
+  taskId: string;
+  worktreeId: string | null;
+  opencodeSessionId: string | null;
+  status: string;
+  startedAt: string;
+  completedAt: string | null;
+  result: JsonRecord | null;
+};
+
+export type CreateExecutionRunInput = Omit<ExecutionRunRecord, "completedAt" | "result"> & {
+  completedAt?: string | null;
+  result?: JsonRecord | null;
+};
+
+export type UpdateExecutionRunInput = {
+  status?: string;
+  completedAt?: string | null;
+  result?: JsonRecord | null;
+};
+
+export type PermissionRequestRecord = {
+  id: string;
+  taskId: string;
+  executionRunId: string | null;
+  backendPermissionId: string | null;
+  tool: string;
+  inputSummary: string;
+  riskLevel: string;
+  status: string;
+  response: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export type CreatePermissionRequestInput = Omit<PermissionRequestRecord, "response" | "resolvedAt"> & {
+  response?: string | null;
+  resolvedAt?: string | null;
+};
+
+export type ResolvePermissionRequestInput = {
+  status: string;
+  response: string;
+  resolvedAt: string;
+};
+
+export type VerifyRunRecord = {
+  id: string;
+  taskId: string;
+  executionRunId: string | null;
+  status: string;
+  commandResults: unknown[];
+  startedAt: string;
+  completedAt: string | null;
+};
+
+export type CreateVerifyRunInput = Omit<VerifyRunRecord, "completedAt"> & {
+  completedAt?: string | null;
+};
+
+export type PrArtifactRecord = {
+  id: string;
+  taskId: string;
+  provider: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  commitSha: string;
+  url: string;
+  status: string;
+  payload: JsonRecord;
+  createdAt: string;
+};
+
 export type SqliteStorage = {
   db: BetterSQLite3Database;
   migrate(): void;
@@ -55,6 +142,17 @@ export type SqliteStorage = {
   listArtifactRecords(taskId: string, kind?: ArtifactKind): ArtifactRecord[];
   createRuntimeBinding(binding: TaskRuntimeBinding): TaskRuntimeBinding;
   getRuntimeBinding(taskId: string): TaskRuntimeBinding | undefined;
+  getWorktreeForTask(taskId: string): WorktreeRecord | undefined;
+  createExecutionRun(input: CreateExecutionRunInput): ExecutionRunRecord;
+  updateExecutionRun(id: string, input: UpdateExecutionRunInput): ExecutionRunRecord;
+  listExecutionRuns(taskId: string): ExecutionRunRecord[];
+  createPermissionRequest(input: CreatePermissionRequestInput): PermissionRequestRecord;
+  resolvePermissionRequest(id: string, input: ResolvePermissionRequestInput): PermissionRequestRecord;
+  listPermissionRequests(taskId: string): PermissionRequestRecord[];
+  createVerifyRun(input: CreateVerifyRunInput): VerifyRunRecord;
+  listVerifyRuns(taskId: string): VerifyRunRecord[];
+  createPrArtifactRecord(input: PrArtifactRecord): PrArtifactRecord;
+  listPrArtifactRecords(taskId: string): PrArtifactRecord[];
 };
 
 export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorage {
@@ -250,6 +348,114 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         )
         .get(taskId) as RuntimeBindingRow | undefined;
       return row ? mapRuntimeBinding(row) : undefined;
+    },
+    getWorktreeForTask(taskId: string): WorktreeRecord | undefined {
+      const row = sqlite.prepare("SELECT * FROM worktrees WHERE task_id = ?").get(taskId) as WorktreeRow | undefined;
+      return row ? mapWorktree(row) : undefined;
+    },
+    createExecutionRun(input: CreateExecutionRunInput): ExecutionRunRecord {
+      const record: ExecutionRunRecord = {
+        ...input,
+        completedAt: input.completedAt ?? null,
+        result: input.result ?? null
+      };
+      sqlite
+        .prepare(
+          `INSERT INTO execution_runs
+           (id, task_id, worktree_id, opencode_session_id, status, started_at, completed_at, result_json)
+           VALUES (@id, @taskId, @worktreeId, @opencodeSessionId, @status, @startedAt, @completedAt, @resultJson)`
+        )
+        .run({ ...record, resultJson: record.result ? JSON.stringify(record.result) : null });
+      return record;
+    },
+    updateExecutionRun(id: string, input: UpdateExecutionRunInput): ExecutionRunRecord {
+      const existing = sqlite.prepare("SELECT * FROM execution_runs WHERE id = ?").get(id) as ExecutionRunRow | undefined;
+      if (!existing) {
+        throw new Error(`Execution run not found: ${id}`);
+      }
+      const next = {
+        status: input.status ?? existing.status,
+        completedAt: input.completedAt === undefined ? existing.completed_at : input.completedAt,
+        resultJson: input.result === undefined ? existing.result_json : input.result ? JSON.stringify(input.result) : null
+      };
+      sqlite
+        .prepare("UPDATE execution_runs SET status = @status, completed_at = @completedAt, result_json = @resultJson WHERE id = @id")
+        .run({ id, ...next });
+      const updated = sqlite.prepare("SELECT * FROM execution_runs WHERE id = ?").get(id) as ExecutionRunRow | undefined;
+      if (!updated) {
+        throw new Error(`Execution run not found after update: ${id}`);
+      }
+      return mapExecutionRun(updated);
+    },
+    listExecutionRuns(taskId: string): ExecutionRunRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM execution_runs WHERE task_id = ? ORDER BY started_at ASC, id ASC")
+        .all(taskId) as ExecutionRunRow[];
+      return rows.map(mapExecutionRun);
+    },
+    createPermissionRequest(input: CreatePermissionRequestInput): PermissionRequestRecord {
+      const record: PermissionRequestRecord = {
+        ...input,
+        response: input.response ?? null,
+        resolvedAt: input.resolvedAt ?? null
+      };
+      sqlite
+        .prepare(
+          `INSERT INTO permission_requests
+           (id, task_id, execution_run_id, backend_permission_id, tool, input_summary, risk_level, status, response, created_at, resolved_at)
+           VALUES (@id, @taskId, @executionRunId, @backendPermissionId, @tool, @inputSummary, @riskLevel, @status, @response, @createdAt, @resolvedAt)`
+        )
+        .run(record);
+      return record;
+    },
+    resolvePermissionRequest(id: string, input: ResolvePermissionRequestInput): PermissionRequestRecord {
+      sqlite
+        .prepare("UPDATE permission_requests SET status = @status, response = @response, resolved_at = @resolvedAt WHERE id = @id")
+        .run({ id, ...input });
+      const row = sqlite.prepare("SELECT * FROM permission_requests WHERE id = ?").get(id) as PermissionRequestRow | undefined;
+      if (!row) {
+        throw new Error(`Permission request not found: ${id}`);
+      }
+      return mapPermissionRequest(row);
+    },
+    listPermissionRequests(taskId: string): PermissionRequestRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM permission_requests WHERE task_id = ? ORDER BY created_at ASC, id ASC")
+        .all(taskId) as PermissionRequestRow[];
+      return rows.map(mapPermissionRequest);
+    },
+    createVerifyRun(input: CreateVerifyRunInput): VerifyRunRecord {
+      const record: VerifyRunRecord = { ...input, completedAt: input.completedAt ?? null };
+      sqlite
+        .prepare(
+          `INSERT INTO verify_runs
+           (id, task_id, execution_run_id, status, command_results_json, started_at, completed_at)
+           VALUES (@id, @taskId, @executionRunId, @status, @commandResultsJson, @startedAt, @completedAt)`
+        )
+        .run({ ...record, commandResultsJson: JSON.stringify(record.commandResults) });
+      return record;
+    },
+    listVerifyRuns(taskId: string): VerifyRunRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM verify_runs WHERE task_id = ? ORDER BY started_at ASC, id ASC")
+        .all(taskId) as VerifyRunRow[];
+      return rows.map(mapVerifyRun);
+    },
+    createPrArtifactRecord(input: PrArtifactRecord): PrArtifactRecord {
+      sqlite
+        .prepare(
+          `INSERT INTO pr_artifacts
+           (id, task_id, provider, owner, repo, branch, commit_sha, url, status, payload_json, created_at)
+           VALUES (@id, @taskId, @provider, @owner, @repo, @branch, @commitSha, @url, @status, @payloadJson, @createdAt)`
+        )
+        .run({ ...input, payloadJson: JSON.stringify(input.payload) });
+      return input;
+    },
+    listPrArtifactRecords(taskId: string): PrArtifactRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM pr_artifacts WHERE task_id = ? ORDER BY created_at ASC, id ASC")
+        .all(taskId) as PrArtifactRow[];
+      return rows.map(mapPrArtifactRecord);
     }
   };
 }
@@ -328,6 +534,67 @@ type RuntimeBindingRow = {
   worktree_base_sha: string;
 };
 
+type WorktreeRow = {
+  id: string;
+  task_id: string;
+  repo_id: string | null;
+  branch: string;
+  path: string;
+  base_sha: string;
+  status: string;
+  created_at: string;
+  cleaned_at: string | null;
+};
+
+type ExecutionRunRow = {
+  id: string;
+  task_id: string;
+  worktree_id: string | null;
+  opencode_session_id: string | null;
+  status: string;
+  started_at: string;
+  completed_at: string | null;
+  result_json: string | null;
+};
+
+type PermissionRequestRow = {
+  id: string;
+  task_id: string;
+  execution_run_id: string | null;
+  backend_permission_id: string | null;
+  tool: string;
+  input_summary: string;
+  risk_level: string;
+  status: string;
+  response: string | null;
+  created_at: string;
+  resolved_at: string | null;
+};
+
+type VerifyRunRow = {
+  id: string;
+  task_id: string;
+  execution_run_id: string | null;
+  status: string;
+  command_results_json: string;
+  started_at: string;
+  completed_at: string | null;
+};
+
+type PrArtifactRow = {
+  id: string;
+  task_id: string;
+  provider: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  commit_sha: string;
+  url: string;
+  status: string;
+  payload_json: string;
+  created_at: string;
+};
+
 function mapRuntimeBinding(row: RuntimeBindingRow): TaskRuntimeBinding {
   return TaskRuntimeBindingSchema.parse({
     schemaVersion: "vela.runtime_binding.v1",
@@ -352,6 +619,77 @@ function mapRuntimeBinding(row: RuntimeBindingRow): TaskRuntimeBinding {
   });
 }
 
+function mapWorktree(row: WorktreeRow): WorktreeRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    repoId: row.repo_id,
+    branch: row.branch,
+    path: row.path,
+    baseSha: row.base_sha,
+    status: row.status,
+    createdAt: row.created_at,
+    cleanedAt: row.cleaned_at
+  };
+}
+
+function mapExecutionRun(row: ExecutionRunRow): ExecutionRunRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    worktreeId: row.worktree_id,
+    opencodeSessionId: row.opencode_session_id,
+    status: row.status,
+    startedAt: row.started_at,
+    completedAt: row.completed_at,
+    result: row.result_json ? parseJsonObject(row.result_json) : null
+  };
+}
+
+function mapPermissionRequest(row: PermissionRequestRow): PermissionRequestRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    executionRunId: row.execution_run_id,
+    backendPermissionId: row.backend_permission_id,
+    tool: row.tool,
+    inputSummary: row.input_summary,
+    riskLevel: row.risk_level,
+    status: row.status,
+    response: row.response,
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at
+  };
+}
+
+function mapVerifyRun(row: VerifyRunRow): VerifyRunRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    executionRunId: row.execution_run_id,
+    status: row.status,
+    commandResults: parseJsonArray(row.command_results_json),
+    startedAt: row.started_at,
+    completedAt: row.completed_at
+  };
+}
+
+function mapPrArtifactRecord(row: PrArtifactRow): PrArtifactRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    provider: row.provider,
+    owner: row.owner,
+    repo: row.repo,
+    branch: row.branch,
+    commitSha: row.commit_sha,
+    url: row.url,
+    status: row.status,
+    payload: parseJsonObject(row.payload_json),
+    createdAt: row.created_at
+  };
+}
+
 function mapArtifact<TPayload>(row: ArtifactRow): StoredArtifact<TPayload> {
   return {
     record: {
@@ -374,6 +712,14 @@ function parseJsonObject(value: string): JsonRecord {
     throw new Error("Expected JSON object payload");
   }
   return parsed as JsonRecord;
+}
+
+function parseJsonArray(value: string): unknown[] {
+  const parsed = JSON.parse(value) as unknown;
+  if (!Array.isArray(parsed)) {
+    throw new Error("Expected JSON array payload");
+  }
+  return parsed;
 }
 
 function parseVersionMap(value: string): Record<string, number> {

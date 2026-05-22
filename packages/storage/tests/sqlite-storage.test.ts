@@ -115,6 +115,103 @@ describe("SQLite storage", () => {
     expect(second).toEqual(first);
     expect(store.getRuntimeBinding(task.id)).toEqual(first);
   });
+
+  it("persists runtime records used by the product run loop", () => {
+    const store = openStore();
+    const task = makeTask();
+    store.createTask(task);
+    const binding = store.createRuntimeBinding({
+      schemaVersion: "vela.runtime_binding.v1",
+      id: "runtime-1",
+      taskId: task.id,
+      worktree: {
+        id: "worktree-1",
+        path: ".vela/worktrees/task-1",
+        branch: "vela/task-1",
+        baseSha: "base"
+      },
+      runtime: {
+        kind: "opencode",
+        status: "executing",
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: "ses_primary",
+          serverUrl: "http://127.0.0.1:4096"
+        }
+      },
+      createdAt: "2026-05-21T00:00:00.000Z",
+      updatedAt: "2026-05-21T00:00:00.000Z"
+    });
+
+    const execution = store.createExecutionRun({
+      id: "execution-1",
+      taskId: task.id,
+      worktreeId: binding.worktree.id,
+      opencodeSessionId: "ses_primary",
+      status: "running",
+      startedAt: "2026-05-21T00:00:01.000Z"
+    });
+    const completedExecution = store.updateExecutionRun("execution-1", {
+      status: "completed",
+      completedAt: "2026-05-21T00:00:05.000Z",
+      result: { changedFiles: 1 }
+    });
+    const permission = store.createPermissionRequest({
+      id: "permission-1",
+      taskId: task.id,
+      executionRunId: execution.id,
+      backendPermissionId: "perm_backend",
+      tool: "bash",
+      inputSummary: "git push origin vela/task-1",
+      riskLevel: "high",
+      status: "pending",
+      createdAt: "2026-05-21T00:00:02.000Z"
+    });
+    const resolvedPermission = store.resolvePermissionRequest("permission-1", {
+      status: "resolved",
+      response: "allow",
+      resolvedAt: "2026-05-21T00:00:03.000Z"
+    });
+    const verifyRun = store.createVerifyRun({
+      id: "verify-1",
+      taskId: task.id,
+      executionRunId: execution.id,
+      status: "passed",
+      commandResults: [{ command: "pnpm test", status: "passed" }],
+      startedAt: "2026-05-21T00:00:04.000Z",
+      completedAt: "2026-05-21T00:00:05.000Z"
+    });
+    const pr = store.createPrArtifactRecord({
+      id: "pr-1",
+      taskId: task.id,
+      provider: "github",
+      owner: "Disaster-Terminator",
+      repo: "conduit-realworld-example-app",
+      branch: "vela/task-1",
+      commitSha: "commit-sha",
+      url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/1",
+      status: "created",
+      payload: { source: "acceptance" },
+      createdAt: "2026-05-21T00:00:06.000Z"
+    });
+
+    expect(store.getWorktreeForTask(task.id)).toEqual({
+      id: "worktree-1",
+      taskId: task.id,
+      repoId: null,
+      branch: "vela/task-1",
+      path: ".vela/worktrees/task-1",
+      baseSha: "base",
+      status: "active",
+      createdAt: "2026-05-21T00:00:00.000Z",
+      cleanedAt: null
+    });
+    expect(store.listExecutionRuns(task.id)).toEqual([completedExecution]);
+    expect(store.listPermissionRequests(task.id)).toEqual([resolvedPermission]);
+    expect(store.listVerifyRuns(task.id)).toEqual([verifyRun]);
+    expect(store.listPrArtifactRecords(task.id)).toEqual([pr]);
+    expect(permission.status).toBe("pending");
+  });
 });
 
 function openStore(): SqliteStorage {
