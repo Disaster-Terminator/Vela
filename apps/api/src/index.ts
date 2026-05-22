@@ -21,6 +21,7 @@ import { matchSkill } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
 import {
+  buildStagePermissionRules,
   createOpenCodeHttpClient,
   translateOpenCodeEvent,
   type OpenCodeGlobalEvent
@@ -1203,7 +1204,8 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     });
     const session = await client.createSession({
       title: `Vela execution ${task.id}`,
-      agent: "build"
+      agent: "build",
+      permission: buildStagePermissionRules("execution")
     });
     const activeBinding = storage.updateRuntimeBinding(task.id, {
       runtime: {

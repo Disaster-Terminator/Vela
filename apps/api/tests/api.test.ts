@@ -403,6 +403,9 @@ describe("Vela API", () => {
         const requestUrl = String(url);
         opencodeRequests.push(requestUrl);
         if (requestUrl.endsWith("/session?directory=" + encodeURIComponent(worktree))) {
+          const sessionBody = JSON.parse(String(init?.body)) as { permission?: Array<{ permission: string; action: string }> };
+          expect(sessionBody.permission).toContainEqual({ permission: "task", pattern: "*", action: "deny" });
+          expect(sessionBody.permission).toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
           return new Response(JSON.stringify({ id: "ses_real_default", title: "Vela execution" }), {
             status: 200,
             headers: { "content-type": "application/json" }
