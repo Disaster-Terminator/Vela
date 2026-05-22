@@ -273,6 +273,7 @@ export type ChangeArtifact = z.infer<typeof ChangeArtifactSchema>;
 export const VerifyCommandResultSchema = z.object({
   command: z.string().min(1),
   cwd: z.string().min(1),
+  required: z.boolean().default(true),
   exitCode: z.number().int().nullable(),
   durationMs: z.number().nonnegative(),
   status: z.enum(["passed", "failed", "not_configured"]),

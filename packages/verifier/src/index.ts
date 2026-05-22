@@ -18,9 +18,11 @@ export type CommandRunResult = {
 
 export type CommandRunner = (command: string, cwd: string) => CommandRunResult;
 
+export type VerifyCommandSpec = string | { command: string; required?: boolean };
+
 export type RunVerifierInput = {
   cwd: string;
-  commands: string[];
+  commands: VerifyCommandSpec[];
   run?: CommandRunner;
 };
 
@@ -45,12 +47,14 @@ export function runVerifier(input: RunVerifierInput): VerifyReport {
   const started = Date.now();
   const scripts = discoverPackageScripts(input.cwd);
   const run = input.run ?? runShellCommand;
-  const commands: VerifyCommandResult[] = input.commands.map((command) => {
+  const commands: VerifyCommandResult[] = input.commands.map((commandSpec) => {
+    const { command, required } = normalizeCommandSpec(commandSpec);
     const missingReason = missingScriptReason(command, scripts);
     if (missingReason) {
       return {
         command,
         cwd: input.cwd,
+        required,
         exitCode: null,
         durationMs: 0,
         status: "not_configured",
@@ -66,6 +70,7 @@ export function runVerifier(input: RunVerifierInput): VerifyReport {
       return {
         command,
         cwd: input.cwd,
+        required,
         exitCode: null,
         durationMs,
         status: "not_configured",
@@ -77,6 +82,7 @@ export function runVerifier(input: RunVerifierInput): VerifyReport {
     return {
       command,
       cwd: input.cwd,
+      required,
       exitCode: result.exitCode,
       durationMs,
       status: result.exitCode === 0 ? "passed" : "failed",
@@ -89,8 +95,18 @@ export function runVerifier(input: RunVerifierInput): VerifyReport {
     commands: commands.map((command) =>
       command.status === "not_configured" ? { ...command, durationMs: 0 } : { ...command, durationMs: command.durationMs || Date.now() - started }
     ),
-    status: commands.some((command) => command.status === "failed") ? "failed" : "passed"
+    status: commands.some((command) => command.status === "failed" || (command.required && command.status === "not_configured"))
+      ? "failed"
+      : "passed"
   };
+}
+
+function normalizeCommandSpec(commandSpec: VerifyCommandSpec): { command: string; required: boolean } {
+  if (typeof commandSpec === "string") {
+    return { command: commandSpec, required: true };
+  }
+
+  return { command: commandSpec.command, required: commandSpec.required ?? true };
 }
 
 function missingScriptReason(command: string, scripts: PackageScripts): string | undefined {

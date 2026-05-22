@@ -24,7 +24,7 @@ describe("verifier", () => {
     });
   });
 
-  it("runs configured verifier commands and reports missing lint honestly", () => {
+  it("fails the report when a required command is not configured", () => {
     const cwd = createPackageFixture();
     const run = vi.fn((command: string) => {
       return command.includes("build")
@@ -39,9 +39,33 @@ describe("verifier", () => {
     });
 
     expect(run).toHaveBeenCalledTimes(2);
-    expect(report.status).toBe("passed");
+    expect(report.status).toBe("failed");
     expect(report.commands.map((result) => result.status)).toEqual(["passed", "passed", "not_configured"]);
     expect(report.commands[2]?.failedReason).toBe("No lint script in package.json");
+  });
+
+  it("keeps optional missing commands as warnings without failing the report", () => {
+    const cwd = createPackageFixture();
+    const run = vi.fn((command: string) => {
+      return command.includes("build")
+        ? { exitCode: 0, stdout: "built", stderr: "" }
+        : { exitCode: 0, stdout: "tested", stderr: "" };
+    });
+
+    const report = runVerifier({
+      cwd,
+      commands: ["npm run test", "npm run build -w frontend", { command: "npm run lint", required: false }],
+      run
+    });
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(report.status).toBe("passed");
+    expect(report.commands.map((result) => result.status)).toEqual(["passed", "passed", "not_configured"]);
+    expect(report.commands[2]).toMatchObject({
+      command: "npm run lint",
+      required: false,
+      failedReason: "No lint script in package.json"
+    });
   });
 
   it("fails the report when a configured command exits non-zero", () => {
@@ -78,11 +102,12 @@ describe("verifier", () => {
           : { exitCode: 0, stdout: "built", stderr: "" }
     });
 
-    expect(report.status).toBe("passed");
+    expect(report.status).toBe("failed");
     expect(report.commands[0]).toMatchObject({
       command: "npm run test",
       exitCode: null,
       status: "not_configured",
+      required: true,
       failedReason: "Missing dependency: jsdom"
     });
     expect(report.commands[1]?.status).toBe("passed");

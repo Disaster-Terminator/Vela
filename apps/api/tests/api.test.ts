@@ -344,7 +344,7 @@ describe("Vela API", () => {
         },
         verifyReport: {
           schemaVersion: "vela.verify.v1",
-          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
           status: "passed"
         }
       }),
@@ -391,7 +391,7 @@ describe("Vela API", () => {
         },
         verifyReport: {
           schemaVersion: "vela.verify.v1",
-          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
           status: "passed"
         }
       }),
@@ -450,7 +450,7 @@ describe("Vela API", () => {
         },
         verifyReport: {
           schemaVersion: "vela.verify.v1",
-          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
           status: "passed"
         }
       }),
@@ -513,7 +513,7 @@ describe("Vela API", () => {
         },
         verifyReport: {
           schemaVersion: "vela.verify.v1",
-          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
           status: "passed"
         }
       })
@@ -568,7 +568,7 @@ describe("Vela API", () => {
         },
         verifyReport: {
           schemaVersion: "vela.verify.v1",
-          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
           status: "passed"
         }
       })

@@ -202,6 +202,7 @@ function fakeVerifyReport(status: VerifyReport["status"]): VerifyReport {
       {
         command: "npm run test",
         cwd: "acceptance-worktree",
+        required: true,
         exitCode: status === "passed" ? 0 : 1,
         durationMs: 1,
         status
