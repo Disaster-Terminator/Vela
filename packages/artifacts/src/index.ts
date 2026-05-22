@@ -53,6 +53,32 @@ export type BuildConduitContextManifestInput = {
   fileShas: Record<string, string>;
 };
 
+export type ArtifactSkillContract = {
+  id: string;
+  planTemplate: Array<{
+    title: string;
+    layer: string;
+    fileRoles: string[];
+  }>;
+  contextStrategy: {
+    likelyFileGlobs: string[];
+    excludeGlobs?: string[];
+  };
+  changePolicy: {
+    forbiddenFileGlobs: string[];
+  };
+  verify: {
+    commands: string[];
+  };
+};
+
+export type SkillContextCandidate = {
+  path: string;
+  role: string;
+  reason: string;
+  confidence: number;
+};
+
 const articleContextFiles = [
   {
     path: "frontend/src/routes/Article/Article.jsx",
@@ -80,12 +106,87 @@ const articleContextFiles = [
   }
 ] as const;
 
+const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
+  "frontend-display-derived-field": [...articleContextFiles],
+  "frontend-highlight-list-items": [
+    {
+      path: "frontend/src/components/PopularTags/PopularTags.jsx",
+      role: "popular_tags",
+      reason: "renders the Popular Tags list and owns the list item visual treatment",
+      confidence: 0.95
+    },
+    {
+      path: "frontend/src/services/getTags.js",
+      role: "tag_service",
+      reason: "loads tag data consumed by the Popular Tags component",
+      confidence: 0.65
+    }
+  ],
+  "frontend-add-tab": [
+    {
+      path: "frontend/src/routes/Profile/Profile.jsx",
+      role: "profile_page",
+      reason: "renders the Profile page and owns the profile route surface",
+      confidence: 0.95
+    },
+    {
+      path: "frontend/src/components/ProfileTabs/ProfileTabs.jsx",
+      role: "profile_tab",
+      reason: "renders profile tab navigation and tab content selection",
+      confidence: 0.7
+    }
+  ]
+};
+
 export function buildConduitContextManifest(input: BuildConduitContextManifestInput): ContextManifest {
-  return {
-    schemaVersion: "vela.context.v1",
+  const skill: ArtifactSkillContract = {
+    id: "frontend-display-derived-field",
+    planTemplate: [
+      {
+        title: "Locate the Article detail body rendering surface",
+        layer: "frontend",
+        fileRoles: ["article_detail"]
+      }
+    ],
+    contextStrategy: {
+      likelyFileGlobs: ["frontend/src/routes/Article/**", "frontend/src/components/Article*/**"],
+      excludeGlobs: ["backend/**"]
+    },
+    changePolicy: {
+      forbiddenFileGlobs: ["backend/**"]
+    },
+    verify: {
+      commands: ["npm run test", "npm run build -w frontend"]
+    }
+  };
+
+  return buildSkillContextManifest({
     repo: "conduit",
     baseSha: input.baseSha,
-    files: articleContextFiles.flatMap((file) => {
+    dsl: buildArticleWordCountDsl(),
+    skill,
+    fileShas: input.fileShas
+  });
+}
+
+export type BuildSkillContextManifestInput = {
+  repo?: string;
+  baseSha: string;
+  dsl: RequirementDsl;
+  skill: ArtifactSkillContract;
+  fileShas: Record<string, string>;
+  candidates?: SkillContextCandidate[];
+};
+
+export function buildSkillContextManifest(input: BuildSkillContextManifestInput): ContextManifest {
+  const candidates = input.candidates ?? conduitP0ContextCandidates[input.skill.id] ?? candidatesFromSkillHints(input.skill);
+  const selectedBy = `skill:${input.skill.id}`;
+
+  return {
+    schemaVersion: "vela.context.v1",
+    repo: input.repo ?? "conduit",
+    baseSha: input.baseSha,
+    files: candidates.flatMap((file) => {
       const sha = input.fileShas[file.path];
       if (!sha) {
         return [];
@@ -95,16 +196,40 @@ export function buildConduitContextManifest(input: BuildConduitContextManifestIn
         {
           ...file,
           sha,
-          selectedBy: "skill:frontend-display-derived-field"
+          selectedBy
         }
       ];
     }),
-    rejectedCandidates: [{ path: "backend/controllers/articles.js", reason: "DSL constraints backendChange=false" }],
-    missingEvidence: articleContextFiles
+    rejectedCandidates: rejectedCandidatesFor(input.dsl, input.skill),
+    missingEvidence: candidates
       .filter((file) => !input.fileShas[file.path])
       .map((file) => `Missing candidate file sha: ${file.path}`),
     unknowns: []
   };
+}
+
+function candidatesFromSkillHints(skill: ArtifactSkillContract): SkillContextCandidate[] {
+  return skill.contextStrategy.likelyFileGlobs.map((glob, index) => ({
+    path: glob.replace(/\/\*\*.*$/, "/README.md").replace(/\*+/g, "candidate"),
+    role: skill.planTemplate[index]?.fileRoles[0] ?? "context_candidate",
+    reason: `candidate derived from skill context hint ${glob}`,
+    confidence: Math.max(0.35, 0.7 - index * 0.1)
+  }));
+}
+
+function rejectedCandidatesFor(dsl: RequirementDsl, skill: ArtifactSkillContract): ContextManifest["rejectedCandidates"] {
+  const rejected = new Map<string, string>();
+
+  for (const forbiddenGlob of skill.changePolicy.forbiddenFileGlobs) {
+    rejected.set(forbiddenGlob, "forbidden by skill change policy");
+  }
+
+  if (!dsl.constraints.backendChange) {
+    rejected.set("backend/**", "forbidden by skill change policy");
+    rejected.set("backend/controllers/articles.js", "DSL constraints backendChange=false");
+  }
+
+  return [...rejected.entries()].map(([path, reason]) => ({ path, reason }));
 }
 
 export type BuildDeliveryPlanInput = {
@@ -113,20 +238,109 @@ export type BuildDeliveryPlanInput = {
 };
 
 export function buildDeliveryPlan(input: BuildDeliveryPlanInput): DeliveryPlan {
+  return buildSkillDeliveryPlan({
+    goal: input.goal,
+    dsl: input.dsl,
+    skill: {
+      id: "frontend-display-derived-field",
+      planTemplate: [
+        {
+          title: "Compute word count and estimated reading minutes from Article.body in the Article detail view",
+          layer: "frontend",
+          fileRoles: ["article_detail"]
+        },
+        {
+          title: "Render the derived reading stats below the article body without changing backend persistence",
+          layer: "frontend",
+          fileRoles: ["article_detail"]
+        },
+        {
+          title: "Preserve empty-body layout with a stable fallback",
+          layer: "frontend",
+          fileRoles: ["article_detail"]
+        },
+        {
+          title: "Run the configured Conduit verifier commands",
+          layer: "test",
+          fileRoles: ["verifier"]
+        }
+      ],
+      contextStrategy: {
+        likelyFileGlobs: ["frontend/src/routes/Article/**"],
+        excludeGlobs: ["backend/**"]
+      },
+      changePolicy: {
+        forbiddenFileGlobs: ["backend/**", "database migrations", "fake article data"]
+      },
+      verify: {
+        commands: input.dsl.verify.commands
+      }
+    },
+    contextManifest: {
+      schemaVersion: "vela.context.v1",
+      repo: "conduit",
+      baseSha: "unknown",
+      files: [
+        {
+          path: "frontend/src/routes/Article/Article.jsx",
+          role: "article_detail",
+          reason: "legacy Article compatibility path",
+          sha: "unknown",
+          selectedBy: "skill:frontend-display-derived-field",
+          confidence: 0.95
+        }
+      ],
+      rejectedCandidates: [],
+      missingEvidence: [],
+      unknowns: []
+    }
+  });
+}
+
+export type BuildSkillDeliveryPlanInput = {
+  goal: string;
+  dsl: RequirementDsl;
+  skill: ArtifactSkillContract;
+  contextManifest?: ContextManifest;
+};
+
+export function buildSkillDeliveryPlan(input: BuildSkillDeliveryPlanInput): DeliveryPlan {
+  const files = input.contextManifest?.files.map((file) => file.path) ?? [];
+
   return {
     schemaVersion: "vela.plan.v1",
     goal: input.goal,
-    files: ["frontend/src/routes/Article/Article.jsx"],
-    steps: [
-      "Compute word count and estimated reading minutes from Article.body in the Article detail view",
-      "Render the derived reading stats below the article body without changing backend persistence",
-      "Preserve empty-body layout with a stable fallback",
-      "Run the configured Conduit verifier commands"
-    ],
-    outOfScope: ["backend API changes", "database migrations", "fake article data"],
-    verifyCommands: input.dsl.verify.commands,
-    risks: ["Article.body may be empty", "Markdown/HTML body content may affect word-count semantics"]
+    files: files.length > 0 ? files : filesFromSkillHints(input.skill),
+    steps: input.skill.planTemplate.map((step) => step.title),
+    outOfScope: outOfScopeFor(input.dsl, input.skill),
+    verifyCommands: input.skill.verify.commands,
+    risks: [
+      "Context evidence may be incomplete if expected Conduit files are missing",
+      ...input.contextManifest?.unknowns ?? []
+    ]
   };
+}
+
+function filesFromSkillHints(skill: ArtifactSkillContract): string[] {
+  return candidatesFromSkillHints(skill).map((candidate) => candidate.path);
+}
+
+function outOfScopeFor(dsl: RequirementDsl, skill: ArtifactSkillContract): string[] {
+  const outOfScope = [...skill.changePolicy.forbiddenFileGlobs];
+
+  if (!dsl.constraints.backendChange) {
+    outOfScope.push("backend changes outside the selected skill policy");
+  }
+
+  if (!dsl.constraints.persistence) {
+    outOfScope.push("database persistence changes");
+  }
+
+  if (!dsl.constraints.fakeDataAllowed) {
+    outOfScope.push("fake data changes");
+  }
+
+  return [...new Set(outOfScope)];
 }
 
 export type BuildChangeArtifactFromDiffInput = {

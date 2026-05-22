@@ -1,11 +1,60 @@
 import { describe, expect, it } from "vitest";
+import type { RequirementDsl } from "@vela/core";
+import { getP0Skills, type SkillDefinition } from "../../skills/src/index.js";
 import {
   buildArticleWordCountDsl,
   buildChangeArtifactFromDiff,
   buildConduitContextManifest,
   buildDeliveryPlan,
+  buildSkillContextManifest,
+  buildSkillDeliveryPlan,
   buildRequirementArtifact
 } from "../src/index.js";
+
+const p0SkillDsls: Record<string, RequirementDsl> = {
+  "frontend-display-derived-field": buildArticleWordCountDsl(),
+  "frontend-highlight-list-items": {
+    schemaVersion: "vela.dsl.v1",
+    intent: "frontend.highlight_list_items",
+    entity: "Tag",
+    layers: ["frontend"],
+    surfaces: [{ kind: "popular_tags", componentHint: "PopularTags" }],
+    fields: [{ name: "highlightBadge", source: "derived:tag.index" }],
+    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+    acceptanceCriteria: ["Popular Tags 前 5 个展示 badge"],
+    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+  },
+  "frontend-add-tab": {
+    schemaVersion: "vela.dsl.v1",
+    intent: "frontend.add_tab",
+    entity: "Profile",
+    layers: ["frontend"],
+    surfaces: [{ kind: "profile_page", route: "/profile/:username", componentHint: "Profile" }],
+    fields: [{ name: "aboutMe", source: "User.bio" }],
+    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+    acceptanceCriteria: ["个人主页新增 About Me Tab", "bio 为空时展示空状态"],
+    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+  }
+};
+
+const p0SkillFileShas = {
+  "frontend/src/routes/Article/Article.jsx": "article-sha",
+  "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "article-meta-sha",
+  "frontend/src/components/ArticleTags/ArticleTags.jsx": "article-tags-sha",
+  "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "article-buttons-sha",
+  "frontend/src/components/PopularTags/PopularTags.jsx": "popular-tags-sha",
+  "frontend/src/services/getTags.js": "get-tags-sha",
+  "frontend/src/routes/Profile/Profile.jsx": "profile-sha",
+  "frontend/src/components/ProfileTabs/ProfileTabs.jsx": "profile-tabs-sha"
+};
+
+function p0Skill(id: string): SkillDefinition {
+  const skill = getP0Skills().find((candidate) => candidate.id === id);
+  if (!skill) {
+    throw new Error(`missing P0 skill: ${id}`);
+  }
+  return skill;
+}
 
 describe("P0 artifact builders", () => {
   it("builds the Article word-count and reading-time requirement and DSL artifacts", () => {
@@ -53,6 +102,59 @@ describe("P0 artifact builders", () => {
     expect(plan.steps).toContain("Compute word count and estimated reading minutes from Article.body in the Article detail view");
     expect(plan.verifyCommands).toEqual(["npm run test", "npm run build -w frontend"]);
   });
+
+  it.each([
+    ["frontend-display-derived-field", "frontend/src/routes/Article/Article.jsx", "article_detail"],
+    ["frontend-highlight-list-items", "frontend/src/components/PopularTags/PopularTags.jsx", "popular_tags"],
+    ["frontend-add-tab", "frontend/src/routes/Profile/Profile.jsx", "profile_page"]
+  ])("builds a skill-driven context manifest for %s", (skillId, primaryPath, primaryRole) => {
+    const manifest = buildSkillContextManifest({
+      repo: "conduit",
+      baseSha: "base-sha",
+      skill: p0Skill(skillId),
+      dsl: p0SkillDsls[skillId],
+      fileShas: p0SkillFileShas
+    });
+
+    expect(manifest.repo).toBe("conduit");
+    expect(manifest.files[0]).toMatchObject({
+      path: primaryPath,
+      role: primaryRole,
+      selectedBy: `skill:${skillId}`
+    });
+    expect(manifest.files.every((file) => file.path.includes("/") && file.sha.length > 0)).toBe(true);
+    expect(manifest.missingEvidence).toEqual([]);
+    expect(manifest.rejectedCandidates).toContainEqual({
+      path: "backend/**",
+      reason: "forbidden by skill change policy"
+    });
+  });
+
+  it.each(["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab"])(
+    "builds a skill-driven delivery plan for %s from manifest evidence",
+    (skillId) => {
+      const skill = p0Skill(skillId);
+      const manifest = buildSkillContextManifest({
+        repo: "conduit",
+        baseSha: "base-sha",
+        skill,
+        dsl: p0SkillDsls[skillId],
+        fileShas: p0SkillFileShas
+      });
+      const plan = buildSkillDeliveryPlan({
+        goal: `P0 goal for ${skillId}`,
+        dsl: p0SkillDsls[skillId],
+        skill,
+        contextManifest: manifest
+      });
+
+      expect(plan.files).toEqual(manifest.files.map((file) => file.path));
+      expect(plan.steps).toEqual(skill.planTemplate.map((step) => step.title));
+      expect(plan.verifyCommands).toEqual(skill.verify.commands);
+      expect(plan.outOfScope).toContain("backend changes outside the selected skill policy");
+      expect(plan.risks).toContain("Context evidence may be incomplete if expected Conduit files are missing");
+    }
+  );
 
   it("builds a change artifact from git diff output", () => {
     const change = buildChangeArtifactFromDiff({
