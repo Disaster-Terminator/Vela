@@ -97,6 +97,7 @@ export type VelaApiEndpoints = {
   snapshot: string;
   stream: string;
   messages: string;
+  clarifications: string;
   acceptPlan: string;
   run: string;
   stop: string;
@@ -115,6 +116,7 @@ export function velaApiEndpointsForTask(taskId: string): VelaApiEndpoints {
     snapshot: `${base}/snapshot`,
     stream: `${base}/stream`,
     messages: `${base}/messages`,
+    clarifications: `${base}/clarifications`,
     acceptPlan: `${base}/plan/accept`,
     run: `${base}/run`,
     stop: `${base}/abort`,
@@ -175,21 +177,29 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
 }
 
 export function renderHomePage(): string {
-  return pageShell(`
+  return pageShell(renderHomeView());
+}
+
+export function renderHomeView(): string {
+  return `
     <main class="home">
       <form method="post" action="/api/tasks" data-vela-api="create-task">
-        <textarea name="requirement" aria-label="Requirement" autofocus></textarea>
+        <textarea name="requirement" aria-label="Requirement" placeholder="输入需求，按 Enter 创建任务" autofocus></textarea>
         <button type="submit" aria-label="Start task">Enter</button>
       </form>
     </main>
-  `);
+  `;
 }
 
 export function renderTaskPage(model: TaskPageViewModel): string {
+  return pageShell(renderTaskView(model));
+}
+
+export function renderTaskView(model: TaskPageViewModel): string {
   const endpoints = velaApiEndpointsForTask(model.task.id);
-  return pageShell(`
+  return `
     <header class="task-topbar">
-      <a href="/" aria-label="Back">←</a>
+      <a href="/" aria-label="Back">Back</a>
       <h1>${escapeHtml(model.task.title)}</h1>
       <span data-stage="${model.task.stage}">${model.task.stage}</span>
       ${
@@ -218,7 +228,14 @@ export function renderTaskPage(model: TaskPageViewModel): string {
             `
           )
           .join("")}
-        <form data-vela-api="task-input" method="post" action="${endpoints.messages}" data-api-endpoint="${endpoints.messages}">
+        <form
+          data-vela-api="task-input"
+          method="post"
+          action="${endpoints.messages}"
+          data-api-endpoint="${endpoints.messages}"
+          data-api-clarifications="${endpoints.clarifications}"
+          data-task-stage="${model.task.stage}"
+        >
           <textarea name="message" aria-label="请求更改或提出问题" placeholder="请求更改或提出问题"></textarea>
           ${model.controls.canStop ? `<button type="button" data-action="stop" data-api-endpoint="${endpoints.stop}">Stop</button>` : ""}
           <button type="submit" data-action="send">Send</button>
@@ -249,7 +266,7 @@ export function renderTaskPage(model: TaskPageViewModel): string {
       </section>
       ${renderSidePanel(model, endpoints)}
     </main>
-  `);
+  `;
 }
 
 function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {

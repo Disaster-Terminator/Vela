@@ -1,0 +1,178 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #0b0c0e;
+  color: #f4f4f5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+button,
+textarea {
+  font: inherit;
+}
+
+button {
+  border: 1px solid #3f3f46;
+  border-radius: 6px;
+  background: #f4f4f5;
+  color: #0b0c0e;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+textarea {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+  border: 1px solid #3f3f46;
+  border-radius: 8px;
+  background: #1b1c1f;
+  color: #f4f4f5;
+  padding: 14px;
+}
+
+.home {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.home form {
+  width: min(760px, 100%);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.task-topbar {
+  height: 64px;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid #27272a;
+  padding: 0 22px;
+}
+
+.task-topbar a {
+  color: #f4f4f5;
+  text-decoration: none;
+}
+
+.task-topbar h1 {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-layout {
+  height: calc(100vh - 64px);
+  display: grid;
+  grid-template-columns: minmax(340px, 44vw) minmax(52vw, 1fr);
+  overflow: hidden;
+}
+
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  padding: 28px;
+}
+
+.transcript article {
+  line-height: 1.55;
+  color: #e4e4e7;
+}
+
+.transcript article[data-role="user"] {
+  align-self: flex-end;
+  max-width: 82%;
+  border-radius: 8px;
+  background: #3f3f46;
+  padding: 12px 14px;
+}
+
+.transcript form {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.artifact-chain,
+.task-controls,
+.permissions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.permissions article {
+  width: 100%;
+  border: 1px solid #52525b;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.permissions h2 {
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.side-panel {
+  min-width: 50vw;
+  border-left: 1px solid #27272a;
+  overflow: auto;
+  background: #151619;
+}
+
+.side-panel-tabs {
+  position: sticky;
+  top: 0;
+  display: flex;
+  gap: 12px;
+  border-bottom: 1px solid #27272a;
+  background: #151619;
+  padding: 14px 18px;
+}
+
+.side-panel section {
+  padding: 18px;
+}
+
+.side-panel pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .task-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .side-panel {
+    min-width: 0;
+    border-left: 0;
+    border-top: 1px solid #27272a;
+  }
+}

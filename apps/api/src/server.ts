@@ -1,0 +1,130 @@
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { mkdirSync } from "node:fs";
+import type { TaskRuntimeBinding } from "@vela/core";
+import { createRepoRunnerFromEnv } from "@vela/repo-runner";
+import { buildApiApp, type BuildApiAppOptions } from "./index.js";
+
+export type ApiServerEnv = Record<string, string | undefined>;
+
+export type StartApiServerInput = {
+  env?: ApiServerEnv;
+};
+
+export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppOptions {
+  const databasePath = databasePathFromEnv(env);
+  ensureDatabaseDirectory(databasePath);
+
+  return {
+    databasePath,
+    clarificationGate: env.VELA_CLARIFICATION_GATE !== "0",
+    githubEnv: env,
+    bindRuntime: runtimeBinderFromEnv(env)
+  };
+}
+
+export function databasePathFromEnv(env: ApiServerEnv): string {
+  const explicitPath = env.VELA_DATABASE_PATH?.trim();
+  if (explicitPath) {
+    return explicitPath;
+  }
+
+  const databaseUrl = env.VELA_DATABASE_URL?.trim();
+  if (databaseUrl?.startsWith("file:")) {
+    return databaseUrl.slice("file:".length);
+  }
+
+  return databaseUrl || ".vela/vela.db";
+}
+
+export async function startApiServer(input: StartApiServerInput = {}) {
+  const env = input.env ?? process.env;
+  const app = buildApiApp(apiOptionsFromEnv(env));
+  const host = env.VELA_API_HOST?.trim() || "127.0.0.1";
+  const port = parsePort(env.VELA_API_PORT, 8787);
+
+  await app.listen({ host, port });
+  return { app, host, port };
+}
+
+export function runtimeBinderFromEnv(env: ApiServerEnv): BuildApiAppOptions["bindRuntime"] | undefined {
+  if (!env.VELA_SANDBOX_REPO_PATH || !env.VELA_WORKTREE_ROOT) {
+    return undefined;
+  }
+
+  const repoRunner = createRepoRunnerFromEnv(env);
+  const prepareCommand = env.VELA_WORKTREE_PREPARE_COMMAND?.trim() || env.VELA_ACCEPTANCE_PREPARE_COMMAND?.trim();
+  const serverUrl = env.VELA_OPENCODE_SERVER_URL?.trim() || "http://127.0.0.1:4096";
+
+  return ({ task, now }) => {
+    const worktree = repoRunner.createTaskWorktree({ taskId: task.id });
+    if (prepareCommand) {
+      runPrepareCommand(prepareCommand, worktree.path, env);
+    }
+
+    return {
+      schemaVersion: "vela.runtime_binding.v1",
+      id: `runtime-${task.id}`,
+      taskId: task.id,
+      worktree: {
+        id: `worktree-${task.id}`,
+        path: worktree.path,
+        branch: worktree.branch,
+        baseSha: worktree.baseSha
+      },
+      runtime: {
+        kind: "opencode",
+        status: "ready",
+        serverProcessRef: {
+          provider: "opencode-server",
+          rawId: "configured-server",
+          serverUrl
+        },
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: `pending-${task.id}`,
+          serverUrl
+        }
+      },
+      createdAt: now,
+      updatedAt: now
+    } satisfies TaskRuntimeBinding;
+  };
+}
+
+function ensureDatabaseDirectory(databasePath: string): void {
+  if (databasePath === ":memory:") {
+    return;
+  }
+
+  mkdirSync(dirname(resolve(databasePath)), { recursive: true });
+}
+
+function parsePort(value: string | undefined, fallback: number): number {
+  const port = Number(value);
+  return Number.isInteger(port) && port > 0 ? port : fallback;
+}
+
+function runPrepareCommand(command: string, cwd: string, env: ApiServerEnv): void {
+  const result = spawnSync(command, {
+    cwd,
+    shell: true,
+    encoding: "utf8",
+    env: { ...process.env, ...env }
+  });
+
+  if (result.status !== 0) {
+    throw new Error(`VELA_WORKTREE_PREPARE_COMMAND failed (${result.status ?? "signal"}): ${result.stderr || result.stdout || command}`);
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  startApiServer()
+    .then(({ host, port }) => {
+      console.log(`Vela API listening on http://${host}:${port}`);
+    })
+    .catch((error: unknown) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+}

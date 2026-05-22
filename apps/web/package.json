@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "dev": "tsc -p tsconfig.json --watch"
+    "dev": "vite --host 127.0.0.1 --port 5173"
   },
   "dependencies": {
     "@vela/core": "workspace:*"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "vite": "^7.3.3"
+  }
 }

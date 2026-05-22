@@ -59,6 +59,10 @@ importers:
       '@vela/core':
         specifier: workspace:*
         version: link:../../packages/core
+    devDependencies:
+      vite:
+        specifier: ^7.3.3
+        version: 7.3.3(@types/node@22.19.19)
 
   packages/artifacts:
     dependencies:

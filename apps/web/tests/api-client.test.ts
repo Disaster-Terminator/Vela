@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { createVelaApiClient, type FetchLike } from "../src/apiClient.js";
+
+describe("Vela API client", () => {
+  it("creates tasks through the Vela API and leaves navigation to the app shell", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(jsonFetch(calls, { task: { id: "task-1" } }));
+
+    const response = await client.createTask("文章详情页新增字数统计");
+
+    expect(response.task.id).toBe("task-1");
+    expect(calls[0].input).toBe("/api/tasks");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(calls[0].init?.body).toBe(JSON.stringify({ requirement: "文章详情页新增字数统计" }));
+  });
+
+  it("maps task page controls to Vela endpoints instead of raw OpenCode endpoints", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(jsonFetch(calls, { accepted: true }));
+
+    await client.sendMessage("task/1", "保留正文下方位置");
+    await client.submitClarification("task/1", "正文下方即可");
+    await client.postAction("/api/tasks/task-1/abort");
+
+    expect(calls.map((call) => call.input)).toEqual([
+      "/api/tasks/task%2F1/messages",
+      "/api/tasks/task%2F1/clarifications",
+      "/api/tasks/task-1/abort"
+    ]);
+    expect(calls[1].init?.body).toBe(JSON.stringify({ answers: [{ slot: "followup", value: "正文下方即可" }] }));
+    expect(JSON.stringify(calls)).not.toContain("opencode");
+  });
+});
+
+function jsonFetch(calls: Array<{ input: string; init?: RequestInit }>, body: unknown): FetchLike {
+  return async (input, init) => {
+    calls.push({ input, init });
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+}

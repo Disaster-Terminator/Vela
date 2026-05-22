@@ -59,6 +59,24 @@ pnpm run typecheck
 pnpm run test
 ```
 
+Local dev stack:
+
+```bash
+# terminal 1
+VELA_DATABASE_PATH=.vela/dev.db \
+VELA_SANDBOX_REPO_PATH=/path/to/conduit-realworld-example-app \
+VELA_WORKTREE_ROOT=.vela/worktrees \
+VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4097 \
+pnpm --filter @vela/api dev
+
+# terminal 2
+pnpm --filter @vela/web dev
+```
+
+The web app listens on `http://127.0.0.1:5173` and proxies `/api/*` to
+`http://127.0.0.1:8787` by default. Override the proxy with
+`VELA_API_PROXY_TARGET`.
+
 P0 API acceptance command:
 
 ```bash
@@ -79,8 +97,6 @@ OpenCode execution adapter is wired into the API process, local dry-run
 acceptance can be run with `VELA_ACCEPTANCE_FAKE_EXECUTION=1` and
 `VELA_ACCEPTANCE_FAKE_PR=1`; without an execution adapter it fails explicitly
 instead of pretending the task completed.
-
-The initial app packages are TypeScript placeholders. Next.js, Fastify, Drizzle, and OpenCode SDK dependencies should be introduced by the follow-up package-specific beads when their contracts are implemented.
 
 ## Phase 0.5 Spikes
 

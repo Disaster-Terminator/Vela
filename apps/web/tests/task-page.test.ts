@@ -83,6 +83,7 @@ describe("Codex-like Vela web shell", () => {
       snapshot: "/api/tasks/task-1/snapshot",
       stream: "/api/tasks/task-1/stream",
       messages: "/api/tasks/task-1/messages",
+      clarifications: "/api/tasks/task-1/clarifications",
       acceptPlan: "/api/tasks/task-1/plan/accept",
       run: "/api/tasks/task-1/run",
       stop: "/api/tasks/task-1/abort",
