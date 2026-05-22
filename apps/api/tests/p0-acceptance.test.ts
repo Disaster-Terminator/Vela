@@ -1,0 +1,133 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { formatP0ApiAcceptanceSummary, runP0ApiAcceptance } from "../src/acceptance.js";
+
+describe("P0 API acceptance command core", () => {
+  it("drives the product API chain and returns a concise artifact summary", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    const summary = await runP0ApiAcceptance({
+      env: {
+        VELA_SANDBOX_REPO_PATH: baseRepo,
+        VELA_WORKTREE_ROOT: join(root, "worktrees"),
+        VELA_ACCEPTANCE_FAKE_EXECUTION: "1",
+        VELA_ACCEPTANCE_FAKE_PR: "1"
+      }
+    });
+
+    expect(summary.ok).toBe(true);
+    expect(summary.taskId.length).toBeGreaterThan(0);
+    expect(summary.stage).toBe("pr_created");
+    expect(summary.artifacts).toEqual([
+      "requirement",
+      "dsl",
+      "skill_match",
+      "context_manifest",
+      "delivery_plan",
+      "opencode_execution",
+      "change_artifact",
+      "verify_report",
+      "pr_artifact"
+    ]);
+    expect(summary.diff.files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(summary.verify.status).toBe("passed");
+    expect(summary.pr).toEqual({
+      status: "created",
+      url: expect.stringContaining("/pull/")
+    });
+    expect(summary.logs.lineCount).toBeGreaterThan(0);
+    expect(JSON.stringify(summary)).not.toContain("GITHUB_TOKEN");
+    expect(JSON.stringify(summary)).not.toContain("ses_primary_secret");
+
+    expect(formatP0ApiAcceptanceSummary(summary)).toContain(`taskId: ${summary.taskId}`);
+    expect(formatP0ApiAcceptanceSummary(summary)).toContain("verify: passed");
+    expect(formatP0ApiAcceptanceSummary(summary)).toContain("pr: created");
+  });
+
+  it("fails clearly when no execution adapter produces verification artifacts", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-missing-opencode-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    await expect(
+      runP0ApiAcceptance({
+        env: {
+          VELA_SANDBOX_REPO_PATH: baseRepo,
+          VELA_WORKTREE_ROOT: join(root, "worktrees")
+        }
+      })
+    ).rejects.toThrow(/OpenCode execution adapter is not configured/);
+  });
+
+  it("fails clearly when verification fails", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-verify-failed-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    await expect(
+      runP0ApiAcceptance({
+        env: {
+          VELA_SANDBOX_REPO_PATH: baseRepo,
+          VELA_WORKTREE_ROOT: join(root, "worktrees"),
+          VELA_ACCEPTANCE_FAKE_EXECUTION: "1",
+          VELA_ACCEPTANCE_FAKE_VERIFY_STATUS: "failed"
+        }
+      })
+    ).rejects.toThrow(/Verifier failed/);
+  });
+
+  it("fails clearly when PR creation is not configured", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-pr-failed-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    await expect(
+      runP0ApiAcceptance({
+        env: {
+          VELA_SANDBOX_REPO_PATH: baseRepo,
+          VELA_WORKTREE_ROOT: join(root, "worktrees"),
+          VELA_ACCEPTANCE_FAKE_EXECUTION: "1"
+        }
+      })
+    ).rejects.toThrow(/POST .*\/pr failed 501/);
+  });
+
+  it("fails clearly when required sandbox environment is missing", async () => {
+    await expect(runP0ApiAcceptance({ env: {} })).rejects.toThrow(/VELA_SANDBOX_REPO_PATH is required/);
+  });
+});
+
+function createConduitLikeRepo(baseRepo: string): void {
+  const articleDir = join(baseRepo, "frontend/src/routes/Article");
+  mkdirSync(articleDir, { recursive: true });
+  writeFileSync(
+    join(articleDir, "Article.jsx"),
+    `function Article({ body }) {
+  return (
+    <div>
+      {body && <Markdown options={{ forceBlock: true }}>{body}</Markdown>}
+    </div>
+  );
+}
+
+export default Article;
+`
+  );
+  writeFileSync(join(baseRepo, "package.json"), JSON.stringify({ scripts: { test: "vitest" }, workspaces: ["frontend"] }));
+  mkdirSync(join(baseRepo, "frontend"), { recursive: true });
+  writeFileSync(join(baseRepo, "frontend/package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+  git(baseRepo, "init");
+  git(baseRepo, "config", "user.email", "vela@example.test");
+  git(baseRepo, "config", "user.name", "Vela Test");
+  git(baseRepo, "add", ".");
+  git(baseRepo, "commit", "-m", "Initial Conduit fixture");
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}

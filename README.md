@@ -59,6 +59,26 @@ pnpm run typecheck
 pnpm run test
 ```
 
+P0 API acceptance command:
+
+```bash
+pnpm run accept:p0
+```
+
+Required environment:
+
+```txt
+VELA_SANDBOX_REPO_PATH=/path/to/conduit-realworld-example-app
+VELA_WORKTREE_ROOT=.vela/worktrees
+```
+
+The command exercises the product API chain and prints task id, artifact chain,
+diff files, verifier status, log count, and PR status/URL. Until the real
+OpenCode execution adapter is wired into the API process, local dry-run
+acceptance can be run with `VELA_ACCEPTANCE_FAKE_EXECUTION=1` and
+`VELA_ACCEPTANCE_FAKE_PR=1`; without an execution adapter it fails explicitly
+instead of pretending the task completed.
+
 The initial app packages are TypeScript placeholders. Next.js, Fastify, Drizzle, and OpenCode SDK dependencies should be introduced by the follow-up package-specific beads when their contracts are implemented.
 
 ## Phase 0.5 Spikes

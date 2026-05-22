@@ -8,6 +8,7 @@
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
+    "accept:p0": "pnpm --filter @vela/api accept:p0",
     "dev": "pnpm -r --parallel --filter './apps/*' dev"
   },
   "pnpm": {
