@@ -10,9 +10,20 @@
     "dev": "vite --host 127.0.0.1 --port 5173"
   },
   "dependencies": {
-    "@vela/core": "workspace:*"
+    "@radix-ui/react-slot": "^1.2.4",
+    "@vela/core": "workspace:*",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.16.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "react-router-dom": "^7.15.1",
+    "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
+    "@types/react": "^19.2.15",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.1",
     "vite": "^7.3.3"
   }
 }

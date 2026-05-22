@@ -1,0 +1,121 @@
+import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { createVelaApiClient } from "./apiClient.js";
+import { HomePage, TaskPage } from "./runConsole.js";
+import { taskPageViewModelFromSnapshot, type TaskPageViewModel, type TaskSnapshotDto } from "./index.js";
+import "./styles.css";
+
+const api = createVelaApiClient();
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/tasks/:taskId" element={<TaskRoute />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+function HomeRoute() {
+  const navigate = useNavigate();
+
+  return (
+    <HomePage
+      onCreateTask={async (requirement) => {
+        const response = await api.createTask(requirement);
+        navigate(`/tasks/${encodeURIComponent(response.task.id)}`);
+      }}
+    />
+  );
+}
+
+function TaskRoute() {
+  const params = useParams();
+  const taskId = params.taskId ? decodeURIComponent(params.taskId) : "";
+  const [snapshot, setSnapshot] = useState<TaskSnapshotDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!taskId) {
+      return;
+    }
+    try {
+      setError(null);
+      setSnapshot(await api.getSnapshot(taskId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [taskId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const model = useMemo<TaskPageViewModel | null>(() => (snapshot ? taskPageViewModelFromSnapshot(snapshot) : null), [snapshot]);
+
+  useEffect(() => {
+    if (!model || !shouldPoll(model.task.stage)) {
+      return undefined;
+    }
+    const interval = setInterval(() => {
+      void refresh();
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [model, refresh]);
+
+  if (error) {
+    return (
+      <main className="route-state">
+        <h1>Unable to load task</h1>
+        <p>{error}</p>
+        <button type="button" onClick={() => void refresh()}>
+          Retry
+        </button>
+      </main>
+    );
+  }
+
+  if (!model) {
+    return (
+      <main className="route-state">
+        <h1>Loading task...</h1>
+      </main>
+    );
+  }
+
+  return (
+    <TaskPage
+      model={model}
+      onAction={async (_action, endpoint, body) => {
+        await api.postAction(endpoint, body);
+        await refresh();
+      }}
+      onMessage={async (message, stage) => {
+        if (stage === "clarifying") {
+          await api.submitClarification(taskId, message);
+        } else {
+          await api.sendMessage(taskId, message);
+        }
+        await refresh();
+      }}
+    />
+  );
+}
+
+function shouldPoll(stage: TaskPageViewModel["task"]["stage"]): boolean {
+  return stage === "executing" || stage === "verifying" || stage === "auditing" || stage === "waiting_permission";
+}
+
+const root = document.querySelector<HTMLDivElement>("#app");
+if (!root) {
+  throw new Error("Missing #app root");
+}
+
+createRoot(root).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
