@@ -188,6 +188,7 @@ function fakeChangeArtifact(baseSha: string): ChangeArtifact {
     headSha: "acceptance-head",
     filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
     diffSummary: "modified Article.jsx",
+    patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+fake acceptance patch",
     forbiddenFilesTouched: [],
     riskFlags: [],
     auditStatus: "passed"

@@ -337,6 +337,7 @@ describe("Vela API", () => {
           headSha: "head",
           filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
           diffSummary: "modified Article.jsx",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+full patch from run",
           forbiddenFilesTouched: [],
           riskFlags: [],
           auditStatus: "passed"
@@ -383,6 +384,7 @@ describe("Vela API", () => {
           headSha: "head",
           filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
           diffSummary: "modified Article.jsx",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+snapshot patch",
           forbiddenFilesTouched: [],
           riskFlags: [],
           auditStatus: "passed"
@@ -403,6 +405,7 @@ describe("Vela API", () => {
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
 
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
     const logs = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/logs` });
     const body = snapshot.json();
@@ -412,9 +415,10 @@ describe("Vela API", () => {
     expect(body.artifacts.every((artifact: { payload?: unknown }) => artifact.payload === undefined)).toBe(true);
     expect(body.diff).toEqual({
       files: ["frontend/src/routes/Article/Article.jsx"],
-      unifiedDiff: "modified Article.jsx",
+      unifiedDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+snapshot patch",
       source: "change_artifact"
     });
+    expect(diff.json()).toEqual(body.diff);
     expect(body.verify).toEqual({ status: "passed", commands: [{ command: "pnpm test", status: "passed" }] });
     expect(body.pr).toEqual({ status: "ready", url: null });
     expect(body.controls.canCreatePr).toBe(true);
@@ -439,6 +443,7 @@ describe("Vela API", () => {
           headSha: "head",
           filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
           diffSummary: "modified Article.jsx",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+pr patch",
           forbiddenFilesTouched: [],
           riskFlags: [],
           auditStatus: "passed"
@@ -501,6 +506,7 @@ describe("Vela API", () => {
           headSha: "head",
           filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
           diffSummary: "modified Article.jsx",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+pr unavailable patch",
           forbiddenFilesTouched: [],
           riskFlags: [],
           auditStatus: "passed"
@@ -555,6 +561,7 @@ describe("Vela API", () => {
           headSha: "head",
           filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
           diffSummary: "modified Article.jsx",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+github patch",
           forbiddenFilesTouched: [],
           riskFlags: [],
           auditStatus: "passed"

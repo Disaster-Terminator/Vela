@@ -165,6 +165,7 @@ describe("P0 artifact builders", () => {
     });
 
     expect(change.filesChanged).toEqual([{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }]);
+    expect(change.patch).toContain("diff --git");
     expect(change.auditStatus).toBe("passed");
     expect(change.forbiddenFilesTouched).toEqual([]);
   });

@@ -565,7 +565,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     return {
       files: change.filesChanged.map((file) => file.path),
-      unifiedDiff: change.diffSummary,
+      unifiedDiff: change.patch,
       source: "change_artifact"
     };
   });
@@ -800,7 +800,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
     diff: change
       ? {
           files: change.filesChanged.map((file) => file.path),
-          unifiedDiff: change.diffSummary,
+          unifiedDiff: change.patch,
           source: "change_artifact"
         }
       : { files: [], unifiedDiff: "", source: "no_change_artifact" },

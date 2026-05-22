@@ -215,6 +215,7 @@ describe("P0 core schemas", () => {
         headSha: "head",
         filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
         diffSummary: "Adds derived reading metadata.",
+        patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx",
         forbiddenFilesTouched: [],
         riskFlags: [],
         auditStatus: "passed"

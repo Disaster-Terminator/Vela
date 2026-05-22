@@ -262,6 +262,7 @@ export const ChangeArtifactSchema = z.object({
     })
   ),
   diffSummary: z.string().min(1),
+  patch: z.string(),
   forbiddenFilesTouched: z.array(z.string()),
   riskFlags: z.array(z.string()),
   auditStatus: z.enum(["passed", "failed", "needs_human"])

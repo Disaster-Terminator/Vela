@@ -362,6 +362,7 @@ export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffIn
     headSha: input.headSha,
     filesChanged,
     diffSummary: input.diffStat.trim() || "No git diff stat was produced",
+    patch: input.fullDiff.trim(),
     forbiddenFilesTouched,
     riskFlags: forbiddenFilesTouched.length > 0 ? ["forbidden_files_touched"] : [],
     auditStatus: forbiddenFilesTouched.length > 0 || filesChanged.length === 0 ? "needs_human" : "passed"
