@@ -29,10 +29,16 @@ export type TaskPageViewModel = {
     risk?: string;
   }>;
   controls: {
+    canAcceptPlan: boolean;
+    canRun: boolean;
     canStop: boolean;
     canVerify: boolean;
     canRetry: boolean;
     canCreatePr: boolean;
+  };
+  pr: {
+    status: string;
+    url: string | null;
   };
   sidePanel: {
     open: boolean;
@@ -75,6 +81,7 @@ export type TaskSnapshotDto = {
   controls?: TaskPageViewModel["controls"] & {
     canRun?: boolean;
   };
+  pr?: TaskPageViewModel["pr"];
   runtime: null | {
     status: string;
     worktree: { branch: string };
@@ -85,6 +92,40 @@ export type TaskSnapshotDto = {
     };
   };
 };
+
+export type VelaApiEndpoints = {
+  snapshot: string;
+  stream: string;
+  messages: string;
+  acceptPlan: string;
+  run: string;
+  stop: string;
+  retry: string;
+  verify: string;
+  createPr: string;
+  permissions: string;
+  diff: string;
+  logs: string;
+};
+
+export function velaApiEndpointsForTask(taskId: string): VelaApiEndpoints {
+  const id = encodeURIComponent(taskId);
+  const base = `/api/tasks/${id}`;
+  return {
+    snapshot: `${base}/snapshot`,
+    stream: `${base}/stream`,
+    messages: `${base}/messages`,
+    acceptPlan: `${base}/plan/accept`,
+    run: `${base}/run`,
+    stop: `${base}/abort`,
+    retry: `${base}/retry`,
+    verify: `${base}/verify`,
+    createPr: `${base}/pr`,
+    permissions: `${base}/permissions`,
+    diff: `${base}/diff`,
+    logs: `${base}/logs`
+  };
+}
 
 export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPageViewModel {
   return {
@@ -107,17 +148,24 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     })),
     permissions: snapshot.permissions ?? [],
     controls: {
+      canAcceptPlan: snapshot.task.stage === "waiting_user",
+      canRun: snapshot.controls?.canRun ?? snapshot.task.stage === "executing",
       canStop: snapshot.controls?.canStop ?? snapshot.runtime?.controls.canStop ?? false,
       canVerify: snapshot.controls?.canVerify ?? (snapshot.task.stage === "diff_ready" || snapshot.task.stage === "audit_passed"),
       canRetry: snapshot.controls?.canRetry ?? (snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"),
       canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
+    },
+    pr: snapshot.pr ?? {
+      status: snapshot.task.stage === "pr_ready" ? "ready" : "not_ready",
+      url: null
     },
     sidePanel: {
       open:
         snapshot.diff?.source === "change_artifact" ||
         snapshot.task.stage === "diff_ready" ||
         snapshot.task.stage === "verified" ||
-        snapshot.task.stage === "pr_ready",
+        snapshot.task.stage === "pr_ready" ||
+        snapshot.task.stage === "pr_created",
       activeTab: "diff",
       filesChanged: snapshot.diff?.files ?? [],
       unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
@@ -138,14 +186,28 @@ export function renderHomePage(): string {
 }
 
 export function renderTaskPage(model: TaskPageViewModel): string {
+  const endpoints = velaApiEndpointsForTask(model.task.id);
   return pageShell(`
     <header class="task-topbar">
       <a href="/" aria-label="Back">←</a>
       <h1>${escapeHtml(model.task.title)}</h1>
       <span data-stage="${model.task.stage}">${model.task.stage}</span>
-      ${model.controls.canCreatePr ? '<button data-action="create-pr">Create PR</button>' : ""}
+      ${
+        model.pr.url
+          ? `<a data-pr-link href="${escapeHtml(model.pr.url)}">View PR</a>`
+          : model.controls.canCreatePr
+            ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">Create PR</button>`
+            : ""
+      }
     </header>
-    <main class="task-layout" data-task-id="${escapeHtml(model.task.id)}">
+    <main
+      class="task-layout"
+      data-task-id="${escapeHtml(model.task.id)}"
+      data-api-snapshot="${endpoints.snapshot}"
+      data-api-stream="${endpoints.stream}"
+      data-api-diff="${endpoints.diff}"
+      data-api-logs="${endpoints.logs}"
+    >
       <section class="transcript" aria-label="Task transcript">
         ${model.transcript
           .map(
@@ -156,17 +218,22 @@ export function renderTaskPage(model: TaskPageViewModel): string {
             `
           )
           .join("")}
-        <form data-vela-api="steering">
+        <form data-vela-api="task-input" method="post" action="${endpoints.messages}" data-api-endpoint="${endpoints.messages}">
           <textarea name="message" aria-label="请求更改或提出问题" placeholder="请求更改或提出问题"></textarea>
-          ${model.controls.canStop ? '<button type="button" data-action="stop">Stop</button>' : ""}
+          ${model.controls.canStop ? `<button type="button" data-action="stop" data-api-endpoint="${endpoints.stop}">Stop</button>` : ""}
           <button type="submit" data-action="send">Send</button>
         </form>
-        ${renderPermissionCards(model)}
+        ${renderPermissionCards(model, endpoints)}
         <nav class="artifact-chain" aria-label="Artifact chain">
           ${model.artifacts
             .map(
               (artifact) => `
-                <button data-artifact-id="${escapeHtml(artifact.id)}" data-artifact-kind="${artifact.kind}" data-status="${artifact.status}">
+                <button
+                  data-artifact-mutation-card
+                  data-artifact-id="${escapeHtml(artifact.id)}"
+                  data-artifact-kind="${artifact.kind}"
+                  data-status="${artifact.status}"
+                >
                   ${artifact.kind}
                 </button>
               `
@@ -174,16 +241,18 @@ export function renderTaskPage(model: TaskPageViewModel): string {
             .join("")}
         </nav>
         <div class="task-controls">
-          ${model.controls.canVerify ? '<button data-action="verify">Verify</button>' : ""}
-          ${model.controls.canRetry ? '<button data-action="retry">Retry</button>' : ""}
+          ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">Accept plan</button>` : ""}
+          ${model.controls.canRun ? `<button data-action="run" data-api-endpoint="${endpoints.run}">Run</button>` : ""}
+          ${model.controls.canVerify ? `<button data-action="verify" data-api-endpoint="${endpoints.verify}">Verify</button>` : ""}
+          ${model.controls.canRetry ? `<button data-action="retry" data-api-endpoint="${endpoints.retry}">Retry</button>` : ""}
         </div>
       </section>
-      ${renderSidePanel(model)}
+      ${renderSidePanel(model, endpoints)}
     </main>
   `);
 }
 
-function renderSidePanel(model: TaskPageViewModel): string {
+function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {
   if (!model.sidePanel.open) {
     return "";
   }
@@ -191,8 +260,8 @@ function renderSidePanel(model: TaskPageViewModel): string {
   return `
     <aside class="side-panel" data-active-tab="${model.sidePanel.activeTab}">
       <div class="side-panel-tabs">
-        <button data-panel-tab="diff">Diff</button>
-        <button data-panel-tab="logs">Logs</button>
+        <button data-panel-tab="diff" data-api-endpoint="${endpoints.diff}">Diff</button>
+        <button data-panel-tab="logs" data-api-endpoint="${endpoints.logs}">Logs</button>
       </div>
       <section data-panel-content="diff">
         ${model.sidePanel.filesChanged.map((file) => `<div data-file-path="${escapeHtml(file)}">${escapeHtml(file)}</div>`).join("")}
@@ -205,7 +274,7 @@ function renderSidePanel(model: TaskPageViewModel): string {
   `;
 }
 
-function renderPermissionCards(model: TaskPageViewModel): string {
+function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {
   if (model.permissions.length === 0) {
     return "";
   }
@@ -219,8 +288,8 @@ function renderPermissionCards(model: TaskPageViewModel): string {
               <h2>${escapeHtml(permission.title)}</h2>
               ${permission.command ? `<code>${escapeHtml(permission.command)}</code>` : ""}
               ${permission.risk ? `<p>${escapeHtml(permission.risk)}</p>` : ""}
-              <button data-action="allow-permission">Allow</button>
-              <button data-action="deny-permission">Deny</button>
+              <button data-action="allow-permission" data-api-endpoint="${endpoints.permissions}">Allow</button>
+              <button data-action="deny-permission" data-api-endpoint="${endpoints.permissions}">Deny</button>
             </article>
           `
         )

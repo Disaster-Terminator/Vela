@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { renderHomePage, renderTaskPage, taskPageViewModelFromSnapshot, type TaskPageViewModel } from "../src/index.js";
+import {
+  renderHomePage,
+  renderTaskPage,
+  taskPageViewModelFromSnapshot,
+  velaApiEndpointsForTask,
+  type TaskPageViewModel
+} from "../src/index.js";
 
 describe("Codex-like Vela web shell", () => {
   it("renders a home page with a single requirement input that posts to Vela API", () => {
@@ -31,7 +37,8 @@ describe("Codex-like Vela web shell", () => {
           risk: "Runs project tests in task worktree"
         }
       ],
-      controls: { canStop: true, canVerify: true, canRetry: true, canCreatePr: true },
+      controls: { canAcceptPlan: true, canRun: true, canStop: true, canVerify: true, canRetry: true, canCreatePr: true },
+      pr: { status: "ready", url: null },
       sidePanel: {
         open: true,
         activeTab: "diff",
@@ -45,18 +52,49 @@ describe("Codex-like Vela web shell", () => {
 
     expect(html).toContain("请求更改或提出问题");
     expect(html).toContain("data-action=\"stop\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/run\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/messages\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
     expect(html).toContain("data-action=\"verify\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/plan/accept\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/verify\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/retry\"");
     expect(html).toContain("data-action=\"create-pr\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/pr\"");
     expect(html).toContain("data-panel-tab=\"diff\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/diff\"");
     expect(html).toContain("data-panel-tab=\"logs\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/logs\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain("data-permission-id=\"perm-1\"");
     expect(html).toContain("data-action=\"allow-permission\"");
     expect(html).toContain("data-action=\"deny-permission\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/permissions\"");
     expect(html).toContain("+ &lt;span&gt;{wordCount}&lt;/span&gt;");
     expect(html).toContain("verification_completed passed");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
+  });
+
+  it("exposes only Vela API endpoints for the product run loop", () => {
+    const endpoints = velaApiEndpointsForTask("task-1");
+
+    expect(endpoints).toEqual({
+      snapshot: "/api/tasks/task-1/snapshot",
+      stream: "/api/tasks/task-1/stream",
+      messages: "/api/tasks/task-1/messages",
+      acceptPlan: "/api/tasks/task-1/plan/accept",
+      run: "/api/tasks/task-1/run",
+      stop: "/api/tasks/task-1/abort",
+      retry: "/api/tasks/task-1/retry",
+      verify: "/api/tasks/task-1/verify",
+      createPr: "/api/tasks/task-1/pr",
+      permissions: "/api/tasks/task-1/permissions",
+      diff: "/api/tasks/task-1/diff",
+      logs: "/api/tasks/task-1/logs"
+    });
+    expect(JSON.stringify(endpoints)).not.toContain("opencode");
+    expect(JSON.stringify(endpoints)).not.toContain("4096");
   });
 
   it("maps the Vela task snapshot DTO into the Codex-like task page model without raw runtime ids", () => {
@@ -76,7 +114,8 @@ describe("Codex-like Vela web shell", () => {
         source: "change_artifact"
       },
       logs: { lines: ["2026-05-21T00:00:01.000Z executing stage_transitioned"] },
-      controls: { canStop: true, canVerify: false, canRetry: false, canCreatePr: true },
+      controls: { canRun: true, canStop: true, canVerify: false, canRetry: false, canCreatePr: true },
+      pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/9" },
       events: [
         {
           id: "event-1",
@@ -103,7 +142,8 @@ describe("Codex-like Vela web shell", () => {
     });
 
     expect(model.task).toEqual({ id: "task-1", title: "Add word count", stage: "executing" });
-    expect(model.controls).toEqual({ canStop: true, canVerify: false, canRetry: false, canCreatePr: true });
+    expect(model.controls).toEqual({ canAcceptPlan: false, canRun: true, canStop: true, canVerify: false, canRetry: false, canCreatePr: true });
+    expect(model.pr).toEqual({ status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/9" });
     expect(model.permissions[0]?.id).toBe("perm-1");
     expect(model.sidePanel.filesChanged).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(model.sidePanel.unifiedDiff).toBe("modified Article.jsx");
