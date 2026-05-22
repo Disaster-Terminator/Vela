@@ -5,12 +5,14 @@ import {
   type ChangeArtifact,
   type ContextManifest,
   type DeliveryPlan,
+  type ExecutionContract,
   type RequirementArtifact,
   type RequirementDsl,
   type SkillMatchArtifact,
   type Task,
   type TaskEvent,
-  type TaskRuntimeBinding
+  type TaskRuntimeBinding,
+  type VerifyReport
 } from "@vela/core";
 import { matchSkill } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
@@ -29,7 +31,14 @@ export type BuildApiAppOptions = {
   verifyRun?: CommandRunner;
   clarificationGate?: boolean;
   bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
+  runTask?: (input: { task: Task; binding: TaskRuntimeBinding; executionContract: ExecutionContract }) => Promise<RunTaskResult>;
   runtimeAdapter?: RuntimeAdapter;
+};
+
+export type RunTaskResult = {
+  logs?: string[];
+  changeArtifact: ChangeArtifact;
+  verifyReport: VerifyReport;
 };
 
 export type RuntimeAdapter = {
@@ -270,6 +279,74 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "plan_accepted" });
     return { task: updatedTask };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    if (task.stage === "pr_ready" || task.stage === "pr_created") {
+      return { task, idempotent: true };
+    }
+
+    if (task.stage !== "executing") {
+      return reply.code(409).send({ error: "task is not ready to run" });
+    }
+
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) {
+      return reply.code(409).send({ error: "task has no runtime binding" });
+    }
+
+    const executionContract = buildExecutionContract(storage, task, binding);
+    const existingExecution = latestArtifactPayload<ExecutionContract>(storage, task.id, "opencode_execution");
+    const executionArtifact = existingExecution
+      ? undefined
+      : storage.saveArtifact({ taskId: task.id, kind: "opencode_execution", payload: executionContract });
+    if (executionArtifact) {
+      appendEvent(storage, task.id, "artifact_recorded", "executing", {
+        artifactId: executionArtifact.record.id,
+        kind: executionArtifact.record.kind
+      });
+    }
+
+    if (!options.runTask) {
+      return reply.code(202).send({ accepted: true, task, idempotent: false });
+    }
+
+    const result = await options.runTask({ task, binding, executionContract });
+    appendEvent(storage, task.id, "stage_transitioned", "executing", { logs: result.logs ?? [] });
+    const changeRecord = storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: result.changeArtifact });
+    let updatedTask = storage.updateTaskStage(task.id, "diff_ready", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "diff_ready", { artifactId: changeRecord.record.id });
+    updatedTask = storage.updateTaskStage(
+      task.id,
+      result.changeArtifact.auditStatus === "passed" ? "audit_passed" : "failed",
+      new Date().toISOString()
+    );
+    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, {
+      auditStatus: result.changeArtifact.auditStatus
+    });
+
+    const verifyRecord = storage.saveArtifact({ taskId: task.id, kind: "verify_report", payload: result.verifyReport });
+    appendEvent(storage, task.id, "verification_completed", "verifying", {
+      status: result.verifyReport.status,
+      artifactId: verifyRecord.record.id
+    });
+    updatedTask = storage.updateTaskStage(
+      task.id,
+      result.verifyReport.status === "passed" && result.changeArtifact.auditStatus === "passed" ? "verified" : "failed",
+      new Date().toISOString()
+    );
+    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { status: result.verifyReport.status });
+    if (updatedTask.stage === "verified") {
+      updatedTask = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "verification_passed" });
+    }
+
+    return { task: updatedTask, artifact: executionArtifact?.record, idempotent: false };
   });
 
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/messages", async (request, reply) => {
@@ -823,6 +900,39 @@ function buildDeliveryPlan(goal: string, dsl: RequirementDsl): DeliveryPlan {
     verifyCommands: dsl.verify.commands,
     risks: ["The target component may need additional context before execution"]
   };
+}
+
+function buildExecutionContract(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding): ExecutionContract {
+  const requirement = currentArtifactRecord(storage, task.id, "requirement");
+  const dsl = currentArtifactRecord(storage, task.id, "dsl");
+  const contextManifest = currentArtifactRecord(storage, task.id, "context_manifest");
+  const plan = currentArtifactRecord(storage, task.id, "delivery_plan");
+  if (!requirement || !dsl || !contextManifest || !plan) {
+    throw new Error("task is missing required execution artifacts");
+  }
+
+  return {
+    schemaVersion: "vela.execution.v1",
+    taskId: task.id,
+    worktreePath: binding.worktree.path,
+    requirementArtifactId: requirement.id,
+    dslArtifactId: dsl.id,
+    contextManifestArtifactId: contextManifest.id,
+    planArtifactId: plan.id,
+    skillPolicy: {
+      allowedFileGlobs: ["frontend/**"],
+      forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
+      maxFilesChanged: 4
+    },
+    instructions: "Execute only the accepted delivery plan for this Vela task."
+  };
+}
+
+function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: ArtifactKind) {
+  return storage
+    .listArtifactRecords(taskId, kind)
+    .filter((artifact) => artifact.status === "current")
+    .sort((left, right) => right.version - left.version)[0];
 }
 
 function buildContextManifest(runtimeBinding: TaskRuntimeBinding, dsl: RequirementDsl): ContextManifest {

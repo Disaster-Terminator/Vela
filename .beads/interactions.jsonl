@@ -20,3 +20,4 @@
 {"id":"int-bfb5bf6b","kind":"field_change","created_at":"2026-05-22T07:19:56.705906333Z","actor":"Disaster-Terminator","issue_id":"Vela-a6w","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Closed"}}
 {"id":"int-19d7c675","kind":"field_change","created_at":"2026-05-22T07:24:29.974655083Z","actor":"Disaster-Terminator","issue_id":"Vela-1q7","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Closed"}}
 {"id":"int-d8ae773f","kind":"field_change","created_at":"2026-05-22T07:29:25.047955541Z","actor":"Disaster-Terminator","issue_id":"Vela-wnc","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Closed"}}
+{"id":"int-7ebff216","kind":"field_change","created_at":"2026-05-22T07:33:20.138325265Z","actor":"Disaster-Terminator","issue_id":"Vela-8x0","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Closed"}}

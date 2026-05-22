@@ -324,6 +324,52 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("runs the approved execution contract through the task runtime binding and is idempotent", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ executionContract, binding }) => ({
+        logs: [`prompt:${binding.runtime.primarySessionRef.rawId}:${executionContract.planArtifactId}`],
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "modified Article.jsx",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      }),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const first = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    const second = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json().task.stage).toBe("pr_ready");
+    expect(second.statusCode).toBe(200);
+    expect(second.json().idempotent).toBe(true);
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("opencode_execution");
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("verify_report");
+    expect(JSON.stringify(first.json())).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
   it("exposes honest diff, log, and permission endpoints before execution has produced changes", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({
@@ -428,4 +474,20 @@ function runtimeBindingForTask(taskId: string, now: string) {
     createdAt: now,
     updatedAt: now
   };
+}
+
+async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Promise<string> {
+  const created = await app.inject({
+    method: "POST",
+    url: "/api/tasks",
+    payload: { requirement: "文章详情页新增字数统计" }
+  });
+  const taskId = created.json().task.id;
+  await app.inject({
+    method: "POST",
+    url: `/api/tasks/${taskId}/clarifications`,
+    payload: { answers: [{ slot: "placement", value: "正文下方" }] }
+  });
+  await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+  return taskId;
 }
