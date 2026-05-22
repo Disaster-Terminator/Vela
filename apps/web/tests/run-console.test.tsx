@@ -4,19 +4,24 @@ import { HomePage, TaskPage } from "../src/runConsole.js";
 import type { TaskPageViewModel } from "../src/index.js";
 
 describe("Vela React run console", () => {
-  it("renders a single PM requirement entry without project dashboard controls", () => {
+  it("renders a Codex Web-shaped home composer with recent tasks and no dashboard controls", () => {
     const html = renderToStaticMarkup(<HomePage />);
 
-    expect(html).toContain("What should Vela deliver?");
+    expect(html).toContain("接下来我们需要编写什么代码？");
+    expect(html).toContain("data-home-composer=\"codex-web\"");
+    expect(html).toContain("data-recent-tasks");
+    expect(html).toContain("data-composer-expanded=\"false\"");
     expect(html).toContain("/api/tasks");
-    expect(html).toContain("Conduit sandbox");
+    expect(html).toContain("输入 /plan 即可提问");
+    expect(html).toContain("Disaster-Terminator/R...");
     expect(html).not.toContain("GitHub Token");
     expect(html).not.toContain("Projects");
+    expect(html).not.toContain("Settings");
     expect(html).not.toContain("Supabase");
     expect(html).not.toContain("opencode");
   });
 
-  it("renders the PM-to-PR evidence chain and review panel from a Vela snapshot view model", () => {
+  it("renders a Codex Web-shaped task transcript and review panel from a Vela snapshot view model", () => {
     const model = taskModel({
       stage: "verified",
       controls: { canAcceptPlan: true, canRun: true, canStop: true, canVerify: true, canRetry: true, canCreatePr: true }
@@ -31,6 +36,11 @@ describe("Vela React run console", () => {
     expect(html).toContain("Change Artifact");
     expect(html).toContain("Verify Report");
     expect(html).toContain("Create PR");
+    expect(html).toContain("data-codex-task-shell=\"true\"");
+    expect(html).toContain("data-task-transcript");
+    expect(html).toContain("data-review-panel-min=\"50\"");
+    expect(html).toContain("data-open-logs-trigger");
+    expect(html).toContain("data-open-diff-trigger");
     expect(html).toContain("data-action=\"accept-plan\"");
     expect(html).toContain("data-action=\"run\"");
     expect(html).toContain("data-action=\"stop\"");
@@ -58,6 +68,13 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("data-review-panel=\"open\"");
     expect(html).toContain("data-active-tab=\"diff\"");
+  });
+
+  it("opens logs by default when a task failed", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "failed" })} />);
+
+    expect(html).toContain("data-review-panel=\"open\"");
+    expect(html).toContain("data-active-tab=\"logs\"");
   });
 });
 

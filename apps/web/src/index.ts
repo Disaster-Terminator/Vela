@@ -165,10 +165,14 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       open:
         snapshot.diff?.source === "change_artifact" ||
         snapshot.task.stage === "diff_ready" ||
+        snapshot.task.stage === "auditing" ||
+        snapshot.task.stage === "audit_passed" ||
+        snapshot.task.stage === "verifying" ||
         snapshot.task.stage === "verified" ||
         snapshot.task.stage === "pr_ready" ||
-        snapshot.task.stage === "pr_created",
-      activeTab: "diff",
+        snapshot.task.stage === "pr_created" ||
+        snapshot.task.stage === "failed",
+      activeTab: snapshot.task.stage === "failed" ? "logs" : "diff",
       filesChanged: snapshot.diff?.files ?? [],
       unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
       logLines: snapshot.logs?.lines ?? snapshot.events.map((event) => `${event.stage} ${event.type}`)

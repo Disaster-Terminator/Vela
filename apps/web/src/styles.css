@@ -2,19 +2,31 @@
   color-scheme: dark;
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #09090b;
-  color: #f4f4f5;
-  --background: #09090b;
-  --surface: #121316;
-  --surface-raised: #1a1b20;
-  --surface-muted: #24252b;
-  --border: #30313a;
-  --muted: #a1a1aa;
-  --text: #f4f4f5;
+  background: #000;
+  color: #f5f5f5;
+  --background: #000;
+  --surface: #101010;
+  --surface-raised: #202020;
+  --surface-muted: #2a2a2a;
+  --border: #242424;
+  --muted: #9a9a9a;
+  --text: #f5f5f5;
   --green: #22c55e;
   --red: #ef4444;
   --blue: #60a5fa;
   --amber: #f59e0b;
+  --composer-bg: #212121;
+  --composer-submit-bg: #3d3d3d;
+}
+
+:root[data-tone="graphite"] {
+  --background: #050505;
+  --surface: #141414;
+  --surface-raised: #242424;
+  --surface-muted: #303030;
+  --border: #2b2b2b;
+  --composer-bg: #242424;
+  --composer-submit-bg: #444;
 }
 
 * {
@@ -36,6 +48,7 @@ textarea {
   font: inherit;
 }
 
+[data-slot="button"],
 .vela-button {
   display: inline-flex;
   min-height: 36px;
@@ -43,7 +56,7 @@ textarea {
   justify-content: center;
   gap: 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 999px;
   padding: 0 14px;
   cursor: pointer;
   font-size: 14px;
@@ -51,9 +64,16 @@ textarea {
   text-decoration: none;
 }
 
+[data-slot="button"],
 .vela-button-default {
   background: #f4f4f5;
   color: #09090b;
+}
+
+.topbar-actions [data-slot="button"],
+.review-tabs [data-slot="button"] {
+  background: transparent;
+  color: var(--text);
 }
 
 .vela-button-outline {
@@ -83,6 +103,7 @@ textarea {
   padding: 0;
 }
 
+[data-slot="card"],
 .vela-card {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -90,26 +111,31 @@ textarea {
   color: var(--text);
 }
 
+[data-slot="card-header"],
 .vela-card-header {
   padding: 16px 18px 8px;
 }
 
+[data-slot="card-title"],
 .vela-card-title {
   margin: 0;
   font-size: 15px;
   line-height: 1.3;
 }
 
+[data-slot="card-description"],
 .vela-card-description {
   margin: 6px 0 0;
   color: var(--muted);
   font-size: 13px;
 }
 
+[data-slot="card-content"],
 .vela-card-content {
   padding: 10px 18px 18px;
 }
 
+[data-slot="badge"],
 .vela-badge {
   display: inline-flex;
   align-items: center;
@@ -122,6 +148,7 @@ textarea {
   font-weight: 600;
 }
 
+[data-slot="badge"],
 .vela-badge-default {
   background: #e4e4e7;
   color: #09090b;
@@ -147,6 +174,7 @@ textarea {
   color: #86efac;
 }
 
+[data-slot="textarea"],
 .vela-textarea {
   width: 100%;
   resize: vertical;
@@ -160,30 +188,301 @@ textarea {
 
 .home-console {
   min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 28px;
+  display: block;
+  padding: 20px 44px 80px;
 }
 
 .home-console-inner {
-  width: min(820px, 100%);
+  width: min(768px, 100%);
+  margin: 30px auto 0;
 }
 
-.home-kicker {
-  margin-bottom: 14px;
-  color: var(--muted);
+.home-topnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.home-brand,
+.home-topnav nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  text-decoration: none;
+}
+
+.home-brand {
+  font-size: 16px;
+  font-weight: 560;
+}
+
+.home-brand-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1.5px solid var(--text);
+  border-radius: 999px;
+}
+
+.home-topnav nav a {
+  color: #71717a;
+  text-decoration: none;
   font-size: 14px;
+  font-weight: 540;
+}
+
+.home-topnav nav a[aria-current="page"] {
+  color: var(--text);
+}
+
+.tone-toggle {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #8f8f8f;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tone-toggle:hover {
+  color: var(--text);
+  background: var(--surface);
 }
 
 .home-console h1 {
-  margin: 0 0 22px;
-  font-size: clamp(34px, 7vw, 68px);
-  line-height: 0.98;
+  margin: 0 0 33px;
+  text-align: center;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.12;
   letter-spacing: 0;
 }
 
 .home-task-form {
+  width: min(768px, 100%);
+  min-height: var(--composer-height, 56px);
+  margin: 0 auto;
   display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  grid-template-rows: var(--composer-row-main, 56px) var(--composer-row-controls, 0);
+  align-items: center;
+  gap: 0 16px;
+  border-radius: 28px;
+  background: var(--composer-bg);
+  overflow: hidden;
+  padding: 0 12px 0 22px;
+  transition:
+    grid-template-rows 140ms ease,
+    min-height 140ms ease,
+    padding 140ms ease;
+}
+
+.home-task-form-expanded {
+  --composer-height: 102px;
+  --composer-row-main: 50px;
+  --composer-row-controls: 42px;
+  min-height: var(--composer-height);
+  padding: 6px 18px 6px 22px;
+}
+
+.home-task-form [data-slot="textarea"] {
+  grid-column: 2 / 4;
+  grid-row: 1;
+  height: 40px;
+  min-height: 40px;
+  max-height: 160px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 40px;
+  resize: none;
+  box-shadow: none;
+  transform: translateX(0);
+  transition:
+    transform 160ms ease,
+    height 140ms ease,
+    font-size 140ms ease,
+    line-height 140ms ease,
+    padding 140ms ease;
+}
+
+.home-task-form [data-slot="textarea"]:focus,
+.home-task-form [data-slot="textarea"]:focus-visible {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+
+.home-task-form-expanded [data-slot="textarea"] {
+  height: 44px;
+  line-height: 40px;
+  padding-top: 2px;
+  font-size: 16px;
+  transform: translateX(-54px);
+}
+
+.home-composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.home-task-form-expanded .home-composer-controls {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.composer-leading-action {
+  grid-column: 1;
+  grid-row: 1;
+  transform: translateY(0);
+  transition: transform 160ms ease;
+}
+
+.home-task-form-expanded .composer-leading-action {
+  align-self: center;
+  transform: translateY(23px);
+}
+
+.composer-quick-actions {
+  grid-column: 3;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  transform: translateY(0);
+  transition: transform 160ms ease;
+}
+
+.home-task-form-expanded .composer-quick-actions {
+  align-self: center;
+  transform: translateY(23px);
+}
+
+.composer-icon-button,
+.composer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.composer-icon-button {
+  cursor: pointer;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.composer-spacer {
+  flex: 1;
+}
+
+.composer-submit {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--composer-submit-bg);
+  color: #a1a1aa;
+  font-size: 23px;
+}
+
+.recent-task-section {
+  width: min(768px, 100%);
+  margin: 24px auto 0;
+}
+
+.recent-task-tabs {
+  display: grid;
+  grid-template-columns: auto auto auto 1fr;
+  align-items: end;
+  gap: 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.recent-task-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #a1a1aa;
+  padding: 0 0 16px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 480;
+}
+
+.recent-task-tabs button[aria-current="page"] {
+  border-color: #e4e4e7;
+  color: #e4e4e7;
+}
+
+.recent-task-tabs svg {
+  justify-self: end;
+  margin-bottom: 17px;
+}
+
+.recent-task-list {
+  padding-top: 50px;
+}
+
+.recent-task-list > p {
+  margin: 0 0 30px;
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.recent-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid #18181b;
+  padding: 0 14px 24px;
+  text-decoration: none;
+}
+
+.recent-task-row strong,
+.recent-task-row small {
+  display: block;
+}
+
+.recent-task-row strong {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.recent-task-row small {
+  margin-top: 6px;
+  color: #a1a1aa;
+  font-size: 14px;
+}
+
+.recent-task-diff {
+  display: inline-flex;
+  align-items: center;
   gap: 14px;
 }
 
@@ -278,6 +577,9 @@ textarea {
 }
 
 .task-transcript {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -285,10 +587,34 @@ textarea {
   padding: 24px;
 }
 
+.task-console-layout-open .task-transcript {
+  max-width: none;
+  margin: 0;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar-actions [data-slot="button"] {
+  white-space: nowrap;
+}
+
 .run-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+.run-summary {
+  cursor: pointer;
+}
+
+.run-summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .summary-metric {
@@ -343,9 +669,33 @@ textarea {
 }
 
 .transcript-messages,
-.permission-list {
+.permission-list,
+.changed-files {
   display: grid;
   gap: 10px;
+}
+
+.changed-files h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.changed-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.changed-file-list button,
+.diff-file-list button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: #d4d4d8;
+  cursor: pointer;
+  padding: 7px 10px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
 }
 
 .transcript-message {
@@ -400,8 +750,10 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
   gap: 10px;
+  align-items: center;
   border-bottom: 1px solid var(--border);
   background: #15161a;
   padding: 12px 16px;
@@ -412,10 +764,22 @@ textarea {
   align-items: center;
   gap: 6px;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text);
   cursor: pointer;
   font-weight: 600;
+  padding: 6px 4px;
+}
+
+.review-tabs button[aria-current="page"] {
+  border-color: #e4e4e7;
+}
+
+.review-close {
+  grid-column: 4;
+  justify-self: end;
+  color: var(--muted);
 }
 
 .review-panel section {

@@ -1,21 +1,34 @@
 import {
   ArrowLeft,
+  Archive,
+  ChevronDown,
   CheckCircle2,
   ChevronRight,
   FileCode2,
+  GitBranch,
   GitPullRequest,
+  Layers3,
   MessageSquare,
+  Mic,
+  Moon,
+  Monitor,
   Play,
   RotateCcw,
+  Search,
+  Share2,
   Square,
-  TestTube2
+  Sun,
+  TestTube2,
+  X
 } from "lucide-react";
-import type { FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type FocusEvent } from "react";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card.js";
 import { Textarea } from "./components/ui/textarea.js";
 import { DiffViewer } from "./components/DiffViewer.js";
+import { PRStatusBadge } from "./components/pr-status-badge.js";
+import { TaskStatusBadge } from "./components/task-status-badge.js";
 import { cn } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
@@ -30,8 +43,26 @@ export type TaskPageProps = {
 };
 
 const completedStages = new Set(["diff_ready", "verified", "pr_ready", "pr_created"]);
+const diffDefaultStages = new Set(["diff_ready", "auditing", "audit_passed", "verifying", "verified", "pr_ready", "pr_created"]);
 
 export function HomePage({ onCreateTask }: HomePageProps) {
+  const [composerExpanded, setComposerExpanded] = useState(false);
+  const [tone, setTone] = useState<"pure" | "graphite">("pure");
+
+  useEffect(() => {
+    const savedTone = window.localStorage.getItem("vela:tone");
+    const initialTone = savedTone === "graphite" ? "graphite" : "pure";
+    setTone(initialTone);
+    document.documentElement.dataset.tone = initialTone;
+  }, []);
+
+  function toggleTone() {
+    const nextTone = tone === "pure" ? "graphite" : "pure";
+    setTone(nextTone);
+    window.localStorage["vela:tone"] = nextTone;
+    document.documentElement.dataset.tone = nextTone;
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = new FormData(event.currentTarget).get("requirement");
@@ -40,39 +71,102 @@ export function HomePage({ onCreateTask }: HomePageProps) {
     }
   }
 
+  function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      const value = new FormData(event.currentTarget).get("requirement");
+      if (typeof value !== "string" || !value.trim()) {
+        setComposerExpanded(false);
+      }
+    }
+  }
+
   return (
     <main className="home-console">
+      <header className="home-topnav">
+        <a href="/" className="home-brand" aria-label="Vela home">
+          <span className="home-brand-mark">V</span>
+          <span>Vela</span>
+        </a>
+        <nav aria-label="Primary">
+          <a aria-current="page" href="/">代码</a>
+          <a href="/docs">文档</a>
+          <button type="button" className="tone-toggle" aria-label="切换主题" onClick={toggleTone}>
+            {tone === "pure" ? <Moon aria-hidden="true" size={15} /> : <Sun aria-hidden="true" size={15} />}
+          </button>
+        </nav>
+      </header>
+
       <section className="home-console-inner">
-        <div className="home-kicker">Conduit sandbox</div>
-        <h1>What should Vela deliver?</h1>
-        <form method="post" action="/api/tasks" data-vela-api="create-task" onSubmit={submit} className="home-task-form">
+        <h1>接下来我们需要编写什么代码？</h1>
+        <form
+          method="post"
+          action="/api/tasks"
+          data-vela-api="create-task"
+          data-home-composer="codex-web"
+          data-composer-expanded={composerExpanded ? "true" : "false"}
+          onSubmit={submit}
+          onFocus={() => setComposerExpanded(true)}
+          onBlur={collapseIfLeavingComposer}
+          className={cn("home-task-form", composerExpanded && "home-task-form-expanded")}
+        >
+          <button type="button" aria-label="Add context" className="composer-icon-button composer-leading-action">
+            +
+          </button>
           <Textarea
             name="requirement"
             aria-label="Requirement"
-            placeholder="例如：在文章详情页正文下方展示字数和预计阅读时间"
-            rows={4}
+            placeholder="输入 /plan 即可提问"
+            rows={composerExpanded ? 2 : 1}
           />
-          <div className="home-actions">
-            <details>
-              <summary>Advanced</summary>
-              <dl>
-                <div>
-                  <dt>Target repo</dt>
-                  <dd>Conduit sandbox</dd>
-                </div>
-                <div>
-                  <dt>Skill mode</dt>
-                  <dd>auto</dd>
-                </div>
-                <div>
-                  <dt>Run mode</dt>
-                  <dd>safe-yolo</dd>
-                </div>
-              </dl>
-            </details>
-            <Button type="submit">Enter</Button>
+          <div className="composer-quick-actions">
+            <button type="button" aria-label="Voice input" className="composer-icon-button">
+              <Mic aria-hidden="true" size={20} />
+            </button>
+            <Button type="submit" size="icon" aria-label="Start task" className="composer-submit">
+              ↑
+            </Button>
+          </div>
+          <div className="home-composer-controls">
+            <span className="composer-pill">
+              <Monitor aria-hidden="true" size={15} />
+              Disaster-Terminator/R...
+              <ChevronDown aria-hidden="true" size={15} />
+            </span>
+            <span className="composer-pill">
+              <GitBranch aria-hidden="true" size={15} />
+              main
+              <ChevronDown aria-hidden="true" size={15} />
+            </span>
+            <span className="composer-pill">
+              <Layers3 aria-hidden="true" size={15} />
+              1x
+              <ChevronDown aria-hidden="true" size={15} />
+            </span>
           </div>
         </form>
+
+        <section className="recent-task-section" data-recent-tasks>
+          <div className="recent-task-tabs">
+            <button type="button" aria-current="page">任务</button>
+            <button type="button">代码审查</button>
+            <button type="button">归档</button>
+            <Search aria-hidden="true" size={18} />
+          </div>
+          <div className="recent-task-list">
+            <p>过去 7 天</p>
+            <a href="/tasks/demo" className="recent-task-row">
+              <span>
+                <strong>Audit and tighten documentation for route contract</strong>
+                <small>5月21日 · Disaster-Terminator/gateway-semantic-router</small>
+              </span>
+              <span className="recent-task-diff">
+                <Badge variant="secondary">已合并</Badge>
+                <span className="diff-additions">+45</span>
+                <span className="diff-deletions">-17</span>
+              </span>
+            </a>
+          </div>
+        </section>
       </section>
     </main>
   );
@@ -80,23 +174,73 @@ export function HomePage({ onCreateTask }: HomePageProps) {
 
 export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
   const endpoints = velaApiEndpointsForTask(model.task.id);
-  const sidePanelOpen = model.sidePanel.open || completedStages.has(model.task.stage);
+  const defaultSidePanelOpen = model.sidePanel.open || diffDefaultStages.has(model.task.stage) || model.task.stage === "failed";
+  const defaultPanelTab = model.task.stage === "failed" ? "logs" : diffDefaultStages.has(model.task.stage) ? "diff" : model.sidePanel.activeTab;
+  const [panel, setPanel] = useState<{ open: boolean; activeTab: "diff" | "logs"; manual: boolean }>({
+    open: defaultSidePanelOpen,
+    activeTab: defaultPanelTab,
+    manual: false
+  });
+
+  useEffect(() => {
+    setPanel((current) =>
+      current.manual
+        ? current
+        : {
+            open: defaultSidePanelOpen,
+            activeTab: defaultPanelTab,
+            manual: false
+          }
+    );
+  }, [defaultSidePanelOpen, defaultPanelTab]);
+
+  function openReviewPanel(activeTab: "diff" | "logs") {
+    setPanel({ open: true, activeTab, manual: true });
+  }
 
   return (
-    <div className="task-console">
+    <div className="task-console" data-codex-task-shell="true">
       <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} />
-      <main className={cn("task-console-layout", sidePanelOpen && "task-console-layout-open")}>
-        <section className="task-transcript" aria-label="Task transcript">
-          <RunSummary model={model} />
+      <main className={cn("task-console-layout", panel.open && "task-console-layout-open")}>
+        <section className="task-transcript" aria-label="Task transcript" data-task-transcript>
+          <RunSummary model={model} onOpenLogs={() => openReviewPanel("logs")} />
           <EvidenceChain model={model} />
           <TranscriptMessages model={model} />
+          <ChangedFiles model={model} onOpenDiff={() => openReviewPanel("diff")} />
           <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
           <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
           <TaskInput model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
         </section>
-        {sidePanelOpen ? <ReviewSidePanel model={model} endpoints={endpoints} /> : null}
+        {panel.open ? (
+          <ReviewSidePanel
+            model={model}
+            endpoints={endpoints}
+            activeTab={panel.activeTab}
+            onTabChange={(activeTab) => setPanel({ open: true, activeTab, manual: true })}
+            onClose={() => setPanel((current) => ({ ...current, open: false, manual: true }))}
+          />
+        ) : null}
       </main>
     </div>
+  );
+}
+
+function ChangedFiles({ model, onOpenDiff }: { model: TaskPageViewModel; onOpenDiff: () => void }) {
+  if (model.sidePanel.filesChanged.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="changed-files" data-open-diff-trigger>
+      <h2>Changed files</h2>
+      <div className="changed-file-list">
+        {model.sidePanel.filesChanged.map((file) => (
+          <button key={file} type="button" data-file-path={file} onClick={onOpenDiff}>
+            {file}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -117,14 +261,25 @@ function TaskTopbar({
       <div className="topbar-title">
         <h1>{model.task.title}</h1>
         <div className="topbar-meta">
-          <Badge variant="outline">{model.task.stage}</Badge>
+          <TaskStatusBadge status={model.task.stage} />
+          <span>5月22日</span>
+          <span>Disaster-Terminator/conduit-realworld-example-app</span>
+          <span>main</span>
           {model.sidePanel.filesChanged.length > 0 ? <span>{model.sidePanel.filesChanged.length} files changed</span> : null}
+          {model.sidePanel.unifiedDiff ? <span><span className="diff-additions">+45</span> <span className="diff-deletions">-17</span></span> : null}
         </div>
       </div>
+      <div className="topbar-actions">
+        <Button type="button" variant="ghost" size="sm">
+          <Archive aria-hidden="true" size={16} />
+          归档
+        </Button>
+        <Button type="button" variant="ghost" size="sm">
+          <Share2 aria-hidden="true" size={16} />
+          分享
+        </Button>
       {model.pr.url ? (
-        <a data-pr-link href={model.pr.url} className="vela-button vela-button-default vela-button-default">
-          View PR
-        </a>
+        <PRStatusBadge prUrl={model.pr.url} prNumber={1} variant="button" />
       ) : model.controls.canCreatePr ? (
         <Button
           type="button"
@@ -136,16 +291,22 @@ function TaskTopbar({
           Create PR
         </Button>
       ) : null}
+      </div>
     </header>
   );
 }
 
-function RunSummary({ model }: { model: TaskPageViewModel }) {
+function RunSummary({ model, onOpenLogs }: { model: TaskPageViewModel; onOpenLogs: () => void }) {
   return (
-    <Card className="run-summary">
+    <Card className="run-summary" data-open-logs-trigger role="button" tabIndex={0} onClick={onOpenLogs} onKeyDown={(event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpenLogs();
+      }
+    }}>
       <CardHeader>
-        <CardTitle>PM-to-PR Run Console</CardTitle>
-        <CardDescription>Vela turns the requirement into artifacts, code changes, verification, and PR handoff.</CardDescription>
+        <CardTitle>已工作 2 分 4 秒</CardTitle>
+        <CardDescription>{model.task.stage} · 点击查看运行日志</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="run-summary-grid">
@@ -364,22 +525,49 @@ function inputPlaceholder(stage: TaskPageViewModel["task"]["stage"]): string {
   return "请求更改或提出问题";
 }
 
-function ReviewSidePanel({ model, endpoints }: { model: TaskPageViewModel; endpoints: ReturnType<typeof velaApiEndpointsForTask> }) {
+function ReviewSidePanel({
+  model,
+  endpoints,
+  activeTab,
+  onTabChange,
+  onClose
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  activeTab: "diff" | "logs";
+  onTabChange: (activeTab: "diff" | "logs") => void;
+  onClose: () => void;
+}) {
   return (
-    <aside className="review-panel" data-review-panel="open" data-active-tab={model.sidePanel.activeTab}>
+    <aside className="review-panel" data-review-panel="open" data-review-panel-min="50" data-active-tab={activeTab}>
       <div className="review-tabs">
-        <button type="button" data-panel-tab="diff" data-api-endpoint={endpoints.diff}>
+        <button
+          type="button"
+          data-panel-tab="diff"
+          data-api-endpoint={endpoints.diff}
+          aria-current={activeTab === "diff" ? "page" : undefined}
+          onClick={() => onTabChange("diff")}
+        >
           <FileCode2 aria-hidden="true" size={16} />
           Diff
         </button>
-        <button type="button" data-panel-tab="logs" data-api-endpoint={endpoints.logs}>
+        <button
+          type="button"
+          data-panel-tab="logs"
+          data-api-endpoint={endpoints.logs}
+          aria-current={activeTab === "logs" ? "page" : undefined}
+          onClick={() => onTabChange("logs")}
+        >
           Logs
         </button>
+        <button type="button" className="review-close" aria-label="Close review panel" onClick={onClose}>
+          <X aria-hidden="true" size={18} />
+        </button>
       </div>
-      <section data-panel-content="diff">
+      <section data-panel-content="diff" hidden={activeTab !== "diff"}>
         <DiffViewer unifiedDiff={model.sidePanel.unifiedDiff} files={model.sidePanel.filesChanged} />
       </section>
-      <section data-panel-content="logs">
+      <section data-panel-content="logs" hidden={activeTab !== "logs"}>
         {model.sidePanel.logLines.map((line) => (
           <div key={line} data-log-line>
             {line}

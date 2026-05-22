@@ -10,6 +10,7 @@ dist/
 coverage/
 .turbo/
 .next/
+tmp/
 pnpm-debug.log*
 npm-debug.log*
 
