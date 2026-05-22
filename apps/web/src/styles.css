@@ -359,7 +359,7 @@ textarea {
 
 .home-task-form-expanded .composer-leading-action {
   align-self: center;
-  transform: translateY(23px);
+  transform: translateY(46px);
 }
 
 .composer-quick-actions {
@@ -374,7 +374,7 @@ textarea {
 
 .home-task-form-expanded .composer-quick-actions {
   align-self: center;
-  transform: translateY(23px);
+  transform: translateY(46px);
 }
 
 .composer-icon-button,
