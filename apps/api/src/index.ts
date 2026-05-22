@@ -13,6 +13,7 @@ import {
 import { matchSkill } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
+import { translateOpenCodeEvent, type OpenCodeGlobalEvent } from "@vela/opencode-runner";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
 
 export const apiAppName = "@vela/api";
@@ -30,7 +31,8 @@ export type BuildApiAppOptions = {
 
 export type RuntimeAdapter = {
   steer(binding: TaskRuntimeBinding, message: string): Promise<void>;
-  abort(binding: TaskRuntimeBinding): Promise<void>;
+  abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
+  kill?(binding: TaskRuntimeBinding): Promise<void>;
   respondPermission(binding: TaskRuntimeBinding, permissionId: string, decision: "allow" | "deny"): Promise<void>;
 };
 
@@ -144,7 +146,18 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(404).send({ error: "task not found" });
     }
 
-    return { events: storage.listEvents(task.id) };
+    return { events: storage.listEvents(task.id).map(publicEvent) };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/stream", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    return reply
+      .header("content-type", "text/event-stream; charset=utf-8")
+      .send(storage.listEvents(task.id).map(streamFrameForEvent).filter(Boolean).join(""));
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/artifacts", async (request, reply) => {
@@ -177,6 +190,38 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       forwardedToExecution: Boolean(runtimeBinding && isExecutionStage(task.stage))
     });
   });
+
+  app.post<{ Params: { id: string }; Body: OpenCodeGlobalEvent }>(
+    "/api/tasks/:id/runtime-events",
+    async (request, reply) => {
+      const task = storage.getTask(request.params.id);
+      if (!task) {
+        return reply.code(404).send({ error: "task not found" });
+      }
+
+      const translated = translateOpenCodeEvent(request.body);
+      if (translated.type !== "permission_requested") {
+        appendEvent(storage, task.id, "message_received", task.stage, {
+          runtimeEvent: translated.eventType,
+          backend: "opencode"
+        });
+        return reply.code(202).send({ accepted: true });
+      }
+
+      const updatedTask = storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
+      const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
+        publicPermissionId: randomUUID(),
+        backendPermissionId: translated.permissionId,
+        backendSessionId: translated.sessionId,
+        title: translated.permission,
+        command: typeof translated.metadata.command === "string" ? translated.metadata.command : undefined,
+        risk: translated.patterns.join(", ")
+      });
+
+      return reply.code(202).send({ accepted: true, permissionId: permissionEvent.payload.publicPermissionId });
+    }
+  );
 
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/steer", async (request, reply) => {
     const task = storage.getTask(request.params.id);
@@ -212,7 +257,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const runtimeBinding = storage.getRuntimeBinding(task.id);
     if (runtimeBinding) {
-      await options.runtimeAdapter?.abort(runtimeBinding);
+      const aborted = await options.runtimeAdapter?.abort(runtimeBinding);
+      if (aborted === false) {
+        await options.runtimeAdapter?.kill?.(runtimeBinding);
+      }
     }
     const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_abort" });
@@ -231,7 +279,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const runtimeBinding = storage.getRuntimeBinding(task.id);
     if (runtimeBinding) {
-      await options.runtimeAdapter?.abort(runtimeBinding);
+      const aborted = await options.runtimeAdapter?.abort(runtimeBinding);
+      if (aborted === false) {
+        await options.runtimeAdapter?.kill?.(runtimeBinding);
+      }
     }
     const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_cancel" });
@@ -270,13 +321,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         return reply.code(400).send({ error: "decision must be allow or deny" });
       }
 
+      const runtimeBinding = storage.getRuntimeBinding(task.id);
+      const permission = findPendingPermission(storage, task.id, request.body.permissionId);
       appendEvent(storage, task.id, "permission_resolved", task.stage, {
-        permissionId: request.body.permissionId ?? "unknown",
+        permissionId: permission.publicPermissionId,
         decision
       });
-      const runtimeBinding = storage.getRuntimeBinding(task.id);
       if (runtimeBinding) {
-        await options.runtimeAdapter?.respondPermission(runtimeBinding, request.body.permissionId ?? "unknown", decision);
+        await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, decision);
       }
       return { accepted: true };
     }
@@ -296,9 +348,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     );
     const permissions = storage
       .listEvents(task.id)
-      .filter((event) => event.type === "permission_requested" && typeof event.payload.permissionId === "string")
-      .filter((event) => !resolvedIds.has(event.payload.permissionId as string))
-      .map((event) => event.payload);
+      .filter((event) => event.type === "permission_requested" && typeof event.payload.publicPermissionId === "string")
+      .filter((event) => !resolvedIds.has(event.payload.publicPermissionId as string))
+      .map((event) => ({
+        id: event.payload.publicPermissionId,
+        title: event.payload.title,
+        command: event.payload.command,
+        risk: event.payload.risk
+      }));
 
     return { permissions };
   });
@@ -410,7 +467,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
   return {
     task,
     artifacts: artifactsForTask(storage, task.id),
-    events: storage.listEvents(task.id),
+    events: storage.listEvents(task.id).map(publicEvent),
     runtime: runtimeBinding
       ? {
           status: runtimeBinding.runtime.status,
@@ -431,8 +488,8 @@ function appendEvent(
   type: TaskEvent["type"],
   stage: TaskEvent["stage"],
   payload: Record<string, unknown>
-): void {
-  storage.appendEvent({
+): TaskEvent {
+  return storage.appendEvent({
     id: randomUUID(),
     taskId,
     type,
@@ -440,6 +497,109 @@ function appendEvent(
     createdAt: new Date().toISOString(),
     payload
   });
+}
+
+function publicEvent(event: TaskEvent): TaskEvent {
+  return {
+    ...event,
+    payload: publicEventPayload(event)
+  };
+}
+
+function publicEventPayload(event: TaskEvent): Record<string, unknown> {
+  if (event.type === "message_received") {
+    return pickPayload(event.payload, ["message", "requirement", "runtimeEvent", "backend"]);
+  }
+
+  if (event.type === "stage_transitioned") {
+    return pickPayload(event.payload, ["stage", "reason"]);
+  }
+
+  if (event.type === "artifact_recorded") {
+    return pickPayload(event.payload, ["artifactId", "kind"]);
+  }
+
+  if (event.type === "permission_requested") {
+    return pickPayload(event.payload, ["publicPermissionId", "title", "command", "risk"]);
+  }
+
+  if (event.type === "permission_resolved") {
+    return pickPayload(event.payload, ["permissionId", "decision"]);
+  }
+
+  if (event.type === "verification_completed") {
+    return pickPayload(event.payload, ["status", "artifactId"]);
+  }
+
+  if (event.type === "pr_created") {
+    return pickPayload(event.payload, ["url", "branch"]);
+  }
+
+  if (event.type === "error") {
+    return pickPayload(event.payload, ["message", "code"]);
+  }
+
+  return {};
+}
+
+function pickPayload(payload: Record<string, unknown>, keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]]));
+}
+
+function streamFrameForEvent(event: TaskEvent): string {
+  if (event.type === "stage_transitioned") {
+    return sseFrame("task_stage_changed", { id: event.id, newStage: event.stage, updatedAt: event.createdAt });
+  }
+
+  if (event.type === "permission_requested") {
+    return sseFrame("permission_requested", {
+      id: event.payload.publicPermissionId,
+      title: event.payload.title,
+      command: event.payload.command,
+      risk: event.payload.risk
+    });
+  }
+
+  if (event.type === "permission_resolved") {
+    return sseFrame("permission_resolved", {
+      id: event.payload.permissionId,
+      decision: event.payload.decision
+    });
+  }
+
+  if (event.type === "message_received") {
+    return sseFrame("new_transcript_entry", {
+      id: event.id,
+      role: "user",
+      text: event.payload.message ?? event.payload.requirement ?? event.type
+    });
+  }
+
+  return "";
+}
+
+function sseFrame(event: string, data: Record<string, unknown>): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+function findPendingPermission(
+  storage: SqliteStorage,
+  taskId: string,
+  publicPermissionId: string | undefined
+): { publicPermissionId: string; backendPermissionId: string } {
+  const event = storage
+    .listEvents(taskId)
+    .find(
+      (candidate) =>
+        candidate.type === "permission_requested" &&
+        typeof candidate.payload.publicPermissionId === "string" &&
+        candidate.payload.publicPermissionId === publicPermissionId
+    );
+
+  return {
+    publicPermissionId: typeof event?.payload.publicPermissionId === "string" ? event.payload.publicPermissionId : "unknown",
+    backendPermissionId: typeof event?.payload.backendPermissionId === "string" ? event.payload.backendPermissionId : "unknown"
+  };
 }
 
 function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: ArtifactKind): T | undefined {

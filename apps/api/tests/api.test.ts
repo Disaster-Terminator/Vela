@@ -83,7 +83,7 @@ describe("Vela API", () => {
   });
 
   it("projects runtime binding as a Vela task snapshot and routes controls through the backend adapter", async () => {
-    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; decision?: string }> = [];
+    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; decision?: string; permissionId?: string }> = [];
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => ({
@@ -119,6 +119,7 @@ describe("Vela API", () => {
         },
         abort: async (binding) => {
           runtimeCalls.push({ kind: "abort", sessionId: binding.runtime.primarySessionRef.rawId });
+          return true;
         },
         respondPermission: async (binding, _permissionId, decision) => {
           runtimeCalls.push({ kind: "permission", sessionId: binding.runtime.primarySessionRef.rawId, decision });
@@ -155,6 +156,105 @@ describe("Vela API", () => {
       { kind: "steer", sessionId: "ses_primary_secret", message: "只改 Article 组件" },
       { kind: "abort", sessionId: "ses_primary_secret" }
     ]);
+    await app.close();
+  });
+
+  it("normalizes OpenCode permission events and streams only Vela-safe frames", async () => {
+    const runtimeCalls: Array<{ permissionId: string; decision: string }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async (_binding, permissionId, decision) => {
+          runtimeCalls.push({ permissionId, decision });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const ingested = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: "/tmp/vela/task-1",
+        payload: {
+          type: "permission.asked",
+          properties: {
+            id: "perm_backend_secret",
+            sessionID: "ses_primary_secret",
+            permission: "bash",
+            patterns: ["git push"],
+            metadata: { command: "git push origin main" }
+          }
+        }
+      }
+    });
+    const permissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
+    const publicPermissionId = permissions.json().permissions[0].id;
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const resolved = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/permissions`,
+      payload: { permissionId: publicPermissionId, decision: "allow" }
+    });
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+
+    expect(ingested.statusCode).toBe(202);
+    expect(permissions.json().permissions).toEqual([
+      {
+        id: publicPermissionId,
+        title: "bash",
+        command: "git push origin main",
+        risk: "git push"
+      }
+    ]);
+    expect(resolved.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", decision: "allow" }]);
+    expect(stream.headers["content-type"]).toContain("text/event-stream");
+    expect(stream.body).toContain("event: permission_requested");
+    expect(JSON.stringify(events.json())).not.toContain("perm_backend_secret");
+    expect(JSON.stringify(events.json())).not.toContain("ses_primary_secret");
+    expect(stream.body).not.toContain("perm_backend_secret");
+    expect(stream.body).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
+  it("falls back to killing the task runtime when graceful abort fails", async () => {
+    const runtimeCalls: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => {
+          runtimeCalls.push("abort");
+          return false;
+        },
+        kill: async () => {
+          runtimeCalls.push("kill");
+        },
+        respondPermission: async () => undefined
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().task.stage).toBe("cancelled");
+    expect(runtimeCalls).toEqual(["abort", "kill"]);
     await app.close();
   });
 
@@ -233,3 +333,33 @@ describe("Vela API", () => {
     await app.close();
   });
 });
+
+function runtimeBindingForTask(taskId: string, now: string) {
+  return {
+    schemaVersion: "vela.runtime_binding.v1" as const,
+    id: `runtime-${taskId}`,
+    taskId,
+    worktree: {
+      id: `worktree-${taskId}`,
+      path: `/tmp/vela/${taskId}`,
+      branch: `vela/${taskId}`,
+      baseSha: "base"
+    },
+    runtime: {
+      kind: "opencode" as const,
+      status: "executing" as const,
+      serverProcessRef: {
+        provider: "opencode-server",
+        rawId: "pid:1234",
+        serverUrl: "http://127.0.0.1:4096"
+      },
+      primarySessionRef: {
+        provider: "opencode",
+        rawId: "ses_primary_secret",
+        serverUrl: "http://127.0.0.1:4096"
+      }
+    },
+    createdAt: now,
+    updatedAt: now
+  };
+}
