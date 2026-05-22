@@ -1,5 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type ArtifactKind,
   type ChangeArtifact,
@@ -18,7 +20,11 @@ import {
 import { matchSkill } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
-import { translateOpenCodeEvent, type OpenCodeGlobalEvent } from "@vela/opencode-runner";
+import {
+  createOpenCodeHttpClient,
+  translateOpenCodeEvent,
+  type OpenCodeGlobalEvent
+} from "@vela/opencode-runner";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
 import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type GitRunner } from "@vela/pr";
 
@@ -33,7 +39,12 @@ export type BuildApiAppOptions = {
   verifyRun?: CommandRunner;
   clarificationGate?: boolean;
   bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
-  runTask?: (input: { task: Task; binding: TaskRuntimeBinding; executionContract: ExecutionContract }) => Promise<RunTaskResult>;
+  runTask?: (input: {
+    task: Task;
+    binding: TaskRuntimeBinding;
+    executionContract: ExecutionContract;
+    dsl: RequirementDsl;
+  }) => Promise<RunTaskResult>;
   createPr?: (input: CreatePrInput) => Promise<PrArtifact>;
   githubEnv?: Record<string, string | undefined>;
   gitRun?: GitRunner;
@@ -84,6 +95,7 @@ const artifactOrder: ArtifactKind[] = [
 export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
   const storage = createSqliteStorage({ databasePath: options.databasePath });
+  const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options);
   storage.migrate();
 
   app.addHook("onClose", async () => {
@@ -333,11 +345,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       });
     }
 
-    if (!options.runTask) {
+    const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
+    if (!dsl) {
+      return reply.code(409).send({ error: "task has no DSL artifact to run" });
+    }
+
+    if (!configuredRunTask) {
       return reply.code(202).send({ accepted: true, task, idempotent: false });
     }
 
-    const result = await options.runTask({ task, binding, executionContract });
+    const result = await configuredRunTask({ task, binding, executionContract, dsl });
     appendEvent(storage, task.id, "stage_transitioned", "executing", { logs: result.logs ?? [] });
     const changeRecord = storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: result.changeArtifact });
     let updatedTask = storage.updateTaskStage(task.id, "diff_ready", new Date().toISOString());
@@ -1162,6 +1179,118 @@ function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: Art
     .listArtifactRecords(taskId, kind)
     .filter((artifact) => artifact.status === "current")
     .sort((left, right) => right.version - left.version)[0];
+}
+
+function createDefaultOpenCodeRunTask(options: BuildApiAppOptions): BuildApiAppOptions["runTask"] | undefined {
+  const env = options.githubEnv ?? process.env;
+  const serverUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
+  if (!serverUrl) {
+    return undefined;
+  }
+
+  const waitMs = Number(env.VELA_OPENCODE_RUN_WAIT_MS ?? "30000");
+
+  return async ({ task, binding, executionContract, dsl }) => {
+    const client = createOpenCodeHttpClient({
+      baseUrl: serverUrl,
+      worktreePath: binding.worktree.path,
+      fetch: options.fetch
+    });
+    const sessionId = binding.runtime.primarySessionRef.rawId;
+    const logs = [`opencode session: ${sessionId}`, `opencode server: ${serverUrl}`];
+
+    await client.promptAsync(sessionId, {
+      agent: "build",
+      parts: [
+        {
+          type: "text",
+          text: [
+            "You are executing a Vela PM-to-PR task in the configured git worktree.",
+            "Apply only the accepted delivery plan. Do not create commits or PRs.",
+            `Task: ${task.id}`,
+            `Execution contract: ${JSON.stringify(executionContract)}`,
+            `DSL: ${JSON.stringify(dsl)}`,
+            executionContract.instructions
+          ].join("\n\n")
+        }
+      ],
+      system: "Vela owns verification, audit, and PR handoff. You only edit the worktree.",
+      noReply: true
+    });
+
+    if (Number.isFinite(waitMs) && waitMs > 0) {
+      await sleep(waitMs);
+    }
+
+    await client.getDiff(sessionId);
+    const diffStat = git(binding.worktree.path, "diff", "--stat");
+    const fullDiff = git(binding.worktree.path, "diff", "--");
+    const changeArtifact = buildChangeArtifactFromDiff({
+      baseSha: binding.worktree.baseSha,
+      headSha: hashText(fullDiff || diffStat || binding.worktree.baseSha),
+      diffStat,
+      fullDiff
+    });
+    const verifyReport = runVerifier({ cwd: binding.worktree.path, commands: dsl.verify.commands, run: options.verifyRun });
+
+    logs.push(`git diff files: ${changeArtifact.filesChanged.length}`, `verify: ${verifyReport.status}`);
+    return { logs, changeArtifact, verifyReport };
+  };
+}
+
+function hashText(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function buildChangeArtifactFromDiff(input: {
+  baseSha: string;
+  headSha: string;
+  diffStat: string;
+  fullDiff: string;
+}): ChangeArtifact {
+  const filesChanged = extractChangedFiles(input.fullDiff || input.diffStat);
+  const forbiddenFilesTouched = filesChanged
+    .map((file) => file.path)
+    .filter((path) => path.startsWith("backend/") || path.includes("package-lock.json") || path.includes("pnpm-lock.yaml"));
+
+  return {
+    schemaVersion: "vela.change.v1",
+    baseSha: input.baseSha,
+    headSha: input.headSha,
+    filesChanged,
+    diffSummary: input.diffStat.trim() || "No git diff stat was produced",
+    patch: input.fullDiff.trim(),
+    forbiddenFilesTouched,
+    riskFlags: forbiddenFilesTouched.length > 0 ? ["forbidden_files_touched"] : [],
+    auditStatus: forbiddenFilesTouched.length > 0 || filesChanged.length === 0 ? "needs_human" : "passed"
+  };
+}
+
+function extractChangedFiles(diffText: string): ChangeArtifact["filesChanged"] {
+  const fromDiffHeaders = [...diffText.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)].map((match) => ({
+    path: match[2] ?? match[1] ?? "",
+    changeType: "modify" as const
+  }));
+
+  if (fromDiffHeaders.length > 0) {
+    return fromDiffHeaders.filter((file) => file.path.length > 0);
+  }
+
+  return diffText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.includes("|"))
+    .map((line) => line.split("|")[0]?.trim() ?? "")
+    .filter((path) => path.length > 0 && path !== "file")
+    .map((path) => ({ path, changeType: "modify" as const }));
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  }).trim();
 }
 
 function buildContextManifest(runtimeBinding: TaskRuntimeBinding, dsl: RequirementDsl): ContextManifest {

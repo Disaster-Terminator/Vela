@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -368,6 +369,60 @@ describe("Vela API", () => {
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("verify_report");
     expect(JSON.stringify(first.json())).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
+  it("uses the configured default OpenCode runner to produce a real worktree diff and verifier report", async () => {
+    const worktree = createGitWorktreeFixture();
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_WAIT_MS: "0"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        },
+        runtime: {
+          ...runtimeBindingForTask(task.id, now).runtime,
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_default_runner",
+            serverUrl: "http://opencode.test"
+          }
+        }
+      }),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("/prompt_async")) {
+          expect(String(init?.body)).toContain("Execution contract");
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'word count'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().task.stage).toBe("pr_ready");
+    expect(diff.json().unifiedDiff).toContain("diff --git");
+    expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(snapshot.json().verify.status).toBe("passed");
     await app.close();
   });
 
@@ -749,6 +804,26 @@ function runtimeBindingForTask(taskId: string, now: string) {
     createdAt: now,
     updatedAt: now
   };
+}
+
+function createGitWorktreeFixture(): string {
+  const root = mkdtempSync(join(tmpdir(), "vela-api-default-runner-"));
+  const articleDir = join(root, "frontend/src/routes/Article");
+  mkdirSync(articleDir, { recursive: true });
+  writeFileSync(join(articleDir, "Article.jsx"), "export default function Article(){return 'article'};\n");
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "vitest" }, workspaces: ["frontend"] }));
+  mkdirSync(join(root, "frontend"), { recursive: true });
+  writeFileSync(join(root, "frontend/package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+  git(root, "init");
+  git(root, "config", "user.email", "vela@example.test");
+  git(root, "config", "user.name", "Vela Test");
+  git(root, "add", ".");
+  git(root, "commit", "-m", "initial");
+  return root;
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Promise<string> {
