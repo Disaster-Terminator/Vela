@@ -654,6 +654,49 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("runs verification from the task runtime worktree when bound and ignores frontend cwd", async () => {
+    const runtimeWorkspace = mkdtempSync(join(tmpdir(), "vela-api-runtime-verify-"));
+    const ignoredWorkspace = mkdtempSync(join(tmpdir(), "vela-api-ignored-verify-"));
+    mkdirSync(join(runtimeWorkspace, "frontend"));
+    writeFileSync(join(runtimeWorkspace, "package.json"), JSON.stringify({ scripts: { test: "vitest" } }));
+    writeFileSync(join(runtimeWorkspace, "frontend", "package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+    const verifyCwds: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: runtimeWorkspace,
+          branch: `vela/${task.id}`,
+          baseSha: "base"
+        }
+      }),
+      verifyRun: (_command, cwd) => {
+        verifyCwds.push(cwd);
+        return { exitCode: 0, stdout: "ok", stderr: "" };
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/verify`,
+      payload: { cwd: ignoredWorkspace }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().task.stage).toBe("verified");
+    expect(verifyCwds).toEqual([runtimeWorkspace, runtimeWorkspace]);
+    expect(JSON.stringify(response.json())).not.toContain(ignoredWorkspace);
+    await app.close();
+  });
+
   it("returns explicit precondition failures for abort and PR controls", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({

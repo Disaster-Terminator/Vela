@@ -589,7 +589,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(404).send({ error: "task not found" });
     }
 
-    const cwd = request.body.cwd?.trim();
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    const cwd = runtimeBinding?.worktree.path ?? request.body.cwd?.trim();
     if (!cwd) {
       return reply.code(409).send({ error: "verification cwd is required" });
     }
