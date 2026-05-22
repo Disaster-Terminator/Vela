@@ -196,17 +196,18 @@ Logs
 
 `/home/raystorm/projects/async-code/async-code-web` 是目前最像 Codex Web 的前端轮子，可以作为 Vela web 的起点，但必须改造。
 
-保留：
+复用粒度已经明确：组件级复用，不整站迁移。Vela 不应把 `async-code-web` 的 Next.js/Supabase/项目后台整体搬进来；应把 `apps/web` 从当前 thin Vite shell 升级为 Vite React，并移植 async-code 的 UI primitives、DiffViewer、status/PR badge、Tailwind token 与任务详情交互模式。
+
+保留 / 移植：
 
 ```txt
-Next.js / React / Tailwind 基础
-任务列表结构
-任务详情页布局骨架
-status badge
-diff viewer
-toast / dialog / card / button 等 UI 组件
-PR 入口概念
-轮询/加载状态模式
+React component structure
+Tailwind/Radix/shadcn-style UI primitives
+CodeMirror diff viewer
+status badge / PR badge pattern
+toast / dialog / card / button / textarea 等 UI 组件
+任务详情页里的状态、PR、diff、loading 交互模式
+轮询/加载状态模式，后续升级为 SSE
 ```
 
 删除或替换：
@@ -219,6 +220,8 @@ Project / Agent 选择表单
 一次到底 startTask 模型
 只做 tracking 的 Task Messages
 原 createPullRequest 前端 token 传递
+Next.js runtime 本身，除非未来需要 SSR/share page
+Dashboard 三栏信息架构
 ```
 
 重塑：
@@ -229,6 +232,8 @@ Project / Agent 选择表单
 消息：tracking note -> interactive Vela chat / steering input
 状态：pending/running/completed/failed -> Vela stage state machine
 ```
+
+具体复用边界见 `docs/spikes/async-code-reuse-boundary.md`。P0/P1 推荐继续使用 Vite React，而不是引入 Next.js：Vela 是本地交互式工具，不需要 SSR/SEO/API routes；Vite 与 Fastify API 的分层更清晰。
 
 ---
 
