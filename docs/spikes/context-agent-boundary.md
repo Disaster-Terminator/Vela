@@ -153,7 +153,7 @@ P0 default:
 
 ```txt
 plain execution text is recorded as a Vela execution_followup event
-the message body is forwarded to the active execution child session under current worktree and permission policy
+the message body is forwarded unchanged to the task's OpenCode primary session under current worktree and permission policy
 ```
 
 Vela still intercepts structured controls:

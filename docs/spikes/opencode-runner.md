@@ -4,7 +4,11 @@
 
 Use OpenCode as a backend-only runtime adapter, not as the Vela product protocol.
 
-P0 default is one OpenCode server process per task worktree. Within that server, Vela should use OpenCode native parent/child sessions for stage isolation. Shared server pooling is deferred until a separate spike proves directory binding, permission routing, event demultiplexing, and cleanup are stable enough.
+P0 default is one OpenCode server process per task worktree and one OpenCode
+primary session per Vela task. Within that primary session, OpenCode-native
+subagent/Task-tool activity may provide stage isolation and read-only evidence.
+Shared server pooling is deferred until a separate spike proves directory
+binding, permission routing, event demultiplexing, and cleanup are stable enough.
 
 ## Confirmed API Surface
 
@@ -43,8 +47,7 @@ This is enough for a first adapter around:
 
 ```txt
 start server
-create parent/root session
-create stage child session
+create/bind task primary session
 send async execution packet
 stream events
 surface permission requests
@@ -62,9 +65,9 @@ For each Vela task:
 1. Create or reuse a task worktree.
 2. Start `opencode serve` for that task.
 3. Read OpenCode `/agent` metadata.
-4. Create an unprompted parent/root session when a relationship container is needed.
-5. Create stage-specific child sessions with `parentID`, requested agent, directory, and derived permission policy.
-6. Send stage prompt/schema to the child session with `prompt_async`.
+4. Create or bind one primary OpenCode session for the task.
+5. Send stage prompts, user steering, and the approved ExecutionContract to that primary session with `prompt_async` or message APIs.
+6. Allow only policy-approved OpenCode subagent/Task-tool activity inside the primary session lineage.
 7. Listen to `/global/event`.
 8. Translate OpenCode messages/tool/permission events into Vela TaskEvents.
 9. Respond to permission requests through the backend bridge.
@@ -80,7 +83,7 @@ Per-task server keeps the first implementation simple:
 ```txt
 one worktree
 one OpenCode process
-one Vela task parent/root session plus bounded child sessions
+one OpenCode primary session plus bounded subagent activity
 one SSE stream
 one permission routing target
 ```
@@ -143,32 +146,32 @@ P0 server shape:
 one Vela Task
   -> one task worktree
   -> one task-scoped opencode serve process
-  -> one optional parent/root session
-  -> one or more stage child sessions
+  -> one OpenCode primary session as execution fact source
+  -> zero or more OpenCode-native subagent/Task-tool invocations
 ```
 
-Stage sessions:
+Primary session usage:
 
 ```txt
-context child session:
-  agent: explore/scout/plan-like read-only agent selected by OpenCodeRunner config
-  permission: read-only derived permission + Vela stage overlay
-  output: ContextManifestCandidate
+context/planning:
+  Vela sends bounded stage prompt/schema to the primary session
+  primary session may invoke read-only Explore/Scout/Plan subagents when allowed
+  output is evidence for Vela ContextManifest / DeliveryPlan artifacts
 
-planning child session:
-  agent: plan/read-only
-  permission: read-only derived permission + Vela stage overlay
-  output: DeliveryPlan candidate
-
-execution child session:
-  agent: build/execution
-  permission: execution derived permission + Vela stage overlay
-  output: edits, logs, diff evidence
+execution:
+  Vela sends the approved ExecutionContract to the same primary session
+  primary session performs code changes in the task worktree
+  output is logs, tool events, permission requests, and diff evidence
 ```
 
-The parent/root session is a relationship container, not the product conversation and not the source of truth. Vela's TaskEvent and Artifact store are the source of truth.
+The primary session is the execution fact source. Vela's TaskEvent and Artifact
+store is the product projection and gate over those facts, not an independent
+execution transcript.
 
-Avoid OpenCode `SubtaskPartInput` as the default P0 runner. It runs through the parent prompt loop and can cause parent-agent continuation after a child result. Prefer direct child sessions with `parentID`; collect results from the child session.
+Avoid exposing OpenCode `SubtaskPartInput`, child session IDs, or permission IDs
+as product-level state. If the primary session invokes a subagent, Vela records
+the activity as raw evidence and normalized events under the same task runtime
+lineage.
 
 ## Permission Bridge
 
@@ -189,9 +192,12 @@ external directory writes: ask or deny
 git push / destructive commands: ask or deny
 ```
 
-## Child Session Permission Derivation
+## Subagent Activity Permission Derivation
 
-P0 should mirror the Retinue-derived OpenCode child permission strategy instead of inventing a parallel permission model.
+P0 should mirror the Retinue-derived OpenCode subagent permission strategy
+instead of inventing a parallel permission model. These permissions constrain
+activity inside the task's primary session lineage; they do not create separate
+Vela product sessions.
 
 Derived inputs:
 
@@ -202,7 +208,7 @@ requested child agent permission rules from /agent
 Vela stage policy overlay
 ```
 
-Read-only child sessions:
+Read-only subagent activity:
 
 ```txt
 allow: read, glob, grep, list, lsp if available
@@ -216,7 +222,7 @@ deny: interactive question
 deny: arbitrary bash
 ```
 
-Execution child sessions:
+Execution activity:
 
 ```txt
 allow: edit/write inside task worktree as constrained by ExecutionContract

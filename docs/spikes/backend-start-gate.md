@@ -17,11 +17,12 @@ Vela is a Codex Web-like PM-to-PR delivery system.
 ```txt
 PM requirement
   -> Vela workflow stages and artifacts
-  -> OpenCode runtime-backed context/planning/execution child sessions
+  -> one task-bound OpenCode primary session with internal subagent activity
   -> Vela audit / verifier / PR handoff
 ```
 
-The product source of truth is Vela:
+Vela owns the product protocol and gates. The OpenCode primary session is the
+execution fact source:
 
 ```txt
 Task
@@ -31,6 +32,7 @@ Artifact
 ExecutionRun
 VerifyReport
 PrArtifact
+OpenCode primary session raw refs
 ```
 
 OpenCode is a runtime backend. It is not the Vela product protocol.
@@ -51,8 +53,8 @@ build deterministic repo index
 match Skill
 compute retrieval hints
 generate top-k candidate files/surfaces
-create read-only child session
-derive and overlay permissions
+ask the task primary session to use read-only OpenCode explorer/subagent activity when needed
+derive and overlay permissions for the primary session and allowed subagent activity
 define ContextManifest schema
 validate candidate output
 persist final artifact
@@ -131,11 +133,13 @@ P0 runtime shape:
 one Vela Task
   -> one task worktree
   -> one task-scoped opencode serve process
-  -> one optional parent/root relationship session
-  -> bounded stage child sessions
+  -> one OpenCode primary session
+  -> bounded OpenCode-native subagent/Task-tool activity inside that primary session lineage
 ```
 
-Avoid OpenCode `SubtaskPartInput` as the default stage runner in P0. Prefer direct child sessions with `parentID` and collect output from the child session itself.
+Avoid exposing OpenCode `SubtaskPartInput`, child session IDs, or permission IDs
+as product-level state. Subagent activity is evidence under the primary session
+lineage, not a second Vela task/session.
 
 ## Implementation Can Start
 
@@ -151,7 +155,7 @@ ContextManifestCandidate / ContextManifest schemas
 ContextManifest validator
 ExecutionContract schema
 OpenCodeRunner interface
-OpenCode child-session permission derivation helper
+OpenCode primary-session permission and subagent-activity policy helper
 Verifier interface
 Repo/worktree interface
 PR service interface
@@ -181,11 +185,11 @@ Before relying on live OpenCode execution beyond mocked adapter tests, run a sma
 ```txt
 start task-scoped opencode serve
 read /agent metadata
-create parent/root session
-create read-only child session with derived permissions
+create/bind one primary session
+ask it to perform read-only exploration with derived permissions/subagent policy
 verify write attempts are denied or surfaced
 send ContextManifestCandidate prompt
-create execution child session
+send approved ExecutionContract to the same primary session
 collect events, permission requests, diff, and abort behavior
 close server cleanly
 ```

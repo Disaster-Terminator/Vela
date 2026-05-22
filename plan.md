@@ -974,13 +974,14 @@ Vela 后端为每个 Task：
 1. 创建 worktree
 2. 在 task worktree 启动/连接 OpenCode server
 3. 读取 OpenCode /agent metadata
-4. 创建 parent/root session 作为关系容器
-5. 为 context / planning / execution 创建 stage child session
-6. 根据 parent session、parent agent、child agent 和 Vela stage policy 派生 permission
-7. 向 child session 发送 stage prompt / schema / execution packet
-8. 监听 global event / session messages
-9. 转换为 Vela TaskEvent
-10. 执行结束后读取 OpenCode diff
+4. 创建或绑定一个 OpenCode primary session
+5. context / planning / execution 都作为同一个 primary session 的阶段消息推进
+6. primary session 可按 Vela stage policy 调用 OpenCode 原生 read-only subagent / Task-tool activity
+7. 根据 primary session、agent metadata、subagent policy 和 Vela stage policy 派生 permission
+8. 向 primary session 发送 stage prompt / schema / execution packet
+9. 监听 global event / session messages
+10. 转换为 Vela TaskEvent
+11. 执行结束后读取 OpenCode diff
 ```
 
 OpenCode 可观测性必须进入 Vela 证据链：
@@ -990,12 +991,14 @@ opencodeSessionId
 opencodeServerVersion
 worktreePath
 executionId
+primarySessionId
+subagent activity raw refs
 message/tool summaries
 permission request summaries
 diff collection timestamp
 ```
 
-这些信息用于审计和答辩，但不作为 replay 的控制状态。
+这些信息用于审计和答辩，但不作为前端产品控制状态。Vela 产品层只暴露 task/run/artifact/permission 的 Vela ID；OpenCode session/permission/message ID 只能作为后端 raw ref。
 
 ### 10.2 权限策略
 

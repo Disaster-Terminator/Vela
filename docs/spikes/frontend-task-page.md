@@ -38,8 +38,8 @@ The side panel should occupy at least half the page when open. The user can clos
 While the task is running:
 
 ```txt
-transcript shows OpenCode-derived terminal/execution information
-bottom input accepts steering
+transcript shows OpenCode-primary-session-derived terminal/execution information
+bottom input accepts steering and forwards it unchanged through Vela to the primary session
 input action button becomes Stop
 permission requests appear inline as cards
 runtime/status component can open Logs
@@ -54,7 +54,11 @@ continue
 change the implementation direction to ...
 ```
 
-Vela classifies the message and maps it to abort, steering, requirement change, or retry.
+P0 should avoid a second execution-time Vela reasoning loop. Structured controls
+such as Stop, permission responses, Retry, Verify, and Create PR are Vela
+commands. Plain execution steering is recorded as a Vela event and forwarded
+unchanged to the task's OpenCode primary session. Requirement-changing messages
+should ask the user to stop or return to the plan stage.
 
 ## Completed State
 
@@ -93,3 +97,26 @@ Create PR -> Vela API
 
 Do not create separate `Chat` and `OpenCode` chat modes. There is one task input with context-aware behavior.
 
+## Primary Session Projection
+
+Each task page is a Codex Web-like projection of one OpenCode primary session
+bound to the Vela task and worktree. OpenCode subagents or Task-tool calls may
+appear in logs as nested activity, but they do not create separate product
+conversations.
+
+P0 projection rules:
+
+```txt
+homepage submit -> Vela task id -> task page route
+clarifying input -> Vela requirement/DSL artifacts
+plan confirmation -> Vela DeliveryPlan / ExecutionContract artifacts
+executing input -> Vela execution_followup event -> unchanged OpenCode primary-session message
+Stop -> Vela abort endpoint -> OpenCode primary-session abort, then process kill fallback
+permission card -> Vela permission response -> OpenCode permission API
+running logs -> normalized OpenCode primary-session events
+Diff side panel -> OpenCode/worktree diff projected as Vela DiffSummary / ChangeArtifact
+Create PR -> Vela PR gate only after Vela audit and verifier
+```
+
+The user only talks to Vela. During execution, Vela records, filters,
+normalizes, and streams primary-session facts rather than rewriting them.

@@ -114,6 +114,41 @@ observability events
 
 This is the boundary that prevents Vela from becoming an OpenCode wrapper.
 
+## Execution Truth Source
+
+P0 uses one OpenCode primary session per Vela task.
+
+```txt
+one Vela Task
+  -> one task worktree
+  -> one OpenCode primary session
+       -> may invoke OpenCode subagents / Task-tool work
+       -> emits tool events, permission requests, logs, and diff
+```
+
+The primary session is the task's execution fact source. Vela owns the
+PM-to-PR product protocol over that source:
+
+```txt
+Vela-owned facts:
+  requirement, DSL, Skill match, DeliveryPlan, ExecutionContract,
+  audit result, VerifyReport, PrArtifact
+
+OpenCode-owned facts:
+  repository exploration, tool calls, subagent activity, session events,
+  permission requests, execution transcript, worktree diff source
+
+Vela projection:
+  indexes OpenCode facts, persists selected raw references, normalizes task
+  events, enforces gates, runs verifier, and exposes the Codex Web-like UI
+```
+
+Vela must not fork execution truth by running a second execution-time agent loop
+over OpenCode events. During execution, user steering is recorded by Vela and
+forwarded unchanged to the primary OpenCode session. Vela resumes model-driven
+work only at explicit product stages such as clarification, plan generation,
+audit summarization, or user-requested requirement changes.
+
 ## Context Assembly
 
 Context assembly should be hybrid, but Vela must own the contract.
@@ -167,14 +202,18 @@ apply Skill hints: likely layers, allowed globs, forbidden globs, verification c
 generate top-k candidate files or surfaces from RequirementSpec + Skill hints + repo index
 ```
 
-OpenCode is still the main agentic context worker. It should inspect, reason, and fill evidence, but from inside a Vela-created stage boundary:
+OpenCode is still the main agentic context worker. It should inspect, reason, and fill evidence, but from inside the task's primary session lineage:
 
 ```txt
 input: RequirementSpec, Skill hints, Vela top-k candidates, required ContextManifestCandidate schema
 output: evidence, relevance reasons, confidence, known unknowns, missingContextCandidates
 ```
 
-OpenCode cannot directly replace the Vela candidate set or promote its own output to a final artifact. Vela decides whether missing candidates are accepted and whether the final ContextManifest passes.
+OpenCode cannot directly replace the Vela candidate set or promote its own
+output to a final artifact. Vela decides whether missing candidates are accepted
+and whether the final ContextManifest passes. Any read-only explorer result must
+be tied back to the same Vela task, worktree, primary session, and message/event
+reference.
 
 ## Read-Only Child Agent Boundary
 
@@ -184,19 +223,19 @@ Read-only is not a prompt convention.
 Read-only must be a runtime permission structure.
 ```
 
-Vela should reuse the Retinue lesson from OpenCode native child sessions:
+Vela should reuse the Retinue lesson from OpenCode-native permission structure:
 
 ```txt
-create an OpenCode parent/root session as a relationship container when needed
-create a direct child session for the stage agent
-derive child permissions from:
-  parent session permission rules
-  parent agent permission rules
-  requested child agent permission rules
+bind one OpenCode primary session for the task
+allow only stage-approved subagent/Task-tool activity inside that primary session
+derive activity permissions from:
+  primary session permission rules
+  primary agent permission rules
+  requested subagent permission rules
 overlay Vela stage policy
 ```
 
-For read-only context/planning child sessions:
+For read-only context/planning subagent activity:
 
 ```txt
 allow: read, glob, grep, list, lsp if available
@@ -210,9 +249,12 @@ deny: interactive question
 deny: arbitrary bash
 ```
 
-This means Vela should not create a generic OpenCode session and merely prompt "please be read-only". It should create a child session whose OpenCode permissions make write attempts impossible or visible as violations.
+This means Vela should not create a generic OpenCode session and merely prompt
+"please be read-only". It should bind the task primary session and allow only
+read-only activity whose OpenCode permissions make write attempts impossible or
+visible as violations.
 
-For execution child sessions:
+For execution activity:
 
 ```txt
 allow: edits inside task worktree according to ExecutionContract
@@ -225,22 +267,22 @@ If P1 introduces nested OpenCode task/subagents, that topology must be explicit 
 
 ## Session Topology
 
-P0 should prefer two OpenCode sessions per task:
+P0 should prefer one OpenCode primary session per task:
 
 ```txt
-planning child session:
-  read-only / plan-oriented
-  used for clarification phrasing, context exploration, plan drafting
-
-execution child session:
-  build-oriented
-  receives only the approved ExecutionContract
-  performs code changes in the task worktree
+primary session:
+  build-capable session bound to the task worktree
+  receives clarification/context/plan prompts as product-stage messages
+  may invoke read-only Explore/Scout/Plan subagents through OpenCode-native
+  mechanisms when the current stage policy allows it
+  receives the approved ExecutionContract for write-capable execution
 ```
 
 The frontend still renders one continuous Codex Web-like task transcript. The user does not need to know how many OpenCode sessions are used.
 
-The two-session split is useful because it proves that execution is not launched directly from raw PM text. Execution starts from Vela artifacts.
+The one-primary-session topology keeps task context coherent and avoids two
+competing execution fact sources. Execution is still not launched directly from
+raw PM text: it starts from Vela artifacts and an approved ExecutionContract.
 
 OpenCode may be used as the runtime behind a Vela planning stage, but it must not receive the PM request as an unconstrained "do the whole task" prompt. Raw PM text can appear only as one input inside a Vela stage prompt that includes the stage goal, Skill constraints, required schema, and stop condition.
 
@@ -251,7 +293,11 @@ Execution never starts from raw PM text.
 Execution starts from an approved ExecutionContract.
 ```
 
-Avoid using OpenCode `SubtaskPartInput` as the normal Vela stage runner in P0. Retinue's latest analysis found that subtask prompt parts run inside the parent prompt loop and may wake the parent agent after the subtask completes. Vela should prefer direct child sessions with `parentID` and collect output from the child session itself.
+Avoid treating OpenCode `SubtaskPartInput` or subagent output as a separate
+Vela task/session in P0. Subagents are allowed only as primary-session internal
+activity and evidence producers. Vela records their summarized result and raw
+references, but the task's product controls, steering, abort, and diff remain
+anchored to the primary session and worktree.
 
 ## Model Behavior Control
 

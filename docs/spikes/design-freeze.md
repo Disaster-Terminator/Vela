@@ -27,12 +27,12 @@ The following P0 decisions are locked unless a live implementation probe proves 
 
 ```txt
 Vela owns the delivery protocol.
-OpenCode is a backend runtime adapter, not the product protocol.
-Vela owns the workflow loop; OpenCode owns the tool-capable runtime loop.
-P0 uses single execution workspace/worktree per task.
+OpenCode is the authoritative backend runtime for the task's primary execution session, not the product protocol.
+Vela owns the workflow/artifact/gate layer over one OpenCode primary session; OpenCode owns the tool-capable runtime loop and internal subagent activity.
+P0 uses one execution workspace/worktree and one OpenCode primary session per task.
 Workflow agents are logical stages: Clarifier, Planner, Context Locator, Coder, Auditor, Verifier.
 Context uses stronger-lite: Vela candidates first, OpenCode read-only evidence fill second, Vela validation last.
-Read-only means child-session permissions, not prompt convention.
+Read-only means OpenCode runtime permissions/subagent policy, not prompt convention.
 Frontend never calls OpenCode server directly.
 OpenCode session/permission IDs do not become frontend product state.
 Execution starts from an approved ExecutionContract, not raw PM text.

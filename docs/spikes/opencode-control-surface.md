@@ -7,18 +7,25 @@ Vela should expose a Vela-owned control surface that is derived from OpenCode st
 Recommended topology:
 
 ```txt
-Vela PM Chat
-  -> Vela Orchestrator / Control Plane
+Vela Task / PM-to-PR shell
+  -> Vela Control Plane
     -> OpenCodeRunner adapter
-      -> OpenCode server/session
+      -> one task worktree
+      -> one OpenCode primary session
 
 OpenCode events
   -> OpenCodeRunner adapter
-    -> Vela TaskEvents / ExecutionEvents
-      -> Vela UI execution panel
+    -> Vela event mirror / artifact gate
+      -> Vela UI task transcript, logs, permissions, diff, PR gate
 ```
 
 The UI may show OpenCode-derived state and offer direct-feeling controls, but every action still goes through Vela API so Vela can preserve task state, artifacts, permissions, validation, and PR handoff.
+
+The primary OpenCode session is the execution fact source for the Vela task.
+Vela must not run a second execution-time reasoning loop over the same events.
+It mechanically indexes, normalizes, persists, and gates OpenCode facts. Any
+OpenCode subagents or Task-tool invocations are internal activity under the
+primary session lineage, not separate product-level sessions.
 
 Retinue product review re-runs agreed with this option over the two extremes:
 
@@ -103,7 +110,7 @@ permission_response:
 
 execution_followup:
   record the user text as a Vela execution_followup event
-  forward the message body to the active execution child session under current worktree and permission policy
+  forward the message body unchanged to the task's active OpenCode primary session under current worktree and permission policy
 
 requirement_change:
   do not pass straight to OpenCode
@@ -111,7 +118,9 @@ requirement_change:
   then update requirement/plan artifacts and mark downstream artifacts stale
 
 cancel:
-  call OpenCode abort
+  call OpenCode abort on the task's primary session; if graceful abort fails,
+  kill the task-scoped OpenCode runtime process and mark the Vela task cancelled
+  while preserving worktree, logs, partial diff, and artifacts
 
 retry:
   create a new Vela execution_run
