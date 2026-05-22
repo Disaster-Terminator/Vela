@@ -141,6 +141,10 @@ export type SqliteStorage = {
   getArtifact<TPayload = unknown>(id: string): StoredArtifact<TPayload> | undefined;
   listArtifactRecords(taskId: string, kind?: ArtifactKind): ArtifactRecord[];
   createRuntimeBinding(binding: TaskRuntimeBinding): TaskRuntimeBinding;
+  updateRuntimeBinding(
+    taskId: string,
+    input: { runtime: TaskRuntimeBinding["runtime"]; updatedAt: string }
+  ): TaskRuntimeBinding;
   getRuntimeBinding(taskId: string): TaskRuntimeBinding | undefined;
   getWorktreeForTask(taskId: string): WorktreeRecord | undefined;
   createExecutionRun(input: CreateExecutionRunInput): ExecutionRunRecord;
@@ -323,6 +327,41 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
 
         return parsedBinding;
       })();
+    },
+    updateRuntimeBinding(taskId, input): TaskRuntimeBinding {
+      const existing = this.getRuntimeBinding(taskId);
+      if (!existing) {
+        throw new Error(`runtime binding not found: ${taskId}`);
+      }
+
+      const updated = TaskRuntimeBindingSchema.parse({
+        ...existing,
+        runtime: input.runtime,
+        updatedAt: input.updatedAt
+      });
+
+      sqlite
+        .prepare(
+          `UPDATE task_runtime_bindings
+           SET runtime_status = @runtimeStatus,
+               server_process_ref_json = @serverProcessRefJson,
+               primary_session_ref_json = @primarySessionRefJson,
+               active_message_ref_json = @activeMessageRefJson,
+               last_event_ref_json = @lastEventRefJson,
+               updated_at = @updatedAt
+           WHERE task_id = @taskId`
+        )
+        .run({
+          taskId,
+          runtimeStatus: updated.runtime.status,
+          serverProcessRefJson: updated.runtime.serverProcessRef ? JSON.stringify(updated.runtime.serverProcessRef) : null,
+          primarySessionRefJson: JSON.stringify(updated.runtime.primarySessionRef),
+          activeMessageRefJson: updated.runtime.activeMessageRef ? JSON.stringify(updated.runtime.activeMessageRef) : null,
+          lastEventRefJson: updated.runtime.lastEventRef ? JSON.stringify(updated.runtime.lastEventRef) : null,
+          updatedAt: updated.updatedAt
+        });
+
+      return updated;
     },
     getRuntimeBinding(taskId: string): TaskRuntimeBinding | undefined {
       const row = sqlite

@@ -116,6 +116,52 @@ describe("SQLite storage", () => {
     expect(store.getRuntimeBinding(task.id)).toEqual(first);
   });
 
+  it("updates runtime binding session refs without changing the worktree", () => {
+    const store = openStore();
+    const task = makeTask();
+    store.createTask(task);
+    const binding = store.createRuntimeBinding({
+      schemaVersion: "vela.runtime_binding.v1",
+      id: "runtime-1",
+      taskId: task.id,
+      worktree: {
+        id: "worktree-1",
+        path: ".vela/worktrees/task-1",
+        branch: "vela/task-1",
+        baseSha: "base"
+      },
+      runtime: {
+        kind: "opencode",
+        status: "ready",
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: "placeholder-session",
+          serverUrl: "http://127.0.0.1:4096"
+        }
+      },
+      createdAt: "2026-05-21T00:00:00.000Z",
+      updatedAt: "2026-05-21T00:00:00.000Z"
+    });
+
+    const updated = store.updateRuntimeBinding(task.id, {
+      runtime: {
+        ...binding.runtime,
+        status: "executing",
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: "ses_real",
+          serverUrl: "http://127.0.0.1:4096"
+        }
+      },
+      updatedAt: "2026-05-21T00:01:00.000Z"
+    });
+
+    expect(updated.worktree).toEqual(binding.worktree);
+    expect(updated.runtime.primarySessionRef.rawId).toBe("ses_real");
+    expect(updated.runtime.status).toBe("executing");
+    expect(store.getRuntimeBinding(task.id)).toEqual(updated);
+  });
+
   it("persists runtime records used by the product run loop", () => {
     const store = openStore();
     const task = makeTask();

@@ -372,8 +372,9 @@ describe("Vela API", () => {
     await app.close();
   });
 
-  it("uses the configured default OpenCode runner to produce a real worktree diff and verifier report", async () => {
+  it("lazily creates and persists a real OpenCode primary session before the configured default runner executes", async () => {
     const worktree = createGitWorktreeFixture();
+    const opencodeRequests: string[] = [];
     const app = buildApiApp({
       databasePath: ":memory:",
       clarificationGate: true,
@@ -393,14 +394,22 @@ describe("Vela API", () => {
           ...runtimeBindingForTask(task.id, now).runtime,
           primarySessionRef: {
             provider: "opencode",
-            rawId: "ses_default_runner",
+            rawId: `placeholder-${task.id}`,
             serverUrl: "http://opencode.test"
           }
         }
       }),
       fetch: async (url, init) => {
         const requestUrl = String(url);
+        opencodeRequests.push(requestUrl);
+        if (requestUrl.endsWith("/session?directory=" + encodeURIComponent(worktree))) {
+          return new Response(JSON.stringify({ id: "ses_real_default", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
         if (requestUrl.includes("/prompt_async")) {
+          expect(requestUrl).toContain("/session/ses_real_default/prompt_async");
           expect(String(init?.body)).toContain("Execution contract");
           writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'word count'};\n");
           return new Response(null, { status: 204 });
@@ -423,6 +432,8 @@ describe("Vela API", () => {
     expect(diff.json().unifiedDiff).toContain("diff --git");
     expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(snapshot.json().verify.status).toBe("passed");
+    expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
+    expect(opencodeRequests.some((request) => request.includes("/session?"))).toBe(true);
     await app.close();
   });
 

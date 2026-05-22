@@ -95,7 +95,7 @@ const artifactOrder: ArtifactKind[] = [
 export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
   const storage = createSqliteStorage({ databasePath: options.databasePath });
-  const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options);
+  const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options, storage);
   storage.migrate();
 
   app.addHook("onClose", async () => {
@@ -1181,7 +1181,7 @@ function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: Art
     .sort((left, right) => right.version - left.version)[0];
 }
 
-function createDefaultOpenCodeRunTask(options: BuildApiAppOptions): BuildApiAppOptions["runTask"] | undefined {
+function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: SqliteStorage): BuildApiAppOptions["runTask"] | undefined {
   const env = options.githubEnv ?? process.env;
   const serverUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
   if (!serverUrl) {
@@ -1196,7 +1196,23 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions): BuildApiAppO
       worktreePath: binding.worktree.path,
       fetch: options.fetch
     });
-    const sessionId = binding.runtime.primarySessionRef.rawId;
+    const session = await client.createSession({
+      title: `Vela execution ${task.id}`,
+      agent: "build"
+    });
+    const activeBinding = storage.updateRuntimeBinding(task.id, {
+      runtime: {
+        ...binding.runtime,
+        status: "executing",
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: session.id,
+          serverUrl
+        }
+      },
+      updatedAt: new Date().toISOString()
+    });
+    const sessionId = activeBinding.runtime.primarySessionRef.rawId;
     const logs = [`opencode session: ${sessionId}`, `opencode server: ${serverUrl}`];
 
     await client.promptAsync(sessionId, {
@@ -1223,15 +1239,15 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions): BuildApiAppO
     }
 
     await client.getDiff(sessionId);
-    const diffStat = git(binding.worktree.path, "diff", "--stat");
-    const fullDiff = git(binding.worktree.path, "diff", "--");
+    const diffStat = git(activeBinding.worktree.path, "diff", "--stat");
+    const fullDiff = git(activeBinding.worktree.path, "diff", "--");
     const changeArtifact = buildChangeArtifactFromDiff({
-      baseSha: binding.worktree.baseSha,
-      headSha: hashText(fullDiff || diffStat || binding.worktree.baseSha),
+      baseSha: activeBinding.worktree.baseSha,
+      headSha: hashText(fullDiff || diffStat || activeBinding.worktree.baseSha),
       diffStat,
       fullDiff
     });
-    const verifyReport = runVerifier({ cwd: binding.worktree.path, commands: dsl.verify.commands, run: options.verifyRun });
+    const verifyReport = runVerifier({ cwd: activeBinding.worktree.path, commands: dsl.verify.commands, run: options.verifyRun });
 
     logs.push(`git diff files: ${changeArtifact.filesChanged.length}`, `verify: ${verifyReport.status}`);
     return { logs, changeArtifact, verifyReport };
