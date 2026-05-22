@@ -526,16 +526,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         .filter((event) => event.type === "permission_resolved" && typeof event.payload.permissionId === "string")
         .map((event) => event.payload.permissionId as string)
     );
-    const permissions = storage
-      .listEvents(task.id)
-      .filter((event) => event.type === "permission_requested" && typeof event.payload.publicPermissionId === "string")
-      .filter((event) => !resolvedIds.has(event.payload.publicPermissionId as string))
-      .map((event) => ({
-        id: event.payload.publicPermissionId,
-        title: event.payload.title,
-        command: event.payload.command,
-        risk: event.payload.risk
-      }));
+    const permissions = pendingPermissionsForTask(storage, task.id, resolvedIds);
 
     return { permissions };
   });
@@ -564,7 +555,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(404).send({ error: "task not found" });
     }
 
-    const events = storage.listEvents(task.id);
+    const events = storage.listEvents(task.id).map(publicEvent);
     return {
       events,
       text: events.map((event) => `${event.createdAt} ${event.stage} ${event.type}`).join("\n")
@@ -643,11 +634,50 @@ function artifactsForTask(storage: SqliteStorage, taskId: string) {
 function snapshotForTask(storage: SqliteStorage, task: Task) {
   const runtimeBinding = storage.getRuntimeBinding(task.id);
   const canUseExecutionControls = Boolean(runtimeBinding && isExecutionStage(task.stage));
+  const events = storage.listEvents(task.id).map(publicEvent);
+  const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
+  const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  const pr = latestArtifactPayload<{ url?: string; status?: string }>(storage, task.id, "pr_artifact");
 
   return {
     task,
-    artifacts: artifactsForTask(storage, task.id),
-    events: storage.listEvents(task.id).map(publicEvent),
+    artifacts: storage
+      .listArtifactRecords(task.id)
+      .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind)),
+    events,
+    transcript: events.map((event) => ({
+      id: event.id,
+      role: event.type === "message_received" ? "user" : "system",
+      text: event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
+    })),
+    permissions: pendingPermissionsForTask(storage, task.id),
+    diff: change
+      ? {
+          files: change.filesChanged.map((file) => file.path),
+          unifiedDiff: change.diffSummary,
+          source: "change_artifact"
+        }
+      : { files: [], unifiedDiff: "", source: "no_change_artifact" },
+    logs: {
+      lines: events.map((event) => `${event.createdAt} ${event.stage} ${event.type}`)
+    },
+    verify: verify
+      ? {
+          status: verify.status,
+          commands: verify.commands.map((command) => ({ command: command.command, status: command.status }))
+        }
+      : null,
+    pr: {
+      status: pr?.status ?? (task.stage === "pr_ready" ? "ready" : "not_ready"),
+      url: pr?.url ?? null
+    },
+    controls: {
+      canStop: canUseExecutionControls,
+      canVerify: task.stage === "diff_ready" || task.stage === "audit_passed",
+      canRetry: task.stage === "failed" || task.stage === "cancelled",
+      canCreatePr: task.stage === "pr_ready",
+      canRun: task.stage === "executing"
+    },
     runtime: runtimeBinding
       ? {
           status: runtimeBinding.runtime.status,
@@ -660,6 +690,28 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
         }
       : null
   };
+}
+
+function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resolvedIds?: Set<string>) {
+  const resolved =
+    resolvedIds ??
+    new Set(
+      storage
+        .listEvents(taskId)
+        .filter((event) => event.type === "permission_resolved" && typeof event.payload.permissionId === "string")
+        .map((event) => event.payload.permissionId as string)
+    );
+
+  return storage
+    .listEvents(taskId)
+    .filter((event) => event.type === "permission_requested" && typeof event.payload.publicPermissionId === "string")
+    .filter((event) => !resolved.has(event.payload.publicPermissionId as string))
+    .map((event) => ({
+      id: event.payload.publicPermissionId,
+      title: event.payload.title,
+      command: event.payload.command,
+      risk: event.payload.risk
+    }));
 }
 
 function bindRuntimeForTask(
@@ -770,6 +822,36 @@ function streamFrameForEvent(event: TaskEvent): string {
       id: event.id,
       role: "user",
       text: event.payload.message ?? event.payload.requirement ?? event.type
+    });
+  }
+
+  if (event.type === "artifact_recorded") {
+    return sseFrame("artifact_recorded", {
+      id: event.payload.artifactId,
+      kind: event.payload.kind
+    });
+  }
+
+  if (event.type === "verification_completed") {
+    return sseFrame("verification_completed", {
+      id: event.id,
+      status: event.payload.status,
+      artifactId: event.payload.artifactId
+    });
+  }
+
+  if (event.type === "pr_created") {
+    return sseFrame("pr_created", {
+      id: event.id,
+      url: event.payload.url
+    });
+  }
+
+  if (event.type === "error") {
+    return sseFrame("error", {
+      id: event.id,
+      message: event.payload.message,
+      code: event.payload.code
     });
   }
 

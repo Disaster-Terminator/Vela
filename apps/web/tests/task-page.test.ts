@@ -69,6 +69,14 @@ describe("Codex-like Vela web shell", () => {
         updatedAt: "2026-05-21T00:00:01.000Z"
       },
       artifacts: [{ id: "artifact-1", kind: "dsl", version: 1, status: "current", payload: { hidden: "payload" } }],
+      permissions: [{ id: "perm-1", title: "bash", command: "git push", risk: "git push" }],
+      diff: {
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        unifiedDiff: "modified Article.jsx",
+        source: "change_artifact"
+      },
+      logs: { lines: ["2026-05-21T00:00:01.000Z executing stage_transitioned"] },
+      controls: { canStop: true, canVerify: false, canRetry: false, canCreatePr: true },
       events: [
         {
           id: "event-1",
@@ -95,7 +103,11 @@ describe("Codex-like Vela web shell", () => {
     });
 
     expect(model.task).toEqual({ id: "task-1", title: "Add word count", stage: "executing" });
-    expect(model.controls).toEqual({ canStop: true, canVerify: false, canRetry: false, canCreatePr: false });
+    expect(model.controls).toEqual({ canStop: true, canVerify: false, canRetry: false, canCreatePr: true });
+    expect(model.permissions[0]?.id).toBe("perm-1");
+    expect(model.sidePanel.filesChanged).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(model.sidePanel.unifiedDiff).toBe("modified Article.jsx");
+    expect(model.sidePanel.logLines).toEqual(["2026-05-21T00:00:01.000Z executing stage_transitioned"]);
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });

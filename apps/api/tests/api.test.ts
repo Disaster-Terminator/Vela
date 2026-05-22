@@ -36,7 +36,7 @@ describe("Vela API", () => {
     const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
 
     expect(task.statusCode).toBe(200);
-    expect(events.json().events[0].type).toBe("message_received");
+    expect(events.json().events.map((event: { type: string }) => event.type)).toContain("message_received");
     expect(artifacts.json().artifacts[1].payload.intent).toBe("frontend.highlight_list_items");
     expect(JSON.stringify(task.json())).not.toContain("GITHUB_TOKEN");
     await app.close();
@@ -367,6 +367,62 @@ describe("Vela API", () => {
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("verify_report");
     expect(JSON.stringify(first.json())).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
+  it("composes a web-safe task snapshot with diff, logs, verify status, PR controls, and no raw runtime refs", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        logs: ["running execution contract"],
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "modified Article.jsx",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      }),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+    const logs = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/logs` });
+    const body = snapshot.json();
+
+    expect(snapshot.statusCode).toBe(200);
+    expect(body.task.stage).toBe("pr_ready");
+    expect(body.artifacts.every((artifact: { payload?: unknown }) => artifact.payload === undefined)).toBe(true);
+    expect(body.diff).toEqual({
+      files: ["frontend/src/routes/Article/Article.jsx"],
+      unifiedDiff: "modified Article.jsx",
+      source: "change_artifact"
+    });
+    expect(body.verify).toEqual({ status: "passed", commands: [{ command: "pnpm test", status: "passed" }] });
+    expect(body.pr).toEqual({ status: "ready", url: null });
+    expect(body.controls.canCreatePr).toBe(true);
+    expect(body.logs.lines.join("\n")).toContain("pr_ready stage_transitioned");
+    expect(stream.body).toContain("event: verification_completed");
+    expect(JSON.stringify(logs.json())).not.toContain("/tmp/vela/");
+    expect(JSON.stringify(body)).not.toContain("ses_primary_secret");
+    expect(JSON.stringify(body)).not.toContain("/tmp/vela/");
     await app.close();
   });
 

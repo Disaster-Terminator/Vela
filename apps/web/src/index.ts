@@ -62,6 +62,19 @@ export type TaskSnapshotDto = {
     stage: TaskStage;
     payload: Record<string, unknown>;
   }>;
+  transcript?: TaskPageViewModel["transcript"];
+  permissions?: TaskPageViewModel["permissions"];
+  diff?: {
+    files: string[];
+    unifiedDiff: string;
+    source: string;
+  };
+  logs?: {
+    lines: string[];
+  };
+  controls?: TaskPageViewModel["controls"] & {
+    canRun?: boolean;
+  };
   runtime: null | {
     status: string;
     worktree: { branch: string };
@@ -80,29 +93,35 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       title: snapshot.task.title,
       stage: snapshot.task.stage
     },
-    transcript: snapshot.events.map((event) => ({
-      id: event.id,
-      role: event.type === "message_received" ? "user" : "system",
-      text: transcriptText(event)
-    })),
+    transcript:
+      snapshot.transcript ??
+      snapshot.events.map((event) => ({
+        id: event.id,
+        role: event.type === "message_received" ? "user" : "system",
+        text: transcriptText(event)
+      })),
     artifacts: snapshot.artifacts.map((artifact) => ({
       id: artifact.id,
       kind: artifact.kind,
       status: artifact.status
     })),
-    permissions: [],
+    permissions: snapshot.permissions ?? [],
     controls: {
-      canStop: snapshot.runtime?.controls.canStop ?? false,
-      canVerify: snapshot.task.stage === "diff_ready" || snapshot.task.stage === "audit_passed",
-      canRetry: snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled",
-      canCreatePr: snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
+      canStop: snapshot.controls?.canStop ?? snapshot.runtime?.controls.canStop ?? false,
+      canVerify: snapshot.controls?.canVerify ?? (snapshot.task.stage === "diff_ready" || snapshot.task.stage === "audit_passed"),
+      canRetry: snapshot.controls?.canRetry ?? (snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"),
+      canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
     },
     sidePanel: {
-      open: snapshot.task.stage === "diff_ready" || snapshot.task.stage === "verified" || snapshot.task.stage === "pr_ready",
+      open:
+        snapshot.diff?.source === "change_artifact" ||
+        snapshot.task.stage === "diff_ready" ||
+        snapshot.task.stage === "verified" ||
+        snapshot.task.stage === "pr_ready",
       activeTab: "diff",
-      filesChanged: [],
-      unifiedDiff: "",
-      logLines: snapshot.events.map((event) => `${event.stage} ${event.type}`)
+      filesChanged: snapshot.diff?.files ?? [],
+      unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
+      logLines: snapshot.logs?.lines ?? snapshot.events.map((event) => `${event.stage} ${event.type}`)
     }
   };
 }
