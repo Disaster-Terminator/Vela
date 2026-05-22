@@ -359,6 +359,50 @@ runStage(stage, inputs):
 
 这不是通用 agent loop。工具调用、文件编辑、bash、diff、权限、abort、message stream 等运行时能力交给 OpenCode。
 
+### 5.1.1 Skill Package 边界
+
+Skill 不是纯提示词，也不是脱离 Agent 生态的纯 schema。
+
+P0 决策：
+
+```txt
+Vela Skill = schema-backed Agent Skill package
+```
+
+包形态：
+
+```txt
+skills/<skill-id>/
+  SKILL.md              # OpenCode / Agent Skills-compatible runtime instructions
+  contract.json         # Vela orchestrator source of truth
+  templates/            # optional execution/context prompt templates
+  examples/             # optional few-shot or expected artifacts
+  scripts/              # optional validators/helpers
+```
+
+边界：
+
+```txt
+contract.json:
+  Skill match, clarification slots, DSL contract, context strategy,
+  plan template, change policy, verifier commands.
+
+SKILL.md:
+  Runtime procedure, examples, edge cases, and references for OpenCode/model
+  execution. It is not parsed by Vela as policy.
+```
+
+原因：
+
+```txt
+prompt-only Skill 无法稳定驱动澄清、上下文定位、变更策略和验证。
+schema-only Skill 会脱离 OpenCode/Claude-compatible SKILL.md 生态。
+contract + SKILL.md 的 package 形态既满足赛题的注册式扩展，也避免自研通用 Agent runtime。
+```
+
+P0 可以继续用 TypeScript fixture 承载三条冻结 Skill，但实现方向必须兼容上述 package 形态。
+后续如果新增需求模式，应新增一个 Skill package；主干只做 registry 加载、schema 校验和 artifact gate。
+
 ### 5.2 OpenCode 借用
 
 OpenCode 是 tool-capable runtime backend。

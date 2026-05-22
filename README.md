@@ -96,6 +96,7 @@ docs/spikes/conduit-verifier.md
 docs/spikes/storage.md
 docs/spikes/pr.md
 docs/spikes/frontend-task-page.md
+docs/spikes/skill-package-boundary.md
 ```
 
 Key conclusions:
@@ -106,6 +107,9 @@ OpenCode Runner: per-task opencode serve in P0; shared server deferred.
 Conduit Verifier: npm run test and npm run build -w frontend; no fake lint gate.
 Storage: Drizzle + better-sqlite3; sql.js fallback if native install blocks demo.
 PR: backend Octokit; token only in backend env.
+Skill Package Boundary: a Vela skill is schema-backed, not prompt-only or
+schema-only; `contract.json` drives Vela orchestration while `SKILL.md` carries
+OpenCode-compatible runtime instructions.
 ```
 
 ## Planning Docs
