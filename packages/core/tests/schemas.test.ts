@@ -10,6 +10,7 @@ import {
   RequirementDslSchema,
   SkillMatchArtifactSchema,
   TaskEventSchema,
+  TaskRuntimeBindingSchema,
   TaskSchema,
   TaskStateSchema,
   TaskStageSchema,
@@ -122,6 +123,45 @@ describe("P0 core schemas", () => {
         payload: { artifactKind: "dsl", artifactId: "artifact-dsl" }
       }).type
     ).toBe("artifact_recorded");
+  });
+
+  it("validates task runtime binding without exposing OpenCode ids as product ids", () => {
+    const binding = TaskRuntimeBindingSchema.parse({
+      schemaVersion: "vela.runtime_binding.v1",
+      id: "runtime-1",
+      taskId: "task-1",
+      worktree: {
+        id: "worktree-1",
+        path: ".vela/worktrees/task-1",
+        branch: "vela/task-1",
+        baseSha: "abc123"
+      },
+      runtime: {
+        kind: "opencode",
+        status: "ready",
+        serverProcessRef: {
+          provider: "opencode-server",
+          rawId: "pid:1234",
+          serverUrl: "http://127.0.0.1:4096"
+        },
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: "ses_primary",
+          serverUrl: "http://127.0.0.1:4096"
+        },
+        activeMessageRef: {
+          provider: "opencode",
+          rawId: "msg_1"
+        }
+      },
+      createdAt: "2026-05-21T00:00:00.000Z",
+      updatedAt: "2026-05-21T00:00:00.000Z"
+    });
+
+    expect(binding.id).toBe("runtime-1");
+    expect(binding.runtime.primarySessionRef.rawId).toBe("ses_primary");
+    expect(binding.runtime.serverProcessRef?.rawId).toBe("pid:1234");
+    expect(TaskRuntimeBindingSchema.safeParse({ ...binding, id: "ses_primary" }).success).toBe(false);
   });
 
   it("validates skill match and delivery plan artifacts", () => {

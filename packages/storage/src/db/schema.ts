@@ -71,17 +71,23 @@ export const repos = sqliteTable("repos", {
   createdAt: text("created_at").notNull()
 });
 
-export const worktrees = sqliteTable("worktrees", {
-  id: text("id").primaryKey(),
-  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
-  repoId: text("repo_id").references(() => repos.id, { onDelete: "set null" }),
-  branch: text("branch").notNull(),
-  path: text("path").notNull(),
-  baseSha: text("base_sha").notNull(),
-  status: text("status").notNull(),
-  createdAt: text("created_at").notNull(),
-  cleanedAt: text("cleaned_at")
-});
+export const worktrees = sqliteTable(
+  "worktrees",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    repoId: text("repo_id").references(() => repos.id, { onDelete: "set null" }),
+    branch: text("branch").notNull(),
+    path: text("path").notNull(),
+    baseSha: text("base_sha").notNull(),
+    status: text("status").notNull(),
+    createdAt: text("created_at").notNull(),
+    cleanedAt: text("cleaned_at")
+  },
+  (table) => ({
+    taskIdUnique: uniqueIndex("worktrees_task_id_unique_idx").on(table.taskId)
+  })
+);
 
 export const executionRuns = sqliteTable("execution_runs", {
   id: text("id").primaryKey(),
@@ -93,6 +99,26 @@ export const executionRuns = sqliteTable("execution_runs", {
   completedAt: text("completed_at"),
   resultJson: text("result_json")
 });
+
+export const taskRuntimeBindings = sqliteTable(
+  "task_runtime_bindings",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    worktreeId: text("worktree_id").notNull().references(() => worktrees.id, { onDelete: "cascade" }),
+    runtimeKind: text("runtime_kind").notNull(),
+    runtimeStatus: text("runtime_status").notNull(),
+    serverProcessRefJson: text("server_process_ref_json"),
+    primarySessionRefJson: text("primary_session_ref_json").notNull(),
+    activeMessageRefJson: text("active_message_ref_json"),
+    lastEventRefJson: text("last_event_ref_json"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull()
+  },
+  (table) => ({
+    taskIdUnique: uniqueIndex("task_runtime_bindings_task_id_unique_idx").on(table.taskId)
+  })
+);
 
 export const verifyRuns = sqliteTable("verify_runs", {
   id: text("id").primaryKey(),

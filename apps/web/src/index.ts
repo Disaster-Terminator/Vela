@@ -43,6 +43,70 @@ export type TaskPageViewModel = {
   };
 };
 
+export type TaskSnapshotDto = {
+  task: {
+    id: string;
+    title: string;
+    stage: TaskStage;
+    createdAt: string;
+    updatedAt: string;
+  };
+  artifacts: Array<{
+    id: string;
+    kind: ArtifactKind;
+    status: ArtifactStatus;
+  }>;
+  events: Array<{
+    id: string;
+    type: string;
+    stage: TaskStage;
+    payload: Record<string, unknown>;
+  }>;
+  runtime: null | {
+    status: string;
+    worktree: { branch: string };
+    controls: {
+      canSteer: boolean;
+      canStop: boolean;
+      canCreatePr: boolean;
+    };
+  };
+};
+
+export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPageViewModel {
+  return {
+    task: {
+      id: snapshot.task.id,
+      title: snapshot.task.title,
+      stage: snapshot.task.stage
+    },
+    transcript: snapshot.events.map((event) => ({
+      id: event.id,
+      role: event.type === "message_received" ? "user" : "system",
+      text: transcriptText(event)
+    })),
+    artifacts: snapshot.artifacts.map((artifact) => ({
+      id: artifact.id,
+      kind: artifact.kind,
+      status: artifact.status
+    })),
+    permissions: [],
+    controls: {
+      canStop: snapshot.runtime?.controls.canStop ?? false,
+      canVerify: snapshot.task.stage === "diff_ready" || snapshot.task.stage === "audit_passed",
+      canRetry: snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled",
+      canCreatePr: snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
+    },
+    sidePanel: {
+      open: snapshot.task.stage === "diff_ready" || snapshot.task.stage === "verified" || snapshot.task.stage === "pr_ready",
+      activeTab: "diff",
+      filesChanged: [],
+      unifiedDiff: "",
+      logLines: snapshot.events.map((event) => `${event.stage} ${event.type}`)
+    }
+  };
+}
+
 export function renderHomePage(): string {
   return pageShell(`
     <main class="home">
@@ -144,6 +208,19 @@ function renderPermissionCards(model: TaskPageViewModel): string {
         .join("")}
     </section>
   `;
+}
+
+function transcriptText(event: TaskSnapshotDto["events"][number]): string {
+  const message = event.payload.message ?? event.payload.requirement;
+  if (typeof message === "string") {
+    return message;
+  }
+
+  if (event.type === "stage_transitioned") {
+    return `Stage: ${event.stage}`;
+  }
+
+  return event.type;
 }
 
 function pageShell(body: string): string {

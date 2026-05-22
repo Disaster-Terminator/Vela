@@ -4,10 +4,12 @@ import type {
   ArtifactKind,
   ArtifactRecord,
   ArtifactStatus,
+  TaskRuntimeBinding,
   Task,
   TaskEvent,
   TaskStage
 } from "@vela/core";
+import { TaskRuntimeBindingSchema } from "@vela/core";
 import { randomUUID } from "node:crypto";
 import { p0MigrationSql } from "./db/migrations.js";
 
@@ -51,6 +53,8 @@ export type SqliteStorage = {
   saveArtifact<TPayload>(input: SaveArtifactInput<TPayload>): StoredArtifact<TPayload>;
   getArtifact<TPayload = unknown>(id: string): StoredArtifact<TPayload> | undefined;
   listArtifactRecords(taskId: string, kind?: ArtifactKind): ArtifactRecord[];
+  createRuntimeBinding(binding: TaskRuntimeBinding): TaskRuntimeBinding;
+  getRuntimeBinding(taskId: string): TaskRuntimeBinding | undefined;
 };
 
 export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorage {
@@ -167,6 +171,85 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         version: row.version,
         status: row.status
       }));
+    },
+    createRuntimeBinding(binding: TaskRuntimeBinding): TaskRuntimeBinding {
+      const parsedBinding = TaskRuntimeBindingSchema.parse(binding);
+      return sqlite.transaction(() => {
+        const existing = this.getRuntimeBinding(parsedBinding.taskId);
+        if (existing) {
+          return existing;
+        }
+
+        sqlite
+          .prepare(
+            `INSERT INTO worktrees
+             (id, task_id, repo_id, branch, path, base_sha, status, created_at, cleaned_at)
+             VALUES (@id, @taskId, NULL, @branch, @path, @baseSha, 'active', @createdAt, NULL)`
+          )
+          .run({
+            id: parsedBinding.worktree.id,
+            taskId: parsedBinding.taskId,
+            branch: parsedBinding.worktree.branch,
+            path: parsedBinding.worktree.path,
+            baseSha: parsedBinding.worktree.baseSha,
+            createdAt: parsedBinding.createdAt
+          });
+
+        sqlite
+          .prepare(
+            `INSERT INTO task_runtime_bindings
+             (id, task_id, worktree_id, runtime_kind, runtime_status, server_process_ref_json, primary_session_ref_json,
+              active_message_ref_json, last_event_ref_json, created_at, updated_at)
+             VALUES (@id, @taskId, @worktreeId, @runtimeKind, @runtimeStatus, @serverProcessRefJson, @primarySessionRefJson,
+              @activeMessageRefJson, @lastEventRefJson, @createdAt, @updatedAt)`
+          )
+          .run({
+            id: parsedBinding.id,
+            taskId: parsedBinding.taskId,
+            worktreeId: parsedBinding.worktree.id,
+            runtimeKind: parsedBinding.runtime.kind,
+            runtimeStatus: parsedBinding.runtime.status,
+            serverProcessRefJson: parsedBinding.runtime.serverProcessRef
+              ? JSON.stringify(parsedBinding.runtime.serverProcessRef)
+              : null,
+            primarySessionRefJson: JSON.stringify(parsedBinding.runtime.primarySessionRef),
+            activeMessageRefJson: parsedBinding.runtime.activeMessageRef
+              ? JSON.stringify(parsedBinding.runtime.activeMessageRef)
+              : null,
+            lastEventRefJson: parsedBinding.runtime.lastEventRef
+              ? JSON.stringify(parsedBinding.runtime.lastEventRef)
+              : null,
+            createdAt: parsedBinding.createdAt,
+            updatedAt: parsedBinding.updatedAt
+          });
+
+        return parsedBinding;
+      })();
+    },
+    getRuntimeBinding(taskId: string): TaskRuntimeBinding | undefined {
+      const row = sqlite
+        .prepare(
+          `SELECT
+             trb.id,
+             trb.task_id,
+             trb.runtime_kind,
+             trb.runtime_status,
+             trb.server_process_ref_json,
+             trb.primary_session_ref_json,
+             trb.active_message_ref_json,
+             trb.last_event_ref_json,
+             trb.created_at,
+             trb.updated_at,
+             wt.id AS worktree_id,
+             wt.path AS worktree_path,
+             wt.branch AS worktree_branch,
+             wt.base_sha AS worktree_base_sha
+           FROM task_runtime_bindings trb
+           JOIN worktrees wt ON wt.id = trb.worktree_id
+           WHERE trb.task_id = ?`
+        )
+        .get(taskId) as RuntimeBindingRow | undefined;
+      return row ? mapRuntimeBinding(row) : undefined;
     }
   };
 }
@@ -227,6 +310,47 @@ type ArtifactRow = {
   source_versions_json: string;
   created_at: string;
 };
+
+type RuntimeBindingRow = {
+  id: string;
+  task_id: string;
+  runtime_kind: "opencode";
+  runtime_status: TaskRuntimeBinding["runtime"]["status"];
+  server_process_ref_json: string | null;
+  primary_session_ref_json: string;
+  active_message_ref_json: string | null;
+  last_event_ref_json: string | null;
+  created_at: string;
+  updated_at: string;
+  worktree_id: string;
+  worktree_path: string;
+  worktree_branch: string;
+  worktree_base_sha: string;
+};
+
+function mapRuntimeBinding(row: RuntimeBindingRow): TaskRuntimeBinding {
+  return TaskRuntimeBindingSchema.parse({
+    schemaVersion: "vela.runtime_binding.v1",
+    id: row.id,
+    taskId: row.task_id,
+    worktree: {
+      id: row.worktree_id,
+      path: row.worktree_path,
+      branch: row.worktree_branch,
+      baseSha: row.worktree_base_sha
+    },
+    runtime: {
+      kind: row.runtime_kind,
+      status: row.runtime_status,
+      serverProcessRef: row.server_process_ref_json ? parseJsonObject(row.server_process_ref_json) : undefined,
+      primarySessionRef: parseJsonObject(row.primary_session_ref_json),
+      activeMessageRef: row.active_message_ref_json ? parseJsonObject(row.active_message_ref_json) : undefined,
+      lastEventRef: row.last_event_ref_json ? parseJsonObject(row.last_event_ref_json) : undefined
+    },
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  });
+}
 
 function mapArtifact<TPayload>(row: ArtifactRow): StoredArtifact<TPayload> {
   return {

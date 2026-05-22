@@ -104,6 +104,43 @@ export const TaskEventSchema = z.object({
 
 export type TaskEvent = z.infer<typeof TaskEventSchema>;
 
+export const BackendRawRefSchema = z.object({
+  provider: z.string().min(1),
+  rawId: z.string().min(1),
+  serverUrl: z.string().url().optional()
+});
+
+export type BackendRawRef = z.infer<typeof BackendRawRefSchema>;
+
+export const TaskRuntimeBindingSchema = z
+  .object({
+    schemaVersion: z.literal("vela.runtime_binding.v1"),
+    id: z.string().min(1),
+    taskId: z.string().min(1),
+    worktree: z.object({
+      id: z.string().min(1),
+      path: z.string().min(1),
+      branch: z.string().min(1),
+      baseSha: z.string().min(1)
+    }),
+    runtime: z.object({
+      kind: z.literal("opencode"),
+      status: z.enum(["starting", "ready", "executing", "aborting", "cancelled", "completed", "failed"]),
+      serverProcessRef: BackendRawRefSchema.optional(),
+      primarySessionRef: BackendRawRefSchema,
+      activeMessageRef: BackendRawRefSchema.optional(),
+      lastEventRef: BackendRawRefSchema.optional()
+    }),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime()
+  })
+  .refine((binding) => binding.id !== binding.runtime.primarySessionRef.rawId, {
+    message: "Task runtime binding id must be a Vela product id, not an OpenCode raw session id",
+    path: ["id"]
+  });
+
+export type TaskRuntimeBinding = z.infer<typeof TaskRuntimeBindingSchema>;
+
 export const RequirementArtifactSchema = z.object({
   schemaVersion: z.literal("vela.requirement.v1"),
   rawRequirement: z.string().min(1),

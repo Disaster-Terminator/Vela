@@ -7,7 +7,8 @@ import {
   type RequirementDsl,
   type SkillMatchArtifact,
   type Task,
-  type TaskEvent
+  type TaskEvent,
+  type TaskRuntimeBinding
 } from "@vela/core";
 import { matchSkill } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
@@ -23,6 +24,14 @@ export function describeApiApp(): string {
 export type BuildApiAppOptions = {
   databasePath: string;
   verifyRun?: CommandRunner;
+  bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
+  runtimeAdapter?: RuntimeAdapter;
+};
+
+export type RuntimeAdapter = {
+  steer(binding: TaskRuntimeBinding, message: string): Promise<void>;
+  abort(binding: TaskRuntimeBinding): Promise<void>;
+  respondPermission(binding: TaskRuntimeBinding, permissionId: string, decision: "allow" | "deny"): Promise<void>;
 };
 
 const artifactOrder: ArtifactKind[] = [
@@ -89,8 +98,21 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     taskState = transitionTaskStage(taskState, "skill_matched");
     taskState = recordArtifact(taskState, skillArtifact.record);
 
-    const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
+    let updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
+
+    const runtimeBinding = options.bindRuntime?.({
+      task: updatedTask,
+      requirement: rawRequirement,
+      now: new Date().toISOString()
+    });
+    if (runtimeBinding) {
+      storage.createRuntimeBinding(runtimeBinding);
+      if (runtimeBinding.runtime.status === "executing") {
+        updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+        appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "runtime_bound" });
+      }
+    }
 
     return reply.code(201).send({
       task: updatedTask,
@@ -105,6 +127,15 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     return { task, artifacts: artifactsForTask(storage, task.id) };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return reply.code(404).send({ error: "task not found" });
+    }
+
+    return snapshotForTask(storage, task);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
@@ -137,9 +168,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     appendEvent(storage, task.id, "message_received", task.stage, { message });
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (runtimeBinding && isExecutionStage(task.stage)) {
+      await options.runtimeAdapter?.steer(runtimeBinding, message);
+    }
     return reply.code(202).send({
       accepted: true,
-      forwardedToExecution: isExecutionStage(task.stage)
+      forwardedToExecution: Boolean(runtimeBinding && isExecutionStage(task.stage))
     });
   });
 
@@ -155,9 +190,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     appendEvent(storage, task.id, "message_received", task.stage, { message });
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (runtimeBinding && isExecutionStage(task.stage)) {
+      await options.runtimeAdapter?.steer(runtimeBinding, message);
+    }
     return reply.code(202).send({
       accepted: true,
-      forwardedToExecution: isExecutionStage(task.stage)
+      forwardedToExecution: Boolean(runtimeBinding && isExecutionStage(task.stage))
     });
   });
 
@@ -171,6 +210,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "no active execution to abort" });
     }
 
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (runtimeBinding) {
+      await options.runtimeAdapter?.abort(runtimeBinding);
+    }
     const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_abort" });
     return { task: updatedTask };
@@ -186,6 +229,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "no active execution to abort" });
     }
 
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (runtimeBinding) {
+      await options.runtimeAdapter?.abort(runtimeBinding);
+    }
     const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_cancel" });
     return { task: updatedTask };
@@ -227,6 +274,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         permissionId: request.body.permissionId ?? "unknown",
         decision
       });
+      const runtimeBinding = storage.getRuntimeBinding(task.id);
+      if (runtimeBinding) {
+        await options.runtimeAdapter?.respondPermission(runtimeBinding, request.body.permissionId ?? "unknown", decision);
+      }
       return { accepted: true };
     }
   );
@@ -350,6 +401,28 @@ function artifactsForTask(storage: SqliteStorage, taskId: string) {
         payload: stored?.payload
       };
     });
+}
+
+function snapshotForTask(storage: SqliteStorage, task: Task) {
+  const runtimeBinding = storage.getRuntimeBinding(task.id);
+  const canUseExecutionControls = Boolean(runtimeBinding && isExecutionStage(task.stage));
+
+  return {
+    task,
+    artifacts: artifactsForTask(storage, task.id),
+    events: storage.listEvents(task.id),
+    runtime: runtimeBinding
+      ? {
+          status: runtimeBinding.runtime.status,
+          worktree: { branch: runtimeBinding.worktree.branch },
+          controls: {
+            canSteer: canUseExecutionControls,
+            canStop: canUseExecutionControls,
+            canCreatePr: task.stage === "pr_ready"
+          }
+        }
+      : null
+  };
 }
 
 function appendEvent(

@@ -23,6 +23,7 @@ describe("SQLite storage", () => {
         "pr_artifacts",
         "repos",
         "task_events",
+        "task_runtime_bindings",
         "tasks",
         "verify_runs",
         "worktrees"
@@ -66,6 +67,53 @@ describe("SQLite storage", () => {
       { ...first.record, status: "stale" },
       second.record
     ]);
+  });
+
+  it("persists one runtime binding per task and returns the existing binding on repeated create", () => {
+    const store = openStore();
+    const task = makeTask();
+    store.createTask(task);
+
+    const first = store.createRuntimeBinding({
+      schemaVersion: "vela.runtime_binding.v1",
+      id: "runtime-1",
+      taskId: task.id,
+      worktree: {
+        id: "worktree-1",
+        path: ".vela/worktrees/task-1",
+        branch: "vela/task-1",
+        baseSha: "base"
+      },
+      runtime: {
+        kind: "opencode",
+        status: "ready",
+        serverProcessRef: {
+          provider: "opencode-server",
+          rawId: "pid:1234",
+          serverUrl: "http://127.0.0.1:4096"
+        },
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: "ses_primary",
+          serverUrl: "http://127.0.0.1:4096"
+        }
+      },
+      createdAt: "2026-05-21T00:00:00.000Z",
+      updatedAt: "2026-05-21T00:00:00.000Z"
+    });
+
+    const second = store.createRuntimeBinding({
+      ...first,
+      id: "runtime-2",
+      worktree: { ...first.worktree, id: "worktree-2", path: ".vela/worktrees/other" },
+      runtime: {
+        ...first.runtime,
+        primarySessionRef: { provider: "opencode", rawId: "ses_other", serverUrl: "http://127.0.0.1:4097" }
+      }
+    });
+
+    expect(second).toEqual(first);
+    expect(store.getRuntimeBinding(task.id)).toEqual(first);
   });
 });
 

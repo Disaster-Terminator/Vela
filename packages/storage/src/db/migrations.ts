@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS worktrees (
   cleaned_at TEXT
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS worktrees_task_id_unique_idx ON worktrees(task_id);
+
 CREATE TABLE IF NOT EXISTS execution_runs (
   id TEXT PRIMARY KEY,
   task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -89,6 +91,20 @@ CREATE TABLE IF NOT EXISTS execution_runs (
   started_at TEXT NOT NULL,
   completed_at TEXT,
   result_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS task_runtime_bindings (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+  worktree_id TEXT NOT NULL REFERENCES worktrees(id) ON DELETE CASCADE,
+  runtime_kind TEXT NOT NULL,
+  runtime_status TEXT NOT NULL,
+  server_process_ref_json TEXT,
+  primary_session_ref_json TEXT NOT NULL,
+  active_message_ref_json TEXT,
+  last_event_ref_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS verify_runs (

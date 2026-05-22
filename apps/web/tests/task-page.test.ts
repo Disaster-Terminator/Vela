@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderHomePage, renderTaskPage, type TaskPageViewModel } from "../src/index.js";
+import { renderHomePage, renderTaskPage, taskPageViewModelFromSnapshot, type TaskPageViewModel } from "../src/index.js";
 
 describe("Codex-like Vela web shell", () => {
   it("renders a home page with a single requirement input that posts to Vela API", () => {
@@ -57,5 +57,46 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("verification_completed passed");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
+  });
+
+  it("maps the Vela task snapshot DTO into the Codex-like task page model without raw runtime ids", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:01.000Z"
+      },
+      artifacts: [{ id: "artifact-1", kind: "dsl", version: 1, status: "current", payload: { hidden: "payload" } }],
+      events: [
+        {
+          id: "event-1",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-05-21T00:00:00.000Z",
+          payload: { requirement: "文章详情页新增字数统计" }
+        },
+        {
+          id: "event-2",
+          taskId: "task-1",
+          type: "stage_transitioned",
+          stage: "executing",
+          createdAt: "2026-05-21T00:00:01.000Z",
+          payload: { reason: "runtime_bound", rawSessionId: "ses_primary_secret" }
+        }
+      ],
+      runtime: {
+        status: "executing",
+        worktree: { branch: "vela/task-1" },
+        controls: { canSteer: true, canStop: true, canCreatePr: false }
+      }
+    });
+
+    expect(model.task).toEqual({ id: "task-1", title: "Add word count", stage: "executing" });
+    expect(model.controls).toEqual({ canStop: true, canVerify: false, canRetry: false, canCreatePr: false });
+    expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
+    expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 });

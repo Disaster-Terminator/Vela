@@ -82,6 +82,82 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("projects runtime binding as a Vela task snapshot and routes controls through the backend adapter", async () => {
+    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; decision?: string }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => ({
+        schemaVersion: "vela.runtime_binding.v1",
+        id: `runtime-${task.id}`,
+        taskId: task.id,
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: `/tmp/vela/${task.id}`,
+          branch: `vela/${task.id}`,
+          baseSha: "base"
+        },
+        runtime: {
+          kind: "opencode",
+          status: "executing",
+          serverProcessRef: {
+            provider: "opencode-server",
+            rawId: "pid:1234",
+            serverUrl: "http://127.0.0.1:4096"
+          },
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_primary_secret",
+            serverUrl: "http://127.0.0.1:4096"
+          }
+        },
+        createdAt: now,
+        updatedAt: now
+      }),
+      runtimeAdapter: {
+        steer: async (binding, message) => {
+          runtimeCalls.push({ kind: "steer", sessionId: binding.runtime.primarySessionRef.rawId, message });
+        },
+        abort: async (binding) => {
+          runtimeCalls.push({ kind: "abort", sessionId: binding.runtime.primarySessionRef.rawId });
+        },
+        respondPermission: async (binding, _permissionId, decision) => {
+          runtimeCalls.push({ kind: "permission", sessionId: binding.runtime.primarySessionRef.rawId, decision });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const steer = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/steer`,
+      payload: { message: "只改 Article 组件" }
+    });
+    const abort = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+
+    expect(snapshot.statusCode).toBe(200);
+    expect(snapshot.json().runtime).toEqual({
+      status: "executing",
+      worktree: { branch: `vela/${taskId}` },
+      controls: { canSteer: true, canStop: true, canCreatePr: false }
+    });
+    expect(JSON.stringify(snapshot.json())).not.toContain("ses_primary_secret");
+    expect(JSON.stringify(snapshot.json())).not.toContain("4096");
+    expect(steer.statusCode).toBe(202);
+    expect(steer.json()).toEqual({ accepted: true, forwardedToExecution: true });
+    expect(abort.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([
+      { kind: "steer", sessionId: "ses_primary_secret", message: "只改 Article 组件" },
+      { kind: "abort", sessionId: "ses_primary_secret" }
+    ]);
+    await app.close();
+  });
+
   it("exposes honest diff, log, and permission endpoints before execution has produced changes", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({
