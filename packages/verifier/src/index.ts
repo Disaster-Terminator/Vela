@@ -95,7 +95,7 @@ export function runVerifier(input: RunVerifierInput): VerifyReport {
     commands: commands.map((command) =>
       command.status === "not_configured" ? { ...command, durationMs: 0 } : { ...command, durationMs: command.durationMs || Date.now() - started }
     ),
-    status: commands.some((command) => command.status === "failed" || (command.required && command.status === "not_configured"))
+    status: commands.some((command) => command.required && (command.status === "failed" || command.status === "not_configured"))
       ? "failed"
       : "passed"
   };

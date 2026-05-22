@@ -22,7 +22,7 @@ const p0SkillDsls: Record<string, RequirementDsl> = {
     fields: [{ name: "highlightBadge", source: "derived:tag.index" }],
     constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
     acceptanceCriteria: ["Popular Tags 前 5 个展示 badge"],
-    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    verify: { commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }] }
   },
   "frontend-add-tab": {
     schemaVersion: "vela.dsl.v1",
@@ -33,9 +33,11 @@ const p0SkillDsls: Record<string, RequirementDsl> = {
     fields: [{ name: "aboutMe", source: "User.bio" }],
     constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
     acceptanceCriteria: ["个人主页新增 About Me Tab", "bio 为空时展示空状态"],
-    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    verify: { commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }] }
   }
 };
+
+const frontendVerifyCommands = [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }];
 
 const p0SkillFileShas = {
   "frontend/src/routes/Article/Article.jsx": "article-sha",
@@ -70,7 +72,7 @@ describe("P0 artifact builders", () => {
     expect(requirement.summary).toContain("字数统计");
     expect(requirement.acceptanceCriteria).toContain("正文下方展示字数");
     expect(dsl.fields.map((field) => field.name)).toEqual(["wordCount", "readingMinutes"]);
-    expect(dsl.verify.commands).toEqual(["npm run test", "npm run build -w frontend"]);
+    expect(dsl.verify.commands).toEqual(frontendVerifyCommands);
   });
 
   it("builds a Conduit context manifest for the Article detail surface", () => {
@@ -100,7 +102,7 @@ describe("P0 artifact builders", () => {
 
     expect(plan.files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(plan.steps).toContain("Compute word count and estimated reading minutes from Article.body in the Article detail view");
-    expect(plan.verifyCommands).toEqual(["npm run test", "npm run build -w frontend"]);
+    expect(plan.verifyCommands).toEqual(frontendVerifyCommands);
   });
 
   it.each([

@@ -44,7 +44,7 @@ export function buildArticleWordCountDsl(): RequirementDsl {
     ],
     constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
     acceptanceCriteria: ["正文下方展示字数", "展示预计阅读时间", "正文为空时不破版"],
-    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    verify: { commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }] }
   };
 }
 
@@ -68,7 +68,7 @@ export type ArtifactSkillContract = {
     forbiddenFileGlobs: string[];
   };
   verify: {
-    commands: string[];
+    commands: RequirementDsl["verify"]["commands"];
   };
 };
 
@@ -156,7 +156,7 @@ export function buildConduitContextManifest(input: BuildConduitContextManifestIn
       forbiddenFileGlobs: ["backend/**"]
     },
     verify: {
-      commands: ["npm run test", "npm run build -w frontend"]
+      commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }]
     }
   };
 

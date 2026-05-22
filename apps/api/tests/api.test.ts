@@ -411,6 +411,9 @@ describe("Vela API", () => {
         if (requestUrl.includes("/prompt_async")) {
           expect(requestUrl).toContain("/session/ses_real_default/prompt_async");
           expect(String(init?.body)).toContain("Execution contract");
+          expect(String(init?.body)).toContain("Context manifest");
+          expect(String(init?.body)).toContain("Delivery plan");
+          expect(String(init?.body)).not.toContain("noReply");
           writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'word count'};\n");
           return new Response(null, { status: 204 });
         }

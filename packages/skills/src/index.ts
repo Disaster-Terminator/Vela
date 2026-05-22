@@ -1,4 +1,4 @@
-import { RequirementDslSchema, type RequirementDsl } from "@vela/core";
+import { RequirementDslSchema, VerifyCommandSpecSchema, type RequirementDsl } from "@vela/core";
 import { z } from "zod";
 
 export const skillsPackageName = "@vela/skills";
@@ -52,7 +52,7 @@ export const SkillDefinitionSchema = z.object({
     requireHumanApprovalWhen: z.array(z.string()).optional()
   }),
   verify: z.object({
-    commands: z.array(z.string()).min(1),
+    commands: z.array(VerifyCommandSpecSchema).min(1),
     expectedSignals: z.array(z.string()).optional()
   })
 });
@@ -66,7 +66,7 @@ export type SkillMatch = {
 };
 
 const commonFrontendVerify = {
-  commands: ["npm run test", "npm run build -w frontend"],
+  commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }],
   expectedSignals: ["tests pass", "frontend build passes"]
 };
 

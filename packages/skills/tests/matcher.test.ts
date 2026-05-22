@@ -18,7 +18,8 @@ describe("P0 skill registry and matcher", () => {
     for (const skill of skills) {
       expect(SkillDefinitionSchema.safeParse(skill).success).toBe(true);
       expect(skill.contextStrategy.evidenceRequired).toBe(true);
-      expect(skill.verify.commands).toContain("npm run test");
+      expect(skill.verify.commands).toContainEqual({ command: "npm run test", required: false });
+      expect(skill.verify.commands).toContainEqual({ command: "npm run build -w frontend", required: true });
     }
   });
 

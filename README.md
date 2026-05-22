@@ -70,6 +70,7 @@ Required environment:
 ```txt
 VELA_SANDBOX_REPO_PATH=/path/to/conduit-realworld-example-app
 VELA_WORKTREE_ROOT=.vela/worktrees
+VELA_ACCEPTANCE_PREPARE_COMMAND="npm install"
 ```
 
 The command exercises the product API chain and prints task id, artifact chain,

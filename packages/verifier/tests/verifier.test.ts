@@ -86,6 +86,28 @@ describe("verifier", () => {
     });
   });
 
+  it("keeps optional failed commands as warnings without failing required gates", () => {
+    const cwd = createPackageFixture();
+
+    const report = runVerifier({
+      cwd,
+      commands: [{ command: "npm run test", required: false }, "npm run build -w frontend"],
+      run: (command) =>
+        command.includes("test")
+          ? { exitCode: 1, stdout: "", stderr: "optional test failed" }
+          : { exitCode: 0, stdout: "built", stderr: "" }
+    });
+
+    expect(report.status).toBe("passed");
+    expect(report.commands[0]).toMatchObject({
+      command: "npm run test",
+      required: false,
+      status: "failed",
+      failedReason: "optional test failed"
+    });
+    expect(report.commands[1]?.status).toBe("passed");
+  });
+
   it("marks missing runtime dependencies as not configured instead of code failure", () => {
     const cwd = createPackageFixture();
 
@@ -108,6 +130,32 @@ describe("verifier", () => {
       exitCode: null,
       status: "not_configured",
       required: true,
+      failedReason: "Missing dependency: jsdom"
+    });
+    expect(report.commands[1]?.status).toBe("passed");
+  });
+
+  it("does not fail the report when an optional command has missing runtime dependencies", () => {
+    const cwd = createPackageFixture();
+
+    const report = runVerifier({
+      cwd,
+      commands: [{ command: "npm run test", required: false }, "npm run build -w frontend"],
+      run: (command) =>
+        command.includes("test")
+          ? {
+              exitCode: 1,
+              stdout: "MISSING DEPENDENCY  Cannot find dependency 'jsdom'",
+              stderr: "Error: Cannot find package 'jsdom'"
+            }
+          : { exitCode: 0, stdout: "built", stderr: "" }
+    });
+
+    expect(report.status).toBe("passed");
+    expect(report.commands[0]).toMatchObject({
+      command: "npm run test",
+      required: false,
+      status: "not_configured",
       failedReason: "Missing dependency: jsdom"
     });
     expect(report.commands[1]?.status).toBe("passed");

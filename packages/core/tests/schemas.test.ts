@@ -63,7 +63,7 @@ describe("P0 core schemas", () => {
       ],
       constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
       acceptanceCriteria: ["正文下方展示字数"],
-      verify: { commands: ["npm run test", "npm run build -w frontend"] }
+      verify: { commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }] }
     };
 
     expect(RequirementDslSchema.safeParse(validDsl).success).toBe(true);
@@ -183,7 +183,7 @@ describe("P0 core schemas", () => {
         files: ["frontend/src/routes/Article/Article.jsx"],
         steps: ["Add a local word counter helper", "Render metadata below the body"],
         outOfScope: ["No backend changes"],
-        verifyCommands: ["npm run test"],
+        verifyCommands: [{ command: "npm run test", required: false }],
         risks: ["Article.body may be empty"]
       }).steps
     ).toHaveLength(2);

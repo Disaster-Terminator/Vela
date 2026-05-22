@@ -159,6 +159,16 @@ export const RequirementArtifactSchema = z.object({
 
 export type RequirementArtifact = z.infer<typeof RequirementArtifactSchema>;
 
+export const VerifyCommandSpecSchema = z.union([
+  z.string().min(1),
+  z.object({
+    command: z.string().min(1),
+    required: z.boolean().optional()
+  })
+]);
+
+export type VerifyCommandSpec = z.infer<typeof VerifyCommandSpecSchema>;
+
 export const RequirementDslSchema = z.object({
   schemaVersion: z.literal("vela.dsl.v1"),
   intent: z.string().min(1),
@@ -181,7 +191,7 @@ export const RequirementDslSchema = z.object({
   }),
   acceptanceCriteria: z.array(z.string()).min(1),
   verify: z.object({
-    commands: z.array(z.string()).min(1)
+    commands: z.array(VerifyCommandSpecSchema).min(1)
   })
 });
 
@@ -227,7 +237,7 @@ export const DeliveryPlanSchema = z.object({
   files: z.array(z.string()).min(1),
   steps: z.array(z.string()).min(1),
   outOfScope: z.array(z.string()),
-  verifyCommands: z.array(z.string()).min(1),
+  verifyCommands: z.array(VerifyCommandSpecSchema).min(1),
   risks: z.array(z.string())
 });
 

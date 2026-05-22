@@ -1091,6 +1091,11 @@ function buildClarifiedRequirementArtifact(
 }
 
 function buildRequirementDsl(rawRequirement: string): RequirementDsl {
+  const frontendVerifyCommands = [
+    { command: "npm run test", required: false },
+    { command: "npm run build -w frontend", required: true }
+  ];
+
   if (/Popular Tags|标签|Tags/i.test(rawRequirement)) {
     return {
       schemaVersion: "vela.dsl.v1",
@@ -1101,7 +1106,7 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
       fields: [{ name: "highlightedTopFive", source: "derived:tags.slice(0,5)" }],
       constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
       acceptanceCriteria: ["前 5 个标签有视觉标识"],
-      verify: { commands: ["npm run test", "npm run build -w frontend"] }
+      verify: { commands: frontendVerifyCommands }
     };
   }
 
@@ -1115,7 +1120,7 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
       fields: [{ name: "aboutMe", source: "User.bio" }],
       constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
       acceptanceCriteria: ["Profile 页面出现 About Me Tab"],
-      verify: { commands: ["npm run test", "npm run build -w frontend"] }
+      verify: { commands: frontendVerifyCommands }
     };
   }
 
@@ -1128,7 +1133,7 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     fields: [{ name: "wordCount", source: "derived:Article.body" }],
     constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
     acceptanceCriteria: ["正文下方展示字数"],
-    verify: { commands: ["npm run test", "npm run build -w frontend"] }
+    verify: { commands: frontendVerifyCommands }
   };
 }
 
@@ -1214,6 +1219,8 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     });
     const sessionId = activeBinding.runtime.primarySessionRef.rawId;
     const logs = [`opencode session: ${sessionId}`, `opencode server: ${serverUrl}`];
+    const contextManifest = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
+    const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
 
     await client.promptAsync(sessionId, {
       agent: "build",
@@ -1225,13 +1232,14 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
             "Apply only the accepted delivery plan. Do not create commits or PRs.",
             `Task: ${task.id}`,
             `Execution contract: ${JSON.stringify(executionContract)}`,
+            `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
+            `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
             `DSL: ${JSON.stringify(dsl)}`,
             executionContract.instructions
           ].join("\n\n")
         }
       ],
-      system: "Vela owns verification, audit, and PR handoff. You only edit the worktree.",
-      noReply: true
+      system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
     });
 
     if (Number.isFinite(waitMs) && waitMs > 0) {

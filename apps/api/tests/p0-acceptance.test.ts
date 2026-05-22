@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -79,6 +79,28 @@ describe("P0 API acceptance command core", () => {
         }
       })
     ).rejects.toThrow(/Verifier failed/);
+  });
+
+  it("runs an optional prepare command in the created acceptance worktree", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-prepare-"));
+    const baseRepo = join(root, "conduit");
+    const worktreeRoot = join(root, "worktrees");
+    createConduitLikeRepo(baseRepo);
+
+    const summary = await runP0ApiAcceptance({
+      env: {
+        VELA_SANDBOX_REPO_PATH: baseRepo,
+        VELA_WORKTREE_ROOT: worktreeRoot,
+        VELA_ACCEPTANCE_PREPARE_COMMAND: "node -e \"require('fs').writeFileSync('prepared.txt','ok')\"",
+        VELA_ACCEPTANCE_FAKE_EXECUTION: "1",
+        VELA_ACCEPTANCE_FAKE_PR: "1"
+      }
+    });
+
+    const [worktreeName] = readdirSync(worktreeRoot);
+    expect(worktreeName).toBeDefined();
+    expect(summary.ok).toBe(true);
+    expect(existsSync(join(worktreeRoot, worktreeName!, "prepared.txt"))).toBe(true);
   });
 
   it("fails clearly when PR creation is not configured", async () => {

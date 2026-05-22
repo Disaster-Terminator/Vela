@@ -1,6 +1,7 @@
 import type { ChangeArtifact, PrArtifact, TaskRuntimeBinding, VerifyReport } from "@vela/core";
 import { createRepoRunnerFromEnv, type RepoRunner } from "@vela/repo-runner";
 import { buildApiApp, type BuildApiAppOptions } from "./index.js";
+import { spawnSync } from "node:child_process";
 
 export type P0ApiAcceptanceInput = {
   env?: Record<string, string | undefined>;
@@ -124,11 +125,15 @@ function acceptanceRuntimeOptions(env: Record<string, string | undefined>, repoR
   const worktrees = new Map<string, ReturnType<RepoRunner["createTaskWorktree"]>>();
   const fakeExecution = env.VELA_ACCEPTANCE_FAKE_EXECUTION === "1";
   const fakePr = env.VELA_ACCEPTANCE_FAKE_PR === "1";
+  const prepareCommand = env.VELA_ACCEPTANCE_PREPARE_COMMAND?.trim();
 
   return {
     githubEnv: env,
     bindRuntime: ({ task, now }) => {
       const worktree = repoRunner.createTaskWorktree({ taskId: task.id });
+      if (prepareCommand) {
+        runPrepareCommand(prepareCommand, worktree.path, env);
+      }
       worktrees.set(task.id, worktree);
       return {
         schemaVersion: "vela.runtime_binding.v1",
@@ -179,6 +184,21 @@ function acceptanceRuntimeOptions(env: Record<string, string | undefined>, repoR
           }) satisfies PrArtifact
       : undefined
   };
+}
+
+function runPrepareCommand(command: string, cwd: string, env: Record<string, string | undefined>): void {
+  const result = spawnSync(command, {
+    cwd,
+    shell: true,
+    encoding: "utf8",
+    env: { ...process.env, ...env }
+  });
+
+  if (result.status !== 0) {
+    throw new Error(
+      `VELA_ACCEPTANCE_PREPARE_COMMAND failed (${result.status ?? "signal"}): ${result.stderr || result.stdout || command}`
+    );
+  }
 }
 
 function fakeChangeArtifact(baseSha: string): ChangeArtifact {
