@@ -98,6 +98,22 @@ acceptance can be run with `VELA_ACCEPTANCE_FAKE_EXECUTION=1` and
 `VELA_ACCEPTANCE_FAKE_PR=1`; without an execution adapter it fails explicitly
 instead of pretending the task completed.
 
+OpenCode shared-server live probe:
+
+```bash
+pnpm --filter @vela/opencode-runner build
+VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096 \
+pnpm --filter @vela/opencode-runner probe:live
+```
+
+The probe creates a throwaway repo with two worktrees, attaches to the configured
+OpenCode server, checks `?directory` and `x-opencode-directory` routing, creates
+isolated sessions, exercises status/diff/abort/dispose, and never stops an
+attached server. It also opens the directory-scoped event stream and reports
+whether a pending permission request was available to reply to. If no
+`VELA_OPENCODE_SERVER_URL` is provided, it starts and owns a managed fallback
+server for the probe only.
+
 ## Phase 0.5 Spikes
 
 Boundary spike results are documented in:
