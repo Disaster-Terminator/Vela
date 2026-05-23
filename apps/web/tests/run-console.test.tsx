@@ -79,15 +79,23 @@ describe("Vela React run console", () => {
   });
 
   it("maps clarifying and executing stages to different task input endpoints", () => {
-    const clarifying = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "clarifying" })} />);
-    const executing = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true } })} />);
+    const clarifying = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "clarifying", sidePanel: { open: false } })} />);
+    const executing = renderToStaticMarkup(
+      <TaskPage model={taskModel({ stage: "executing", controls: { canStop: true }, sidePanel: { activeTab: "logs" } })} />
+    );
 
     expect(clarifying).toContain("data-task-stage=\"clarifying\"");
     expect(clarifying).toContain("data-task-mode=\"running\"");
+    expect(clarifying).toContain("data-task-layout=\"single\"");
     expect(clarifying).toContain("data-scroll-region=\"page\"");
     expect(clarifying).toContain("data-api-endpoint=\"/api/tasks/task-1/messages\"");
     expect(clarifying).toContain("data-api-clarifications=\"/api/tasks/task-1/clarifications\"");
     expect(executing).toContain("data-task-stage=\"executing\"");
+    expect(executing).toContain("data-task-mode=\"running\"");
+    expect(executing).toContain("data-task-layout=\"split\"");
+    expect(executing).toContain("data-scroll-region=\"left\"");
+    expect(executing).toContain("data-scroll-region=\"right\"");
+    expect(executing).toContain("data-active-tab=\"logs\"");
     expect(executing).toContain("data-action=\"stop\"");
     expect(executing).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
   });
@@ -119,6 +127,7 @@ describe("Vela React run console", () => {
 function taskModel(input: {
   stage: TaskPageViewModel["task"]["stage"];
   controls?: Partial<TaskPageViewModel["controls"]>;
+  sidePanel?: Partial<TaskPageViewModel["sidePanel"]>;
 }): TaskPageViewModel {
   return {
     task: { id: "task-1", title: "Add word count", stage: input.stage },
@@ -151,7 +160,8 @@ function taskModel(input: {
       activeTab: "diff",
       filesChanged: ["frontend/src/routes/Article/Article.jsx"],
       unifiedDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+wordCount",
-      logLines: ["executing prompt_async", "verification_completed passed"]
+      logLines: ["executing prompt_async", "verification_completed passed"],
+      ...input.sidePanel
     }
   };
 }

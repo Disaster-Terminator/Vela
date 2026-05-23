@@ -620,7 +620,7 @@ textarea {
   display: block;
 }
 
-.task-console-layout-completed {
+.task-console-layout-open {
   height: calc(100vh - 68px);
   display: grid;
   grid-template-columns: minmax(360px, 44vw) minmax(50vw, 1fr);
@@ -638,7 +638,7 @@ textarea {
   padding: 24px;
 }
 
-.task-console-layout-completed .task-transcript {
+.task-console-layout-open .task-transcript {
   max-width: none;
   margin: 0;
   overflow-y: auto;
@@ -796,15 +796,7 @@ textarea {
   background: #15161a;
 }
 
-.task-console-layout-running .review-panel {
-  width: min(980px, calc(100% - 48px));
-  min-width: 0;
-  margin: 0 auto 24px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.task-console-layout-completed .review-panel {
+.task-console-layout-open .review-panel {
   overflow-y: auto;
 }
 
@@ -911,14 +903,14 @@ textarea {
 }
 
 @media (max-width: 900px) {
-  .task-console-layout-completed {
+  .task-console-layout-open {
     grid-template-columns: 1fr;
     height: auto;
     overflow: visible;
   }
 
-  .task-console-layout-completed .task-transcript,
-  .task-console-layout-completed .review-panel {
+  .task-console-layout-open .task-transcript,
+  .task-console-layout-open .review-panel {
     overflow: visible;
   }
 

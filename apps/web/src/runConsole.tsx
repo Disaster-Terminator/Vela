@@ -253,19 +253,25 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
     setPanel({ open: true, activeTab, manual: true });
   }
 
-  const completedLayout = completedStages.has(model.task.stage) && panel.open;
+  const terminalStage = completedStages.has(model.task.stage);
+  const splitLayout = panel.open;
 
   return (
-    <div className="task-console" data-vela-task-shell="true" data-task-mode={completedLayout ? "completed" : "running"}>
+    <div
+      className="task-console"
+      data-vela-task-shell="true"
+      data-task-mode={terminalStage ? "completed" : "running"}
+      data-task-layout={splitLayout ? "split" : "single"}
+    >
       <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} />
       <main
         className={cn(
           "task-console-layout",
-          completedLayout ? "task-console-layout-completed" : "task-console-layout-running",
+          terminalStage ? "task-console-layout-completed" : "task-console-layout-running",
           panel.open && "task-console-layout-open"
         )}
       >
-        <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={completedLayout ? "left" : "page"}>
+        <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
           <RunSummary model={model} onOpenLogs={() => openReviewPanel("logs")} />
           <EvidenceChain model={model} />
           <TranscriptMessages model={model} />
@@ -279,7 +285,7 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
             model={model}
             endpoints={endpoints}
             activeTab={panel.activeTab}
-            completedLayout={completedLayout}
+            splitLayout={splitLayout}
             onTabChange={(activeTab) => setPanel({ open: true, activeTab, manual: true })}
             onClose={() => setPanel((current) => ({ ...current, open: false, manual: true }))}
           />
@@ -593,14 +599,14 @@ function ReviewSidePanel({
   model,
   endpoints,
   activeTab,
-  completedLayout,
+  splitLayout,
   onTabChange,
   onClose
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   activeTab: "diff" | "logs";
-  completedLayout: boolean;
+  splitLayout: boolean;
   onTabChange: (activeTab: "diff" | "logs") => void;
   onClose: () => void;
 }) {
@@ -609,7 +615,7 @@ function ReviewSidePanel({
       className="review-panel"
       data-review-panel="open"
       data-review-panel-min="50"
-      data-scroll-region={completedLayout ? "right" : "page"}
+      data-scroll-region={splitLayout ? "right" : "page"}
       data-active-tab={activeTab}
     >
       <div className="review-tabs">

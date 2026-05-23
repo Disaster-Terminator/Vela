@@ -171,8 +171,17 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
         snapshot.task.stage === "verified" ||
         snapshot.task.stage === "pr_ready" ||
         snapshot.task.stage === "pr_created" ||
-        snapshot.task.stage === "failed",
-      activeTab: snapshot.task.stage === "failed" ? "logs" : "diff",
+        snapshot.task.stage === "failed" ||
+        snapshot.task.stage === "cancelled",
+      activeTab:
+        snapshot.task.stage === "failed" ||
+        snapshot.task.stage === "cancelled" ||
+        snapshot.task.stage === "executing" ||
+        snapshot.task.stage === "waiting_permission" ||
+        snapshot.task.stage === "auditing" ||
+        snapshot.task.stage === "verifying"
+          ? "logs"
+          : "diff",
       filesChanged: snapshot.diff?.files ?? [],
       unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
       logLines: snapshot.logs?.lines ?? snapshot.events.map((event) => `${event.stage} ${event.type}`)

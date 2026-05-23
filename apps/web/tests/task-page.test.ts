@@ -146,10 +146,62 @@ describe("Codex-like Vela web shell", () => {
     expect(model.controls).toEqual({ canAcceptPlan: false, canRun: true, canStop: true, canVerify: false, canRetry: false, canCreatePr: true });
     expect(model.pr).toEqual({ status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/9" });
     expect(model.permissions[0]?.id).toBe("perm-1");
+    expect(model.sidePanel.open).toBe(true);
+    expect(model.sidePanel.activeTab).toBe("logs");
     expect(model.sidePanel.filesChanged).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(model.sidePanel.unifiedDiff).toBe("modified Article.jsx");
     expect(model.sidePanel.logLines).toEqual(["2026-05-21T00:00:01.000Z executing stage_transitioned"]);
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
+  });
+
+  it("keeps the review panel available on the right during running review stages", () => {
+    const runningStages = ["auditing", "verifying"] as const;
+
+    for (const stage of runningStages) {
+      const model = taskPageViewModelFromSnapshot({
+        task: {
+          id: `task-${stage}`,
+          title: "Review while running",
+          stage,
+          createdAt: "2026-05-21T00:00:00.000Z",
+          updatedAt: "2026-05-21T00:00:01.000Z"
+        },
+        artifacts: [],
+        diff: {
+          files: ["frontend/src/routes/Article/Article.jsx"],
+          unifiedDiff: "modified Article.jsx",
+          source: "change_artifact"
+        },
+        logs: { lines: [`${stage} is still running`] },
+        events: []
+      });
+
+      expect(model.sidePanel.open).toBe(true);
+      expect(model.sidePanel.activeTab).toBe("logs");
+      expect(renderTaskPage(model)).toContain("class=\"side-panel\"");
+    }
+  });
+
+  it("opens the review panel for terminal stages", () => {
+    const terminalStages = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"] as const;
+
+    for (const stage of terminalStages) {
+      const model = taskPageViewModelFromSnapshot({
+        task: {
+          id: `task-${stage}`,
+          title: "Terminal task",
+          stage,
+          createdAt: "2026-05-21T00:00:00.000Z",
+          updatedAt: "2026-05-21T00:00:01.000Z"
+        },
+        artifacts: [],
+        logs: { lines: [`${stage} terminal`] },
+        events: []
+      });
+
+      expect(model.sidePanel.open).toBe(true);
+      expect(renderTaskPage(model)).toContain("class=\"side-panel\"");
+    }
   });
 });
