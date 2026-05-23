@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RequirementDsl } from "@vela/core";
 import { getP0Skills, type SkillDefinition } from "../../skills/src/index.js";
 import {
   buildArticleWordCountDsl,
   buildChangeArtifactFromDiff,
   buildConduitContextManifest,
+  buildSkillContextManifestFromWorktree,
   buildDeliveryPlan,
   buildSkillContextManifest,
   buildSkillDeliveryPlan,
@@ -158,6 +163,61 @@ describe("P0 artifact builders", () => {
     }
   );
 
+  it.each([
+    [
+      "Article detail",
+      "frontend-display-derived-field",
+      p0SkillDsls["frontend-display-derived-field"],
+      "frontend/src/routes/Article/Article.jsx"
+    ],
+    [
+      "Popular Tags",
+      "frontend-highlight-list-items",
+      p0SkillDsls["frontend-highlight-list-items"],
+      "frontend/src/components/PopularTags/PopularTags.jsx"
+    ],
+    ["Profile About tab", "frontend-add-tab", p0SkillDsls["frontend-add-tab"], "frontend/src/routes/Profile/Profile.jsx"],
+    [
+      "article preview",
+      "frontend-display-derived-field",
+      {
+        ...p0SkillDsls["frontend-display-derived-field"],
+        surfaces: [{ kind: "article_preview", componentHint: "ArticlePreview" }]
+      } satisfies RequirementDsl,
+      "frontend/src/components/ArticlePreview/ArticlePreview.jsx"
+    ]
+  ])("resolves real Conduit file evidence for %s", (_label, skillId, dsl, primaryPath) => {
+    const worktreePath = createConduitWorktreeFixture();
+    const manifest = buildSkillContextManifestFromWorktree({
+      repo: "conduit",
+      worktreePath,
+      skill: p0Skill(skillId),
+      dsl
+    });
+
+    expect(manifest.baseSha).toBe(git(worktreePath, "rev-parse", "HEAD"));
+    expect(manifest.files[0]).toMatchObject({
+      path: primaryPath,
+      selectedBy: `skill:${skillId}`
+    });
+    expect(manifest.files[0]?.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(manifest.files[0]?.sha).toBe(git(worktreePath, "hash-object", primaryPath));
+    expect(manifest.missingEvidence).toEqual([]);
+  });
+
+  it("throws a deterministic missing-file error when primary Conduit evidence is absent", () => {
+    const worktreePath = createConduitWorktreeFixture({ omit: ["frontend/src/routes/Article/Article.jsx"] });
+
+    expect(() =>
+      buildSkillContextManifestFromWorktree({
+        repo: "conduit",
+        worktreePath,
+        skill: p0Skill("frontend-display-derived-field"),
+        dsl: p0SkillDsls["frontend-display-derived-field"]
+      })
+    ).toThrow(/Missing required Conduit context evidence: frontend\/src\/routes\/Article\/Article\.jsx/);
+  });
+
   it("builds a change artifact from git diff output", () => {
     const change = buildChangeArtifactFromDiff({
       baseSha: "base",
@@ -172,3 +232,37 @@ describe("P0 artifact builders", () => {
     expect(change.forbiddenFilesTouched).toEqual([]);
   });
 });
+
+function createConduitWorktreeFixture(options: { omit?: string[] } = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "vela-context-fixture-"));
+  const files = {
+    "frontend/src/routes/Article/Article.jsx": "export default function Article(){return article.body;}\n",
+    "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "export function ArticleMeta(){return null;}\n",
+    "frontend/src/components/ArticleTags/ArticleTags.jsx": "export function ArticleTags(){return null;}\n",
+    "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "export function ArticleAuthorButtons(){return null;}\n",
+    "frontend/src/components/ArticlePreview/ArticlePreview.jsx": "export function ArticlePreview(){return null;}\n",
+    "frontend/src/routes/Home/Home.jsx": "export default function Home(){return null;}\n",
+    "frontend/src/components/PopularTags/PopularTags.jsx": "export function PopularTags(){return null;}\n",
+    "frontend/src/services/getTags.js": "export async function getTags(){return [];}\n",
+    "frontend/src/routes/Profile/Profile.jsx": "export default function Profile(){return null;}\n",
+    "frontend/src/components/ProfileTabs/ProfileTabs.jsx": "export function ProfileTabs(){return null;}\n"
+  };
+  const omitted = new Set(options.omit ?? []);
+  for (const [path, contents] of Object.entries(files)) {
+    if (omitted.has(path)) {
+      continue;
+    }
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  }
+  git(root, "init");
+  git(root, "config", "user.email", "vela@example.test");
+  git(root, "config", "user.name", "Vela Test");
+  git(root, "add", ".");
+  git(root, "commit", "-m", "initial");
+  return root;
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}

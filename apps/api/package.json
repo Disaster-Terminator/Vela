@@ -12,6 +12,7 @@
     "dev": "pnpm run build && node dist/server.js"
   },
   "dependencies": {
+    "@vela/artifacts": "workspace:*",
     "@vela/core": "workspace:*",
     "@vela/dsl": "workspace:*",
     "@vela/opencode-runner": "workspace:*",

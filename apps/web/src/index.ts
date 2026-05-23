@@ -338,6 +338,10 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
     return `Stage: ${event.stage}`;
   }
 
+  if (event.type === "artifact_recorded" && Array.isArray(event.payload.selectedFiles)) {
+    return `Context evidence: ${event.payload.selectedFiles.join(", ")}`;
+  }
+
   return event.type;
 }
 

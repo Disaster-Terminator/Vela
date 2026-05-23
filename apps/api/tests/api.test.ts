@@ -182,9 +182,13 @@ describe("Vela API", () => {
 
   it("normalizes OpenCode permission events and streams only Vela-safe frames", async () => {
     const runtimeCalls: Array<{ permissionId: string; decision: string }> = [];
+    let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
     const app = buildApiApp({
       databasePath: ":memory:",
-      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      bindRuntime: ({ task, now }) => {
+        binding = runtimeBindingForTask(task.id, now);
+        return binding;
+      },
       runtimeAdapter: {
         steer: async () => undefined,
         abort: async () => true,
@@ -204,7 +208,7 @@ describe("Vela API", () => {
       method: "POST",
       url: `/api/tasks/${taskId}/runtime-events`,
       payload: {
-        directory: `/tmp/vela/${taskId}`,
+        directory: binding?.worktree.path,
         payload: {
           type: "permission.asked",
           properties: {
@@ -389,6 +393,7 @@ describe("Vela API", () => {
       }
     });
     const blockedAbort = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
     const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
     const executionSteer = await app.inject({
       method: "POST",
@@ -402,6 +407,7 @@ describe("Vela API", () => {
     expect(earlySteer.json()).toEqual({ accepted: true, forwardedToExecution: false });
     expect(clarified.statusCode).toBe(200);
     expect(clarified.json().task.stage).toBe("waiting_user");
+    expect(JSON.stringify(events.json())).toContain("frontend/src/routes/Article/Article.jsx");
     expect(clarified.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual([
       "requirement",
       "requirement",
@@ -944,15 +950,16 @@ describe("Vela API", () => {
 });
 
 function runtimeBindingForTask(taskId: string, now: string) {
+  const worktreePath = createGitWorktreeFixture();
   return {
     schemaVersion: "vela.runtime_binding.v1" as const,
     id: `runtime-${taskId}`,
     taskId,
     worktree: {
       id: `worktree-${taskId}`,
-      path: `/tmp/vela/${taskId}`,
+      path: worktreePath,
       branch: `vela/${taskId}`,
-      baseSha: "base"
+      baseSha: git(worktreePath, "rev-parse", "HEAD")
     },
     runtime: {
       kind: "opencode" as const,
@@ -976,9 +983,22 @@ function runtimeBindingForTask(taskId: string, now: string) {
 
 function createGitWorktreeFixture(): string {
   const root = mkdtempSync(join(tmpdir(), "vela-api-default-runner-"));
-  const articleDir = join(root, "frontend/src/routes/Article");
-  mkdirSync(articleDir, { recursive: true });
-  writeFileSync(join(articleDir, "Article.jsx"), "export default function Article(){return 'article'};\n");
+  const files = {
+    "frontend/src/routes/Article/Article.jsx": "export default function Article(){return 'article'};\n",
+    "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "export function ArticleMeta(){return null;}\n",
+    "frontend/src/components/ArticleTags/ArticleTags.jsx": "export function ArticleTags(){return null;}\n",
+    "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "export function ArticleAuthorButtons(){return null;}\n",
+    "frontend/src/components/ArticlePreview/ArticlePreview.jsx": "export function ArticlePreview(){return null;}\n",
+    "frontend/src/routes/Home/Home.jsx": "export default function Home(){return null;}\n",
+    "frontend/src/components/PopularTags/PopularTags.jsx": "export function PopularTags(){return null;}\n",
+    "frontend/src/services/getTags.js": "export async function getTags(){return [];}\n",
+    "frontend/src/routes/Profile/Profile.jsx": "export default function Profile(){return null;}\n",
+    "frontend/src/components/ProfileTabs/ProfileTabs.jsx": "export function ProfileTabs(){return null;}\n"
+  };
+  for (const [path, contents] of Object.entries(files)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  }
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "vitest" }, workspaces: ["frontend"] }));
   mkdirSync(join(root, "frontend"), { recursive: true });
   writeFileSync(join(root, "frontend/package.json"), JSON.stringify({ scripts: { build: "vite build" } }));

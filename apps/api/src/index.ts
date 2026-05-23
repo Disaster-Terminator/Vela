@@ -18,9 +18,10 @@ import {
   type TaskRuntimeBinding,
   type VerifyReport
 } from "@vela/core";
-import { matchSkill } from "@vela/skills";
+import { matchSkill, type SkillDefinition } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
+import { buildSkillContextManifestFromWorktree } from "@vela/artifacts";
 import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
@@ -285,7 +286,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const contextArtifact = storage.saveArtifact({
       taskId: task.id,
       kind: "context_manifest",
-      payload: buildContextManifest(runtimeBinding, dsl)
+      payload: buildContextManifest(runtimeBinding, dsl, matched.skill)
+    });
+    const contextManifest = contextArtifact.payload as ContextManifest;
+    appendEvent(storage, task.id, "artifact_recorded", "context_ready", {
+      artifactId: contextArtifact.record.id,
+      kind: "context_manifest",
+      selectedFiles: contextManifest.files.map((file) => file.path)
     });
     const planArtifact = storage.saveArtifact({
       taskId: task.id,
@@ -967,7 +974,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "artifact_recorded") {
-    return pickPayload(event.payload, ["artifactId", "kind"]);
+    return pickPayload(event.payload, ["artifactId", "kind", "selectedFiles"]);
   }
 
   if (event.type === "permission_requested") {
@@ -1029,7 +1036,8 @@ function streamFrameForEvent(event: TaskEvent): string {
   if (event.type === "artifact_recorded") {
     return sseFrame("artifact_recorded", {
       id: event.payload.artifactId,
-      kind: event.payload.kind
+      kind: event.payload.kind,
+      selectedFiles: event.payload.selectedFiles
     });
   }
 
@@ -1188,6 +1196,20 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
       fields: [{ name: "aboutMe", source: "User.bio" }],
       constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
       acceptanceCriteria: ["Profile 页面出现 About Me Tab"],
+      verify: { commands: frontendVerifyCommands }
+    };
+  }
+
+  if (/preview|预览|列表卡片|feed/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_derived_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_preview", componentHint: "ArticlePreview" }],
+      fields: [{ name: "previewMetadata", source: "derived:Article" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["文章预览卡片展示派生信息"],
       verify: { commands: frontendVerifyCommands }
     };
   }
@@ -1412,27 +1434,13 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-function buildContextManifest(runtimeBinding: TaskRuntimeBinding, dsl: RequirementDsl): ContextManifest {
-  const surface = dsl.surfaces[0];
-  const component = surface?.componentHint ?? surface?.kind ?? "unknown";
-  return {
-    schemaVersion: "vela.context.v1",
-    repo: "task-worktree",
-    baseSha: runtimeBinding.worktree.baseSha,
-    files: [
-      {
-        path: component,
-        role: "primary_surface_candidate",
-        reason: "Read-only evidence is tied to the task runtime binding before execution is allowed",
-        sha: "pending-readonly-evidence",
-        selectedBy: "vela:primary-session-lineage",
-        confidence: 0.5
-      }
-    ],
-    rejectedCandidates: [],
-    missingEvidence: ["Full read-only OpenCode explorer evidence is not attached in the API test fixture"],
-    unknowns: []
-  };
+function buildContextManifest(runtimeBinding: TaskRuntimeBinding, dsl: RequirementDsl, skill: SkillDefinition): ContextManifest {
+  return buildSkillContextManifestFromWorktree({
+    repo: "conduit",
+    worktreePath: runtimeBinding.worktree.path,
+    dsl,
+    skill
+  });
 }
 
 function titleFromRequirement(requirement: string): string {

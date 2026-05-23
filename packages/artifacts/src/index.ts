@@ -5,6 +5,9 @@ import type {
   RequirementArtifact,
   RequirementDsl
 } from "@vela/core";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 export const artifactsPackageName = "@vela/artifacts";
 
@@ -138,6 +141,21 @@ const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
   ]
 };
 
+const articlePreviewContextFiles = [
+  {
+    path: "frontend/src/components/ArticlePreview/ArticlePreview.jsx",
+    role: "article_preview",
+    reason: "renders article preview cards in feed/list surfaces",
+    confidence: 0.95
+  },
+  {
+    path: "frontend/src/routes/Home/Home.jsx",
+    role: "nearby_article_preview_context",
+    reason: "hosts article preview feed composition when present",
+    confidence: 0.6
+  }
+] as const;
+
 export function buildConduitContextManifest(input: BuildConduitContextManifestInput): ContextManifest {
   const skill: ArtifactSkillContract = {
     id: "frontend-display-derived-field",
@@ -179,7 +197,7 @@ export type BuildSkillContextManifestInput = {
 };
 
 export function buildSkillContextManifest(input: BuildSkillContextManifestInput): ContextManifest {
-  const candidates = input.candidates ?? conduitP0ContextCandidates[input.skill.id] ?? candidatesFromSkillHints(input.skill);
+  const candidates = input.candidates ?? conduitContextCandidatesFor(input.skill.id, input.dsl) ?? candidatesFromSkillHints(input.skill);
   const selectedBy = `skill:${input.skill.id}`;
 
   return {
@@ -208,6 +226,43 @@ export function buildSkillContextManifest(input: BuildSkillContextManifestInput)
   };
 }
 
+export type BuildSkillContextManifestFromWorktreeInput = Omit<BuildSkillContextManifestInput, "baseSha" | "fileShas"> & {
+  worktreePath: string;
+};
+
+export function buildSkillContextManifestFromWorktree(input: BuildSkillContextManifestFromWorktreeInput): ContextManifest {
+  const candidates = input.candidates ?? conduitContextCandidatesFor(input.skill.id, input.dsl) ?? candidatesFromSkillHints(input.skill);
+  const fileShas: Record<string, string> = {};
+
+  for (const candidate of candidates) {
+    if (!existsSync(join(input.worktreePath, candidate.path))) {
+      continue;
+    }
+    fileShas[candidate.path] = git(input.worktreePath, "hash-object", candidate.path);
+  }
+
+  const primaryPath = candidates[0]?.path;
+  if (!primaryPath || !fileShas[primaryPath]) {
+    throw new Error(`Missing required Conduit context evidence: ${primaryPath ?? "no primary candidate"}`);
+  }
+
+  return buildSkillContextManifest({
+    repo: input.repo,
+    baseSha: git(input.worktreePath, "rev-parse", "HEAD"),
+    dsl: input.dsl,
+    skill: input.skill,
+    fileShas,
+    candidates
+  });
+}
+
+function conduitContextCandidatesFor(skillId: string, dsl: RequirementDsl): SkillContextCandidate[] | undefined {
+  if (dsl.surfaces.some((surface) => surface.kind === "article_preview")) {
+    return [...articlePreviewContextFiles];
+  }
+  return conduitP0ContextCandidates[skillId];
+}
+
 function candidatesFromSkillHints(skill: ArtifactSkillContract): SkillContextCandidate[] {
   return skill.contextStrategy.likelyFileGlobs.map((glob, index) => ({
     path: glob.replace(/\/\*\*.*$/, "/README.md").replace(/\*+/g, "candidate"),
@@ -230,6 +285,14 @@ function rejectedCandidatesFor(dsl: RequirementDsl, skill: ArtifactSkillContract
   }
 
   return [...rejected.entries()].map(([path, reason]) => ({ path, reason }));
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  }).trim();
 }
 
 export type BuildDeliveryPlanInput = {

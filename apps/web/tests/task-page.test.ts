@@ -133,6 +133,14 @@ describe("Codex-like Vela web shell", () => {
           stage: "executing",
           createdAt: "2026-05-21T00:00:01.000Z",
           payload: { reason: "runtime_bound", rawSessionId: "ses_primary_secret" }
+        },
+        {
+          id: "event-3",
+          taskId: "task-1",
+          type: "artifact_recorded",
+          stage: "context_ready",
+          createdAt: "2026-05-21T00:00:02.000Z",
+          payload: { kind: "context_manifest", selectedFiles: ["frontend/src/routes/Article/Article.jsx"] }
         }
       ],
       runtime: {
@@ -152,6 +160,7 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.unifiedDiff).toBe("modified Article.jsx");
     expect(model.sidePanel.logLines).toEqual(["2026-05-21T00:00:01.000Z executing stage_transitioned"]);
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
+    expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 

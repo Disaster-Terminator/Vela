@@ -26,6 +26,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@vela/artifacts':
+        specifier: workspace:*
+        version: link:../../packages/artifacts
       '@vela/core':
         specifier: workspace:*
         version: link:../../packages/core
