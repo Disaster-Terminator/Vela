@@ -44,8 +44,8 @@ export type TaskPageProps = {
   onMessage?: (message: string, stage: TaskPageViewModel["task"]["stage"]) => void | Promise<void>;
 };
 
-const completedStages = new Set(["diff_ready", "verified", "pr_ready", "pr_created"]);
-const diffDefaultStages = new Set(["diff_ready", "auditing", "audit_passed", "verifying", "verified", "pr_ready", "pr_created"]);
+const completedStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"]);
+const diffDefaultStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created"]);
 const homeExampleTasks = [
   "文章详情页新增字数统计，并展示预计阅读时间。",
   "把 Popular Tags 侧边栏前 5 个标签加上高亮标记。",
@@ -224,8 +224,13 @@ function stageLabel(stage: string): string {
 
 export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
   const endpoints = velaApiEndpointsForTask(model.task.id);
-  const defaultSidePanelOpen = model.sidePanel.open || diffDefaultStages.has(model.task.stage) || model.task.stage === "failed";
-  const defaultPanelTab = model.task.stage === "failed" ? "logs" : diffDefaultStages.has(model.task.stage) ? "diff" : model.sidePanel.activeTab;
+  const defaultSidePanelOpen = model.sidePanel.open || completedStages.has(model.task.stage);
+  const defaultPanelTab =
+    model.task.stage === "failed" || model.task.stage === "cancelled"
+      ? "logs"
+      : diffDefaultStages.has(model.task.stage)
+        ? "diff"
+        : model.sidePanel.activeTab;
   const [panel, setPanel] = useState<{ open: boolean; activeTab: "diff" | "logs"; manual: boolean }>({
     open: defaultSidePanelOpen,
     activeTab: defaultPanelTab,
@@ -248,11 +253,19 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
     setPanel({ open: true, activeTab, manual: true });
   }
 
+  const completedLayout = completedStages.has(model.task.stage) && panel.open;
+
   return (
-    <div className="task-console" data-vela-task-shell="true">
+    <div className="task-console" data-vela-task-shell="true" data-task-mode={completedLayout ? "completed" : "running"}>
       <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} />
-      <main className={cn("task-console-layout", panel.open && "task-console-layout-open")}>
-        <section className="task-transcript" aria-label="Task transcript" data-task-transcript>
+      <main
+        className={cn(
+          "task-console-layout",
+          completedLayout ? "task-console-layout-completed" : "task-console-layout-running",
+          panel.open && "task-console-layout-open"
+        )}
+      >
+        <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={completedLayout ? "left" : "page"}>
           <RunSummary model={model} onOpenLogs={() => openReviewPanel("logs")} />
           <EvidenceChain model={model} />
           <TranscriptMessages model={model} />
@@ -266,6 +279,7 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
             model={model}
             endpoints={endpoints}
             activeTab={panel.activeTab}
+            completedLayout={completedLayout}
             onTabChange={(activeTab) => setPanel({ open: true, activeTab, manual: true })}
             onClose={() => setPanel((current) => ({ ...current, open: false, manual: true }))}
           />
@@ -579,17 +593,25 @@ function ReviewSidePanel({
   model,
   endpoints,
   activeTab,
+  completedLayout,
   onTabChange,
   onClose
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   activeTab: "diff" | "logs";
+  completedLayout: boolean;
   onTabChange: (activeTab: "diff" | "logs") => void;
   onClose: () => void;
 }) {
   return (
-    <aside className="review-panel" data-review-panel="open" data-review-panel-min="50" data-active-tab={activeTab}>
+    <aside
+      className="review-panel"
+      data-review-panel="open"
+      data-review-panel-min="50"
+      data-scroll-region={completedLayout ? "right" : "page"}
+      data-active-tab={activeTab}
+    >
       <div className="review-tabs">
         <button
           type="button"

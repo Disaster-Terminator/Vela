@@ -102,7 +102,7 @@ function ensureDatabaseDirectory(databasePath: string): void {
 
 function parsePort(value: string | undefined, fallback: number): number {
   const port = Number(value);
-  return Number.isInteger(port) && port > 0 ? port : fallback;
+  return Number.isInteger(port) && port >= 0 ? port : fallback;
 }
 
 function runPrepareCommand(command: string, cwd: string, env: ApiServerEnv): void {

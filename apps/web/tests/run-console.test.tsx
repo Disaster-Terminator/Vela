@@ -61,7 +61,10 @@ describe("Vela React run console", () => {
     expect(html).toContain("Verify Report");
     expect(html).toContain("Create PR");
     expect(html).toContain("data-vela-task-shell=\"true\"");
+    expect(html).toContain("data-task-mode=\"completed\"");
     expect(html).toContain("data-task-transcript");
+    expect(html).toContain("data-scroll-region=\"left\"");
+    expect(html).toContain("data-scroll-region=\"right\"");
     expect(html).toContain("data-review-panel-min=\"50\"");
     expect(html).toContain("data-open-logs-trigger");
     expect(html).toContain("data-open-diff-trigger");
@@ -80,6 +83,8 @@ describe("Vela React run console", () => {
     const executing = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true } })} />);
 
     expect(clarifying).toContain("data-task-stage=\"clarifying\"");
+    expect(clarifying).toContain("data-task-mode=\"running\"");
+    expect(clarifying).toContain("data-scroll-region=\"page\"");
     expect(clarifying).toContain("data-api-endpoint=\"/api/tasks/task-1/messages\"");
     expect(clarifying).toContain("data-api-clarifications=\"/api/tasks/task-1/clarifications\"");
     expect(executing).toContain("data-task-stage=\"executing\"");
@@ -99,6 +104,15 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("data-review-panel=\"open\"");
     expect(html).toContain("data-active-tab=\"logs\"");
+    expect(html).toContain("data-task-mode=\"completed\"");
+  });
+
+  it("opens logs in completed layout when a task is cancelled", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "cancelled" })} />);
+
+    expect(html).toContain("data-review-panel=\"open\"");
+    expect(html).toContain("data-active-tab=\"logs\"");
+    expect(html).toContain("data-task-mode=\"completed\"");
   });
 });
 
