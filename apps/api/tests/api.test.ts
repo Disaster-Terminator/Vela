@@ -6,6 +6,95 @@ import { join } from "node:path";
 import { buildApiApp } from "../src/index.js";
 
 describe("Vela API", () => {
+  it("uses the model adapter as the primary DSL draft source when it returns valid JSON", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      dslModel: {
+        complete: async () => ({
+          content: JSON.stringify({
+            schemaVersion: "vela.dsl.v1",
+            intent: "frontend.add_tab",
+            entity: "User",
+            layers: ["frontend"],
+            surfaces: [{ kind: "profile_page", route: "/profile/:username", componentHint: "Profile" }],
+            fields: [{ name: "aboutMe", source: "User.bio" }],
+            constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+            acceptanceCriteria: ["Profile 页面出现 About Me Tab"],
+            verify: { commands: [{ command: "npm run build -w frontend", required: true }] }
+          })
+        })
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
+
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload.intent).toBe("frontend.add_tab");
+    await app.close();
+  });
+
+  it("falls back explicitly when the model adapter DSL draft is invalid", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      dslModel: {
+        complete: async () => ({ content: "not json" })
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "Popular Tags 侧边栏前 5 个打标高亮" }
+    });
+    const taskId = created.json().task.id;
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload.intent).toBe(
+      "frontend.highlight_list_items"
+    );
+    expect(JSON.stringify(events.json())).toContain("DSL fallback: model DSL failed");
+    await app.close();
+  });
+
+  it("derives clarification questions from a valid model DSL draft before finalization", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      dslModel: {
+        complete: async () => ({
+          content: JSON.stringify({
+            schemaVersion: "vela.dsl.v1",
+            intent: "frontend.add_tab",
+            entity: "User",
+            layers: ["frontend"],
+            surfaces: [{ kind: "profile_page", route: "/profile/:username", componentHint: "Profile" }],
+            fields: [{ name: "aboutMe", source: "User.bio" }],
+            constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+            acceptanceCriteria: ["Profile 页面出现 About Me Tab"],
+            verify: { commands: [{ command: "npm run build -w frontend", required: true }] }
+          })
+        })
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "给个人主页加一个简介标签页" }
+    });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
+    const requirement = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "requirement").payload;
+
+    expect(requirement.clarificationQuestions.join("\n")).toContain("新增 Tab");
+    expect(requirement.clarificationQuestions.join("\n")).toContain("用户简介为空");
+    await app.close();
+  });
+
   it("creates a task from a raw requirement and returns Vela artifacts", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
 

@@ -15,6 +15,7 @@
     "@vela/artifacts": "workspace:*",
     "@vela/core": "workspace:*",
     "@vela/dsl": "workspace:*",
+    "@vela/model-adapter": "workspace:*",
     "@vela/opencode-runner": "workspace:*",
     "@vela/orchestrator": "workspace:*",
     "@vela/pr": "workspace:*",

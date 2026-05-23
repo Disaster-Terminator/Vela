@@ -35,6 +35,9 @@ importers:
       '@vela/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@vela/model-adapter':
+        specifier: workspace:*
+        version: link:../../packages/model-adapter
       '@vela/opencode-runner':
         specifier: workspace:*
         version: link:../../packages/opencode-runner

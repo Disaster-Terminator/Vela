@@ -19,6 +19,8 @@ import {
   type VerifyReport
 } from "@vela/core";
 import { matchSkill, type SkillDefinition } from "@vela/skills";
+import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
+import { createArkChatClientFromEnv, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
 import { buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff, buildSkillContextManifestFromWorktree } from "@vela/artifacts";
@@ -57,6 +59,7 @@ export type BuildApiAppOptions = {
   gitRun?: GitRunner;
   fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
+  dslModel?: Pick<ArkChatClient, "complete">;
 };
 
 export type CreatePrInput = {
@@ -126,7 +129,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     storage.createTask(task);
     appendEvent(storage, task.id, "message_received", "created", { requirement: rawRequirement });
 
-    const requirement = buildRequirementArtifact(rawRequirement);
+    const initialDslResolution = await resolveRequirementDsl(rawRequirement, options);
+    if (initialDslResolution.source !== "model") {
+      appendEvent(storage, task.id, "message_received", "created", {
+        message: `DSL fallback: ${initialDslResolution.reason}`
+      });
+    }
+
+    const requirement = buildRequirementArtifact(rawRequirement, initialDslResolution.dsl);
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
 
     if (options.clarificationGate) {
@@ -143,7 +153,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       });
     }
 
-    const dsl = buildRequirementDsl(rawRequirement);
+    const dsl = initialDslResolution.dsl;
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
 
     const matched = matchSkill(dsl);
@@ -271,7 +281,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const requirement = buildClarifiedRequirementArtifact(currentRequirement, answers);
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
-    const dsl = buildRequirementDsl(requirement.summary);
+    const dsl = await finalizeRequirementDsl(requirement.summary, options);
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
     const matched = matchSkill(dsl);
     const skillMatch: SkillMatchArtifact = {
@@ -1139,20 +1149,21 @@ function isExecutionStage(stage: Task["stage"]): boolean {
   return stage === "executing" || stage === "waiting_permission";
 }
 
-function buildRequirementArtifact(rawRequirement: string): RequirementArtifact {
+function buildRequirementArtifact(rawRequirement: string, dsl?: RequirementDsl): RequirementArtifact {
   return {
     schemaVersion: "vela.requirement.v1",
     rawRequirement,
-    clarificationQuestions: [
-      "统计信息展示在正文上方还是下方？",
-      "正文为空时展示什么兜底文案？"
-    ],
+    clarificationQuestions: dsl ? clarificationQuestionsForDsl(dsl) : ["统计信息展示在正文上方还是下方？", "正文为空时展示什么兜底文案？"],
     clarificationAnswers: [],
     summary: rawRequirement,
     inScope: [rawRequirement],
     outOfScope: ["backend persistence", "database schema changes"],
     acceptanceCriteria: ["Vela records a bounded frontend change request"]
   };
+}
+
+function clarificationQuestionsForDsl(dsl: RequirementDsl): string[] {
+  return generateClarificationQuestions(matchSkill(dsl).skill).map((question) => question.question);
 }
 
 function buildClarifiedRequirementArtifact(
@@ -1225,6 +1236,71 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     acceptanceCriteria: ["正文下方展示字数"],
     verify: { commands: frontendVerifyCommands }
   };
+}
+
+type DslResolution = {
+  dsl: RequirementDsl;
+  source: "model" | "fallback";
+  reason?: string;
+};
+
+async function resolveRequirementDsl(rawRequirement: string, options: BuildApiAppOptions): Promise<DslResolution> {
+  const model = options.dslModel ?? createDefaultDslModel(options.githubEnv);
+  if (!model) {
+    return { dsl: buildRequirementDsl(rawRequirement), source: "fallback", reason: "model adapter is not configured" };
+  }
+
+  try {
+    const result = await model.complete({
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content: [
+            "You are Vela's DSL drafting adapter.",
+            "Return only JSON for schemaVersion vela.dsl.v1.",
+            "Do not include markdown fences or explanations.",
+            "Use frontend-only constraints unless the user explicitly asks for backend/database changes."
+          ].join("\n")
+        },
+        { role: "user", content: rawRequirement }
+      ]
+    });
+    const parsed = parseJsonObject(result.content);
+    const validated = validateRequirementDsl(parsed);
+    if (validated.valid) {
+      return { dsl: validated.value, source: "model" };
+    }
+    return { dsl: buildRequirementDsl(rawRequirement), source: "fallback", reason: `model DSL failed validation: ${validated.errors.join("; ")}` };
+  } catch (error) {
+    return {
+      dsl: buildRequirementDsl(rawRequirement),
+      source: "fallback",
+      reason: `model DSL failed: ${error instanceof Error ? error.message : "unknown error"}`
+    };
+  }
+}
+
+async function finalizeRequirementDsl(rawRequirement: string, options: BuildApiAppOptions): Promise<RequirementDsl> {
+  return (await resolveRequirementDsl(rawRequirement, options)).dsl;
+}
+
+function createDefaultDslModel(env: Record<string, string | undefined> = process.env): Pick<ArkChatClient, "complete"> | undefined {
+  const apiKey = env.VELA_DSL_MODEL_API_KEY ?? env.ARK_API_KEY;
+  if (!apiKey) {
+    return undefined;
+  }
+  return createArkChatClientFromEnv({
+    ARK_API_KEY: apiKey,
+    ARK_MODEL: env.VELA_DSL_MODEL ?? env.ARK_MODEL ?? "ep-20260514110933-mzh58",
+    ARK_BASE_URL: env.VELA_DSL_MODEL_BASE_URL ?? env.ARK_BASE_URL ?? "https://ark.cn-beijing.volces.com/api/v3"
+  });
+}
+
+function parseJsonObject(content: string): unknown {
+  const trimmed = content.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return JSON.parse(fenced?.[1] ?? trimmed);
 }
 
 function buildDeliveryPlan(goal: string, dsl: RequirementDsl): DeliveryPlan {
