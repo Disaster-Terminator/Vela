@@ -3,6 +3,7 @@ import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
+  subscribeOpenCodeEvents,
   translateOpenCodeEvent
 } from "../src/index.js";
 
@@ -94,6 +95,123 @@ describe("OpenCode runner adapter", () => {
       patterns: ["git push"],
       metadata: { command: "git push" }
     });
+  });
+
+  it("translates OpenCode tool, question, and session status events into Vela runtime events", () => {
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: "prt_1",
+              sessionID: "ses_1",
+              messageID: "msg_1",
+              type: "tool",
+              tool: "bash",
+              callID: "call_1",
+              state: {
+                status: "completed",
+                input: { command: "pnpm test" },
+                title: "pnpm test"
+              }
+            }
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "runtime.tool.completed",
+      sessionId: "ses_1",
+      payload: {
+        toolCallId: "call_1",
+        tool: "bash",
+        title: "pnpm test",
+        command: "pnpm test",
+        status: "completed"
+      }
+    });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "question.asked",
+          properties: {
+            id: "q_1",
+            sessionID: "ses_1",
+            message: "Which route should be updated?"
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "runtime.question.requested",
+      sessionId: "ses_1",
+      payload: {
+        questionId: "q_1",
+        message: "Which route should be updated?"
+      }
+    });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "session.status",
+          properties: {
+            sessionID: "ses_1",
+            status: { type: "idle" }
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "runtime.session.status",
+      sessionId: "ses_1",
+      payload: {
+        status: "idle"
+      }
+    });
+  });
+
+  it("subscribes to OpenCode SSE events through the task worktree directory", async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(
+          encoder.encode(
+            [
+              "event: message",
+              'data: {"type":"server.connected","properties":{}}',
+              "",
+              "event: message",
+              'data: {"type":"session.status","properties":{"sessionID":"ses_1","status":{"type":"idle"}}}',
+              "",
+              ""
+            ].join("\n")
+          )
+        );
+        controller.close();
+      }
+    });
+    const fetch = vi.fn(async () => new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));
+
+    const events: unknown[] = [];
+    for await (const event of subscribeOpenCodeEvents({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch
+    })) {
+      events.push(event);
+    }
+
+    expect(fetch.mock.calls[0]?.[0]).toBe("http://127.0.0.1:4096/event?directory=%2Ftmp%2Fvela-worktree");
+    expect(events).toEqual([
+      { directory: "/tmp/vela-worktree", payload: { type: "server.connected", properties: {} } },
+      { directory: "/tmp/vela-worktree", payload: { type: "session.status", properties: { sessionID: "ses_1", status: { type: "idle" } } } }
+    ]);
   });
 
   it("derives read-only and execution permission overlays", () => {

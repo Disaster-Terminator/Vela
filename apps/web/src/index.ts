@@ -93,6 +93,14 @@ export type TaskSnapshotDto = {
   };
 };
 
+export type TaskStreamEventDto = {
+  id: string;
+  type?: string;
+  subtype?: string;
+  stage?: TaskStage;
+  [key: string]: unknown;
+};
+
 export type VelaApiEndpoints = {
   snapshot: string;
   stream: string;
@@ -184,7 +192,33 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
           : "diff",
       filesChanged: snapshot.diff?.files ?? [],
       unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
-      logLines: snapshot.logs?.lines ?? snapshot.events.map((event) => `${event.stage} ${event.type}`)
+      logLines: snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)
+    }
+  };
+}
+
+export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskStreamEventDto): TaskSnapshotDto {
+  if (snapshot.events.some((existing) => existing.id === event.id)) {
+    return snapshot;
+  }
+
+  if (typeof event.subtype !== "string") {
+    return snapshot;
+  }
+
+  const { id, type, stage, ...payload } = event;
+  const taskEvent: TaskSnapshotDto["events"][number] = {
+    id,
+    type: typeof type === "string" ? type : "runtime_event",
+    stage: stage ?? snapshot.task.stage,
+    payload
+  };
+
+  return {
+    ...snapshot,
+    events: [...snapshot.events, taskEvent],
+    logs: {
+      lines: [...(snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)), logLineForTaskEvent(taskEvent)]
     }
   };
 }
@@ -342,7 +376,22 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
     return `Context evidence: ${event.payload.selectedFiles.join(", ")}`;
   }
 
+  if (event.type === "runtime_event") {
+    return logLineForTaskEvent(event);
+  }
+
   return event.type;
+}
+
+function logLineForTaskEvent(event: TaskSnapshotDto["events"][number]): string {
+  if (event.type !== "runtime_event") {
+    return `${event.stage} ${event.type}`;
+  }
+
+  const parts = [event.payload.subtype, event.payload.tool, event.payload.command, event.payload.status, event.payload.message].filter(
+    (part): part is string => typeof part === "string" && part.length > 0
+  );
+  return parts.length > 0 ? parts.join(" ") : `${event.stage} ${event.type}`;
 }
 
 function pageShell(body: string): string {

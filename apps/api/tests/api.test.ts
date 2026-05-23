@@ -195,6 +195,82 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("normalizes OpenCode runtime tool events into public Vela task events", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => ({
+        schemaVersion: "vela.runtime_binding.v1",
+        id: `runtime-${task.id}`,
+        taskId: task.id,
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: "/tmp/vela-worktree",
+          branch: `vela/${task.id}`,
+          baseSha: "base"
+        },
+        runtime: {
+          kind: "opencode",
+          status: "executing",
+          ownership: "attached",
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_1",
+            serverUrl: "http://127.0.0.1:4096"
+          }
+        },
+        createdAt: now,
+        updatedAt: now
+      })
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: "/tmp/vela-worktree",
+        payload: {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              sessionID: "ses_1",
+              type: "tool",
+              tool: "bash",
+              callID: "call_1",
+              state: { status: "completed", title: "pnpm test", input: { command: "pnpm test" } }
+            }
+          }
+        }
+      }
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+
+    expect(response.statusCode).toBe(202);
+    expect(snapshot.json().events).toContainEqual(
+      expect.objectContaining({
+        type: "runtime_event",
+        payload: {
+          subtype: "runtime.tool.completed",
+          toolCallId: "call_1",
+          tool: "bash",
+          title: "pnpm test",
+          command: "pnpm test",
+          status: "completed"
+        }
+      })
+    );
+    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
+    expect(stream.body).toContain("event: runtime_event");
+    expect(stream.body).toContain("runtime.tool.completed");
+    await app.close();
+  });
+
   it("projects runtime binding as a Vela task snapshot and routes controls through the backend adapter", async () => {
     const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; decision?: string; permissionId?: string }> = [];
     const app = buildApiApp({
@@ -610,6 +686,22 @@ describe("Vela API", () => {
             headers: { "content-type": "application/json" }
           });
         }
+        if (requestUrl.endsWith("/event?directory=" + encodeURIComponent(worktree))) {
+          return opencodeEventStream([
+            {
+              type: "message.part.updated",
+              properties: {
+                part: {
+                  sessionID: "ses_real_default",
+                  type: "tool",
+                  tool: "bash",
+                  callID: "call_default_test",
+                  state: { status: "completed", title: "pnpm test", input: { command: "pnpm test" } }
+                }
+              }
+            }
+          ]);
+        }
         if (requestUrl.includes("/prompt_async")) {
           expect(requestUrl).toContain("/session/ses_real_default/prompt_async");
           expect(String(init?.body)).toContain("Execution contract");
@@ -644,8 +736,10 @@ describe("Vela API", () => {
     expect(diff.json().unifiedDiff).toContain("diff --git");
     expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(snapshot.json().verify.status).toBe("passed");
+    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
     expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
     expect(opencodeRequests.some((request) => request.includes("/session?"))).toBe(true);
+    expect(opencodeRequests.some((request) => request.includes("/event?"))).toBe(true);
     expect(opencodeRequests.filter((request) => request.includes("/session/status")).length).toBe(2);
     await app.close();
   });
@@ -679,6 +773,9 @@ describe("Vela API", () => {
         }
         if (requestUrl.includes("/prompt_async")) {
           return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/event?")) {
+          return opencodeEventStream([]);
         }
         if (requestUrl.includes("/session/status")) {
           return new Response(JSON.stringify({ ses_timeout: { type: "busy" } }), {
@@ -1111,6 +1208,19 @@ function createGitWorktreeFixture(): string {
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function opencodeEventStream(events: Array<Record<string, unknown>>): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      }
+      controller.close();
+    }
+  });
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
 async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Promise<string> {

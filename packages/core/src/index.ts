@@ -93,6 +93,7 @@ export const TaskEventSchema = z.object({
     "artifact_recorded",
     "permission_requested",
     "permission_resolved",
+    "runtime_event",
     "verification_completed",
     "pr_created",
     "error"

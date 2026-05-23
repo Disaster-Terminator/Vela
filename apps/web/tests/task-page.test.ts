@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   renderHomePage,
   renderTaskPage,
+  applyTaskEventToSnapshot,
   taskPageViewModelFromSnapshot,
   velaApiEndpointsForTask,
   type TaskPageViewModel
@@ -162,6 +163,34 @@ describe("Codex-like Vela web shell", () => {
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
+  });
+
+  it("applies live runtime events to the task snapshot before view-model projection", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Run tests",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      runtime: null
+    };
+
+    const updated = applyTaskEventToSnapshot(snapshot, {
+      id: "event-1",
+      subtype: "runtime.tool.completed",
+      toolCallId: "call-1",
+      tool: "bash",
+      command: "pnpm test",
+      status: "completed"
+    });
+    const model = taskPageViewModelFromSnapshot(updated);
+
+    expect(updated.events).toHaveLength(1);
+    expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
   });
 
   it("keeps the review panel available on the right during running review stages", () => {

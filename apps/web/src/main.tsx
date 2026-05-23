@@ -3,7 +3,14 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { createVelaApiClient, isTaskNotFoundError, type TaskListItemDto } from "./apiClient.js";
 import { HomePage, TaskPage } from "./runConsole.js";
-import { taskPageViewModelFromSnapshot, type TaskPageViewModel, type TaskSnapshotDto } from "./index.js";
+import {
+  applyTaskEventToSnapshot,
+  taskPageViewModelFromSnapshot,
+  velaApiEndpointsForTask,
+  type TaskPageViewModel,
+  type TaskSnapshotDto,
+  type TaskStreamEventDto
+} from "./index.js";
 import "./styles.css";
 
 const api = createVelaApiClient();
@@ -87,6 +94,37 @@ function TaskRoute() {
     }, 2000);
     return () => clearInterval(interval);
   }, [model, refresh]);
+
+  useEffect(() => {
+    if (!taskId || !snapshot) {
+      return undefined;
+    }
+
+    const source = new EventSource(`${velaApiEndpointsForTask(taskId).stream}?live=1`);
+    const applyRuntimeEvent = (event: MessageEvent<string>) => {
+      try {
+        const payload = JSON.parse(event.data) as TaskStreamEventDto;
+        setSnapshot((current) => (current ? applyTaskEventToSnapshot(current, payload) : current));
+      } catch {
+        void refresh();
+      }
+    };
+    const refreshFromStream = () => {
+      void refresh();
+    };
+
+    source.addEventListener("runtime_event", applyRuntimeEvent);
+    source.addEventListener("permission_requested", refreshFromStream);
+    source.addEventListener("permission_resolved", refreshFromStream);
+    source.addEventListener("task_stage_changed", refreshFromStream);
+    source.addEventListener("verification_completed", refreshFromStream);
+    source.addEventListener("pr_created", refreshFromStream);
+    source.addEventListener("error", refreshFromStream);
+
+    return () => {
+      source.close();
+    };
+  }, [refresh, snapshot?.task.id, taskId]);
 
   if (error && isTaskNotFoundError(error)) {
     return (

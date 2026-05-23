@@ -27,6 +27,7 @@ import { buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff, buil
 import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
+  subscribeOpenCodeEvents,
   translateOpenCodeEvent,
   type OpenCodeGlobalEvent,
   type OpenCodeHttpClient,
@@ -38,6 +39,30 @@ import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type Gi
 
 export const apiAppName = "@vela/api";
 type RuntimePermissionReply = "once" | "reject";
+type TaskEventSubscriber = (event: TaskEvent) => void;
+
+function createTaskEventBus() {
+  const subscribers = new Map<string, Set<TaskEventSubscriber>>();
+
+  return {
+    emit(event: TaskEvent) {
+      for (const subscriber of subscribers.get(event.taskId) ?? []) {
+        subscriber(event);
+      }
+    },
+    subscribe(taskId: string, subscriber: TaskEventSubscriber) {
+      const set = subscribers.get(taskId) ?? new Set<TaskEventSubscriber>();
+      set.add(subscriber);
+      subscribers.set(taskId, set);
+      return () => {
+        set.delete(subscriber);
+        if (set.size === 0) {
+          subscribers.delete(taskId);
+        }
+      };
+    }
+  };
+}
 
 function taskNotFound(reply: FastifyReply) {
   return reply.code(404).send({
@@ -114,7 +139,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
   const storage = createSqliteStorage({ databasePath: options.databasePath });
   const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options, storage);
+  const eventBus = createTaskEventBus();
   storage.migrate();
+  const appendStoredEvent = storage.appendEvent.bind(storage);
+  storage.appendEvent = (event) => {
+    const stored = appendStoredEvent(event);
+    eventBus.emit(stored);
+    return stored;
+  };
 
   app.addHook("onClose", async () => {
     storage.close();
@@ -242,6 +274,26 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const task = storage.getTask(request.params.id);
     if (!task) {
       return taskNotFound(reply);
+    }
+
+    if (request.query && typeof request.query === "object" && "live" in request.query) {
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        connection: "keep-alive"
+      });
+      for (const frame of storage.listEvents(task.id).map(streamFrameForEvent).filter(Boolean)) {
+        reply.raw.write(frame);
+      }
+      const unsubscribe = eventBus.subscribe(task.id, (event) => {
+        const frame = streamFrameForEvent(event);
+        if (frame) {
+          reply.raw.write(frame);
+        }
+      });
+      request.raw.on("close", unsubscribe);
+      return reply;
     }
 
     return reply
@@ -476,26 +528,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       } catch (error) {
         return reply.code(400).send({ error: error instanceof Error ? error.message : "invalid runtime event" });
       }
-      if (translated.type !== "permission_requested") {
-        appendEvent(storage, task.id, "message_received", task.stage, {
-          runtimeEvent: translated.eventType,
-          backend: "opencode"
-        });
-        return reply.code(202).send({ accepted: true });
-      }
-
-      const updatedTask = storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
-      const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
-        publicPermissionId: randomUUID(),
-        backendPermissionId: translated.permissionId,
-        backendSessionId: translated.sessionId,
-        title: translated.permission,
-        command: typeof translated.metadata.command === "string" ? translated.metadata.command : undefined,
-        risk: translated.patterns.join(", ")
-      });
-
-      return reply.code(202).send({ accepted: true, permissionId: permissionEvent.payload.publicPermissionId });
+      const result = appendTranslatedOpenCodeEvent(storage, task, translated);
+      return reply.code(202).send({ accepted: true, permissionId: result.permissionId });
     }
   );
 
@@ -885,7 +919,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
         }
       : { files: [], unifiedDiff: "", source: "no_change_artifact" },
     logs: {
-      lines: events.map((event) => `${event.createdAt} ${event.stage} ${event.type}`)
+      lines: events.map(logLineForEvent)
     },
     verify: verify
       ? {
@@ -982,6 +1016,22 @@ function publicEvent(event: TaskEvent): TaskEvent {
   };
 }
 
+function logLineForEvent(event: TaskEvent): string {
+  if (event.type === "runtime_event") {
+    return [
+      event.createdAt,
+      event.stage,
+      event.payload.subtype,
+      event.payload.tool,
+      event.payload.command ?? event.payload.status ?? event.payload.message
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  return `${event.createdAt} ${event.stage} ${event.type}`;
+}
+
 function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   if (event.type === "message_received") {
     return pickPayload(event.payload, ["message", "requirement", "runtimeEvent", "backend"]);
@@ -1001,6 +1051,19 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
 
   if (event.type === "permission_resolved") {
     return pickPayload(event.payload, ["permissionId", "decision"]);
+  }
+
+  if (event.type === "runtime_event") {
+    return pickPayload(event.payload, [
+      "subtype",
+      "toolCallId",
+      "tool",
+      "title",
+      "command",
+      "status",
+      "questionId",
+      "message"
+    ]);
   }
 
   if (event.type === "verification_completed") {
@@ -1040,6 +1103,13 @@ function streamFrameForEvent(event: TaskEvent): string {
     return sseFrame("permission_resolved", {
       id: event.payload.permissionId,
       decision: event.payload.decision
+    });
+  }
+
+  if (event.type === "runtime_event") {
+    return sseFrame("runtime_event", {
+      id: event.id,
+      ...publicEventPayload(event)
     });
   }
 
@@ -1111,6 +1181,41 @@ function findPendingPermission(
     publicPermissionId: event.payload.publicPermissionId as string,
     backendPermissionId: typeof event.payload.backendPermissionId === "string" ? event.payload.backendPermissionId : "unknown"
   };
+}
+
+function appendTranslatedOpenCodeEvent(
+  storage: SqliteStorage,
+  task: Task,
+  translated: VelaOpenCodeEvent
+): { permissionId?: unknown } {
+  if (translated.type === "runtime_event") {
+    appendEvent(storage, task.id, "runtime_event", task.stage, {
+      subtype: translated.eventType,
+      ...translated.payload
+    });
+    return {};
+  }
+
+  if (translated.type !== "permission_requested") {
+    appendEvent(storage, task.id, "message_received", task.stage, {
+      runtimeEvent: translated.eventType,
+      backend: "opencode"
+    });
+    return {};
+  }
+
+  const updatedTask = storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
+  const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
+    publicPermissionId: randomUUID(),
+    backendPermissionId: translated.permissionId,
+    backendSessionId: translated.sessionId,
+    title: translated.permission,
+    command: typeof translated.metadata.command === "string" ? translated.metadata.command : undefined,
+    risk: translated.patterns.join(", ")
+  });
+
+  return { permissionId: permissionEvent.payload.publicPermissionId };
 }
 
 function validateRuntimeEventBinding(binding: TaskRuntimeBinding, event: OpenCodeGlobalEvent): string | undefined {
@@ -1364,6 +1469,57 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
   };
 }
 
+function startOpenCodeEventBridge(input: {
+  storage: SqliteStorage;
+  task: Task;
+  binding: TaskRuntimeBinding;
+  serverUrl: string;
+  fetch?: typeof fetch;
+}) {
+  const abortController = new AbortController();
+  const done = (async () => {
+    try {
+      for await (const event of subscribeOpenCodeEvents({
+        baseUrl: input.serverUrl,
+        worktreePath: input.binding.worktree.path,
+        fetch: input.fetch,
+        signal: abortController.signal
+      })) {
+        const guardError = validateRuntimeEventBinding(input.binding, event);
+        if (guardError) {
+          appendEvent(input.storage, input.task.id, "error", input.task.stage, {
+            code: "runtime_event_rejected",
+            message: guardError
+          });
+          continue;
+        }
+
+        appendTranslatedOpenCodeEvent(input.storage, input.task, translateOpenCodeEvent(event));
+      }
+    } catch (error) {
+      if (abortController.signal.aborted || isAbortError(error)) {
+        return;
+      }
+      appendEvent(input.storage, input.task.id, "error", input.task.stage, {
+        code: "opencode_event_stream_failed",
+        message: error instanceof Error ? error.message : "OpenCode event stream failed"
+      });
+    }
+  })();
+
+  return {
+    stop: async () => {
+      abortController.abort();
+      await done;
+    },
+    done
+  };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
 function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: ArtifactKind) {
   return storage
     .listArtifactRecords(taskId, kind)
@@ -1408,29 +1564,41 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     const logs = [`opencode session: ${sessionId}`, `opencode server: ${serverUrl}`];
     const contextManifest = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
     const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
-
-    await client.promptAsync(sessionId, {
-      agent: "build",
-      parts: [
-        {
-          type: "text",
-          text: [
-            "You are executing a Vela PM-to-PR task in the configured git worktree.",
-            "Apply only the accepted delivery plan. Do not create commits or PRs.",
-            `Task: ${task.id}`,
-            `Execution contract: ${JSON.stringify(executionContract)}`,
-            `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
-            `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
-            `DSL: ${JSON.stringify(dsl)}`,
-            executionContract.instructions
-          ].join("\n\n")
-        }
-      ],
-      system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
+    const eventBridge = startOpenCodeEventBridge({
+      storage,
+      task,
+      binding: activeBinding,
+      serverUrl,
+      fetch: options.fetch
     });
 
-    const pollResult = await waitForOpenCodeSessionIdle(client, sessionId, { timeoutMs, pollMs });
-    logs.push(`opencode status: ${pollResult.status.type}`, `opencode polls: ${pollResult.polls}`);
+    let pollResult: { status: OpenCodeSessionStatus; polls: number };
+    try {
+      await client.promptAsync(sessionId, {
+        agent: "build",
+        parts: [
+          {
+            type: "text",
+            text: [
+              "You are executing a Vela PM-to-PR task in the configured git worktree.",
+              "Apply only the accepted delivery plan. Do not create commits or PRs.",
+              `Task: ${task.id}`,
+              `Execution contract: ${JSON.stringify(executionContract)}`,
+              `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
+              `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
+              `DSL: ${JSON.stringify(dsl)}`,
+              executionContract.instructions
+            ].join("\n\n")
+          }
+        ],
+        system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
+      });
+
+      pollResult = await waitForOpenCodeSessionIdle(client, sessionId, { timeoutMs, pollMs });
+      logs.push(`opencode status: ${pollResult.status.type}`, `opencode polls: ${pollResult.polls}`);
+    } finally {
+      await eventBridge.stop();
+    }
 
     await client.getDiff(sessionId);
     const diffStat = git(activeBinding.worktree.path, "diff", "--stat");

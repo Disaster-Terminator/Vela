@@ -35,6 +35,10 @@ export type OpenCodeHttpClientOptions = {
   fetch?: FetchLike;
 };
 
+export type OpenCodeEventSubscribeOptions = OpenCodeHttpClientOptions & {
+  signal?: AbortSignal;
+};
+
 export type OpenCodeHttpClient = {
   createSession(input: {
     title?: string;
@@ -103,6 +107,49 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
   };
 }
 
+export async function* subscribeOpenCodeEvents(options: OpenCodeEventSubscribeOptions): AsyncGenerator<OpenCodeGlobalEvent> {
+  const fetchImpl = options.fetch ?? fetch;
+  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  const response = await fetchImpl(withDirectory(baseUrl, "/event", options.worktreePath), {
+    method: "GET",
+    signal: options.signal
+  });
+  if (!response.ok) {
+    throw new Error(`OpenCode event stream failed ${response.status}`);
+  }
+  if (!response.body) {
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const read = await reader.read();
+      if (read.done) {
+        break;
+      }
+      buffer += decoder.decode(read.value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? "";
+      for (const frame of frames) {
+        const parsed = parseSseData(frame);
+        if (parsed) {
+          yield { directory: options.worktreePath, payload: parsed };
+        }
+      }
+    }
+    buffer += decoder.decode();
+    const parsed = parseSseData(buffer);
+    if (parsed) {
+      yield { directory: options.worktreePath, payload: parsed };
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export type OpenCodeGlobalEvent = {
   directory: string;
   payload: {
@@ -119,6 +166,12 @@ export type VelaOpenCodeEvent =
       permission: string;
       patterns: string[];
       metadata: Record<string, unknown>;
+    }
+  | {
+      type: "runtime_event";
+      eventType: string;
+      sessionId: string;
+      payload: Record<string, unknown>;
     }
   | {
       type: "raw_event";
@@ -138,6 +191,51 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
       permission: requireString(properties.permission, "permission"),
       patterns: Array.isArray(properties.patterns) ? properties.patterns.map(String) : [],
       metadata: isRecord(properties.metadata) ? properties.metadata : {}
+    };
+  }
+
+  if (eventType === "message.part.updated") {
+    const part = properties.part;
+    if (isRecord(part) && part.type === "tool") {
+      const state = isRecord(part.state) ? part.state : {};
+      const input = isRecord(state.input) ? state.input : {};
+      const status = typeof state.status === "string" ? state.status : "updated";
+      return {
+        type: "runtime_event",
+        eventType: status === "completed" || status === "error" ? `runtime.tool.${status}` : "runtime.tool.updated",
+        sessionId: requireString(part.sessionID, "part.sessionID"),
+        payload: removeUndefined({
+          toolCallId: part.callID,
+          tool: part.tool,
+          title: state.title,
+          command: input.command,
+          status
+        })
+      };
+    }
+  }
+
+  if (eventType === "question.asked") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.question.requested",
+      sessionId: requireString(properties.sessionID, "sessionID"),
+      payload: removeUndefined({
+        questionId: properties.id,
+        message: properties.message
+      })
+    };
+  }
+
+  if (eventType === "session.status") {
+    const status = isRecord(properties.status) ? properties.status.type : undefined;
+    return {
+      type: "runtime_event",
+      eventType: "runtime.session.status",
+      sessionId: requireString(properties.sessionID, "sessionID"),
+      payload: {
+        status
+      }
     };
   }
 
@@ -225,6 +323,24 @@ function withDirectory(baseUrl: string, path: string, directory: string): string
   const url = new URL(path, `${baseUrl}/`);
   url.searchParams.set("directory", directory);
   return url.toString();
+}
+
+function parseSseData(frame: string): OpenCodeGlobalEvent["payload"] | undefined {
+  const data = frame
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trimStart())
+    .join("\n");
+  if (!data) {
+    return undefined;
+  }
+  const parsed = JSON.parse(data) as unknown;
+  if (!isRecord(parsed)) {
+    return undefined;
+  }
+  const type = typeof parsed.type === "string" ? parsed.type : undefined;
+  const properties = isRecord(parsed.properties) ? parsed.properties : {};
+  return { type, properties };
 }
 
 async function requestJson<T>(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<T> {
