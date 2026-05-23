@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HomePage, TaskPage } from "../src/runConsole.js";
@@ -21,6 +23,16 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("Settings");
     expect(html).not.toContain("Supabase");
     expect(html).not.toContain("opencode");
+  });
+
+  it("keeps home composer icon controls on a shared button box for visual alignment", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const iconButtonBlock = css.match(/\.composer-icon-button\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(iconButtonBlock).toContain("width: 36px;");
+    expect(iconButtonBlock).toContain("height: 36px;");
+    expect(iconButtonBlock).toContain("justify-content: center;");
+    expect(iconButtonBlock).toContain("padding: 0;");
   });
 
   it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {
