@@ -284,7 +284,7 @@ textarea {
 
 .home-task-form-expanded {
   --composer-height: 102px;
-  --composer-row-main: 50px;
+  --composer-row-main: auto;
   --composer-row-controls: 42px;
   min-height: var(--composer-height);
   padding: 6px 18px 6px 22px;
@@ -293,9 +293,8 @@ textarea {
 .home-task-form [data-slot="textarea"] {
   grid-column: 2 / 4;
   grid-row: 1;
-  height: 40px;
+  height: auto;
   min-height: 40px;
-  max-height: 160px;
   border: 0;
   outline: 0;
   background: transparent;
@@ -303,6 +302,7 @@ textarea {
   font-size: 18px;
   font-weight: 400;
   line-height: 40px;
+  overflow: hidden;
   resize: none;
   box-shadow: none;
   transform: translateX(0);
@@ -322,8 +322,8 @@ textarea {
 }
 
 .home-task-form-expanded [data-slot="textarea"] {
-  height: 44px;
-  line-height: 40px;
+  min-height: 44px;
+  line-height: 24px;
   padding-top: 2px;
   font-size: 16px;
   transform: translateX(-54px);

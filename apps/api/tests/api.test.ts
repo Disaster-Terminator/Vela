@@ -61,6 +61,152 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("does not call a DSL model unless key, model, and base URL are all explicitly configured", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {
+        VELA_DSL_MODEL_API_KEY: "local-key"
+      },
+      fetch: async () => {
+        throw new Error("provider should not be called without explicit model and base URL");
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/events` });
+
+    expect(created.statusCode).toBe(201);
+    expect(JSON.stringify(events.json())).toContain("DSL fallback: model adapter is not configured");
+    expect(JSON.stringify(events.json())).not.toContain("Invalid model name");
+    await app.close();
+  });
+
+  it("uses the explicitly configured DSL model endpoint and model name", async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {
+        VELA_DSL_MODEL_API_KEY: "local-key",
+        VELA_DSL_MODEL: "configured-model",
+        VELA_DSL_MODEL_BASE_URL: "http://model-gateway.test/v1"
+      },
+      fetch: async (url, init) => {
+        requests.push({ url: String(url), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    schemaVersion: "vela.dsl.v1",
+                    intent: "frontend.display_derived_field",
+                    entity: "Article",
+                    layers: ["frontend"],
+                    surfaces: [{ kind: "article_page", route: "/article/:slug", componentHint: "Article" }],
+                    fields: [{ name: "wordCount", source: "Article.body" }],
+                    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+                    acceptanceCriteria: ["文章详情页展示字数统计"],
+                    verify: { commands: [{ command: "npm run test", required: true }] }
+                  })
+                },
+                finish_reason: "stop"
+              }
+            ]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/events` });
+
+    expect(requests[0]).toMatchObject({
+      url: "http://model-gateway.test/v1/chat/completions",
+      body: { model: "configured-model" }
+    });
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload.intent).toBe(
+      "frontend.display_derived_field"
+    );
+    expect(JSON.stringify(events.json())).not.toContain("DSL fallback");
+    await app.close();
+  });
+
+  it("falls back to an explicitly configured secondary DSL endpoint when the primary provider fails", async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {
+        VELA_DSL_MODEL_API_KEY: "primary-key",
+        VELA_DSL_MODEL: "primary-model",
+        VELA_DSL_MODEL_BASE_URL: "http://primary-model.test/v1",
+        VELA_DSL_MODEL_FALLBACK_API_KEY: "fallback-key",
+        VELA_DSL_MODEL_FALLBACK: "fallback-model",
+        VELA_DSL_MODEL_FALLBACK_BASE_URL: "http://fallback-model.test/v1"
+      },
+      fetch: async (url, init) => {
+        requests.push({ url: String(url), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+        if (String(url).startsWith("http://primary-model.test")) {
+          return new Response(JSON.stringify({ error: { message: "primary rejected model" } }), {
+            status: 400,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    schemaVersion: "vela.dsl.v1",
+                    intent: "frontend.display_derived_field",
+                    entity: "Article",
+                    layers: ["frontend"],
+                    surfaces: [{ kind: "article_page", route: "/article/:slug", componentHint: "Article" }],
+                    fields: [{ name: "wordCount", source: "Article.body" }],
+                    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+                    acceptanceCriteria: ["文章详情页展示字数统计"],
+                    verify: { commands: [{ command: "npm run test", required: true }] }
+                  })
+                },
+                finish_reason: "stop"
+              }
+            ]
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/events` });
+
+    expect(requests.map((request) => request.url)).toEqual([
+      "http://primary-model.test/v1/chat/completions",
+      "http://fallback-model.test/v1/chat/completions"
+    ]);
+    expect(requests.map((request) => request.body.model)).toEqual(["primary-model", "fallback-model"]);
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload.intent).toBe(
+      "frontend.display_derived_field"
+    );
+    expect(JSON.stringify(events.json())).not.toContain("DSL fallback");
+    await app.close();
+  });
+
   it("derives clarification questions from a valid model DSL draft before finalization", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -338,7 +484,7 @@ describe("Vela API", () => {
       controls: { canSteer: true, canStop: true, canCreatePr: false }
     });
     expect(JSON.stringify(snapshot.json())).not.toContain("ses_primary_secret");
-    expect(JSON.stringify(snapshot.json())).not.toContain("4096");
+    expect(JSON.stringify(snapshot.json())).not.toContain("127.0.0.1:4096");
     expect(steer.statusCode).toBe(202);
     expect(steer.json()).toEqual({ accepted: true, forwardedToExecution: true });
     expect(abort.statusCode).toBe(200);

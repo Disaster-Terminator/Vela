@@ -19,7 +19,7 @@ import {
   TestTube2,
   X
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type FocusEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type FocusEvent, type KeyboardEvent } from "react";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card.js";
@@ -42,6 +42,16 @@ export type TaskPageProps = {
   onMessage?: (message: string, stage: TaskPageViewModel["task"]["stage"]) => void | Promise<void>;
 };
 
+export type ComposerKeyLike = {
+  key: string;
+  shiftKey: boolean;
+  isComposing?: boolean;
+};
+
+export function shouldSubmitComposerKey(event: ComposerKeyLike): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.isComposing;
+}
+
 const completedStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"]);
 const diffDefaultStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created"]);
 const homeExampleTasks = [
@@ -53,6 +63,7 @@ const homeExampleTasks = [
 export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
+  const requirementRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     const savedTone = window.localStorage.getItem("vela:tone");
@@ -74,6 +85,23 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
     if (typeof value === "string" && value.trim()) {
       void onCreateTask?.(value.trim());
     }
+  }
+
+  function resizeRequirementInput() {
+    const input = requirementRef.current;
+    if (!input) {
+      return;
+    }
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  }
+
+  function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!shouldSubmitComposerKey(event)) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   }
 
   function startExample(requirement: string) {
@@ -122,10 +150,13 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
             +
           </button>
           <Textarea
+            ref={requirementRef}
             name="requirement"
             aria-label="Requirement"
             placeholder="描述任务"
-            rows={composerExpanded ? 2 : 1}
+            rows={1}
+            onInput={resizeRequirementInput}
+            onKeyDown={submitOnEnter}
           />
           <div className="composer-quick-actions">
             <button type="button" aria-label="Voice input" className="composer-icon-button">

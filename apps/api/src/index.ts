@@ -20,7 +20,7 @@ import {
 } from "@vela/core";
 import { matchSkill, type SkillDefinition } from "@vela/skills";
 import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
-import { createArkChatClientFromEnv, type ArkChatClient } from "@vela/model-adapter";
+import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
 import { buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff, buildSkillContextManifestFromWorktree } from "@vela/artifacts";
@@ -1368,7 +1368,7 @@ type DslResolution = {
 };
 
 async function resolveRequirementDsl(rawRequirement: string, options: BuildApiAppOptions): Promise<DslResolution> {
-  const model = options.dslModel ?? createDefaultDslModel(options.githubEnv);
+  const model = options.dslModel ?? createDefaultDslModel(options.githubEnv, options.fetch);
   if (!model) {
     return { dsl: buildRequirementDsl(rawRequirement), source: "fallback", reason: "model adapter is not configured" };
   }
@@ -1408,16 +1408,52 @@ async function finalizeRequirementDsl(rawRequirement: string, options: BuildApiA
   return (await resolveRequirementDsl(rawRequirement, options)).dsl;
 }
 
-function createDefaultDslModel(env: Record<string, string | undefined> = process.env): Pick<ArkChatClient, "complete"> | undefined {
+function createDefaultDslModel(
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl?: typeof fetch
+): Pick<ArkChatClient, "complete"> | undefined {
   const apiKey = env.VELA_DSL_MODEL_API_KEY ?? env.ARK_API_KEY;
-  if (!apiKey) {
+  const model = env.VELA_DSL_MODEL ?? env.ARK_MODEL;
+  const baseUrl = env.VELA_DSL_MODEL_BASE_URL ?? env.ARK_BASE_URL;
+  if (!apiKey || !model || !baseUrl) {
     return undefined;
   }
-  return createArkChatClientFromEnv({
-    ARK_API_KEY: apiKey,
-    ARK_MODEL: env.VELA_DSL_MODEL ?? env.ARK_MODEL ?? "ep-20260514110933-mzh58",
-    ARK_BASE_URL: env.VELA_DSL_MODEL_BASE_URL ?? env.ARK_BASE_URL ?? "https://ark.cn-beijing.volces.com/api/v3"
+  const primary = createArkChatClient({
+    apiKey,
+    model,
+    baseUrl,
+    fetch: fetchImpl
   });
+  const fallbackApiKey = env.VELA_DSL_MODEL_FALLBACK_API_KEY;
+  const fallbackModel = env.VELA_DSL_MODEL_FALLBACK;
+  const fallbackBaseUrl = env.VELA_DSL_MODEL_FALLBACK_BASE_URL;
+  if (!fallbackApiKey || !fallbackModel || !fallbackBaseUrl) {
+    return primary;
+  }
+  const fallback = createArkChatClient({
+    apiKey: fallbackApiKey,
+    model: fallbackModel,
+    baseUrl: fallbackBaseUrl,
+    fetch: fetchImpl
+  });
+
+  return {
+    async complete(input) {
+      try {
+        return await primary.complete(input);
+      } catch (primaryError) {
+        try {
+          return await fallback.complete(input);
+        } catch (fallbackError) {
+          throw new Error(
+            `primary DSL model failed: ${primaryError instanceof Error ? primaryError.message : "unknown error"}; fallback DSL model failed: ${
+              fallbackError instanceof Error ? fallbackError.message : "unknown error"
+            }`
+          );
+        }
+      }
+    }
+  };
 }
 
 function parseJsonObject(content: string): unknown {

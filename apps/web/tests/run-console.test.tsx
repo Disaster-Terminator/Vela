@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HomePage, TaskPage } from "../src/runConsole.js";
+import { HomePage, TaskPage, shouldSubmitComposerKey } from "../src/runConsole.js";
 import type { TaskPageViewModel } from "../src/index.js";
 
 describe("Vela React run console", () => {
@@ -33,6 +33,21 @@ describe("Vela React run console", () => {
     expect(iconButtonBlock).toContain("height: 36px;");
     expect(iconButtonBlock).toContain("justify-content: center;");
     expect(iconButtonBlock).toContain("padding: 0;");
+  });
+
+  it("submits the home composer on Enter and keeps Shift+Enter for multiline input", () => {
+    expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: false, isComposing: false })).toBe(true);
+    expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: true, isComposing: false })).toBe(false);
+    expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: false, isComposing: true })).toBe(false);
+    expect(shouldSubmitComposerKey({ key: "a", shiftKey: false, isComposing: false })).toBe(false);
+  });
+
+  it("lets the home composer grow without exposing an inner textarea scrollbar", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const textareaBlock = css.match(/\.home-task-form \[data-slot="textarea"\]\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(textareaBlock).toContain("overflow: hidden;");
+    expect(textareaBlock).not.toContain("max-height:");
   });
 
   it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {

@@ -80,6 +80,7 @@ describe("Ark chat client", () => {
     });
     expect(JSON.stringify(client.metadata())).not.toContain("secret-key");
   });
+
 });
 
 function jsonResponse(body: unknown): Response {

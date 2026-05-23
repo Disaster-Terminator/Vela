@@ -123,8 +123,8 @@ export function createArkChatClient(options: ArkChatClientOptions): ArkChatClien
 export function createArkChatClientFromEnv(env: NodeJS.ProcessEnv = process.env): ArkChatClient {
   return createArkChatClient({
     apiKey: env.ARK_API_KEY ?? "",
-    model: env.ARK_MODEL ?? "ep-20260514110933-mzh58",
-    baseUrl: env.ARK_BASE_URL ?? "https://ark.cn-beijing.volces.com/api/v3"
+    model: env.ARK_MODEL ?? "",
+    baseUrl: env.ARK_BASE_URL ?? ""
   });
 }
 
