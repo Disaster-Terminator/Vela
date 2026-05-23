@@ -32,7 +32,7 @@ Single execution runtime, multi-stage workflow agents.
 
 不是 parallel multi-agent system。
 不是 bare OpenCode wrapper。
-不是 async-code 换皮。
+不是照搬现成项目换皮。
 ```
 
 含义：
@@ -192,48 +192,45 @@ Logs
 
 ---
 
-## 3. async-code-web 的使用边界
+## 3. 前端来源与复用边界
 
-`/home/raystorm/projects/async-code/async-code-web` 是目前最像 Codex Web 的前端轮子，可以作为 Vela web 的起点，但必须改造。
+Vela Web 的产品形态以 Codex Web HTML / 截图作为交互和视觉标尺，但不复制其代码或私有资产。
 
-复用粒度已经明确：组件级复用，不整站迁移。Vela 不应把 `async-code-web` 的 Next.js/Supabase/项目后台整体搬进来；应把 `apps/web` 从当前 thin Vite shell 升级为 Vite React，并移植 async-code 的 UI primitives、DiffViewer、status/PR badge、Tailwind token 与任务详情交互模式。
+前端实现口径已经明确：Vela 自研 Codex Web-like shell，公开 OSS 只作为组件和基础设施来源，不整站迁移其他应用。
 
-保留 / 移植：
+可使用的公开组件 / 基础设施：
 
 ```txt
-React component structure
-Tailwind/Radix/shadcn-style UI primitives
-CodeMirror diff viewer
-status badge / PR badge pattern
-toast / dialog / card / button / textarea 等 UI 组件
-任务详情页里的状态、PR、diff、loading 交互模式
-轮询/加载状态模式，后续升级为 SSE
+React / Vite app structure
+Radix / shadcn-style UI primitives
+lucide-react icons
+CodeMirror merge / diff viewer
+react-resizable-panels 或等价公开组件
+toast / dialog / button / textarea 等基础 UI 组件
 ```
 
 删除或替换：
 
 ```txt
-Supabase auth/types/storage
-Python Flask API client
-前端 localStorage GitHub token
-Project / Agent 选择表单
+任何第三方应用的整站信息架构
+任何第三方应用的私有业务语义
+前端 GitHub token
+前端直连 OpenCode server / SDK
+Dashboard / 项目后台式三栏信息架构
 一次到底 startTask 模型
-只做 tracking 的 Task Messages
-原 createPullRequest 前端 token 传递
-Next.js runtime 本身，除非未来需要 SSR/share page
-Dashboard 三栏信息架构
 ```
 
 重塑：
 
 ```txt
-首页：Prompt + config surface -> single requirement box
-详情页：Task Information / Code Changes / Task Messages -> delivery workflow page
-消息：tracking note -> interactive Vela chat / steering input
-状态：pending/running/completed/failed -> Vela stage state machine
+首页：single requirement box
+任务页：transcript-first delivery workflow page
+消息：interactive Vela chat / steering input
+状态：Vela stage state machine
+侧栏：Diff / Logs review panel
 ```
 
-具体复用边界见 `docs/spikes/async-code-reuse-boundary.md`。P0/P1 推荐继续使用 Vite React，而不是引入 Next.js：Vela 是本地交互式工具，不需要 SSR/SEO/API routes；Vite 与 Fastify API 的分层更清晰。
+具体边界见 `docs/spikes/frontend-source-boundary.md`。P0/P1 推荐继续使用 Vite React，而不是引入 Next.js：Vela 是本地交互式工具，不需要 SSR/SEO/API routes；Vite 与 Fastify API 的分层更清晰。
 
 ---
 
@@ -241,7 +238,7 @@ Dashboard 三栏信息架构
 
 ```txt
 apps/
-  web/                 # Codex Web-like Vela UI, based on async-code-web
+  web/                 # Vela-owned Codex Web-like UI
   api/                 # Node API and orchestrator host
 
 packages/
@@ -1583,7 +1580,7 @@ PR:
 
 ```txt
 pnpm workspace
-apps/web from async-code-web
+apps/web Vite React shell
 apps/api Node service
 SQLite storage
 basic task/event/artifact schema

@@ -10,7 +10,7 @@ Infrastructure decisions:
 - Execution: OpenCode SDK/server adapter, backend-only.
 - OpenCode lifecycle: per-task `opencode serve` process/session/worktree for P0. Shared server is P1 only after proving directory binding, event demux, permission routing, cleanup, and config isolation.
 - PR: backend Octokit, token only in backend env.
-- Frontend: reshape async-code-web shell; frontend must not import OpenCode SDK/types or hold GitHub tokens.
+- Frontend: Vela-owned Codex Web-like shell; frontend must not import OpenCode SDK/types or hold GitHub tokens.
 
 Conduit testbed:
 - Path: `/home/raystorm/projects/conduit-realworld-example-app`.

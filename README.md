@@ -25,7 +25,7 @@ Workflow: Vela-owned reducer/orchestrator
 Execution: backend-only OpenCode SDK/server adapter
 Repo isolation: git worktree per task
 PR: backend Octokit
-Frontend: async-code-web shell reshaped to Vela protocol
+Frontend: Vela-owned Codex Web-like shell with public OSS primitives
 ```
 
 OpenCode is not exposed to the frontend. Frontend code uses only Vela API types and never imports OpenCode SDK/types or stores GitHub tokens.

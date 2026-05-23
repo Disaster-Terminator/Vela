@@ -37,7 +37,7 @@ describe("web boundary gate", () => {
     expect(combined).not.toContain("next-themes");
   });
 
-  it("requires the real async-code-derived frontend wheel instead of a handwritten shell", () => {
+  it("keeps the Vela-owned frontend on public OSS primitives for the Codex Web-like shell", () => {
     const combined = sourceFiles.map((file) => readFileSync(join(process.cwd(), file), "utf8")).join("\n");
 
     expect(combined).toContain("@codemirror/merge");
