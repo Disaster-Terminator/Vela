@@ -467,6 +467,12 @@ describe("Vela API", () => {
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("opencode_execution");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("verify_report");
+    const executionArtifact = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "opencode_execution");
+    expect(executionArtifact.payload.skillPolicy).toMatchObject({
+      allowedFileGlobs: ["frontend/src/**"],
+      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
+      maxFilesChanged: 4
+    });
     expect(JSON.stringify(first.json())).not.toContain("ses_primary_secret");
     await app.close();
   });

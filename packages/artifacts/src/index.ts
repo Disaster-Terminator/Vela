@@ -68,7 +68,10 @@ export type ArtifactSkillContract = {
     excludeGlobs?: string[];
   };
   changePolicy: {
+    allowedFileGlobs?: string[];
     forbiddenFileGlobs: string[];
+    maxFilesChanged?: number;
+    requireHumanApprovalWhen?: string[];
   };
   verify: {
     commands: RequirementDsl["verify"]["commands"];
@@ -411,13 +414,34 @@ export type BuildChangeArtifactFromDiffInput = {
   headSha: string;
   diffStat: string;
   fullDiff: string;
+  skillPolicy?: ArtifactSkillContract["changePolicy"];
 };
 
 export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffInput): ChangeArtifact {
   const filesChanged = extractChangedFiles(input.fullDiff || input.diffStat);
+  const policy = input.skillPolicy ?? {
+    forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
+    maxFilesChanged: 4
+  };
   const forbiddenFilesTouched = filesChanged
     .map((file) => file.path)
-    .filter((path) => path.startsWith("backend/") || path.includes("package-lock.json") || path.includes("pnpm-lock.yaml"));
+    .filter((path) => policy.forbiddenFileGlobs.some((glob) => matchesGlob(path, glob)));
+  const outsideAllowedFiles = filesChanged
+    .map((file) => file.path)
+    .filter((path) => policy.allowedFileGlobs?.length && !policy.allowedFileGlobs.some((glob) => matchesGlob(path, glob)));
+  const manualReviewTriggers = manualReviewTriggersFor(filesChanged.map((file) => file.path), policy.requireHumanApprovalWhen ?? []);
+  const riskFlags = [
+    ...(forbiddenFilesTouched.length > 0 ? ["forbidden_files_touched"] : []),
+    ...(outsideAllowedFiles.length > 0 ? ["outside_allowed_file_globs"] : []),
+    ...(policy.maxFilesChanged && filesChanged.length > policy.maxFilesChanged ? ["max_files_changed_exceeded"] : []),
+    ...manualReviewTriggers.map((trigger) => `manual_review_trigger:${trigger}`)
+  ];
+  const auditStatus =
+    forbiddenFilesTouched.length > 0 || outsideAllowedFiles.length > 0
+      ? "failed"
+      : filesChanged.length === 0 || (policy.maxFilesChanged && filesChanged.length > policy.maxFilesChanged) || manualReviewTriggers.length > 0
+        ? "needs_human"
+        : "passed";
 
   return {
     schemaVersion: "vela.change.v1",
@@ -427,9 +451,38 @@ export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffIn
     diffSummary: input.diffStat.trim() || "No git diff stat was produced",
     patch: input.fullDiff.trim(),
     forbiddenFilesTouched,
-    riskFlags: forbiddenFilesTouched.length > 0 ? ["forbidden_files_touched"] : [],
-    auditStatus: forbiddenFilesTouched.length > 0 || filesChanged.length === 0 ? "needs_human" : "passed"
+    riskFlags,
+    auditStatus
   };
+}
+
+function manualReviewTriggersFor(paths: string[], triggers: string[]): string[] {
+  return triggers.filter((trigger) => {
+    if (/package manifest touched/i.test(trigger)) {
+      return paths.some((path) => /(^|\/)package\.json$/.test(path));
+    }
+    if (/backend file touched/i.test(trigger)) {
+      return paths.some((path) => path.startsWith("backend/"));
+    }
+    return false;
+  });
+}
+
+function matchesGlob(path: string, glob: string): boolean {
+  if (glob.endsWith("/**")) {
+    return path.startsWith(glob.slice(0, -3));
+  }
+  if (glob.startsWith("**/")) {
+    return path === glob.slice(3) || path.endsWith(`/${glob.slice(3)}`);
+  }
+  if (glob.includes("*")) {
+    const pattern = glob
+      .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*/g, ".*")
+      .replace(/\*/g, "[^/]*");
+    return new RegExp(`^${pattern}$`).test(path);
+  }
+  return path === glob;
 }
 
 function extractChangedFiles(diffText: string): ChangeArtifact["filesChanged"] {

@@ -261,7 +261,8 @@ export const ExecutionContractSchema = z.object({
   skillPolicy: z.object({
     allowedFileGlobs: z.array(z.string()),
     forbiddenFileGlobs: z.array(z.string()),
-    maxFilesChanged: z.number().int().positive()
+    maxFilesChanged: z.number().int().positive(),
+    requireHumanApprovalWhen: z.array(z.string()).optional()
   }),
   instructions: z.string().min(1)
 });

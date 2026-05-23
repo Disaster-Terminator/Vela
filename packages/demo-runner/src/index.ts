@@ -149,7 +149,8 @@ export async function runP0ArticleDemo(input: RunP0ArticleDemoInput): Promise<Ru
     baseSha: worktree.baseSha,
     headSha: hashText(diff.full || diff.stat),
     diffStat: diff.stat,
-    fullDiff: diff.full
+    fullDiff: diff.full,
+    skillPolicy: executionContract.skillPolicy
   });
   const changeRecord = input.storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: changeArtifact });
   task = stage(input.storage, task, "diff_ready", { artifactId: changeRecord.record.id });

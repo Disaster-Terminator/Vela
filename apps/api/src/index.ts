@@ -21,7 +21,7 @@ import {
 import { matchSkill, type SkillDefinition } from "@vela/skills";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
-import { buildSkillContextManifestFromWorktree } from "@vela/artifacts";
+import { buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff, buildSkillContextManifestFromWorktree } from "@vela/artifacts";
 import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
@@ -1252,6 +1252,21 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
     throw new Error("task is missing required execution artifacts");
   }
 
+  const dslPayload = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
+  const matched = dslPayload ? matchSkill(dslPayload) : undefined;
+  const skillPolicy = matched
+    ? {
+        allowedFileGlobs: matched.skill.changePolicy.allowedFileGlobs,
+        forbiddenFileGlobs: matched.skill.changePolicy.forbiddenFileGlobs,
+        maxFilesChanged: matched.skill.changePolicy.maxFilesChanged,
+        requireHumanApprovalWhen: matched.skill.changePolicy.requireHumanApprovalWhen
+      }
+    : {
+        allowedFileGlobs: ["frontend/**"],
+        forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
+        maxFilesChanged: 4
+      };
+
   return {
     schemaVersion: "vela.execution.v1",
     taskId: task.id,
@@ -1260,11 +1275,7 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
     dslArtifactId: dsl.id,
     contextManifestArtifactId: contextManifest.id,
     planArtifactId: plan.id,
-    skillPolicy: {
-      allowedFileGlobs: ["frontend/**"],
-      forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
-      maxFilesChanged: 4
-    },
+    skillPolicy,
     instructions: "Execute only the accepted delivery plan for this Vela task."
   };
 }
@@ -1340,11 +1351,12 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     await client.getDiff(sessionId);
     const diffStat = git(activeBinding.worktree.path, "diff", "--stat");
     const fullDiff = git(activeBinding.worktree.path, "diff", "--");
-    const changeArtifact = buildChangeArtifactFromDiff({
+    const changeArtifact = buildAuditedChangeArtifactFromDiff({
       baseSha: activeBinding.worktree.baseSha,
       headSha: hashText(fullDiff || diffStat || activeBinding.worktree.baseSha),
       diffStat,
-      fullDiff
+      fullDiff,
+      skillPolicy: executionContract.skillPolicy
     });
     const verifyReport = runVerifier({ cwd: activeBinding.worktree.path, commands: dsl.verify.commands, run: options.verifyRun });
 

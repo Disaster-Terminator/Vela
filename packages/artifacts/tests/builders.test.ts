@@ -231,6 +231,64 @@ describe("P0 artifact builders", () => {
     expect(change.auditStatus).toBe("passed");
     expect(change.forbiddenFilesTouched).toEqual([]);
   });
+
+  it("audits changed files against Skill changePolicy", () => {
+    const policy = p0Skill("frontend-display-derived-field").changePolicy;
+    const allowed = buildChangeArtifactFromDiff({
+      baseSha: "base",
+      headSha: "head",
+      diffStat: " frontend/src/routes/Article/Article.jsx | 8 ++++++++\n 1 file changed, 8 insertions(+)",
+      fullDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n",
+      skillPolicy: policy
+    });
+    const forbidden = buildChangeArtifactFromDiff({
+      baseSha: "base",
+      headSha: "head",
+      diffStat: " backend/controllers/articles.js | 2 ++\n 1 file changed, 2 insertions(+)",
+      fullDiff: "diff --git a/backend/controllers/articles.js b/backend/controllers/articles.js\n",
+      skillPolicy: policy
+    });
+
+    expect(allowed.auditStatus).toBe("passed");
+    expect(forbidden.auditStatus).toBe("failed");
+    expect(forbidden.forbiddenFilesTouched).toEqual(["backend/controllers/articles.js"]);
+    expect(forbidden.riskFlags).toContain("forbidden_files_touched");
+  });
+
+  it("requires human review when Skill changePolicy caps or trigger rules match", () => {
+    const policy = p0Skill("frontend-display-derived-field").changePolicy;
+    const overLimit = buildChangeArtifactFromDiff({
+      baseSha: "base",
+      headSha: "head",
+      diffStat: "5 files changed",
+      fullDiff: [
+        "diff --git a/frontend/src/a.jsx b/frontend/src/a.jsx",
+        "diff --git a/frontend/src/b.jsx b/frontend/src/b.jsx",
+        "diff --git a/frontend/src/c.jsx b/frontend/src/c.jsx",
+        "diff --git a/frontend/src/d.jsx b/frontend/src/d.jsx",
+        "diff --git a/frontend/src/e.jsx b/frontend/src/e.jsx"
+      ].join("\n"),
+      skillPolicy: policy
+    });
+    const manual = buildChangeArtifactFromDiff({
+      baseSha: "base",
+      headSha: "head",
+      diffStat: " frontend/src/routes/Article/Article.jsx | 8 ++++++++\n package.json | 1 +\n 2 files changed",
+      fullDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n"
+        + "diff --git a/package.json b/package.json\n",
+      skillPolicy: {
+        ...policy,
+        allowedFileGlobs: ["frontend/src/**", "package.json"],
+        forbiddenFileGlobs: ["backend/**"],
+        requireHumanApprovalWhen: ["package manifest touched"]
+      }
+    });
+
+    expect(overLimit.auditStatus).toBe("needs_human");
+    expect(overLimit.riskFlags).toContain("max_files_changed_exceeded");
+    expect(manual.auditStatus).toBe("needs_human");
+    expect(manual.riskFlags).toContain("manual_review_trigger:package manifest touched");
+  });
 });
 
 function createConduitWorktreeFixture(options: { omit?: string[] } = {}): string {
