@@ -112,6 +112,16 @@ describe("Vela React run console", () => {
     expect(executing).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
   });
 
+  it("renders running progress as a lightweight transcript notice rather than a status panel", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", sidePanel: { activeTab: "logs" } })} />);
+
+    expect(html).toContain("data-run-progress-notice");
+    expect(html).toContain("当前进度");
+    expect(html).not.toContain("run-summary-grid");
+    expect(html).not.toContain("Artifacts");
+    expect(html).not.toContain("Permissions");
+  });
+
   it("opens the diff review panel by default for completed delivery stages", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "pr_ready" })} />);
 

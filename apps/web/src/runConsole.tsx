@@ -368,34 +368,18 @@ function TaskTopbar({
 
 function RunSummary({ model, onOpenLogs }: { model: TaskPageViewModel; onOpenLogs: () => void }) {
   return (
-    <Card className="run-summary" data-open-logs-trigger role="button" tabIndex={0} onClick={onOpenLogs} onKeyDown={(event) => {
+    <button className="run-progress-notice" data-run-progress-notice data-open-logs-trigger type="button" onClick={onOpenLogs} onKeyDown={(event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         onOpenLogs();
       }
     }}>
-      <CardHeader>
-        <CardTitle>已工作 2 分 4 秒</CardTitle>
-        <CardDescription>{model.task.stage} · 点击查看运行日志</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="run-summary-grid">
-          <SummaryMetric label="Stage" value={model.task.stage} />
-          <SummaryMetric label="Artifacts" value={String(model.artifacts.length)} />
-          <SummaryMetric label="Permissions" value={String(model.permissions.length)} />
-          <SummaryMetric label="PR" value={model.pr.status} />
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SummaryMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="summary-metric">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
+      <span className="run-progress-dot" aria-hidden="true" />
+      <span>
+        <strong>当前进度</strong>
+        <span>{stageLabel(model.task.stage)} · 点击查看运行日志</span>
+      </span>
+    </button>
   );
 }
 

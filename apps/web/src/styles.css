@@ -658,36 +658,49 @@ textarea {
   white-space: nowrap;
 }
 
-.run-summary-grid {
+.run-progress-notice {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
-}
-
-.run-summary {
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
   cursor: pointer;
+  padding: 9px 13px;
+  text-align: left;
 }
 
-.run-summary:focus-visible {
+.run-progress-notice:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
-.summary-metric {
+.run-progress-notice > span:last-child {
   display: grid;
-  gap: 4px;
-  border-radius: 7px;
-  background: var(--surface-raised);
-  padding: 10px;
+  gap: 2px;
+  min-width: 0;
 }
 
-.summary-metric span {
+.run-progress-notice strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.run-progress-notice span span {
   color: var(--muted);
   font-size: 12px;
 }
 
-.summary-metric strong {
-  font-size: 13px;
+.run-progress-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--green);
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.14);
 }
 
 .evidence-chain {
