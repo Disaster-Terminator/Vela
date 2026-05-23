@@ -14,6 +14,17 @@ describe("Vela API client", () => {
     expect(calls[0].init?.body).toBe(JSON.stringify({ requirement: "文章详情页新增字数统计" }));
   });
 
+  it("loads recent tasks from Vela API", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(jsonFetch(calls, { tasks: [{ id: "task-1", title: "Add word count", stage: "created" }] }));
+
+    const response = await client.listTasks();
+
+    expect(response.tasks[0].title).toBe("Add word count");
+    expect(calls[0].input).toBe("/api/tasks");
+    expect(calls[0].init?.method).toBe("GET");
+  });
+
   it("maps task page controls to Vela endpoints instead of raw OpenCode endpoints", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const client = createVelaApiClient(jsonFetch(calls, { accepted: true }));

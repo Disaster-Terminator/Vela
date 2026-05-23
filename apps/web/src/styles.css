@@ -416,7 +416,7 @@ textarea {
 
 .recent-task-tabs {
   display: grid;
-  grid-template-columns: auto auto auto 1fr;
+  grid-template-columns: auto auto 1fr;
   align-items: end;
   gap: 28px;
   border-bottom: 1px solid var(--border);
@@ -462,6 +462,52 @@ textarea {
   border-bottom: 1px solid #18181b;
   padding: 0 14px 24px;
   text-decoration: none;
+}
+
+.home-example-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0 0 24px;
+}
+
+.home-example-card {
+  min-height: 142px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  border: 1px solid #3f3f46;
+  border-radius: 18px;
+  background: #2f2f2f;
+  color: var(--text);
+  padding: 22px 20px 20px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.home-example-card:hover {
+  border-color: #71717a;
+  background: #3a3a3a;
+}
+
+.home-example-card span {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.home-example-card strong {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  border-radius: 999px;
+  background: #050505;
+  padding: 0 18px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .recent-task-row strong,

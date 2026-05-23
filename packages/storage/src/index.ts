@@ -133,6 +133,7 @@ export type SqliteStorage = {
   close(): void;
   listTables(): string[];
   createTask(task: Task): Task;
+  listTasks(limit?: number): Task[];
   getTask(id: string): Task | undefined;
   updateTaskStage(id: string, stage: TaskStage, updatedAt: string): Task;
   appendEvent(event: TaskEvent): TaskEvent;
@@ -184,6 +185,12 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         )
         .run(task);
       return task;
+    },
+    listTasks(limit = 20): Task[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM tasks ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ?")
+        .all(limit) as TaskRow[];
+      return rows.map(mapTask);
     },
     getTask(id: string): Task | undefined {
       const row = sqlite.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as TaskRow | undefined;

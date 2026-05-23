@@ -29,10 +29,12 @@ import { Textarea } from "./components/ui/textarea.js";
 import { DiffViewer } from "./components/DiffViewer.js";
 import { PRStatusBadge } from "./components/pr-status-badge.js";
 import { TaskStatusBadge } from "./components/task-status-badge.js";
+import type { TaskListItemDto } from "./apiClient.js";
 import { cn } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
 export type HomePageProps = {
+  tasks?: TaskListItemDto[];
   onCreateTask?: (requirement: string) => void | Promise<void>;
 };
 
@@ -44,8 +46,13 @@ export type TaskPageProps = {
 
 const completedStages = new Set(["diff_ready", "verified", "pr_ready", "pr_created"]);
 const diffDefaultStages = new Set(["diff_ready", "auditing", "audit_passed", "verifying", "verified", "pr_ready", "pr_created"]);
+const homeExampleTasks = [
+  "文章详情页新增字数统计，并展示预计阅读时间。",
+  "把 Popular Tags 侧边栏前 5 个标签加上高亮标记。",
+  "在 Profile 页面新增 About Me 标签页，展示用户简介。"
+];
 
-export function HomePage({ onCreateTask }: HomePageProps) {
+export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
 
@@ -69,6 +76,10 @@ export function HomePage({ onCreateTask }: HomePageProps) {
     if (typeof value === "string" && value.trim()) {
       void onCreateTask?.(value.trim());
     }
+  }
+
+  function startExample(requirement: string) {
+    void onCreateTask?.(requirement);
   }
 
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
@@ -102,7 +113,7 @@ export function HomePage({ onCreateTask }: HomePageProps) {
           method="post"
           action="/api/tasks"
           data-vela-api="create-task"
-          data-home-composer="codex-web"
+          data-home-composer="vela-task-composer"
           data-composer-expanded={composerExpanded ? "true" : "false"}
           onSubmit={submit}
           onFocus={() => setComposerExpanded(true)}
@@ -115,7 +126,7 @@ export function HomePage({ onCreateTask }: HomePageProps) {
           <Textarea
             name="requirement"
             aria-label="Requirement"
-            placeholder="输入 /plan 即可提问"
+            placeholder="描述任务"
             rows={composerExpanded ? 2 : 1}
           />
           <div className="composer-quick-actions">
@@ -148,28 +159,67 @@ export function HomePage({ onCreateTask }: HomePageProps) {
         <section className="recent-task-section" data-recent-tasks>
           <div className="recent-task-tabs">
             <button type="button" aria-current="page">任务</button>
-            <button type="button">代码审查</button>
             <button type="button">归档</button>
             <Search aria-hidden="true" size={18} />
           </div>
           <div className="recent-task-list">
-            <p>过去 7 天</p>
-            <a href="/tasks/demo" className="recent-task-row">
-              <span>
-                <strong>Audit and tighten documentation for route contract</strong>
-                <small>5月21日 · Disaster-Terminator/gateway-semantic-router</small>
-              </span>
-              <span className="recent-task-diff">
-                <Badge variant="secondary">已合并</Badge>
-                <span className="diff-additions">+45</span>
-                <span className="diff-deletions">-17</span>
-              </span>
-            </a>
+            <p>{tasks.length > 0 ? "过去 7 天" : "开始你的第一个任务"}</p>
+            {tasks.length > 0 ? (
+              tasks.map((task) => (
+                <a key={task.id} href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-row">
+                  <span>
+                    <strong>{task.title}</strong>
+                    <small>{formatTaskDate(task.updatedAt)} · Conduit sandbox</small>
+                  </span>
+                  <span className="recent-task-diff">
+                    <Badge variant="secondary">{stageLabel(task.stage)}</Badge>
+                  </span>
+                </a>
+              ))
+            ) : (
+              <div className="home-example-grid">
+                {homeExampleTasks.map((requirement) => (
+                  <button key={requirement} type="button" className="home-example-card" onClick={() => startExample(requirement)}>
+                    <span>{requirement}</span>
+                    <strong>开始</strong>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       </section>
     </main>
   );
+}
+
+function formatTaskDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "刚刚";
+  }
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function stageLabel(stage: string): string {
+  const labels: Record<string, string> = {
+    created: "已创建",
+    clarifying: "澄清中",
+    requirement_ready: "需求就绪",
+    dsl_ready: "DSL 就绪",
+    skill_matched: "已匹配",
+    planning: "规划中",
+    waiting_user: "待确认",
+    executing: "执行中",
+    diff_ready: "待审查",
+    verifying: "验证中",
+    verified: "已验证",
+    pr_ready: "可建 PR",
+    pr_created: "PR 已创建",
+    failed: "失败",
+    cancelled: "已取消"
+  };
+  return labels[stage] ?? stage;
 }
 
 export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
@@ -199,7 +249,7 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
   }
 
   return (
-    <div className="task-console" data-codex-task-shell="true">
+    <div className="task-console" data-vela-task-shell="true">
       <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} />
       <main className={cn("task-console-layout", panel.open && "task-console-layout-open")}>
         <section className="task-transcript" aria-label="Task transcript" data-task-transcript>
@@ -337,7 +387,7 @@ function EvidenceChain({ model }: { model: TaskPageViewModel }) {
     { key: "skill_match", title: "Skill Match", detail: "Matched delivery pattern and reasons." },
     { key: "context_manifest", title: "Context Manifest", detail: "Selected Conduit files and evidence." },
     { key: "delivery_plan", title: "Delivery Plan", detail: "Accepted implementation plan and risks." },
-    { key: "opencode_execution", title: "OpenCode Execution", detail: "Primary session activity projected through Vela." },
+    { key: "runtime_execution", title: "运行时执行", detail: "执行活动由 Vela 投影为任务事件。" },
     { key: "change_artifact", title: "Change Artifact", detail: "Files changed, risk flags, and audit status." },
     { key: "verify_report", title: "Verify Report", detail: "Test/build command results." },
     { key: "pr_artifact", title: "PR Artifact", detail: "Branch, commit, and PR handoff." }
@@ -517,7 +567,7 @@ function inputPlaceholder(stage: TaskPageViewModel["task"]["stage"]): string {
     return "回答澄清问题";
   }
   if (stage === "executing") {
-    return "给执行中的 OpenCode 主 session 发送 steering";
+    return "给运行中的任务发送 steering";
   }
   if (stage === "failed") {
     return "补充修复指令或说明失败处理方式";

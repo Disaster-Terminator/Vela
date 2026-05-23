@@ -175,6 +175,18 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     });
   });
 
+  app.get("/api/tasks", async () => {
+    return {
+      tasks: storage.listTasks(20).map((task) => ({
+        id: task.id,
+        title: task.title,
+        stage: task.stage,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt
+      }))
+    };
+  });
+
   app.get<{ Params: { id: string } }>("/api/tasks/:id", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {

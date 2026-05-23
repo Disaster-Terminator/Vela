@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
-import { createVelaApiClient } from "./apiClient.js";
+import { createVelaApiClient, type TaskListItemDto } from "./apiClient.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import { taskPageViewModelFromSnapshot, type TaskPageViewModel, type TaskSnapshotDto } from "./index.js";
 import "./styles.css";
@@ -21,9 +21,30 @@ function App() {
 
 function HomeRoute() {
   const navigate = useNavigate();
+  const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listTasks()
+      .then((response) => {
+        if (!cancelled) {
+          setTasks(response.tasks);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTasks([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <HomePage
+      tasks={tasks}
       onCreateTask={async (requirement) => {
         const response = await api.createTask(requirement);
         navigate(`/tasks/${encodeURIComponent(response.task.id)}`);

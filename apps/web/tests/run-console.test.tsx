@@ -8,17 +8,41 @@ describe("Vela React run console", () => {
     const html = renderToStaticMarkup(<HomePage />);
 
     expect(html).toContain("接下来我们需要编写什么代码？");
-    expect(html).toContain("data-home-composer=\"codex-web\"");
+    expect(html).toContain("data-home-composer=\"vela-task-composer\"");
     expect(html).toContain("data-recent-tasks");
     expect(html).toContain("data-composer-expanded=\"false\"");
     expect(html).toContain("/api/tasks");
-    expect(html).toContain("输入 /plan 即可提问");
-    expect(html).toContain("Disaster-Terminator/R...");
+    expect(html).toContain("描述任务");
+    expect(html).toContain("开始你的第一个任务");
+    expect(html).toContain("文章详情页新增字数统计");
+    expect(html).not.toContain("代码审查");
     expect(html).not.toContain("GitHub Token");
     expect(html).not.toContain("Projects");
     expect(html).not.toContain("Settings");
     expect(html).not.toContain("Supabase");
     expect(html).not.toContain("opencode");
+  });
+
+  it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {
+    const html = renderToStaticMarkup(
+      <HomePage
+        tasks={[
+          {
+            id: "task-1",
+            title: "文章详情页新增字数统计",
+            stage: "skill_matched",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z"
+          }
+        ]}
+      />
+    );
+
+    expect(html).toContain("/tasks/task-1");
+    expect(html).toContain("文章详情页新增字数统计");
+    expect(html).toContain("已匹配");
+    expect(html).toContain("Conduit sandbox");
+    expect(html).not.toContain("Audit and tighten documentation");
   });
 
   it("renders a Codex Web-shaped task transcript and review panel from a Vela snapshot view model", () => {
@@ -36,7 +60,7 @@ describe("Vela React run console", () => {
     expect(html).toContain("Change Artifact");
     expect(html).toContain("Verify Report");
     expect(html).toContain("Create PR");
-    expect(html).toContain("data-codex-task-shell=\"true\"");
+    expect(html).toContain("data-vela-task-shell=\"true\"");
     expect(html).toContain("data-task-transcript");
     expect(html).toContain("data-review-panel-min=\"50\"");
     expect(html).toContain("data-open-logs-trigger");

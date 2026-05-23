@@ -8,9 +8,22 @@ export type CreateTaskResponse = {
   };
 };
 
+export type TaskListItemDto = {
+  id: string;
+  title: string;
+  stage: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ListTasksResponse = {
+  tasks: TaskListItemDto[];
+};
+
 export type TaskActionResponse = Record<string, unknown>;
 
 export type VelaApiClient = {
+  listTasks(): Promise<ListTasksResponse>;
   createTask(requirement: string): Promise<CreateTaskResponse>;
   getSnapshot(taskId: string): Promise<TaskSnapshotDto>;
   postAction(endpoint: string, body?: Record<string, unknown>): Promise<TaskActionResponse>;
@@ -20,6 +33,9 @@ export type VelaApiClient = {
 
 export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient {
   return {
+    listTasks() {
+      return requestJson(fetchImpl, "/api/tasks", { method: "GET" });
+    },
     createTask(requirement: string) {
       return requestJson(fetchImpl, "/api/tasks", {
         method: "POST",

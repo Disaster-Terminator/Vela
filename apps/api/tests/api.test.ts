@@ -23,6 +23,25 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("lists recent tasks for the home page without raw runtime state", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计，展示在正文下方" }
+    });
+    const response = await app.inject({ method: "GET", url: "/api/tasks" });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.tasks).toHaveLength(1);
+    expect(body.tasks[0].title).toBe("文章详情页新增字数统计，展示在正文下方");
+    expect(JSON.stringify(body)).not.toContain("opencode");
+    expect(JSON.stringify(body)).not.toContain("GITHUB_TOKEN");
+    await app.close();
+  });
+
   it("exposes task events and artifact payloads without raw OpenCode control state", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({
