@@ -12,6 +12,9 @@ describe("OpenCode runner adapter", () => {
       if (url.includes("/session") && init?.method === "POST") {
         return jsonResponse({ id: "ses_parent", parentID: null, title: "Task root" });
       }
+      if (url.includes("/session/status")) {
+        return jsonResponse({ ses_parent: { type: "busy" } });
+      }
       return jsonResponse(true);
     });
     const client = createOpenCodeHttpClient({
@@ -25,6 +28,7 @@ describe("OpenCode runner adapter", () => {
       agent: "build",
       parts: [{ type: "text", text: "Execute from the approved contract." }]
     });
+    const status = await client.getSessionStatus();
 
     expect(fetch.mock.calls[0]?.[0]).toBe("http://127.0.0.1:4096/session?directory=%2Ftmp%2Fvela-worktree");
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ title: "Task root" });
@@ -35,6 +39,8 @@ describe("OpenCode runner adapter", () => {
       agent: "build",
       parts: [{ type: "text", text: "Execute from the approved contract." }]
     });
+    expect(fetch.mock.calls[2]?.[0]).toBe("http://127.0.0.1:4096/session/status?directory=%2Ftmp%2Fvela-worktree");
+    expect(status).toEqual({ ses_parent: { type: "busy" } });
   });
 
   it("bridges permission replies, abort, diff, and dispose endpoints", async () => {

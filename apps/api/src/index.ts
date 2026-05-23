@@ -26,6 +26,8 @@ import {
   createOpenCodeHttpClient,
   translateOpenCodeEvent,
   type OpenCodeGlobalEvent,
+  type OpenCodeHttpClient,
+  type OpenCodeSessionStatus,
   type VelaOpenCodeEvent
 } from "@vela/opencode-runner";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
@@ -1259,7 +1261,8 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     return undefined;
   }
 
-  const waitMs = Number(env.VELA_OPENCODE_RUN_WAIT_MS ?? "30000");
+  const timeoutMs = Number(env.VELA_OPENCODE_RUN_TIMEOUT_MS ?? env.VELA_OPENCODE_RUN_WAIT_MS ?? "300000");
+  const pollMs = Number(env.VELA_OPENCODE_RUN_POLL_MS ?? "1000");
 
   return async ({ task, binding, executionContract, dsl }) => {
     const client = createOpenCodeHttpClient({
@@ -1309,9 +1312,8 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
       system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
     });
 
-    if (Number.isFinite(waitMs) && waitMs > 0) {
-      await sleep(waitMs);
-    }
+    const pollResult = await waitForOpenCodeSessionIdle(client, sessionId, { timeoutMs, pollMs });
+    logs.push(`opencode status: ${pollResult.status.type}`, `opencode polls: ${pollResult.polls}`);
 
     await client.getDiff(sessionId);
     const diffStat = git(activeBinding.worktree.path, "diff", "--stat");
@@ -1327,6 +1329,32 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     logs.push(`git diff files: ${changeArtifact.filesChanged.length}`, `verify: ${verifyReport.status}`);
     return { logs, changeArtifact, verifyReport };
   };
+}
+
+async function waitForOpenCodeSessionIdle(
+  client: Pick<OpenCodeHttpClient, "getSessionStatus">,
+  sessionId: string,
+  options: { timeoutMs: number; pollMs: number }
+): Promise<{ status: OpenCodeSessionStatus; polls: number }> {
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0 ? options.timeoutMs : 300000;
+  const pollMs = Number.isFinite(options.pollMs) && options.pollMs > 0 ? options.pollMs : 1000;
+  const deadline = Date.now() + timeoutMs;
+  let polls = 0;
+
+  while (true) {
+    polls += 1;
+    const statusMap = await client.getSessionStatus();
+    const status = statusMap[sessionId] ?? { type: "idle" as const };
+    if (status.type === "idle") {
+      return { status, polls };
+    }
+
+    if (Date.now() >= deadline) {
+      throw new Error(`OpenCode session ${sessionId} did not become idle before timeout; last status: ${status.type}`);
+    }
+
+    await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
+  }
 }
 
 function hashText(text: string): string {

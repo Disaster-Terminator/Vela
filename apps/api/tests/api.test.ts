@@ -473,7 +473,8 @@ describe("Vela API", () => {
       clarificationGate: true,
       githubEnv: {
         VELA_OPENCODE_SERVER_URL: "http://opencode.test",
-        VELA_OPENCODE_RUN_WAIT_MS: "0"
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
       },
       bindRuntime: ({ task, now }) => ({
         ...runtimeBindingForTask(task.id, now),
@@ -513,6 +514,13 @@ describe("Vela API", () => {
           writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'word count'};\n");
           return new Response(null, { status: 204 });
         }
+        if (requestUrl.includes("/session/status")) {
+          const statusPolls = opencodeRequests.filter((request) => request.includes("/session/status")).length;
+          return new Response(JSON.stringify(statusPolls === 1 ? { ses_real_default: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
         if (requestUrl.includes("/diff")) {
           return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
         }
@@ -526,13 +534,62 @@ describe("Vela API", () => {
     const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode, response.body).toBe(200);
     expect(response.json().task.stage).toBe("pr_ready");
     expect(diff.json().unifiedDiff).toContain("diff --git");
     expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(snapshot.json().verify.status).toBe("passed");
     expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
     expect(opencodeRequests.some((request) => request.includes("/session?"))).toBe(true);
+    expect(opencodeRequests.filter((request) => request.includes("/session/status")).length).toBe(2);
+    await app.close();
+  });
+
+  it("fails the default OpenCode runner when the primary session does not become idle before timeout", async () => {
+    const worktree = createGitWorktreeFixture();
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "0",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        if (requestUrl.endsWith("/session?directory=" + encodeURIComponent(worktree))) {
+          return new Response(JSON.stringify({ id: "ses_timeout", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          return new Response(JSON.stringify({ ses_timeout: { type: "busy" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.body).toContain("did not become idle before timeout");
     await app.close();
   });
 

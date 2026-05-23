@@ -18,6 +18,9 @@ export type OpenCodeSession = {
   title?: string;
 };
 
+export type OpenCodeSessionStatus = { type: "idle" } | { type: "busy" } | { type: "retry"; attempt: number; message: string; next: number };
+export type OpenCodeSessionStatusMap = Record<string, OpenCodeSessionStatus>;
+
 export type PromptAsyncInput = {
   model?: string;
   agent?: string;
@@ -41,6 +44,7 @@ export type OpenCodeHttpClient = {
     permission?: PermissionRule[];
   }): Promise<OpenCodeSession>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
+  getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   respondPermission(sessionId: string, permissionId: string, response: PermissionReply): Promise<boolean>;
   abort(sessionId: string): Promise<boolean>;
   getDiff(sessionId: string): Promise<unknown>;
@@ -64,6 +68,11 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
       await requestNoContent(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/prompt_async`, options.worktreePath), {
         method: "POST",
         body: JSON.stringify(removeUndefined(input))
+      });
+    },
+    async getSessionStatus() {
+      return requestJson<OpenCodeSessionStatusMap>(fetchImpl, withDirectory(baseUrl, "/session/status", options.worktreePath), {
+        method: "GET"
       });
     },
     async respondPermission(_sessionId, permissionId, response) {
