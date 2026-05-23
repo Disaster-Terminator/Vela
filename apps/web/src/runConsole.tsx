@@ -52,6 +52,12 @@ export function shouldSubmitComposerKey(event: ComposerKeyLike): boolean {
   return event.key === "Enter" && !event.shiftKey && !event.isComposing;
 }
 
+export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: string; label: string; disabled: boolean } {
+  return isSubmitting
+    ? { ariaLabel: "Creating task", label: "…", disabled: true }
+    : { ariaLabel: "Start task", label: "↑", disabled: false };
+}
+
 const completedStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"]);
 const diffDefaultStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created"]);
 const homeExampleTasks = [
@@ -63,7 +69,10 @@ const homeExampleTasks = [
 export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
+  const submitState = homeComposerSubmitState(isSubmitting);
 
   useEffect(() => {
     const savedTone = window.localStorage.getItem("vela:tone");
@@ -79,11 +88,22 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
     document.documentElement.dataset.tone = nextTone;
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
     const value = new FormData(event.currentTarget).get("requirement");
     if (typeof value === "string" && value.trim()) {
-      void onCreateTask?.(value.trim());
+      setSubmitError(null);
+      setIsSubmitting(true);
+      try {
+        await onCreateTask?.(value.trim());
+      } catch (error) {
+        setSubmitError(error instanceof Error ? error.message : "任务提交失败");
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   }
 
@@ -162,8 +182,15 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
             <button type="button" aria-label="Voice input" className="composer-icon-button">
               <Mic aria-hidden="true" size={20} />
             </button>
-            <Button type="submit" size="icon" aria-label="Start task" className="composer-submit">
-              ↑
+            <Button
+              type="submit"
+              size="icon"
+              aria-label={submitState.ariaLabel}
+              className="composer-submit"
+              disabled={submitState.disabled}
+              data-submitting={isSubmitting ? "true" : "false"}
+            >
+              {submitState.label}
             </Button>
           </div>
           <div className="home-composer-controls">
@@ -183,6 +210,7 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
               <ChevronDown aria-hidden="true" size={15} />
             </span>
           </div>
+          {submitError ? <p className="home-submit-error">{submitError}</p> : null}
         </form>
 
         <section className="recent-task-section" data-recent-tasks>

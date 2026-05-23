@@ -413,6 +413,29 @@ textarea {
   font-size: 23px;
 }
 
+.composer-submit[data-submitting="true"] {
+  color: #f5f5f5;
+  animation: composer-submit-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes composer-submit-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.home-submit-error {
+  grid-column: 2 / 4;
+  margin: -2px 0 4px;
+  color: #fca5a5;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
 .recent-task-section {
   width: min(768px, 100%);
   margin: 24px auto 0;

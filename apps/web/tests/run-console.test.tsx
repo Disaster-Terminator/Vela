@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HomePage, TaskPage, shouldSubmitComposerKey } from "../src/runConsole.js";
+import { HomePage, TaskPage, homeComposerSubmitState, shouldSubmitComposerKey } from "../src/runConsole.js";
 import type { TaskPageViewModel } from "../src/index.js";
 
 describe("Vela React run console", () => {
@@ -40,6 +40,11 @@ describe("Vela React run console", () => {
     expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: true, isComposing: false })).toBe(false);
     expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: false, isComposing: true })).toBe(false);
     expect(shouldSubmitComposerKey({ key: "a", shiftKey: false, isComposing: false })).toBe(false);
+  });
+
+  it("maps home composer submission state to immediate button feedback", () => {
+    expect(homeComposerSubmitState(false)).toEqual({ ariaLabel: "Start task", label: "↑", disabled: false });
+    expect(homeComposerSubmitState(true)).toEqual({ ariaLabel: "Creating task", label: "…", disabled: true });
   });
 
   it("lets the home composer grow without exposing an inner textarea scrollbar", () => {
