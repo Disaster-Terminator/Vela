@@ -52,7 +52,7 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
     await injectOk(app, "POST", `/api/tasks/${taskId}/plan/accept`);
     await injectOk(app, "POST", `/api/tasks/${taskId}/run`);
 
-    const beforePr = await injectOk(app, "GET", `/api/tasks/${taskId}/snapshot`);
+    const beforePr = await waitForExecutionSnapshot(app, taskId);
     if (!beforePr.verify) {
       throw new Error(
         "OpenCode execution adapter is not configured or did not produce verification artifacts; set VELA_ACCEPTANCE_FAKE_EXECUTION=1 for a dry-run acceptance check or wire the real execution adapter."
@@ -102,6 +102,21 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
   } finally {
     await app.close();
   }
+}
+
+async function waitForExecutionSnapshot(
+  app: ReturnType<typeof buildApiApp>,
+  taskId: string,
+  attempts = 100
+): Promise<Record<string, any>> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const snapshot = await injectOk(app, "GET", `/api/tasks/${taskId}/snapshot`);
+    if (snapshot.verify || snapshot.task?.stage === "failed" || snapshot.task?.stage === "cancelled") {
+      return snapshot;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return injectOk(app, "GET", `/api/tasks/${taskId}/snapshot`);
 }
 
 export function formatP0ApiAcceptanceSummary(summary: P0ApiAcceptanceSummary): string {

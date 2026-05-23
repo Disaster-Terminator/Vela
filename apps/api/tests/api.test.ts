@@ -594,29 +594,34 @@ describe("Vela API", () => {
   });
 
   it("runs the approved execution contract through the task runtime binding and is idempotent", async () => {
+    let finishExecution: (() => void) | undefined;
     const app = buildApiApp({
       databasePath: ":memory:",
       clarificationGate: true,
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
-      runTask: async ({ executionContract, binding }) => ({
-        logs: [`prompt:${binding.runtime.primarySessionRef.rawId}:${executionContract.planArtifactId}`],
-        changeArtifact: {
-          schemaVersion: "vela.change.v1",
-          baseSha: binding.worktree.baseSha,
-          headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
-          diffSummary: "modified Article.jsx",
-          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+full patch from run",
-          forbiddenFilesTouched: [],
-          riskFlags: [],
-          auditStatus: "passed"
-        },
-        verifyReport: {
-          schemaVersion: "vela.verify.v1",
-          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
-          status: "passed"
-        }
-      }),
+      runTask: ({ executionContract, binding }) =>
+        new Promise((resolve) => {
+          finishExecution = () =>
+            resolve({
+              logs: [`prompt:${binding.runtime.primarySessionRef.rawId}:${executionContract.planArtifactId}`],
+              changeArtifact: {
+                schemaVersion: "vela.change.v1",
+                baseSha: binding.worktree.baseSha,
+                headSha: "head",
+                filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+                diffSummary: "modified Article.jsx",
+                patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+full patch from run",
+                forbiddenFilesTouched: [],
+                riskFlags: [],
+                auditStatus: "passed"
+              },
+              verifyReport: {
+                schemaVersion: "vela.verify.v1",
+                commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+                status: "passed"
+              }
+            });
+        }),
       runtimeAdapter: {
         steer: async () => undefined,
         abort: async () => true,
@@ -627,12 +632,21 @@ describe("Vela API", () => {
 
     const first = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
     const second = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
-    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    let snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
-    expect(first.statusCode).toBe(200);
-    expect(first.json().task.stage).toBe("pr_ready");
-    expect(second.statusCode).toBe(200);
+    expect(first.statusCode).toBe(202);
+    expect(first.json()).toMatchObject({ accepted: true, task: { stage: "executing" }, idempotent: false });
+    expect(second.statusCode).toBe(202);
     expect(second.json().idempotent).toBe(true);
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().controls).toMatchObject({ canRun: false, canStop: true });
+
+    finishExecution?.();
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("pr_ready");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("opencode_execution");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("verify_report");
@@ -642,7 +656,65 @@ describe("Vela API", () => {
       forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
       maxFilesChanged: 4
     });
-    expect(JSON.stringify(first.json())).not.toContain("ses_primary_secret");
+    expect(JSON.stringify(snapshot.json())).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
+  it("does not cancel a task that finishes while abort is in flight", async () => {
+    let finishExecution: (() => void) | undefined;
+    let releaseAbort: (() => void) | undefined;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: ({ binding }) =>
+        new Promise((resolve) => {
+          finishExecution = () =>
+            resolve({
+              logs: ["completed while abort was waiting"],
+              changeArtifact: {
+                schemaVersion: "vela.change.v1",
+                baseSha: binding.worktree.baseSha,
+                headSha: "head",
+                filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+                diffSummary: "modified Article.jsx",
+                patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+finished before abort",
+                forbiddenFilesTouched: [],
+                riskFlags: [],
+                auditStatus: "passed"
+              },
+              verifyReport: {
+                schemaVersion: "vela.verify.v1",
+                commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+                status: "passed"
+              }
+            });
+        }),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => {
+          await new Promise<void>((resolve) => {
+            releaseAbort = resolve;
+          });
+          return true;
+        },
+        respondPermission: async () => undefined
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    const abortPromise = app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+    await waitForCondition(() => Boolean(releaseAbort), "abort adapter was not entered");
+    finishExecution?.();
+    await waitForTaskStage(app, taskId, "pr_ready");
+    releaseAbort?.();
+    const abort = await abortPromise;
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(abort.statusCode).toBe(200);
+    expect(abort.json().task.stage).toBe("pr_ready");
+    expect(snapshot.json().task.stage).toBe("pr_ready");
     await app.close();
   });
 
@@ -728,11 +800,12 @@ describe("Vela API", () => {
     const taskId = await createAcceptedPlanTask(app);
 
     const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
     const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
-    expect(response.statusCode, response.body).toBe(200);
-    expect(response.json().task.stage).toBe("pr_ready");
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json().task.stage).toBe("executing");
     expect(diff.json().unifiedDiff).toContain("diff --git");
     expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(snapshot.json().verify.status).toBe("passed");
@@ -789,9 +862,11 @@ describe("Vela API", () => {
     const taskId = await createAcceptedPlanTask(app);
 
     const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "failed");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
-    expect(response.statusCode).toBe(500);
-    expect(response.body).toContain("did not become idle before timeout");
+    expect(response.statusCode).toBe(202);
+    expect(snapshot.json().logs.lines.join("\n")).toContain("did not become idle before timeout");
     await app.close();
   });
 
@@ -1237,4 +1312,26 @@ async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Prom
   });
   await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
   return taskId;
+}
+
+async function waitForTaskStage(app: ReturnType<typeof buildApiApp>, taskId: string, stage: string): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    if (snapshot.json().task.stage === stage) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+  throw new Error(`Task ${taskId} did not reach ${stage}; current stage is ${snapshot.json().task.stage}`);
+}
+
+async function waitForCondition(predicate: () => boolean, message: string): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(message);
 }

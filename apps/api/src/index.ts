@@ -40,6 +40,9 @@ import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type Gi
 export const apiAppName = "@vela/api";
 type RuntimePermissionReply = "once" | "reject";
 type TaskEventSubscriber = (event: TaskEvent) => void;
+type ActiveExecution = {
+  promise: Promise<void>;
+};
 
 function createTaskEventBus() {
   const subscribers = new Map<string, Set<TaskEventSubscriber>>();
@@ -140,6 +143,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const storage = createSqliteStorage({ databasePath: options.databasePath });
   const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options, storage);
   const eventBus = createTaskEventBus();
+  const activeExecutions = new Map<string, ActiveExecution>();
   storage.migrate();
   const appendStoredEvent = storage.appendEvent.bind(storage);
   storage.appendEvent = (event) => {
@@ -258,7 +262,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    return snapshotForTask(storage, task);
+    return snapshotForTask(storage, task, { executionActive: activeExecutions.has(task.id) });
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
@@ -449,37 +453,24 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(202).send({ accepted: true, task, idempotent: false });
     }
 
-    const result = await configuredRunTask({ task, binding, executionContract, dsl });
-    appendEvent(storage, task.id, "stage_transitioned", "executing", { logs: result.logs ?? [] });
-    const changeRecord = storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: result.changeArtifact });
-    let updatedTask = storage.updateTaskStage(task.id, "diff_ready", new Date().toISOString());
-    appendEvent(storage, task.id, "stage_transitioned", "diff_ready", { artifactId: changeRecord.record.id });
-    updatedTask = storage.updateTaskStage(
-      task.id,
-      result.changeArtifact.auditStatus === "passed" ? "audit_passed" : "failed",
-      new Date().toISOString()
-    );
-    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, {
-      auditStatus: result.changeArtifact.auditStatus
-    });
-
-    const verifyRecord = storage.saveArtifact({ taskId: task.id, kind: "verify_report", payload: result.verifyReport });
-    appendEvent(storage, task.id, "verification_completed", "verifying", {
-      status: result.verifyReport.status,
-      artifactId: verifyRecord.record.id
-    });
-    updatedTask = storage.updateTaskStage(
-      task.id,
-      result.verifyReport.status === "passed" && result.changeArtifact.auditStatus === "passed" ? "verified" : "failed",
-      new Date().toISOString()
-    );
-    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { status: result.verifyReport.status });
-    if (updatedTask.stage === "verified") {
-      updatedTask = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "verification_passed" });
+    const activeExecution = activeExecutions.get(task.id);
+    if (activeExecution) {
+      return reply.code(202).send({ accepted: true, task, artifact: executionArtifact?.record, idempotent: true });
     }
 
-    return { task: updatedTask, artifact: executionArtifact?.record, idempotent: false };
+    const executionPromise = runExecutionInBackground({
+      storage,
+      task,
+      binding,
+      executionContract,
+      dsl,
+      runTask: configuredRunTask
+    }).finally(() => {
+      activeExecutions.delete(task.id);
+    });
+    activeExecutions.set(task.id, { promise: executionPromise });
+
+    return reply.code(202).send({ accepted: true, task, artifact: executionArtifact?.record, idempotent: false });
   });
 
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/messages", async (request, reply) => {
@@ -565,6 +556,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "no active execution to abort" });
     }
 
+    const activeExecution = activeExecutions.get(task.id);
     const runtimeBinding = storage.getRuntimeBinding(task.id);
     if (runtimeBinding) {
       const aborted = await options.runtimeAdapter?.abort(runtimeBinding);
@@ -572,7 +564,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         await options.runtimeAdapter?.kill?.(runtimeBinding);
       }
     }
-    const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
+    const latestTask = storage.getTask(task.id);
+    if (!latestTask || (activeExecution && activeExecutions.get(task.id) !== activeExecution) || !isExecutionStage(latestTask.stage)) {
+      return { task: latestTask ?? task };
+    }
+    activeExecutions.delete(task.id);
+    updateRuntimeStatus(storage, task.id, "cancelled");
+    const updatedTask = storage.updateTaskStage(latestTask.id, "cancelled", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_abort" });
     return { task: updatedTask };
   });
@@ -587,6 +585,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "no active execution to abort" });
     }
 
+    const activeExecution = activeExecutions.get(task.id);
     const runtimeBinding = storage.getRuntimeBinding(task.id);
     if (runtimeBinding) {
       const aborted = await options.runtimeAdapter?.abort(runtimeBinding);
@@ -594,7 +593,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         await options.runtimeAdapter?.kill?.(runtimeBinding);
       }
     }
-    const updatedTask = storage.updateTaskStage(task.id, "cancelled", new Date().toISOString());
+    const latestTask = storage.getTask(task.id);
+    if (!latestTask || (activeExecution && activeExecutions.get(task.id) !== activeExecution) || !isExecutionStage(latestTask.stage)) {
+      return { task: latestTask ?? task };
+    }
+    activeExecutions.delete(task.id);
+    updateRuntimeStatus(storage, task.id, "cancelled");
+    const updatedTask = storage.updateTaskStage(latestTask.id, "cancelled", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_cancel" });
     return { task: updatedTask };
   });
@@ -891,9 +896,10 @@ function artifactsForTask(storage: SqliteStorage, taskId: string) {
     });
 }
 
-function snapshotForTask(storage: SqliteStorage, task: Task) {
+function snapshotForTask(storage: SqliteStorage, task: Task, options: { executionActive?: boolean } = {}) {
   const runtimeBinding = storage.getRuntimeBinding(task.id);
   const canUseExecutionControls = Boolean(runtimeBinding && isExecutionStage(task.stage));
+  const executionActive = options.executionActive ?? false;
   const events = storage.listEvents(task.id).map(publicEvent);
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
@@ -932,11 +938,11 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
       url: pr?.url ?? null
     },
     controls: {
-      canStop: canUseExecutionControls,
+      canStop: executionActive || canUseExecutionControls,
       canVerify: task.stage === "diff_ready" || task.stage === "audit_passed",
       canRetry: task.stage === "failed" || task.stage === "cancelled",
       canCreatePr: task.stage === "pr_ready",
-      canRun: task.stage === "executing"
+      canRun: task.stage === "executing" && !executionActive
     },
     runtime: runtimeBinding
       ? {
@@ -944,7 +950,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task) {
           worktree: { branch: runtimeBinding.worktree.branch },
           controls: {
             canSteer: canUseExecutionControls,
-            canStop: canUseExecutionControls,
+            canStop: executionActive || canUseExecutionControls,
             canCreatePr: task.stage === "pr_ready"
           }
         }
@@ -1027,6 +1033,10 @@ function logLineForEvent(event: TaskEvent): string {
     ]
       .filter(Boolean)
       .join(" ");
+  }
+
+  if (event.type === "error") {
+    return [event.createdAt, event.stage, event.type, event.payload.code, event.payload.message].filter(Boolean).join(" ");
   }
 
   return `${event.createdAt} ${event.stage} ${event.type}`;
@@ -1469,6 +1479,85 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
   };
 }
 
+async function runExecutionInBackground(input: {
+  storage: SqliteStorage;
+  task: Task;
+  binding: TaskRuntimeBinding;
+  executionContract: ExecutionContract;
+  dsl: RequirementDsl;
+  runTask: NonNullable<BuildApiAppOptions["runTask"]>;
+}): Promise<void> {
+  try {
+    const result = await input.runTask({
+      task: input.task,
+      binding: input.binding,
+      executionContract: input.executionContract,
+      dsl: input.dsl
+    });
+    const currentTask = input.storage.getTask(input.task.id);
+    if (!currentTask || currentTask.stage === "cancelled") {
+      return;
+    }
+    finalizeRunTaskResult(input.storage, currentTask, result);
+    updateRuntimeStatus(input.storage, input.task.id, "completed");
+  } catch (error) {
+    const failedTask = input.storage.updateTaskStage(input.task.id, "failed", new Date().toISOString());
+    appendEvent(input.storage, input.task.id, "error", failedTask.stage, {
+      code: "execution_failed",
+      message: error instanceof Error ? error.message : "execution failed"
+    });
+    appendEvent(input.storage, input.task.id, "stage_transitioned", failedTask.stage, { reason: "execution_failed" });
+    updateRuntimeStatus(input.storage, input.task.id, "failed");
+  }
+}
+
+function finalizeRunTaskResult(storage: SqliteStorage, task: Task, result: RunTaskResult): Task {
+  appendEvent(storage, task.id, "stage_transitioned", "executing", { logs: result.logs ?? [] });
+  const changeRecord = storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: result.changeArtifact });
+  let updatedTask = storage.updateTaskStage(task.id, "diff_ready", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "diff_ready", { artifactId: changeRecord.record.id });
+  updatedTask = storage.updateTaskStage(
+    task.id,
+    result.changeArtifact.auditStatus === "passed" ? "audit_passed" : "failed",
+    new Date().toISOString()
+  );
+  appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, {
+    auditStatus: result.changeArtifact.auditStatus
+  });
+
+  const verifyRecord = storage.saveArtifact({ taskId: task.id, kind: "verify_report", payload: result.verifyReport });
+  appendEvent(storage, task.id, "verification_completed", "verifying", {
+    status: result.verifyReport.status,
+    artifactId: verifyRecord.record.id
+  });
+  updatedTask = storage.updateTaskStage(
+    task.id,
+    result.verifyReport.status === "passed" && result.changeArtifact.auditStatus === "passed" ? "verified" : "failed",
+    new Date().toISOString()
+  );
+  appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { status: result.verifyReport.status });
+  if (updatedTask.stage === "verified") {
+    updatedTask = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "verification_passed" });
+  }
+
+  return updatedTask;
+}
+
+function updateRuntimeStatus(storage: SqliteStorage, taskId: string, status: TaskRuntimeBinding["runtime"]["status"]): void {
+  const binding = storage.getRuntimeBinding(taskId);
+  if (!binding) {
+    return;
+  }
+  storage.updateRuntimeBinding(taskId, {
+    runtime: {
+      ...binding.runtime,
+      status
+    },
+    updatedAt: new Date().toISOString()
+  });
+}
+
 function startOpenCodeEventBridge(input: {
   storage: SqliteStorage;
   task: Task;
@@ -1543,6 +1632,10 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
       worktreePath: binding.worktree.path,
       fetch: options.fetch
     });
+    const dirtyWorktree = git(binding.worktree.path, "status", "--porcelain");
+    if (dirtyWorktree.trim()) {
+      throw new Error("runtime worktree has uncommitted changes before OpenCode execution");
+    }
     const session = await client.createSession({
       title: `Vela execution ${task.id}`,
       agent: "build",
