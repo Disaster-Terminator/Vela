@@ -151,12 +151,16 @@ describe("Vela API", () => {
     await app.close();
   });
 
-  it("returns 404 for unknown tasks", async () => {
+  it("returns a recoverable 404 contract for unknown tasks", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
 
     const response = await app.inject({ method: "GET", url: "/api/tasks/missing" });
+    const snapshot = await app.inject({ method: "GET", url: "/api/tasks/missing/snapshot" });
 
     expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "task not found", code: "TASK_NOT_FOUND", redirectTo: "/" });
+    expect(snapshot.statusCode).toBe(404);
+    expect(snapshot.json()).toEqual({ error: "task not found", code: "TASK_NOT_FOUND", redirectTo: "/" });
     await app.close();
   });
 

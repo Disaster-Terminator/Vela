@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
-import { createVelaApiClient, type TaskListItemDto } from "./apiClient.js";
+import { createVelaApiClient, isTaskNotFoundError, type TaskListItemDto } from "./apiClient.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import { taskPageViewModelFromSnapshot, type TaskPageViewModel, type TaskSnapshotDto } from "./index.js";
 import "./styles.css";
@@ -54,10 +54,11 @@ function HomeRoute() {
 }
 
 function TaskRoute() {
+  const navigate = useNavigate();
   const params = useParams();
   const taskId = params.taskId ? decodeURIComponent(params.taskId) : "";
   const [snapshot, setSnapshot] = useState<TaskSnapshotDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const refresh = useCallback(async () => {
     if (!taskId) {
@@ -67,7 +68,7 @@ function TaskRoute() {
       setError(null);
       setSnapshot(await api.getSnapshot(taskId));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cause);
     }
   }, [taskId]);
 
@@ -87,11 +88,24 @@ function TaskRoute() {
     return () => clearInterval(interval);
   }, [model, refresh]);
 
+  if (error && isTaskNotFoundError(error)) {
+    return (
+      <main className="route-state" data-route-state="task-not-found">
+        <h1>任务不存在</h1>
+        <p>这条任务不在当前 Vela 数据库中，可能已归档、被删除，或来自另一个工作区。</p>
+        <button type="button" onClick={() => navigate("/")}>
+          返回任务列表
+        </button>
+      </main>
+    );
+  }
+
   if (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
     return (
       <main className="route-state">
         <h1>Unable to load task</h1>
-        <p>{error}</p>
+        <p>{errorMessage}</p>
         <button type="button" onClick={() => void refresh()}>
           Retry
         </button>

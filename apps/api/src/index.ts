@@ -39,6 +39,14 @@ import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type Gi
 export const apiAppName = "@vela/api";
 type RuntimePermissionReply = "once" | "reject";
 
+function taskNotFound(reply: FastifyReply) {
+  return reply.code(404).send({
+    error: "task not found",
+    code: "TASK_NOT_FOUND",
+    redirectTo: "/"
+  });
+}
+
 export function describeApiApp(): string {
   return `${apiAppName} exposes Vela API routes`;
 }
@@ -206,7 +214,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return { task, artifacts: artifactsForTask(storage, task.id) };
@@ -215,7 +223,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return snapshotForTask(storage, task);
@@ -224,7 +232,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return { events: storage.listEvents(task.id).map(publicEvent) };
@@ -233,7 +241,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/stream", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return reply
@@ -244,7 +252,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/artifacts", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return { artifacts: artifactsForTask(storage, task.id) };
@@ -256,7 +264,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   }>("/api/tasks/:id/clarifications", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     if (task.stage !== "clarifying") {
@@ -333,7 +341,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     if (task.stage !== "waiting_user") {
@@ -352,7 +360,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     if (task.stage === "pr_ready" || task.stage === "pr_created") {
@@ -425,7 +433,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/messages", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     const message = request.body.message?.trim();
@@ -449,7 +457,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     async (request, reply) => {
       const task = storage.getTask(request.params.id);
       if (!task) {
-        return reply.code(404).send({ error: "task not found" });
+        return taskNotFound(reply);
       }
 
       const runtimeBinding = storage.getRuntimeBinding(task.id);
@@ -494,7 +502,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/steer", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     const message = request.body.message?.trim();
@@ -516,7 +524,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/abort", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     if (!isExecutionStage(task.stage)) {
@@ -538,7 +546,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/cancel", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     if (!isExecutionStage(task.stage)) {
@@ -560,7 +568,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/retry", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     if (!["failed", "cancelled"].includes(task.stage)) {
@@ -577,7 +585,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     async (request, reply) => {
       const task = storage.getTask(request.params.id);
       if (!task) {
-        return reply.code(404).send({ error: "task not found" });
+        return taskNotFound(reply);
       }
 
       if (task.stage !== "waiting_permission") {
@@ -609,7 +617,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/permissions", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     const resolvedIds = new Set(
@@ -626,7 +634,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/diff", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
@@ -644,7 +652,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/logs", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     const events = storage.listEvents(task.id).map(publicEvent);
@@ -657,7 +665,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body: { cwd?: string } }>("/api/tasks/:id/verify", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     const runtimeBinding = storage.getRuntimeBinding(task.id);
@@ -685,7 +693,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body?: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return createPrForTask(storage, options, task, request.body ?? {}, reply);
@@ -694,7 +702,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body?: CreatePrRequest }>("/api/tasks/:id/create-pr", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
-      return reply.code(404).send({ error: "task not found" });
+      return taskNotFound(reply);
     }
 
     return createPrForTask(storage, options, task, request.body ?? {}, reply);

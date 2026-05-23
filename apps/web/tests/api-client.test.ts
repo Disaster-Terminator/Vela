@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createVelaApiClient, type FetchLike } from "../src/apiClient.js";
+import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type FetchLike } from "../src/apiClient.js";
 
 describe("Vela API client", () => {
   it("creates tasks through the Vela API and leaves navigation to the app shell", async () => {
@@ -40,6 +40,27 @@ describe("Vela API client", () => {
     ]);
     expect(calls[1].init?.body).toBe(JSON.stringify({ answers: [{ slot: "followup", value: "正文下方即可" }] }));
     expect(JSON.stringify(calls)).not.toContain("opencode");
+  });
+
+  it("preserves task-not-found API semantics for route recovery", async () => {
+    const client = createVelaApiClient(async () => {
+      return new Response(JSON.stringify({ error: "task not found", code: "TASK_NOT_FOUND", redirectTo: "/" }), {
+        status: 404,
+        headers: { "content-type": "application/json" }
+      });
+    });
+
+    await expect(client.getSnapshot("missing")).rejects.toMatchObject({
+      name: "VelaApiError",
+      status: 404
+    });
+
+    try {
+      await client.getSnapshot("missing");
+    } catch (error) {
+      expect(error).toBeInstanceOf(VelaApiError);
+      expect(isTaskNotFoundError(error)).toBe(true);
+    }
   });
 });
 

@@ -31,6 +31,29 @@ export type VelaApiClient = {
   submitClarification(taskId: string, message: string): Promise<TaskActionResponse>;
 };
 
+export class VelaApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: string
+  ) {
+    super(`Vela API request failed ${status}: ${body}`);
+    this.name = "VelaApiError";
+  }
+}
+
+export function isTaskNotFoundError(error: unknown): boolean {
+  if (!(error instanceof VelaApiError) || error.status !== 404) {
+    return false;
+  }
+
+  try {
+    const body = JSON.parse(error.body) as { code?: unknown; error?: unknown };
+    return body.code === "TASK_NOT_FOUND" || body.error === "task not found";
+  } catch {
+    return error.body.includes("TASK_NOT_FOUND") || error.body.includes("task not found");
+  }
+}
+
 export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient {
   return {
     listTasks() {
@@ -75,7 +98,7 @@ async function requestJson<T>(
   });
 
   if (!response.ok) {
-    throw new Error(`Vela API request failed ${response.status}: ${await response.text()}`);
+    throw new VelaApiError(response.status, await response.text());
   }
 
   return (await response.json()) as T;
