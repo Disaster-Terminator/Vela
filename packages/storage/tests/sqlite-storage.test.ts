@@ -87,6 +87,7 @@ describe("SQLite storage", () => {
       runtime: {
         kind: "opencode",
         status: "ready",
+        ownership: "managed",
         serverProcessRef: {
           provider: "opencode-server",
           rawId: "pid:1234",
@@ -133,6 +134,7 @@ describe("SQLite storage", () => {
       runtime: {
         kind: "opencode",
         status: "ready",
+        ownership: "attached",
         primarySessionRef: {
           provider: "opencode",
           rawId: "placeholder-session",
@@ -179,6 +181,7 @@ describe("SQLite storage", () => {
       runtime: {
         kind: "opencode",
         status: "executing",
+        ownership: "attached",
         primarySessionRef: {
           provider: "opencode",
           rawId: "ses_primary",

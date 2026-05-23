@@ -56,12 +56,12 @@ describe("OpenCode runner adapter", () => {
     await client.dispose();
 
     expect(fetch.mock.calls.map((call) => call[0])).toEqual([
-      "http://127.0.0.1:4096/session/ses_1/permissions/perm_1?directory=%2Ftmp%2Fvela-worktree",
+      "http://127.0.0.1:4096/permission/perm_1/reply?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/session/ses_1/abort?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/session/ses_1/diff?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/instance/dispose?directory=%2Ftmp%2Fvela-worktree"
     ]);
-    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ response: "once" });
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ reply: "once" });
     expect(diff).toEqual([{ path: "README.md", hunks: [] }]);
   });
 

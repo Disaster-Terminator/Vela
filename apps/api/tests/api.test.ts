@@ -119,6 +119,7 @@ describe("Vela API", () => {
         runtime: {
           kind: "opencode",
           status: "executing",
+          ownership: "managed",
           serverProcessRef: {
             provider: "opencode-server",
             rawId: "pid:1234",
@@ -203,7 +204,7 @@ describe("Vela API", () => {
       method: "POST",
       url: `/api/tasks/${taskId}/runtime-events`,
       payload: {
-        directory: "/tmp/vela/task-1",
+        directory: `/tmp/vela/${taskId}`,
         payload: {
           type: "permission.asked",
           properties: {
@@ -236,13 +237,49 @@ describe("Vela API", () => {
       }
     ]);
     expect(resolved.statusCode).toBe(200);
-    expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", decision: "allow" }]);
+    expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", decision: "once" }]);
     expect(stream.headers["content-type"]).toContain("text/event-stream");
     expect(stream.body).toContain("event: permission_requested");
     expect(JSON.stringify(events.json())).not.toContain("perm_backend_secret");
     expect(JSON.stringify(events.json())).not.toContain("ses_primary_secret");
     expect(stream.body).not.toContain("perm_backend_secret");
     expect(stream.body).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
+  it("rejects OpenCode events that do not match the task runtime binding", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const wrongDirectory = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: "/tmp/other-task",
+        payload: { type: "session.updated", properties: { sessionID: "ses_primary_secret" } }
+      }
+    });
+    const wrongSession = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: `/tmp/vela/${taskId}`,
+        payload: { type: "permission.asked", properties: { id: "perm_1", sessionID: "ses_other", permission: "bash" } }
+      }
+    });
+    const permissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
+
+    expect(wrongDirectory.statusCode).toBe(409);
+    expect(wrongSession.statusCode).toBe(409);
+    expect(permissions.json().permissions).toEqual([]);
     await app.close();
   });
 
@@ -275,6 +312,43 @@ describe("Vela API", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().task.stage).toBe("cancelled");
     expect(runtimeCalls).toEqual(["abort", "kill"]);
+    await app.close();
+  });
+
+  it("does not kill an attached OpenCode server when graceful abort fails", async () => {
+    const runtimeCalls: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        runtime: {
+          ...runtimeBindingForTask(task.id, now).runtime,
+          ownership: "attached" as const
+        }
+      }),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => {
+          runtimeCalls.push("abort");
+          return false;
+        },
+        kill: async () => {
+          runtimeCalls.push("kill");
+        },
+        respondPermission: async () => undefined
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+
+    expect(response.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual(["abort"]);
     await app.close();
   });
 
@@ -826,6 +900,7 @@ function runtimeBindingForTask(taskId: string, now: string) {
     runtime: {
       kind: "opencode" as const,
       status: "executing" as const,
+      ownership: "managed" as const,
       serverProcessRef: {
         provider: "opencode-server",
         rawId: "pid:1234",

@@ -120,7 +120,8 @@ Key conclusions:
 
 ```txt
 Design Freeze: P0 architecture is frozen; remaining blocker is implementation evidence, not architecture.
-OpenCode Runner: per-task opencode serve in P0; shared server deferred.
+OpenCode Runner: shared attach-first server in P0; per-task opencode serve is fallback/debug only.
+Runtime Boundary: OpenCode raw refs and directories are resolved from Vela runtime binding, never from frontend/API input.
 Conduit Verifier: npm run test and npm run build -w frontend; no fake lint gate.
 Storage: Drizzle + better-sqlite3; sql.js fallback if native install blocks demo.
 PR: backend Octokit; token only in backend env.

@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS task_runtime_bindings (
   worktree_id TEXT NOT NULL REFERENCES worktrees(id) ON DELETE CASCADE,
   runtime_kind TEXT NOT NULL,
   runtime_status TEXT NOT NULL,
+  runtime_ownership TEXT NOT NULL DEFAULT 'attached',
   server_process_ref_json TEXT,
   primary_session_ref_json TEXT NOT NULL,
   active_message_ref_json TEXT,

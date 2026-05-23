@@ -168,6 +168,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
     db,
     migrate(): void {
       sqlite.exec(p0MigrationSql);
+      ensureColumn(sqlite, "task_runtime_bindings", "runtime_ownership", "TEXT NOT NULL DEFAULT 'attached'");
     },
     close(): void {
       sqlite.close();
@@ -307,9 +308,9 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         sqlite
           .prepare(
             `INSERT INTO task_runtime_bindings
-             (id, task_id, worktree_id, runtime_kind, runtime_status, server_process_ref_json, primary_session_ref_json,
+             (id, task_id, worktree_id, runtime_kind, runtime_status, runtime_ownership, server_process_ref_json, primary_session_ref_json,
               active_message_ref_json, last_event_ref_json, created_at, updated_at)
-             VALUES (@id, @taskId, @worktreeId, @runtimeKind, @runtimeStatus, @serverProcessRefJson, @primarySessionRefJson,
+             VALUES (@id, @taskId, @worktreeId, @runtimeKind, @runtimeStatus, @runtimeOwnership, @serverProcessRefJson, @primarySessionRefJson,
               @activeMessageRefJson, @lastEventRefJson, @createdAt, @updatedAt)`
           )
           .run({
@@ -318,6 +319,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
             worktreeId: parsedBinding.worktree.id,
             runtimeKind: parsedBinding.runtime.kind,
             runtimeStatus: parsedBinding.runtime.status,
+            runtimeOwnership: parsedBinding.runtime.ownership,
             serverProcessRefJson: parsedBinding.runtime.serverProcessRef
               ? JSON.stringify(parsedBinding.runtime.serverProcessRef)
               : null,
@@ -351,6 +353,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         .prepare(
           `UPDATE task_runtime_bindings
            SET runtime_status = @runtimeStatus,
+               runtime_ownership = @runtimeOwnership,
                server_process_ref_json = @serverProcessRefJson,
                primary_session_ref_json = @primarySessionRefJson,
                active_message_ref_json = @activeMessageRefJson,
@@ -361,6 +364,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         .run({
           taskId,
           runtimeStatus: updated.runtime.status,
+          runtimeOwnership: updated.runtime.ownership,
           serverProcessRefJson: updated.runtime.serverProcessRef ? JSON.stringify(updated.runtime.serverProcessRef) : null,
           primarySessionRefJson: JSON.stringify(updated.runtime.primarySessionRef),
           activeMessageRefJson: updated.runtime.activeMessageRef ? JSON.stringify(updated.runtime.activeMessageRef) : null,
@@ -378,6 +382,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
              trb.task_id,
              trb.runtime_kind,
              trb.runtime_status,
+             trb.runtime_ownership,
              trb.server_process_ref_json,
              trb.primary_session_ref_json,
              trb.active_message_ref_json,
@@ -568,6 +573,7 @@ type RuntimeBindingRow = {
   task_id: string;
   runtime_kind: "opencode";
   runtime_status: TaskRuntimeBinding["runtime"]["status"];
+  runtime_ownership: TaskRuntimeBinding["runtime"]["ownership"];
   server_process_ref_json: string | null;
   primary_session_ref_json: string;
   active_message_ref_json: string | null;
@@ -655,6 +661,7 @@ function mapRuntimeBinding(row: RuntimeBindingRow): TaskRuntimeBinding {
     runtime: {
       kind: row.runtime_kind,
       status: row.runtime_status,
+      ownership: row.runtime_ownership,
       serverProcessRef: row.server_process_ref_json ? parseJsonObject(row.server_process_ref_json) : undefined,
       primarySessionRef: parseJsonObject(row.primary_session_ref_json),
       activeMessageRef: row.active_message_ref_json ? parseJsonObject(row.active_message_ref_json) : undefined,
@@ -663,6 +670,14 @@ function mapRuntimeBinding(row: RuntimeBindingRow): TaskRuntimeBinding {
     createdAt: row.created_at,
     updatedAt: row.updated_at
   });
+}
+
+function ensureColumn(sqlite: Database.Database, table: string, column: string, definition: string): void {
+  const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (columns.some((entry) => entry.name === column)) {
+    return;
+  }
+  sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
 function mapWorktree(row: WorktreeRow): WorktreeRecord {

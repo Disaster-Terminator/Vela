@@ -11,12 +11,6 @@
     "accept:p0": "pnpm --filter @vela/api accept:p0",
     "dev": "pnpm -r --parallel --filter './apps/*' dev"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@beads/bd",
-      "better-sqlite3"
-    ]
-  },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "@types/node": "^22.15.21",

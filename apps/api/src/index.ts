@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type ArtifactKind,
@@ -24,12 +25,14 @@ import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
   translateOpenCodeEvent,
-  type OpenCodeGlobalEvent
+  type OpenCodeGlobalEvent,
+  type VelaOpenCodeEvent
 } from "@vela/opencode-runner";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
 import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type GitRunner } from "@vela/pr";
 
 export const apiAppName = "@vela/api";
+type RuntimePermissionReply = "once" | "reject";
 
 export function describeApiApp(): string {
   return `${apiAppName} exposes Vela API routes`;
@@ -78,7 +81,7 @@ export type RuntimeAdapter = {
   steer(binding: TaskRuntimeBinding, message: string): Promise<void>;
   abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
   kill?(binding: TaskRuntimeBinding): Promise<void>;
-  respondPermission(binding: TaskRuntimeBinding, permissionId: string, decision: "allow" | "deny"): Promise<void>;
+  respondPermission(binding: TaskRuntimeBinding, permissionId: string, reply: RuntimePermissionReply): Promise<void>;
 };
 
 const artifactOrder: ArtifactKind[] = [
@@ -430,7 +433,22 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         return reply.code(404).send({ error: "task not found" });
       }
 
-      const translated = translateOpenCodeEvent(request.body);
+      const runtimeBinding = storage.getRuntimeBinding(task.id);
+      if (!runtimeBinding) {
+        return reply.code(409).send({ error: "task has no runtime binding" });
+      }
+
+      const guardError = validateRuntimeEventBinding(runtimeBinding, request.body);
+      if (guardError) {
+        return reply.code(409).send({ error: guardError });
+      }
+
+      let translated: VelaOpenCodeEvent;
+      try {
+        translated = translateOpenCodeEvent(request.body);
+      } catch (error) {
+        return reply.code(400).send({ error: error instanceof Error ? error.message : "invalid runtime event" });
+      }
       if (translated.type !== "permission_requested") {
         appendEvent(storage, task.id, "message_received", task.stage, {
           runtimeEvent: translated.eventType,
@@ -489,7 +507,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const runtimeBinding = storage.getRuntimeBinding(task.id);
     if (runtimeBinding) {
       const aborted = await options.runtimeAdapter?.abort(runtimeBinding);
-      if (aborted === false) {
+      if (aborted === false && runtimeBinding.runtime.ownership === "managed") {
         await options.runtimeAdapter?.kill?.(runtimeBinding);
       }
     }
@@ -511,7 +529,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const runtimeBinding = storage.getRuntimeBinding(task.id);
     if (runtimeBinding) {
       const aborted = await options.runtimeAdapter?.abort(runtimeBinding);
-      if (aborted === false) {
+      if (aborted === false && runtimeBinding.runtime.ownership === "managed") {
         await options.runtimeAdapter?.kill?.(runtimeBinding);
       }
     }
@@ -554,12 +572,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
       const runtimeBinding = storage.getRuntimeBinding(task.id);
       const permission = findPendingPermission(storage, task.id, request.body.permissionId);
+      if (!permission) {
+        return reply.code(404).send({ error: "permission not found" });
+      }
+      const runtimeReply = mapPermissionDecision(decision);
       appendEvent(storage, task.id, "permission_resolved", task.stage, {
         permissionId: permission.publicPermissionId,
         decision
       });
       if (runtimeBinding) {
-        await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, decision);
+        await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, runtimeReply);
       }
       return { accepted: true };
     }
@@ -1043,7 +1065,7 @@ function findPendingPermission(
   storage: SqliteStorage,
   taskId: string,
   publicPermissionId: string | undefined
-): { publicPermissionId: string; backendPermissionId: string } {
+): { publicPermissionId: string; backendPermissionId: string } | undefined {
   const event = storage
     .listEvents(taskId)
     .find(
@@ -1053,10 +1075,41 @@ function findPendingPermission(
         candidate.payload.publicPermissionId === publicPermissionId
     );
 
+  if (!event) {
+    return undefined;
+  }
+
   return {
-    publicPermissionId: typeof event?.payload.publicPermissionId === "string" ? event.payload.publicPermissionId : "unknown",
-    backendPermissionId: typeof event?.payload.backendPermissionId === "string" ? event.payload.backendPermissionId : "unknown"
+    publicPermissionId: event.payload.publicPermissionId as string,
+    backendPermissionId: typeof event.payload.backendPermissionId === "string" ? event.payload.backendPermissionId : "unknown"
   };
+}
+
+function validateRuntimeEventBinding(binding: TaskRuntimeBinding, event: OpenCodeGlobalEvent): string | undefined {
+  if (resolvePath(event.directory) !== resolvePath(binding.worktree.path)) {
+    return "runtime event directory does not match task worktree";
+  }
+
+  const sessionId = runtimeEventSessionId(event);
+  if (sessionId && sessionId !== binding.runtime.primarySessionRef.rawId) {
+    return "runtime event session does not match task primary session";
+  }
+
+  return undefined;
+}
+
+function runtimeEventSessionId(event: OpenCodeGlobalEvent): string | undefined {
+  const properties = event.payload.properties;
+  if (!properties) {
+    return undefined;
+  }
+
+  const sessionId = properties.sessionID ?? properties.sessionId;
+  return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : undefined;
+}
+
+function mapPermissionDecision(decision: "allow" | "deny"): RuntimePermissionReply {
+  return decision === "allow" ? "once" : "reject";
 }
 
 function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: ArtifactKind): T | undefined {

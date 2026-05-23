@@ -104,6 +104,8 @@ export const TaskEventSchema = z.object({
 
 export type TaskEvent = z.infer<typeof TaskEventSchema>;
 
+// Internal runtime reference type. Do not expose this shape in public API
+// responses; raw ids are provider-specific implementation details.
 export const BackendRawRefSchema = z.object({
   provider: z.string().min(1),
   rawId: z.string().min(1),
@@ -126,6 +128,7 @@ export const TaskRuntimeBindingSchema = z
     runtime: z.object({
       kind: z.literal("opencode"),
       status: z.enum(["starting", "ready", "executing", "aborting", "cancelled", "completed", "failed"]),
+      ownership: z.enum(["attached", "managed"]).default("attached"),
       serverProcessRef: BackendRawRefSchema.optional(),
       primarySessionRef: BackendRawRefSchema,
       activeMessageRef: BackendRawRefSchema.optional(),
@@ -137,6 +140,10 @@ export const TaskRuntimeBindingSchema = z
   .refine((binding) => binding.id !== binding.runtime.primarySessionRef.rawId, {
     message: "Task runtime binding id must be a Vela product id, not an OpenCode raw session id",
     path: ["id"]
+  })
+  .refine((binding) => binding.runtime.ownership !== "managed" || !!binding.runtime.serverProcessRef, {
+    message: "Managed OpenCode runtime bindings must include an owned server process reference",
+    path: ["runtime", "serverProcessRef"]
   });
 
 export type TaskRuntimeBinding = z.infer<typeof TaskRuntimeBindingSchema>;

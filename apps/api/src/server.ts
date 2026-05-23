@@ -75,6 +75,7 @@ export function runtimeBinderFromEnv(env: ApiServerEnv): BuildApiAppOptions["bin
       runtime: {
         kind: "opencode",
         status: "ready",
+        ownership: "attached",
         serverProcessRef: {
           provider: "opencode-server",
           rawId: "configured-server",

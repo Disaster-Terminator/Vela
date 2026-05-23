@@ -148,6 +148,7 @@ function acceptanceRuntimeOptions(env: Record<string, string | undefined>, repoR
         runtime: {
           kind: "opencode",
           status: "executing",
+          ownership: "attached",
           serverProcessRef: {
             provider: "opencode-server",
             rawId: "acceptance-server",

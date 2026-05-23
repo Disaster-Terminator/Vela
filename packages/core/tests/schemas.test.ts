@@ -139,6 +139,7 @@ describe("P0 core schemas", () => {
       runtime: {
         kind: "opencode",
         status: "ready",
+        ownership: "managed",
         serverProcessRef: {
           provider: "opencode-server",
           rawId: "pid:1234",
@@ -162,6 +163,12 @@ describe("P0 core schemas", () => {
     expect(binding.runtime.primarySessionRef.rawId).toBe("ses_primary");
     expect(binding.runtime.serverProcessRef?.rawId).toBe("pid:1234");
     expect(TaskRuntimeBindingSchema.safeParse({ ...binding, id: "ses_primary" }).success).toBe(false);
+    expect(
+      TaskRuntimeBindingSchema.safeParse({
+        ...binding,
+        runtime: { ...binding.runtime, ownership: "managed", serverProcessRef: undefined }
+      }).success
+    ).toBe(false);
   });
 
   it("validates skill match and delivery plan artifacts", () => {

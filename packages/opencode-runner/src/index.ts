@@ -66,13 +66,13 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         body: JSON.stringify(removeUndefined(input))
       });
     },
-    async respondPermission(sessionId, permissionId, response) {
+    async respondPermission(_sessionId, permissionId, response) {
       return requestJson<boolean>(
         fetchImpl,
-        withDirectory(baseUrl, `/session/${sessionId}/permissions/${permissionId}`, options.worktreePath),
+        withDirectory(baseUrl, `/permission/${encodeURIComponent(permissionId)}/reply`, options.worktreePath),
         {
           method: "POST",
-          body: JSON.stringify({ response })
+          body: JSON.stringify({ reply: response })
         }
       );
     },
