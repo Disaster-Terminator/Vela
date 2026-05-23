@@ -2,8 +2,6 @@ import {
   ArrowLeft,
   Archive,
   ChevronDown,
-  CheckCircle2,
-  ChevronRight,
   FileCode2,
   GitBranch,
   GitPullRequest,
@@ -272,8 +270,6 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
         )}
       >
         <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
-          <RunSummary model={model} onOpenLogs={() => openReviewPanel("logs")} />
-          <EvidenceChain model={model} />
           <TranscriptMessages model={model} />
           <ChangedFiles model={model} onOpenDiff={() => openReviewPanel("diff")} />
           <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
@@ -363,54 +359,6 @@ function TaskTopbar({
       ) : null}
       </div>
     </header>
-  );
-}
-
-function RunSummary({ model, onOpenLogs }: { model: TaskPageViewModel; onOpenLogs: () => void }) {
-  return (
-    <button className="run-progress-notice" data-run-progress-notice data-open-logs-trigger type="button" onClick={onOpenLogs} onKeyDown={(event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onOpenLogs();
-      }
-    }}>
-      <span className="run-progress-dot" aria-hidden="true" />
-      <span>
-        <strong>当前进度</strong>
-        <span>{stageLabel(model.task.stage)} · 点击查看运行日志</span>
-      </span>
-    </button>
-  );
-}
-
-function EvidenceChain({ model }: { model: TaskPageViewModel }) {
-  const kinds = new Set(model.artifacts.map((artifact) => artifact.kind));
-  const steps = [
-    { key: "requirement", title: "Requirement", detail: "Original request, clarification answers, and acceptance criteria." },
-    { key: "dsl", title: "Requirement DSL", detail: "Intent, surfaces, constraints, and verify contract." },
-    { key: "skill_match", title: "Skill Match", detail: "Matched delivery pattern and reasons." },
-    { key: "context_manifest", title: "Context Manifest", detail: "Selected Conduit files and evidence." },
-    { key: "delivery_plan", title: "Delivery Plan", detail: "Accepted implementation plan and risks." },
-    { key: "runtime_execution", title: "运行时执行", detail: "执行活动由 Vela 投影为任务事件。" },
-    { key: "change_artifact", title: "Change Artifact", detail: "Files changed, risk flags, and audit status." },
-    { key: "verify_report", title: "Verify Report", detail: "Test/build command results." },
-    { key: "pr_artifact", title: "PR Artifact", detail: "Branch, commit, and PR handoff." }
-  ];
-
-  return (
-    <section className="evidence-chain" aria-label="Run evidence chain">
-      {steps.map((step) => (
-        <article key={step.key} className={cn("evidence-step", kinds.has(step.key as never) && "evidence-step-current")}>
-          <div className="evidence-step-icon">
-            {kinds.has(step.key as never) ? <CheckCircle2 aria-hidden="true" size={16} /> : <ChevronRight aria-hidden="true" size={16} />}
-          </div>
-          <div>
-            <h2>{step.title}</h2>
-            <p>{step.detail}</p>
-          </div>
-        </article>
-      ))}
-    </section>
   );
 }
 

@@ -65,12 +65,6 @@ describe("Vela React run console", () => {
 
     const html = renderToStaticMarkup(<TaskPage model={model} />);
 
-    expect(html).toContain("Requirement");
-    expect(html).toContain("Skill Match");
-    expect(html).toContain("Context Manifest");
-    expect(html).toContain("Delivery Plan");
-    expect(html).toContain("Change Artifact");
-    expect(html).toContain("Verify Report");
     expect(html).toContain("Create PR");
     expect(html).toContain("data-vela-task-shell=\"true\"");
     expect(html).toContain("data-task-mode=\"completed\"");
@@ -78,7 +72,6 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-scroll-region=\"left\"");
     expect(html).toContain("data-scroll-region=\"right\"");
     expect(html).toContain("data-review-panel-min=\"50\"");
-    expect(html).toContain("data-open-logs-trigger");
     expect(html).toContain("data-open-diff-trigger");
     expect(html).toContain("data-action=\"accept-plan\"");
     expect(html).toContain("data-action=\"run\"");
@@ -88,6 +81,8 @@ describe("Vela React run console", () => {
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
+    expect(html).not.toContain("data-run-progress-notice");
+    expect(html).not.toContain("evidence-chain");
   });
 
   it("maps clarifying and executing stages to different task input endpoints", () => {
@@ -112,11 +107,11 @@ describe("Vela React run console", () => {
     expect(executing).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
   });
 
-  it("renders running progress as a lightweight transcript notice rather than a status panel", () => {
+  it("keeps persistent progress surfaces out of the scrolling transcript", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", sidePanel: { activeTab: "logs" } })} />);
 
-    expect(html).toContain("data-run-progress-notice");
-    expect(html).toContain("当前进度");
+    expect(html).not.toContain("data-run-progress-notice");
+    expect(html).not.toContain("evidence-chain");
     expect(html).not.toContain("run-summary-grid");
     expect(html).not.toContain("Artifacts");
     expect(html).not.toContain("Permissions");
