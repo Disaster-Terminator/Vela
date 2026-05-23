@@ -66,7 +66,7 @@ exact OpenCode event payload shape
 exact permission request payload shape
 exact child-session creation request body
 exact model prompt wording for each stage
-shared OpenCode server pool
+managed server fallback cleanup and Retinue coexistence
 SubtaskPartInput runner
 nested OpenCode task topology
 full checkpoint replay UI

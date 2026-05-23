@@ -71,7 +71,7 @@ P0 设计冻结记录在 `docs/spikes/design-freeze.md`：
 
 ```txt
 meta.md / pro.md / Retinue 三路审查一致同意当前 P0 架构可以冻结。
-冻结范围是产品边界、workflow/orchestrator 主权、stronger-lite context、OpenCode child-session 权限边界、artifact 协议、per-task server、Vela API 控制面、诚实 verifier、P0 replay 范围和 L1 demo 选择。
+冻结范围是产品边界、workflow/orchestrator 主权、stronger-lite context、OpenCode 原生子代理权限边界、artifact 协议、shared attach-first OpenCode server、Vela API 控制面、诚实 verifier、P0 replay 范围和 L1 demo 选择。
 剩余风险是实现进度，不是架构阻塞。
 ```
 
@@ -1006,33 +1006,57 @@ created
 
 ### 10.1 执行方式
 
-P0 默认采用 per-task OpenCode server。
+P0 默认采用 shared attach-first OpenCode server。
 
 原因：
 
 ```txt
-每个 task 一个 worktree + 一个 opencode serve 进程。
-一个 SSE stream 对应一个 Vela Task，permission routing 简单。
-进程边界减少 session/config/permission cache 污染。
-abort 可以直接停止 session 或回收进程。
+OpenCode serve 本身不绑定启动 cwd，而是按请求的 directory / workspace 路由 instance。
+一个 Vela Task 一个 worktree + 一个 OpenCode primary session。
+多个 task 可以复用同一个 loopback OpenCode server，通过 x-opencode-directory 或 ?directory 绑定 worktree。
+这样复用 OpenCode 原生 InstanceStore / ScopedCache / event / permission 语义，避免为每个 task 重复启动 server。
 ```
 
-只有在 spike 证明 shared server 的 directory/session/permission 语义稳定后，P1 才考虑 server pool。
+per-task OpenCode server 保留为强隔离 fallback / debug mode，不作为 P0 默认路径。
+
+开发环境必须考虑 Retinue 也可能在本机管理 OpenCode server：
+
+```txt
+Vela 默认 attach-first：如果 VELA_OPENCODE_SERVER_URL 存在，只 attach，不接管生命周期。
+managed server 只在显式启用或 attach 不可用时启动。
+managed server 使用 Vela 自己的 state/discovery/lock，避免误杀 Retinue 管理的 server。
+不假设 4096 一定属于 Vela；端口占用时按 Vela 配置的 fallback range 探测。
+只绑定 loopback，非 loopback 需要显式配置。
+```
+
+shared server 必须由 Vela adapter 补两层边界：
+
+```txt
+directory guard:
+  所有 x-opencode-directory / ?directory 必须等于 runtime binding 中登记的 task worktree path，
+  且该 worktree path 必须位于 VELA_WORKTREE_ROOT 下。
+
+session guard:
+  所有 session/message/diff/abort/permission 操作必须先通过 Vela runtime binding 解析，
+  taskId -> worktreePath -> primarySession raw ref 一致后才允许调用 OpenCode。
+  前端和 API 请求不得提交 raw OpenCode sessionID / permissionID 作为产品状态。
+```
 
 Vela 后端为每个 Task：
 
 ```txt
 1. 创建 worktree
-2. 在 task worktree 启动/连接 OpenCode server
-3. 读取 OpenCode /agent metadata
-4. 创建或绑定一个 OpenCode primary session
-5. context / planning / execution 都作为同一个 primary session 的阶段消息推进
-6. primary session 可按 Vela stage policy 调用 OpenCode 原生 read-only subagent / Task-tool activity
-7. 根据 primary session、agent metadata、subagent policy 和 Vela stage policy 派生 permission
-8. 向 primary session 发送 stage prompt / schema / execution packet
-9. 监听 global event / session messages
-10. 转换为 Vela TaskEvent
-11. 执行结束后读取 OpenCode diff
+2. attach 或按需启动 OpenCode server
+3. 所有 OpenCode 请求都绑定 task worktree directory
+4. 读取 OpenCode /agent metadata
+5. 创建或绑定一个 OpenCode primary session
+6. context / planning / execution 都作为同一个 primary session 的阶段消息推进
+7. primary session 可按 Vela stage policy 调用 OpenCode 原生 read-only subagent / Task-tool activity
+8. 根据 primary session、agent metadata、subagent policy 和 Vela stage policy 派生 permission
+9. 向 primary session 发送 stage prompt / schema / execution packet
+10. 监听 event / session messages
+11. 转换为 Vela TaskEvent
+12. 执行结束后读取 OpenCode diff
 ```
 
 OpenCode 可观测性必须进入 Vela 证据链：
@@ -1066,19 +1090,20 @@ clearly forbidden commands deny
 
 ```txt
 只读不是 prompt 约定。
-只读必须由 OpenCode child session permission 保证。
+只读必须由 OpenCode 原生 permission / subagent policy 保证。
 ```
 
-Vela 复用 Retinue 的 OpenCode 子代理经验：
+Vela 复用 Retinue 对 OpenCode server / permission / lifecycle 的工程经验，但不复用 Retinue 的产品拓扑。
 
 ```txt
-不要随意 spawn 一个 OpenCode session 后只在 prompt 里说 read-only。
-通过 OpenCodeRunner 创建 parentID 关联的 direct child session。
-根据 parent session permission、parent agent permission、child agent permission 派生权限。
-再叠加 Vela stage policy 收窄。
+Retinue 是 Codex 调 OpenCode 子代理的产品；Vela 不是。
+Vela 一个 task 绑定一个 OpenCode primary session。
+primary session 是任务事实源，可在内部按 OpenCode 原生 Task/subagent 语义做探索、规划、交叉验证。
+不要为了只读探索随意创建脱离 primary session lineage 的裸 OpenCode session。
+根据 primary session permission、primary agent permission、requested child agent permission 派生权限，再叠加 Vela stage policy 收窄。
 ```
 
-Context / Planning child session：
+Context / Planning subagent activity：
 
 ```txt
 allow: read / glob / grep / list / lsp
@@ -1090,7 +1115,7 @@ deny: external_directory / doom_loop / interactive question
 deny: arbitrary bash
 ```
 
-Execution child session：
+Execution primary-session activity：
 
 ```txt
 allow: task worktree 内按 ExecutionContract 编辑
@@ -1099,7 +1124,7 @@ ask/deny: external writes, network-sensitive commands, destructive commands, git
 deny by default: nested task / external_directory / doom_loop
 ```
 
-Prompt 中可以重复只读约束，但只是 defense-in-depth。真正边界是 OpenCode child session permission。
+Prompt 中可以重复只读约束，但只是 defense-in-depth。真正边界是 OpenCode permission / subagent policy。
 
 初始建议：
 
@@ -1149,6 +1174,14 @@ reject
 ```
 
 后端再调用 OpenCode permission response API。
+
+OpenCode classic P0 permission API：
+
+```txt
+GET  /permission
+POST /permission/:requestID/reply
+reply: once | always | reject
+```
 
 ---
 
@@ -1524,10 +1557,11 @@ GET    /api/tasks/:id/stream
 
 ```txt
 OpenCode Runner spike:
-  per-task server cold start
+  attach-first shared server lifecycle
+  managed server fallback and cleanup
   create session
   prompt_async
-  global SSE event shape
+  event SSE shape
   permission request/response
   session diff
   abort/cleanup
@@ -1560,10 +1594,10 @@ docs/spikes/pr.md
 
 ```txt
 OpenCode Runner:
-  P0 使用 per-task opencode serve。
-  shared server 只作为 P1 优化。
+  P0 使用 shared attach-first OpenCode server，一个 Vela task 绑定一个 worktree 和一个 OpenCode primary session。
+  per-task opencode serve 只作为 fallback/debug 隔离模式。
   已确认 server / SDK API 足够支撑 session、prompt_async、SSE、permission response、diff、abort。
-  仍需 live probe 确认 permission 阻塞/恢复、SSE event shape、进程回收和大 diff 行为。
+  仍需 live probe 确认 permission 阻塞/恢复、SSE event shape、managed fallback cleanup 和大 diff 行为。
 
 Conduit verifier:
   真实命令是 npm run test 与 npm run build -w frontend。
@@ -1757,7 +1791,6 @@ Replay 以 TaskIntent + artifacts 为准，不恢复 OpenCode session。
 
 ```txt
 危险命令 allow/ask/deny 详细表
-OpenCode server lifecycle: per task vs shared pool
 ```
 
 已经收敛的 P0 决策：

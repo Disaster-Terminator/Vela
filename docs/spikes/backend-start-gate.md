@@ -84,7 +84,10 @@ ContextManifestCandidate
 
 Read-only is a runtime permission structure, not a prompt convention.
 
-Vela must not create a generic OpenCode session and merely ask it to be read-only. Vela should create a direct child session with `parentID` and derive permissions from:
+Vela must not create a generic OpenCode session outside the task lineage and
+merely ask it to be read-only. Vela should bind the task's OpenCode primary
+session and allow only OpenCode-native subagent/Task-tool activity whose
+permissions are derived from:
 
 ```txt
 parent session permission rules
@@ -93,7 +96,7 @@ requested child agent permission rules from /agent
 Vela stage policy overlay
 ```
 
-Context and planning child sessions:
+Context and planning subagent activity:
 
 ```txt
 allow: read, glob, grep, list, lsp where available
@@ -122,7 +125,9 @@ deny by default: nested task, external_directory, doom_loop
 P0 server ownership:
 
 ```txt
-Vela API owns OpenCode server lifecycle.
+Vela API owns OpenCode access and task instance lifecycle.
+Vela owns server process lifecycle only for servers it explicitly starts.
+Vela never stops attached servers, including Retinue-managed OpenCode servers.
 Frontend never talks to OpenCode server.
 OpenCodeRunner is the only module that knows OpenCode server URLs, session IDs, permission IDs, and agent metadata.
 ```
@@ -132,7 +137,7 @@ P0 runtime shape:
 ```txt
 one Vela Task
   -> one task worktree
-  -> one task-scoped opencode serve process
+  -> one shared attach-first OpenCode server, or managed per-task fallback only when explicitly selected
   -> one OpenCode primary session
   -> bounded OpenCode-native subagent/Task-tool activity inside that primary session lineage
 ```
@@ -140,6 +145,18 @@ one Vela Task
 Avoid exposing OpenCode `SubtaskPartInput`, child session IDs, or permission IDs
 as product-level state. Subagent activity is evidence under the primary session
 lineage, not a second Vela task/session.
+
+The OpenCodeRunner adapter must enforce a directory guard and a session guard:
+
+```txt
+directory guard:
+  requested OpenCode directory == runtime binding worktree path
+  runtime binding worktree path is under VELA_WORKTREE_ROOT
+
+session guard:
+  raw OpenCode session/permission/message refs are resolved from Vela runtime binding
+  API callers cannot choose arbitrary raw OpenCode refs or directories
+```
 
 ## Implementation Can Start
 
@@ -169,7 +186,6 @@ First implementation batch should avoid real model complexity. It can use fakes/
 These should not be implemented as final product behavior until the corresponding live probes or later gates:
 
 ```txt
-shared OpenCode server pool
 raw frontend-to-OpenCode controls
 OpenCode SubtaskPartInput runner
 nested OpenCode task topology
@@ -183,7 +199,8 @@ cross-stack type propagation
 Before relying on live OpenCode execution beyond mocked adapter tests, run a small probe:
 
 ```txt
-start task-scoped opencode serve
+attach to configured OpenCode server or start managed loopback fallback
+bind every OpenCode request to a throwaway worktree directory
 read /agent metadata
 create/bind one primary session
 ask it to perform read-only exploration with derived permissions/subagent policy
@@ -191,7 +208,8 @@ verify write attempts are denied or surfaced
 send ContextManifestCandidate prompt
 send approved ExecutionContract to the same primary session
 collect events, permission requests, diff, and abort behavior
-close server cleanly
+dispose the task instance cleanly
+stop only a server process that Vela started and owns
 ```
 
 This is an implementation validation step, not a product abstraction blocker.

@@ -4,11 +4,11 @@
 
 Use OpenCode as a backend-only runtime adapter, not as the Vela product protocol.
 
-P0 default is one OpenCode server process per task worktree and one OpenCode
-primary session per Vela task. Within that primary session, OpenCode-native
-subagent/Task-tool activity may provide stage isolation and read-only evidence.
-Shared server pooling is deferred until a separate spike proves directory
-binding, permission routing, event demultiplexing, and cleanup are stable enough.
+P0 default is one shared attach-first OpenCode server per Vela execution node,
+one task worktree, and one OpenCode primary session per Vela task. Within that
+primary session, OpenCode-native subagent/Task-tool activity may provide stage
+isolation and read-only evidence. A per-task OpenCode server is retained only as
+a stronger-isolation fallback/debug mode, not as the default.
 
 ## Confirmed API Surface
 
@@ -16,14 +16,15 @@ OpenCode server documentation and SDK source confirm these useful surfaces:
 
 ```txt
 opencode serve
-GET  /global/event
+GET  /event
 GET  /agent
+GET  /permission
+POST /permission/:requestID/reply
 POST /session
 GET  /session/:id/children
 GET  /session/status
 POST /session/:id/abort
 GET  /session/:id/diff
-POST /session/:id/permissions/:permissionID
 POST /session/:id/message
 POST /session/:id/prompt_async
 GET  /file/status
@@ -46,7 +47,7 @@ createOpencodeClient({ directory, experimental_workspaceID })
 This is enough for a first adapter around:
 
 ```txt
-start server
+attach to configured server or start managed fallback
 create/bind task primary session
 send async execution packet
 stream events
@@ -54,7 +55,7 @@ surface permission requests
 respond to permission requests
 abort
 collect diff
-close server
+dispose task instance
 ```
 
 ## P0 Lifecycle
@@ -63,34 +64,42 @@ For each Vela task:
 
 ```txt
 1. Create or reuse a task worktree.
-2. Start `opencode serve` for that task.
-3. Read OpenCode `/agent` metadata.
-4. Create or bind one primary OpenCode session for the task.
-5. Send stage prompts, user steering, and the approved ExecutionContract to that primary session with `prompt_async` or message APIs.
-6. Allow only policy-approved OpenCode subagent/Task-tool activity inside the primary session lineage.
-7. Listen to `/global/event`.
-8. Translate OpenCode messages/tool/permission events into Vela TaskEvents.
-9. Respond to permission requests through the backend bridge.
-10. On execution completion, collect `/session/:id/diff` and `/file/status`.
-11. Run Vela Verifier independently.
-12. Close the OpenCode server process.
+2. Attach to the configured OpenCode server or start a managed loopback fallback.
+3. Bind every OpenCode request to the task worktree via `x-opencode-directory` or `?directory`.
+4. Read OpenCode `/agent` metadata.
+5. Create or bind one primary OpenCode session for the task.
+6. Send stage prompts, user steering, and the approved ExecutionContract to that primary session with `prompt_async` or message APIs.
+7. Allow only policy-approved OpenCode subagent/Task-tool activity inside the primary session lineage.
+8. Listen to `/event` for the task directory and read session messages as needed.
+9. Translate OpenCode messages/tool/permission events into Vela TaskEvents.
+10. Respond to permission requests through the backend bridge.
+11. On execution completion, collect `/session/:id/diff` and `/file/status`.
+12. Run Vela Verifier independently.
+13. Dispose the OpenCode instance for the task directory; only stop a server if Vela started and owns that managed fallback.
 ```
 
-## Per-Task Server Rationale
+## Server Lifecycle Rationale
 
-Per-task server keeps the first implementation simple:
+Shared attach-first server is the default because current OpenCode server
+semantics are directory-routed per request:
 
 ```txt
 one worktree
-one OpenCode process
-one OpenCode primary session plus bounded subagent activity
-one SSE stream
-one permission routing target
+one OpenCode primary session
+one request-bound directory
+bounded OpenCode-native subagent activity inside the primary session lineage
+one task-scoped instance in OpenCode's directory-keyed InstanceStore
 ```
 
-This avoids early coupling to OpenCode's internal workspace/session model and reduces risk of cross-task state leakage.
+This avoids repeated server startup, repeated LSP/file watcher allocation, and
+port contention. It also matches Retinue's hard-learned lifecycle lesson:
+prefer attach when a server is explicitly configured, and start managed fallback
+only when the caller owns that lifecycle.
 
-Shared server remains a P1 optimization. It requires evidence that:
+Per-task server remains a fallback/debug option when stronger process isolation
+is needed. The adapter must not assume it owns a server that it only attached to.
+
+The adapter still needs live evidence for:
 
 ```txt
 directory/workspace headers apply consistently to mutating requests
@@ -98,6 +107,21 @@ permission IDs are always scoped enough for routing
 SSE events include enough task/session identity
 cleanup can dispose per-task state without killing other tasks
 config/provider changes do not leak across tasks
+Vela managed fallback does not conflict with Retinue-managed OpenCode servers
+```
+
+The adapter must enforce these guards before every OpenCode call:
+
+```txt
+directory guard:
+  the target directory must be the task runtime binding worktree path
+  the worktree path must live under the configured VELA_WORKTREE_ROOT
+  user/API input never supplies an arbitrary OpenCode directory
+
+session guard:
+  taskId resolves to exactly one primary OpenCode session raw ref
+  session/message/diff/abort/permission calls use the raw refs from runtime binding only
+  frontend never submits raw OpenCode sessionID or permissionID as product state
 ```
 
 ## Adapter Boundary
@@ -135,7 +159,9 @@ Those controls call Vela API endpoints. They do not call OpenCode server directl
 P0 server ownership:
 
 ```txt
-Vela API owns OpenCode server lifecycle.
+Vela API owns OpenCode access and task instance lifecycle.
+Vela owns server process lifecycle only for servers it explicitly starts.
+Vela never stops attached servers, including Retinue-managed OpenCode servers.
 Frontend never talks to OpenCode server.
 OpenCodeRunner is the only module that knows OpenCode server URLs, session IDs, permission IDs, and agent metadata.
 ```
@@ -145,7 +171,7 @@ P0 server shape:
 ```txt
 one Vela Task
   -> one task worktree
-  -> one task-scoped opencode serve process
+  -> one shared or managed-fallback OpenCode server
   -> one OpenCode primary session as execution fact source
   -> zero or more OpenCode-native subagent/Task-tool invocations
 ```
@@ -180,7 +206,7 @@ OpenCode permission requests map to Vela permission requests:
 ```txt
 OpenCode permissionID -> Vela PermissionRequest.backendPermissionId
 tool/input summary    -> user-facing risk card
-allow/reject decision -> OpenCode permission response API
+once/always/reject    -> OpenCode permission response API
 ```
 
 P0 policy:
