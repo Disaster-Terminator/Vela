@@ -41,6 +41,7 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
     throw new Error(`Base repo path does not exist: ${baseRepoPath}`);
   }
 
+  assertSeparatedRoots(baseRepoPath, worktreeRoot);
   mkdirSync(worktreeRoot, { recursive: true });
   git(baseRepoPath, "rev-parse", "--git-dir");
 
@@ -80,14 +81,10 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
 
 export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): RepoRunner {
   const baseRepoPath = env.VELA_SANDBOX_REPO_PATH ?? env.VELA_BASE_REPO_PATH;
-  const worktreeRoot = env.VELA_WORKTREE_ROOT;
+  const worktreeRoot = env.VELA_WORKTREE_ROOT || ".vela/worktrees";
 
   if (!baseRepoPath) {
     throw new Error("VELA_SANDBOX_REPO_PATH is required");
-  }
-
-  if (!worktreeRoot) {
-    throw new Error("VELA_WORKTREE_ROOT is required");
   }
 
   return createRepoRunner({ baseRepoPath, worktreeRoot });
@@ -123,6 +120,19 @@ function assertInsideRoot(root: string, target: string): string {
   }
 
   throw new Error(`Path is outside worktree root: ${resolvedTarget}`);
+}
+
+function assertSeparatedRoots(baseRepoPath: string, worktreeRoot: string): void {
+  if (isSameOrInside(baseRepoPath, worktreeRoot) || isSameOrInside(worktreeRoot, baseRepoPath)) {
+    throw new Error("VELA_SANDBOX_REPO_PATH and VELA_WORKTREE_ROOT must not overlap");
+  }
+}
+
+function isSameOrInside(parent: string, target: string): boolean {
+  const resolvedParent = resolve(parent);
+  const resolvedTarget = resolve(target);
+  const pathFromParent = relative(resolvedParent, resolvedTarget);
+  return pathFromParent === "" || (!pathFromParent.startsWith("..") && !isAbsolute(pathFromParent));
 }
 
 function git(cwd: string, ...args: string[]): string {

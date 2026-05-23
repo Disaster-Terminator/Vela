@@ -1,6 +1,6 @@
 import { mkdtempSync, existsSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRepoRunner, createRepoRunnerFromEnv } from "../src/index.js";
@@ -61,7 +61,24 @@ describe("repo worktree runner", () => {
     });
 
     expect(runner.resolveWorktreePath("env-task")).toBe(resolve(worktreeRoot, "env-task"));
-    expect(() => createRepoRunnerFromEnv({ VELA_SANDBOX_REPO_PATH: baseRepoPath })).toThrow(/VELA_WORKTREE_ROOT/);
+  });
+
+  it("defaults VELA_WORKTREE_ROOT to the Vela local state directory", () => {
+    const { baseRepoPath } = createFixtureRepo();
+    const runner = createRepoRunnerFromEnv({
+      VELA_SANDBOX_REPO_PATH: baseRepoPath
+    });
+
+    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(".vela/worktrees/env-task"));
+  });
+
+  it("rejects overlapping base repo and worktree roots", () => {
+    const { baseRepoPath } = createFixtureRepo();
+
+    expect(() => createRepoRunner({ baseRepoPath, worktreeRoot: join(baseRepoPath, ".vela", "worktrees") })).toThrow(
+      /must not overlap/
+    );
+    expect(() => createRepoRunner({ baseRepoPath, worktreeRoot: dirname(baseRepoPath) })).toThrow(/must not overlap/);
   });
 });
 

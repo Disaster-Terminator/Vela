@@ -290,12 +290,17 @@ OpenCode started/connected with task worktree as directory
 Conduit repo:
   sandbox-repo/conduit 是 TonyMckes/conduit-realworld-example-app 的 fork/clone。
   P0 可以裁剪子集，但必须保留真实 Conduit git history / package scripts / app layout。
-  实际 repo path 由 VELA_SANDBOX_REPO_PATH 指定；技术版本以目标仓库 package.json 为准。
+  实际 repo path 由 VELA_SANDBOX_REPO_PATH 显式指定；开发期不硬编码本机路径，不自动 clone。
+  VELA_SANDBOX_REPO_PATH 可以是相对路径或绝对路径，启动后统一解析为绝对路径。
+  技术版本以目标仓库 package.json 为准。
 
 Branching:
   base branch: main 或 demo-base，初始化时固定。
   task branch: vela/task-{taskId}-{slug}。
-  worktree path: .vela/worktrees/{taskId} 或 workspace 外同等受控目录。
+  worktree root: VELA_WORKTREE_ROOT；未配置时默认 ./.vela/worktrees，相对 Vela API 进程 cwd 解析。
+  worktree path: {VELA_WORKTREE_ROOT}/{safeTaskId}。
+  VELA_SANDBOX_REPO_PATH 与 VELA_WORKTREE_ROOT 不能相等，也不能互相包含。
+  OpenCode directory、diff、verify、PR 均只能使用 runtime binding 中登记的 task worktree path。
 
 Verifier:
   初始化后立即读取 Conduit package scripts。
@@ -1414,8 +1419,8 @@ Article 加 coverImage 字段
 当前本机真实试验田由环境变量指定，默认建议：
 
 ```txt
-VELA_SANDBOX_REPO_PATH=/home/raystorm/projects/conduit-realworld-example-app
-VELA_WORKTREE_ROOT=.vela/worktrees
+VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
+VELA_WORKTREE_ROOT= # optional; defaults to ./.vela/worktrees
 origin/upstream 以目标仓库 git remote 为准
 ```
 

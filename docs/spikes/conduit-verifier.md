@@ -13,10 +13,12 @@ npm run build -w frontend
 
 ## Local Repo
 
-Current testbed:
+Current testbed is configured through `VELA_SANDBOX_REPO_PATH`; do not hardcode a machine path in committed config.
+
+Example local setup:
 
 ```txt
-/home/raystorm/projects/conduit-realworld-example-app
+VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
 origin:   https://github.com/Disaster-Terminator/conduit-realworld-example-app.git
 upstream: https://github.com/TonyMckes/conduit-realworld-example-app.git
 ```
@@ -78,4 +80,3 @@ The backend has `backend/.env.example`; full app startup may require environment
 ## P0 Boundary
 
 Vela owns the final verification report. OpenCode may run tests during execution, but Vela must rerun the configured verifier commands and persist `verify-report.json`.
-
