@@ -19,7 +19,7 @@ import {
   TestTube2,
   X
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
@@ -50,6 +50,8 @@ export type TaskPageProps = {
   onAction?: (action: string, endpoint: string, body?: Record<string, unknown>) => void | Promise<void>;
   onMessage?: (message: string, stage: TaskPageViewModel["task"]["stage"]) => void | Promise<void>;
 };
+
+type ReviewPanelTab = TaskPageViewModel["sidePanel"]["activeTab"] | "verify";
 
 export type ComposerKeyLike = {
   key: string;
@@ -511,13 +513,13 @@ function stageLabel(stage: string): string {
 export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
   const endpoints = velaApiEndpointsForTask(model.task.id);
   const defaultSidePanelOpen = model.sidePanel.open || completedStages.has(model.task.stage);
-  const defaultPanelTab =
+  const defaultPanelTab: ReviewPanelTab =
     model.task.stage === "failed" || model.task.stage === "cancelled"
       ? "logs"
       : diffDefaultStages.has(model.task.stage)
         ? "diff"
         : model.sidePanel.activeTab;
-  const [panel, setPanel] = useState<{ open: boolean; activeTab: "diff" | "logs"; manual: boolean }>({
+  const [panel, setPanel] = useState<{ open: boolean; activeTab: ReviewPanelTab; manual: boolean }>({
     open: defaultSidePanelOpen,
     activeTab: defaultPanelTab,
     manual: false
@@ -535,23 +537,15 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
     );
   }, [defaultSidePanelOpen, defaultPanelTab]);
 
-  function openReviewPanel(activeTab: "diff" | "logs") {
+  function openReviewPanel(activeTab: ReviewPanelTab) {
     setPanel({ open: true, activeTab, manual: true });
   }
 
   const terminalStage = completedStages.has(model.task.stage);
   const splitLayout = panel.open;
-  const transcriptPane = (
-    <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
-      <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-      <ChangedFiles model={model} onOpenDiff={() => openReviewPanel("diff")} />
-      <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
-      <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
-      <TaskInput model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
-    </section>
-  );
+  const transcriptPane = <TaskTranscript model={model} endpoints={endpoints} splitLayout={splitLayout} onAction={onAction} onOpenReviewPanel={openReviewPanel} onMessage={onMessage} />;
   const reviewPane = panel.open ? (
-    <ReviewSidePanel
+    <ReviewPanel
       model={model}
       endpoints={endpoints}
       activeTab={panel.activeTab}
@@ -562,12 +556,7 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
   ) : null;
 
   return (
-    <div
-      className="task-console"
-      data-vela-task-shell="true"
-      data-task-mode={terminalStage ? "completed" : "running"}
-      data-task-layout={splitLayout ? "split" : "single"}
-    >
+    <TaskShell model={model} terminalStage={terminalStage} splitLayout={splitLayout}>
       <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} />
       <main
         className={cn(
@@ -597,7 +586,79 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
           transcriptPane
         )}
       </main>
+    </TaskShell>
+  );
+}
+
+function TaskShell({
+  model,
+  terminalStage,
+  splitLayout,
+  children
+}: {
+  model: TaskPageViewModel;
+  terminalStage: boolean;
+  splitLayout: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="task-console"
+      data-vela-task-shell="true"
+      data-task-shell
+      data-task-id={model.task.id}
+      data-task-mode={terminalStage ? "completed" : "running"}
+      data-task-layout={splitLayout ? "split" : "single"}
+    >
+      {children}
     </div>
+  );
+}
+
+function TaskTranscript({
+  model,
+  endpoints,
+  splitLayout,
+  onAction,
+  onOpenReviewPanel,
+  onMessage
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  splitLayout: boolean;
+  onAction?: TaskPageProps["onAction"];
+  onOpenReviewPanel: (activeTab: ReviewPanelTab) => void;
+  onMessage?: TaskPageProps["onMessage"];
+}) {
+  return (
+    <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
+      <StageRail stage={model.task.stage} />
+      <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+      <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
+      <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
+      <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+      <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
+    </section>
+  );
+}
+
+function StageRail({ stage }: { stage: TaskPageViewModel["task"]["stage"] }) {
+  const stages = ["clarifying", "planning", "executing", "verified", "pr_ready"] as const;
+  const currentIndex = Math.max(0, stages.findIndex((candidate) => candidate === stage));
+
+  return (
+    <nav className="stage-rail" aria-label="Task progress" data-stage-rail data-current-stage={stage}>
+      {stages.map((candidate, index) => (
+        <span
+          key={candidate}
+          className="stage-rail-step"
+          data-stage={candidate}
+          data-active={candidate === stage ? "true" : "false"}
+          data-complete={index < currentIndex ? "true" : "false"}
+          title={stageLabel(candidate)}
+        />
+      ))}
+    </nav>
   );
 }
 
@@ -801,7 +862,7 @@ function taskVoiceIsActive(status: VoiceStatus): boolean {
   return status === "checking_support" || status === "requesting_permission" || status === "listening" || status === "stopping";
 }
 
-function TaskInput({
+function TaskComposer({
   model,
   endpoints,
   onAction,
@@ -992,7 +1053,7 @@ function inputPlaceholder(stage: TaskPageViewModel["task"]["stage"]): string {
   return "请求更改或提出问题";
 }
 
-function ReviewSidePanel({
+function ReviewPanel({
   model,
   endpoints,
   activeTab,
@@ -1002,9 +1063,9 @@ function ReviewSidePanel({
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
-  activeTab: "diff" | "logs";
+  activeTab: ReviewPanelTab;
   splitLayout: boolean;
-  onTabChange: (activeTab: "diff" | "logs") => void;
+  onTabChange: (activeTab: ReviewPanelTab) => void;
   onClose: () => void;
 }) {
   return (
@@ -1035,20 +1096,56 @@ function ReviewSidePanel({
         >
           Logs
         </button>
+        <button
+          type="button"
+          data-panel-tab="verify"
+          aria-current={activeTab === "verify" ? "page" : undefined}
+          onClick={() => onTabChange("verify")}
+        >
+          Verify
+        </button>
         <button type="button" className="review-close" aria-label="Close review panel" onClick={onClose}>
           <X aria-hidden="true" size={18} />
         </button>
       </div>
-      <section data-panel-content="diff" hidden={activeTab !== "diff"}>
-        <DiffViewer unifiedDiff={model.sidePanel.unifiedDiff} files={model.sidePanel.filesChanged} />
-      </section>
-      <section data-panel-content="logs" hidden={activeTab !== "logs"}>
-        {model.sidePanel.logLines.map((line, index) => (
-          <div key={`${index}:${line}`} data-log-line>
-            {line}
-          </div>
-        ))}
-      </section>
+      <DiffTab model={model} active={activeTab === "diff"} />
+      <LogsTab lines={model.sidePanel.logLines} active={activeTab === "logs"} />
+      <VerifyTab lines={model.sidePanel.logLines} active={activeTab === "verify"} />
     </aside>
+  );
+}
+
+function DiffTab({ model, active }: { model: TaskPageViewModel; active: boolean }) {
+  return (
+    <section data-panel-content="diff" hidden={!active}>
+      <DiffViewer unifiedDiff={model.sidePanel.unifiedDiff} files={model.sidePanel.filesChanged} />
+    </section>
+  );
+}
+
+function LogsTab({ lines, active }: { lines: string[]; active: boolean }) {
+  return (
+    <section data-panel-content="logs" hidden={!active}>
+      {lines.map((line, index) => (
+        <div key={`${index}:${line}`} data-log-line>
+          {line}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function VerifyTab({ lines, active }: { lines: string[]; active: boolean }) {
+  const verifyLines = lines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
+  const visibleLines = verifyLines.length > 0 ? verifyLines : lines;
+
+  return (
+    <section data-panel-content="verify" hidden={!active}>
+      {visibleLines.map((line, index) => (
+        <div key={`${index}:${line}`} data-verify-line>
+          {line}
+        </div>
+      ))}
+    </section>
   );
 }

@@ -769,6 +769,30 @@ textarea {
   gap: 10px;
 }
 
+.stage-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(320px, 100%);
+  padding: 2px 0 6px;
+}
+
+.stage-rail-step {
+  position: relative;
+  height: 4px;
+  flex: 1 1 0;
+  border-radius: 999px;
+  background: #27272a;
+}
+
+.stage-rail-step[data-complete="true"] {
+  background: #22c55e;
+}
+
+.stage-rail-step[data-active="true"] {
+  background: #e4e4e7;
+}
+
 .changed-files h2 {
   margin: 0;
   font-size: 14px;

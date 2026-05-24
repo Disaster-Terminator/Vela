@@ -198,8 +198,10 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("Create PR");
     expect(html).toContain("data-vela-task-shell=\"true\"");
+    expect(html).toContain("data-task-shell=\"true\"");
     expect(html).toContain("data-task-mode=\"completed\"");
     expect(html).toContain("data-task-transcript");
+    expect(html).toContain("data-stage-rail=\"true\"");
     expect(html).toContain("data-task-resizable-split=\"true\"");
     expect(html).toContain("data-group=\"true\"");
     expect(html).toContain("id=\"task-task-1-review-layout\"");
@@ -216,6 +218,8 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-action=\"stop\"");
     expect(html).toContain("data-panel-tab=\"diff\"");
     expect(html).toContain("data-panel-tab=\"logs\"");
+    expect(html).toContain("data-panel-tab=\"verify\"");
+    expect(html).toContain("data-panel-content=\"verify\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
