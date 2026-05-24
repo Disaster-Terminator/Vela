@@ -1308,6 +1308,183 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("retries transient OpenCode create, prompt, and status failures before completing the task", async () => {
+    const worktree = createGitWorktreeFixture();
+    const attempts = { create: 0, prompt: 0, status: 0 };
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1",
+        VELA_OPENCODE_RETRY_ATTEMPTS: "2",
+        VELA_OPENCODE_RETRY_BASE_MS: "0"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        if (requestPath === "/session") {
+          attempts.create += 1;
+          if (attempts.create === 1) {
+            return new Response(JSON.stringify({ error: "temporary create failure" }), {
+              status: 503,
+              headers: { "content-type": "application/json" }
+            });
+          }
+          return new Response(JSON.stringify({ id: "ses_retry_success", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/event?")) {
+          return opencodeEventStream([]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          attempts.prompt += 1;
+          if (attempts.prompt === 1) {
+            return new Response(JSON.stringify({ error: "temporary prompt failure" }), {
+              status: 502,
+              headers: { "content-type": "application/json" }
+            });
+          }
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'retry ok'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          attempts.status += 1;
+          if (attempts.status === 1) {
+            return new Response(JSON.stringify({ error: "temporary status failure" }), {
+              status: 503,
+              headers: { "content-type": "application/json" }
+            });
+          }
+          return new Response(
+            JSON.stringify(attempts.status === 2 ? { ses_retry_success: { type: "busy" } } : {}),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const logs = snapshot.json().logs.lines.join("\n");
+
+    expect(response.statusCode).toBe(202);
+    expect(snapshot.json().task.stage).toBe("pr_ready");
+    expect(attempts).toEqual({ create: 2, prompt: 2, status: 3 });
+    expect(logs).toContain("OpenCode create_session attempt 1 failed");
+    expect(logs).toContain("OpenCode prompt_async attempt 1 failed");
+    expect(logs).toContain("OpenCode session_status attempt 1 failed");
+    expect(events.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "runtime_event",
+          payload: expect.objectContaining({ subtype: "runtime.retry", operation: "create_session", attempt: 1 })
+        }),
+        expect.objectContaining({
+          type: "runtime_event",
+          payload: expect.objectContaining({ subtype: "runtime.retry", operation: "prompt_async", attempt: 1 })
+        }),
+        expect.objectContaining({
+          type: "runtime_event",
+          payload: expect.objectContaining({ subtype: "runtime.retry", operation: "session_status", attempt: 1 })
+        })
+      ])
+    );
+    await app.close();
+  });
+
+  it("reconciles an active OpenCode execution after an API restart instead of leaving it running forever", async () => {
+    const databasePath = join(mkdtempSync(join(tmpdir(), "vela-api-restart-")), "vela.db");
+    const appBeforeRestart = buildApiApp({
+      databasePath,
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async () =>
+        new Promise(() => {
+          // Simulate an OpenCode execution that was in-flight when the API process exited.
+        })
+    });
+    const taskId = await createAcceptedPlanTask(appBeforeRestart);
+    const run = await appBeforeRestart.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    expect(run.statusCode).toBe(202);
+    await appBeforeRestart.close();
+
+    const appAfterRestart = buildApiApp({
+      databasePath,
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const snapshot = await appAfterRestart.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("failed");
+    expect(snapshot.json().runtime.status).toBe("failed");
+    expect(snapshot.json().logs.lines.join("\n")).toContain("execution_reconciled_after_restart");
+    await appAfterRestart.close();
+  });
+
+  it("fails with a clear task event when OpenCode create-session retries are exhausted", async () => {
+    const worktree = createGitWorktreeFixture();
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RETRY_ATTEMPTS: "2",
+        VELA_OPENCODE_RETRY_BASE_MS: "0"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        if (new URL(requestUrl).pathname === "/session") {
+          return new Response(JSON.stringify({ error: "temporary unavailable" }), {
+            status: 503,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "failed");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode).toBe(202);
+    expect(snapshot.json().logs.lines.join("\n")).toContain("OpenCode create_session failed after 2 attempts");
+    expect(snapshot.json().logs.lines.join("\n")).toContain("execution_failed");
+    await app.close();
+  });
+
   it("composes a web-safe task snapshot with diff, logs, verify status, PR controls, and no raw runtime refs", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

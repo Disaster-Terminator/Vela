@@ -156,6 +156,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     eventBus.emit(stored);
     return stored;
   };
+  reconcileInterruptedOpenCodeExecutions(storage);
 
   app.addHook("onClose", async () => {
     storage.close();
@@ -1020,6 +1021,30 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   };
 }
 
+function reconcileInterruptedOpenCodeExecutions(storage: SqliteStorage): void {
+  for (const task of storage.listTasks({ limit: 1000, view: "active" })) {
+    if (!isExecutionStage(task.stage)) {
+      continue;
+    }
+    const binding = storage.getRuntimeBinding(task.id);
+    if (binding?.runtime.status !== "executing") {
+      continue;
+    }
+    if (!latestArtifactPayload<ExecutionContract>(storage, task.id, "opencode_execution")) {
+      continue;
+    }
+
+    const failedTask = storage.updateTaskStage(task.id, "failed", new Date().toISOString());
+    appendEvent(storage, task.id, "error", failedTask.stage, {
+      code: "execution_reconciled_after_restart",
+      message:
+        "Active OpenCode execution was interrupted by an API restart and cannot be safely reattached; retry the task to start a new execution."
+    });
+    appendEvent(storage, task.id, "stage_transitioned", failedTask.stage, { reason: "execution_reconciled_after_restart" });
+    updateRuntimeStatus(storage, task.id, "failed");
+  }
+}
+
 function transcriptForSnapshot(
   events: TaskEvent[],
   task: Task,
@@ -1174,6 +1199,8 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
       "provider",
       "status",
       "error",
+      "operation",
+      "attempt",
       "questionId",
       "message"
     ]);
@@ -1841,6 +1868,7 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
 
   const timeoutMs = Number(env.VELA_OPENCODE_RUN_TIMEOUT_MS ?? env.VELA_OPENCODE_RUN_WAIT_MS ?? "300000");
   const pollMs = Number(env.VELA_OPENCODE_RUN_POLL_MS ?? "1000");
+  const retryPolicy = parseOpenCodeRetryPolicy(env);
 
   return async ({ task, binding, executionContract, dsl }) => {
     const client = createOpenCodeHttpClient({
@@ -1852,11 +1880,25 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     if (dirtyWorktree.trim()) {
       throw new Error("runtime worktree has uncommitted changes before OpenCode execution");
     }
-    const session = await client.createSession({
-      title: `Vela execution ${task.id}`,
-      agent: "build",
-      permission: buildStagePermissionRules("execution")
-    });
+    const runWithRetry = <T>(operation: string, action: () => Promise<T>) =>
+      withOpenCodeRetry(operation, action, {
+        ...retryPolicy,
+        onRetry: ({ attempt, error }) => {
+          appendEvent(storage, task.id, "runtime_event", task.stage, {
+            subtype: "runtime.retry",
+            message: `OpenCode ${operation} attempt ${attempt} failed: ${formatUnknownError(error)}`,
+            operation,
+            attempt
+          });
+        }
+      });
+    const session = await runWithRetry("create_session", () =>
+      client.createSession({
+        title: `Vela execution ${task.id}`,
+        agent: "build",
+        permission: buildStagePermissionRules("execution")
+      })
+    );
     const activeBinding = storage.updateRuntimeBinding(task.id, {
       runtime: {
         ...binding.runtime,
@@ -1883,33 +1925,41 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
 
     let pollResult: { status: OpenCodeSessionStatus; polls: number };
     try {
-      await client.promptAsync(sessionId, {
-        agent: "build",
-        parts: [
-          {
-            type: "text",
-            text: [
-              "You are executing a Vela PM-to-PR task in the configured git worktree.",
-              "Apply only the accepted delivery plan. Do not create commits or PRs.",
-              `Task: ${task.id}`,
-              `Execution contract: ${JSON.stringify(executionContract)}`,
-              `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
-              `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
-              `DSL: ${JSON.stringify(dsl)}`,
-              executionContract.instructions
-            ].join("\n\n")
-          }
-        ],
-        system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
-      });
+      await runWithRetry("prompt_async", () =>
+        client.promptAsync(sessionId, {
+          agent: "build",
+          parts: [
+            {
+              type: "text",
+              text: [
+                "You are executing a Vela PM-to-PR task in the configured git worktree.",
+                "Apply only the accepted delivery plan. Do not create commits or PRs.",
+                `Task: ${task.id}`,
+                `Execution contract: ${JSON.stringify(executionContract)}`,
+                `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
+                `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
+                `DSL: ${JSON.stringify(dsl)}`,
+                executionContract.instructions
+              ].join("\n\n")
+            }
+          ],
+          system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
+        })
+      );
 
-      pollResult = await waitForOpenCodeSessionIdle(client, sessionId, { timeoutMs, pollMs });
+      pollResult = await waitForOpenCodeSessionIdle(
+        {
+          getSessionStatus: () => runWithRetry("session_status", () => client.getSessionStatus())
+        },
+        sessionId,
+        { timeoutMs, pollMs }
+      );
       logs.push(`opencode status: ${pollResult.status.type}`, `opencode polls: ${pollResult.polls}`);
     } finally {
       await eventBridge.stop();
     }
 
-    await client.getDiff(sessionId);
+    await runWithRetry("diff", () => client.getDiff(sessionId));
     const diffStat = git(activeBinding.worktree.path, "diff", "--stat");
     const fullDiff = git(activeBinding.worktree.path, "diff", "--");
     const changeArtifact = buildAuditedChangeArtifactFromDiff({
@@ -1924,6 +1974,47 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
     logs.push(`git diff files: ${changeArtifact.filesChanged.length}`, `verify: ${verifyReport.status}`);
     return { logs, changeArtifact, verifyReport };
   };
+}
+
+function parseOpenCodeRetryPolicy(env: Record<string, string | undefined>): { attempts: number; baseMs: number } {
+  const attempts = Number(env.VELA_OPENCODE_RETRY_ATTEMPTS ?? "3");
+  const baseMs = Number(env.VELA_OPENCODE_RETRY_BASE_MS ?? "250");
+  return {
+    attempts: Number.isFinite(attempts) && attempts > 0 ? Math.floor(attempts) : 3,
+    baseMs: Number.isFinite(baseMs) && baseMs >= 0 ? Math.floor(baseMs) : 250
+  };
+}
+
+async function withOpenCodeRetry<T>(
+  operation: string,
+  action: () => Promise<T>,
+  options: {
+    attempts: number;
+    baseMs: number;
+    onRetry?: (input: { attempt: number; error: unknown }) => void;
+  }
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
+    try {
+      return await action();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= options.attempts) {
+        break;
+      }
+      options.onRetry?.({ attempt, error });
+      if (options.baseMs > 0) {
+        await sleep(options.baseMs * attempt);
+      }
+    }
+  }
+
+  throw new Error(`OpenCode ${operation} failed after ${options.attempts} attempts: ${formatUnknownError(lastError)}`);
+}
+
+function formatUnknownError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function waitForOpenCodeSessionIdle(
