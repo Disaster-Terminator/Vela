@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { RequirementDsl } from "@vela/core";
 import { getP0Skills, type SkillDefinition } from "../../skills/src/index.js";
 import {
@@ -50,6 +51,7 @@ const p0SkillFileShas = {
   "frontend/src/components/ArticleTags/ArticleTags.jsx": "article-tags-sha",
   "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "article-buttons-sha",
   "frontend/src/components/PopularTags/PopularTags.jsx": "popular-tags-sha",
+  "frontend/src/components/PopularTags/TagButton.jsx": "tag-button-sha",
   "frontend/src/services/getTags.js": "get-tags-sha",
   "frontend/src/routes/Profile/Profile.jsx": "profile-sha",
   "frontend/src/routes/Profile/ProfileArticles.jsx": "profile-articles-sha",
@@ -138,6 +140,37 @@ describe("P0 artifact builders", () => {
     });
   });
 
+  it("keeps P0 Conduit candidate paths aligned to the current sandbox layout", () => {
+    const popularTagsManifest = buildSkillContextManifest({
+      repo: "conduit",
+      baseSha: "base-sha",
+      skill: p0Skill("frontend-highlight-list-items"),
+      dsl: p0SkillDsls["frontend-highlight-list-items"],
+      fileShas: p0SkillFileShas
+    });
+    expect(popularTagsManifest.files.map((file) => file.path)).toEqual([
+      "frontend/src/components/PopularTags/PopularTags.jsx",
+      "frontend/src/components/PopularTags/TagButton.jsx",
+      "frontend/src/services/getTags.js"
+    ]);
+
+    const profileSkill = p0Skill("frontend-add-tab");
+    const profileManifest = buildSkillContextManifest({
+      repo: "conduit",
+      baseSha: "base-sha",
+      skill: profileSkill,
+      dsl: p0SkillDsls["frontend-add-tab"],
+      fileShas: p0SkillFileShas
+    });
+    expect(profileSkill.contextStrategy.likelyFileGlobs).not.toContain("frontend/src/components/Profile*/**");
+    expect(profileManifest.files.map((file) => file.path)).toEqual([
+      "frontend/src/routes/Profile/Profile.jsx",
+      "frontend/src/routes/Profile/ProfileArticles.jsx",
+      "frontend/src/routes/Profile/ProfileFavArticles.jsx"
+    ]);
+    expect(profileManifest.missingEvidence).toEqual([]);
+  });
+
   it.each(["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab"])(
     "builds a skill-driven delivery plan for %s from manifest evidence",
     (skillId) => {
@@ -205,6 +238,35 @@ describe("P0 artifact builders", () => {
     expect(manifest.files[0]?.sha).toBe(git(worktreePath, "hash-object", primaryPath));
     expect(manifest.missingEvidence).toEqual([]);
   });
+
+  it.skipIf(!existsSync(localConduitSandboxPath()))(
+    "probes the local Conduit sandbox for current P0 context evidence",
+    () => {
+      const worktreePath = localConduitSandboxPath();
+      for (const [label, skillId, dsl] of [
+        ["Article detail", "frontend-display-derived-field", p0SkillDsls["frontend-display-derived-field"]],
+        ["Popular Tags", "frontend-highlight-list-items", p0SkillDsls["frontend-highlight-list-items"]],
+        ["Profile About tab", "frontend-add-tab", p0SkillDsls["frontend-add-tab"]],
+        [
+          "article preview",
+          "frontend-display-derived-field",
+          {
+            ...p0SkillDsls["frontend-display-derived-field"],
+            surfaces: [{ kind: "article_preview", componentHint: "ArticlesPreview" }]
+          } satisfies RequirementDsl
+        ]
+      ] as const) {
+        const manifest = buildSkillContextManifestFromWorktree({
+          repo: "conduit",
+          worktreePath,
+          skill: p0Skill(skillId),
+          dsl
+        });
+        expect(manifest.missingEvidence, label).toEqual([]);
+        expect(manifest.files.length, label).toBeGreaterThan(0);
+      }
+    }
+  );
 
   it("throws a deterministic missing-file error when primary Conduit evidence is absent", () => {
     const worktreePath = createConduitWorktreeFixture({ omit: ["frontend/src/routes/Article/Article.jsx"] });
@@ -302,6 +364,7 @@ function createConduitWorktreeFixture(options: { omit?: string[] } = {}): string
     "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx": "export function ArticlesPreview(){return null;}\n",
     "frontend/src/routes/HomeArticles.jsx": "export default function HomeArticles(){return null;}\n",
     "frontend/src/components/PopularTags/PopularTags.jsx": "export function PopularTags(){return null;}\n",
+    "frontend/src/components/PopularTags/TagButton.jsx": "export function TagButton(){return null;}\n",
     "frontend/src/services/getTags.js": "export async function getTags(){return [];}\n",
     "frontend/src/routes/Profile/Profile.jsx": "export default function Profile(){return null;}\n",
     "frontend/src/routes/Profile/ProfileArticles.jsx": "export function ProfileArticles(){return null;}\n",
@@ -325,4 +388,8 @@ function createConduitWorktreeFixture(options: { omit?: string[] } = {}): string
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function localConduitSandboxPath(): string {
+  return process.env.VELA_SANDBOX_REPO_PATH ?? fileURLToPath(new URL("../../../../conduit-realworld-example-app", import.meta.url));
 }

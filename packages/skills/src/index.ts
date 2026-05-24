@@ -261,7 +261,7 @@ const fallbackP0Skills = [
     ],
     dslSchema: { schemaVersion: "vela.dsl.v1", jsonSchema: dslJsonSchema },
     contextStrategy: {
-      likelyFileGlobs: ["frontend/src/routes/Profile/**", "frontend/src/components/Profile*/**"],
+      likelyFileGlobs: ["frontend/src/routes/Profile/**"],
       symbolHints: ["Profile", "User.bio"],
       routeHints: ["/profile/:username"],
       searchTerms: ["My Articles", "Favorited Articles", "bio"],

@@ -122,6 +122,12 @@ const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
       confidence: 0.95
     },
     {
+      path: "frontend/src/components/PopularTags/TagButton.jsx",
+      role: "tag_item",
+      reason: "renders each tag button item inside the Popular Tags list",
+      confidence: 0.85
+    },
+    {
       path: "frontend/src/services/getTags.js",
       role: "tag_service",
       reason: "loads tag data consumed by the Popular Tags component",
