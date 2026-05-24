@@ -35,6 +35,7 @@ import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
+  tasksLoaded?: boolean;
   onCreateTask?: (requirement: string) => void | Promise<void>;
 };
 
@@ -132,7 +133,7 @@ const homeExampleTasks = [
   "在 Profile 页面新增 About Me 标签页，展示用户简介。"
 ];
 
-export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
+export function HomePage({ tasks = [], tasksLoaded = true, onCreateTask }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
   const [draftText, setDraftText] = useState("");
@@ -378,14 +379,14 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
           {submitError ? <p className="home-submit-error">{submitError}</p> : null}
         </form>
 
-        <section className="recent-task-section" data-recent-tasks>
+        <section className="recent-task-section" data-recent-tasks data-recent-tasks-loading={tasksLoaded ? "false" : "true"}>
           <div className="recent-task-tabs">
             <button type="button" aria-current="page">任务</button>
             <button type="button">归档</button>
             <Search aria-hidden="true" size={18} />
           </div>
           <div className="recent-task-list">
-            <p>{tasks.length > 0 ? "过去 7 天" : "开始你的第一个任务"}</p>
+            {tasks.length > 0 || tasksLoaded ? <p>{tasks.length > 0 ? "过去 7 天" : "开始你的第一个任务"}</p> : null}
             {tasks.length > 0 ? (
               tasks.map((task) => (
                 <a key={task.id} href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-row">
@@ -398,7 +399,7 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
                   </span>
                 </a>
               ))
-            ) : (
+            ) : tasksLoaded ? (
               <div className="home-example-grid">
                 {homeExampleTasks.map((requirement) => (
                   <button key={requirement} type="button" className="home-example-card" onClick={() => startExample(requirement)}>
@@ -407,7 +408,7 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
                   </button>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
         </section>
       </section>

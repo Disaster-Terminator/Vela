@@ -29,6 +29,7 @@ function App() {
 function HomeRoute() {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
+  const [tasksLoaded, setTasksLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,11 +38,13 @@ function HomeRoute() {
       .then((response) => {
         if (!cancelled) {
           setTasks(response.tasks);
+          setTasksLoaded(true);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setTasks([]);
+          setTasksLoaded(true);
         }
       });
     return () => {
@@ -52,6 +55,7 @@ function HomeRoute() {
   return (
     <HomePage
       tasks={tasks}
+      tasksLoaded={tasksLoaded}
       onCreateTask={async (requirement) => {
         const response = await api.createTask(requirement);
         navigate(`/tasks/${encodeURIComponent(response.task.id)}`);

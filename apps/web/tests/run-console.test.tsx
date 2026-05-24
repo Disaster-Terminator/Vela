@@ -88,6 +88,14 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("Audit and tighten documentation");
   });
 
+  it("does not flash first-task example cards while recent tasks are still loading", () => {
+    const html = renderToStaticMarkup(<HomePage tasks={[]} tasksLoaded={false} />);
+
+    expect(html).not.toContain("开始你的第一个任务");
+    expect(html).not.toContain("文章详情页新增字数统计，并展示预计阅读时间。");
+    expect(html).toContain("data-recent-tasks-loading=\"true\"");
+  });
+
   it("renders a Codex Web-shaped task transcript and review panel from a Vela snapshot view model", () => {
     const model = taskModel({
       stage: "verified",
