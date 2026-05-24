@@ -19,15 +19,17 @@ import {
   TestTube2,
   X
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type FocusEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type KeyboardEvent } from "react";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card.js";
 import { Textarea } from "./components/ui/textarea.js";
+import { InlineWaveform } from "./components/InlineWaveform.js";
 import { DiffViewer } from "./components/DiffViewer.js";
 import { PRStatusBadge } from "./components/pr-status-badge.js";
 import { TaskStatusBadge } from "./components/task-status-badge.js";
 import type { TaskListItemDto } from "./apiClient.js";
+import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
@@ -58,6 +60,70 @@ export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: str
     : { ariaLabel: "Start task", label: "↑", disabled: false };
 }
 
+function homeVoiceAriaLabel(status: VoiceStatus): string {
+  switch (status) {
+    case "checking_support":
+      return "正在检查语音输入支持，点击取消";
+    case "requesting_permission":
+      return "正在请求麦克风权限，点击取消";
+    case "listening":
+      return "停止语音输入";
+    case "stopping":
+      return "正在停止语音输入";
+    case "unsupported":
+      return "浏览器不支持网页内语音识别，点击重试";
+    case "error":
+      return "语音输入出错，点击重试";
+    case "idle":
+    default:
+      return "开始语音输入";
+  }
+}
+
+function homeVoicePreventsCollapse(status: VoiceStatus): boolean {
+  return status !== "idle";
+}
+
+function homeVoiceShowsWaveform(status: VoiceStatus): boolean {
+  return status === "listening" || status === "stopping" || status === "requesting_permission";
+}
+
+function removeInterimFromManualDraft(
+  value: string,
+  selection: ComposerSelection,
+  insertion: VoiceInsertion | null
+): { value: string; selection: ComposerSelection } {
+  if (!insertion?.interimText) {
+    return { value, selection };
+  }
+
+  const expectedInterimStart = insertion.beforeText.length + insertion.finalText.length;
+  const interimStart = value.indexOf(insertion.interimText, Math.max(0, expectedInterimStart - 1));
+  if (interimStart === -1) {
+    return { value, selection };
+  }
+
+  const interimEnd = interimStart + insertion.interimText.length;
+  const nextValue = `${value.slice(0, interimStart)}${value.slice(interimEnd)}`;
+  const adjustOffset = (offset: number) => {
+    if (offset <= interimStart) {
+      return offset;
+    }
+    if (offset <= interimEnd) {
+      return interimStart;
+    }
+    return offset - insertion.interimText.length;
+  };
+
+  return {
+    value: nextValue,
+    selection: {
+      start: adjustOffset(selection.start),
+      end: adjustOffset(selection.end)
+    }
+  };
+}
+
 const completedStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"]);
 const diffDefaultStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created"]);
 const homeExampleTasks = [
@@ -69,10 +135,52 @@ const homeExampleTasks = [
 export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
+  const [draftText, setDraftText] = useState("");
+  const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const submitState = homeComposerSubmitState(isSubmitting);
+
+  const updateSelection = useCallback((nextSelection: ComposerSelection) => {
+    selectionRef.current = nextSelection;
+    setSelection(nextSelection);
+  }, []);
+
+  const readRequirementSelection = useCallback(() => {
+    const input = requirementRef.current;
+    if (!input) {
+      return selection;
+    }
+
+    return {
+      start: input.selectionStart ?? selection.start,
+      end: input.selectionEnd ?? selection.end
+    };
+  }, [selection]);
+
+  const captureRequirementSelection = useCallback(() => {
+    const nextSelection = readRequirementSelection();
+    updateSelection(nextSelection);
+    return nextSelection;
+  }, [readRequirementSelection, updateSelection]);
+
+  const { voiceState, startVoice, stopVoice, cancelVoice } = useBrowserVoiceInput({
+    textareaRef: requirementRef,
+    draftText,
+    setDraftText,
+    getSelection: captureRequirementSelection,
+    onUnsupportedMessage: (message) => {
+      setVoiceNotice(message);
+      setComposerExpanded(true);
+      requirementRef.current?.focus();
+    }
+  });
+  const voiceText = voiceDisplayText(voiceState.insertion) ?? draftText;
+  const voiceMessage = voiceState.message ?? voiceNotice;
+  const voiceWaveformActive = homeVoiceShowsWaveform(voiceState.status);
 
   useEffect(() => {
     const savedTone = window.localStorage.getItem("vela:tone");
@@ -93,12 +201,12 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
     if (isSubmitting) {
       return;
     }
-    const value = new FormData(event.currentTarget).get("requirement");
-    if (typeof value === "string" && value.trim()) {
+    const requirement = draftText.trim();
+    if (requirement) {
       setSubmitError(null);
       setIsSubmitting(true);
       try {
-        await onCreateTask?.(value.trim());
+        await onCreateTask?.(requirement);
       } catch (error) {
         setSubmitError(error instanceof Error ? error.message : "任务提交失败");
       } finally {
@@ -117,11 +225,41 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
   }
 
   function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    captureRequirementSelection();
     if (!shouldSubmitComposerKey(event)) {
       return;
     }
     event.preventDefault();
     event.currentTarget.form?.requestSubmit();
+  }
+
+  function updateDraftFromManualInput(event: ChangeEvent<HTMLTextAreaElement>) {
+    const rawSelection = {
+      start: event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+      end: event.currentTarget.selectionEnd ?? event.currentTarget.value.length
+    };
+    const manualDraft = removeInterimFromManualDraft(event.currentTarget.value, rawSelection, voiceState.insertion);
+    if (voiceState.insertion) {
+      cancelVoice();
+    }
+    setDraftText(manualDraft.value);
+    updateSelection(manualDraft.selection);
+  }
+
+  async function toggleVoiceInput() {
+    captureRequirementSelection();
+    if (voiceState.status === "listening" || voiceState.status === "stopping") {
+      stopVoice();
+      return;
+    }
+    if (voiceState.status === "checking_support" || voiceState.status === "requesting_permission") {
+      cancelVoice();
+      return;
+    }
+
+    setVoiceNotice(null);
+    setComposerExpanded(true);
+    await startVoice();
   }
 
   function startExample(requirement: string) {
@@ -130,12 +268,15 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
 
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      const value = new FormData(event.currentTarget).get("requirement");
-      if (typeof value !== "string" || !value.trim()) {
+      if (!draftText.trim() && !homeVoicePreventsCollapse(voiceState.status)) {
         setComposerExpanded(false);
       }
     }
   }
+
+  useEffect(() => {
+    resizeRequirementInput();
+  }, [voiceText]);
 
   return (
     <main className="home-console">
@@ -175,13 +316,26 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
             aria-label="Requirement"
             placeholder="描述任务"
             rows={1}
+            value={voiceText}
+            onChange={updateDraftFromManualInput}
             onInput={resizeRequirementInput}
+            onSelect={captureRequirementSelection}
+            onKeyUp={captureRequirementSelection}
+            onClick={captureRequirementSelection}
+            onFocus={captureRequirementSelection}
             onKeyDown={submitOnEnter}
           />
           <div className="composer-quick-actions">
-            <button type="button" aria-label="Voice input" className="composer-icon-button">
+            <button
+              type="button"
+              aria-label={homeVoiceAriaLabel(voiceState.status)}
+              className="composer-icon-button"
+              data-voice-active={voiceState.status === "listening" || voiceState.status === "stopping" ? "true" : "false"}
+              onClick={() => void toggleVoiceInput()}
+            >
               <Mic aria-hidden="true" size={20} />
             </button>
+            <InlineWaveform levels={voiceState.levels} active={voiceWaveformActive} label="语音输入波形" />
             <Button
               type="submit"
               size="icon"
@@ -210,6 +364,7 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
               <ChevronDown aria-hidden="true" size={15} />
             </span>
           </div>
+          {voiceMessage ? <p className="home-submit-error voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
           {submitError ? <p className="home-submit-error">{submitError}</p> : null}
         </form>
 

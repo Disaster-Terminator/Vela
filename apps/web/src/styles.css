@@ -941,8 +941,10 @@ textarea {
 }
 
 .voice-status-message {
+  grid-column: 2 / 4;
   font-size: 12px;
   color: #a1a1aa;
+  line-height: 1.25;
   white-space: nowrap;
   pointer-events: none;
 }

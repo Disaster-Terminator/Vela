@@ -36,6 +36,16 @@ describe("Vela React run console", () => {
     expect(iconButtonBlock).toContain("padding: 0;");
   });
 
+  it("renders the home composer voice control with an accessible label and waveform", () => {
+    const html = renderToStaticMarkup(<HomePage />);
+
+    expect(html).toMatch(/<button[^>]+aria-label="[^"]*语音[^"]*"[^>]+data-voice-active="false"/);
+    expect(html).toContain('class="inline-waveform"');
+    expect(html).toContain('data-active="false"');
+    expect(html).toContain('class="composer-quick-actions"');
+    expect(html).toContain('name="requirement"');
+  });
+
   it("submits the home composer on Enter and keeps Shift+Enter for multiline input", () => {
     expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: false, isComposing: false })).toBe(true);
     expect(shouldSubmitComposerKey({ key: "Enter", shiftKey: true, isComposing: false })).toBe(false);
