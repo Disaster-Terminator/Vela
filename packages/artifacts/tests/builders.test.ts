@@ -52,7 +52,8 @@ const p0SkillFileShas = {
   "frontend/src/components/PopularTags/PopularTags.jsx": "popular-tags-sha",
   "frontend/src/services/getTags.js": "get-tags-sha",
   "frontend/src/routes/Profile/Profile.jsx": "profile-sha",
-  "frontend/src/components/ProfileTabs/ProfileTabs.jsx": "profile-tabs-sha"
+  "frontend/src/routes/Profile/ProfileArticles.jsx": "profile-articles-sha",
+  "frontend/src/routes/Profile/ProfileFavArticles.jsx": "profile-favorites-sha"
 };
 
 function p0Skill(id: string): SkillDefinition {
@@ -182,9 +183,9 @@ describe("P0 artifact builders", () => {
       "frontend-display-derived-field",
       {
         ...p0SkillDsls["frontend-display-derived-field"],
-        surfaces: [{ kind: "article_preview", componentHint: "ArticlePreview" }]
+        surfaces: [{ kind: "article_preview", componentHint: "ArticlesPreview" }]
       } satisfies RequirementDsl,
-      "frontend/src/components/ArticlePreview/ArticlePreview.jsx"
+      "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx"
     ]
   ])("resolves real Conduit file evidence for %s", (_label, skillId, dsl, primaryPath) => {
     const worktreePath = createConduitWorktreeFixture();
@@ -298,12 +299,13 @@ function createConduitWorktreeFixture(options: { omit?: string[] } = {}): string
     "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "export function ArticleMeta(){return null;}\n",
     "frontend/src/components/ArticleTags/ArticleTags.jsx": "export function ArticleTags(){return null;}\n",
     "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "export function ArticleAuthorButtons(){return null;}\n",
-    "frontend/src/components/ArticlePreview/ArticlePreview.jsx": "export function ArticlePreview(){return null;}\n",
-    "frontend/src/routes/Home/Home.jsx": "export default function Home(){return null;}\n",
+    "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx": "export function ArticlesPreview(){return null;}\n",
+    "frontend/src/routes/HomeArticles.jsx": "export default function HomeArticles(){return null;}\n",
     "frontend/src/components/PopularTags/PopularTags.jsx": "export function PopularTags(){return null;}\n",
     "frontend/src/services/getTags.js": "export async function getTags(){return [];}\n",
     "frontend/src/routes/Profile/Profile.jsx": "export default function Profile(){return null;}\n",
-    "frontend/src/components/ProfileTabs/ProfileTabs.jsx": "export function ProfileTabs(){return null;}\n"
+    "frontend/src/routes/Profile/ProfileArticles.jsx": "export function ProfileArticles(){return null;}\n",
+    "frontend/src/routes/Profile/ProfileFavArticles.jsx": "export function ProfileFavArticles(){return null;}\n"
   };
   const omitted = new Set(options.omit ?? []);
   for (const [path, contents] of Object.entries(files)) {

@@ -119,6 +119,24 @@ export async function runP0ArticleDemo(input: RunP0ArticleDemoInput): Promise<Ru
     schemaVersion: "vela.execution.v1",
     taskId: task.id,
     worktreePath: worktree.path,
+    runtime: {
+      kind: "opencode",
+      bindingId: `demo-runtime-${task.id}`,
+      worktreeId: `demo-worktree-${task.id}`,
+      primarySessionRef: { provider: "opencode", rawId: `pending-${task.id}` }
+    },
+    runtimePolicy: {
+      permissionMode: "accept_edits_with_escalation",
+      subagentPolicy: "disabled",
+      eventScope: "primary_session"
+    },
+    sourceArtifactVersions: {
+      requirement: { id: requirementArtifact.record.id, version: requirementArtifact.record.version },
+      dsl: { id: dslArtifact.record.id, version: dslArtifact.record.version },
+      contextManifest: { id: contextArtifact.record.id, version: contextArtifact.record.version },
+      plan: { id: planArtifact.record.id, version: planArtifact.record.version }
+    },
+    skillContract: { id: matched.skill.id, hash: `sha256:${hashText(stableJson(matched.skill))}` },
     requirementArtifactId: requirementArtifact.record.id,
     dslArtifactId: dslArtifact.record.id,
     contextManifestArtifactId: contextArtifact.record.id,
@@ -253,4 +271,22 @@ function hashContextFiles(worktreePath: string): Record<string, string> {
 
 function hashText(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function stableJson(value: unknown): string {
+  return JSON.stringify(sortJson(value));
+}
+
+function sortJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sortJson(item));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, entryValue]) => [key, sortJson(entryValue)])
+    );
+  }
+  return value;
 }

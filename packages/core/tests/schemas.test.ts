@@ -198,10 +198,46 @@ describe("P0 core schemas", () => {
 
   it("validates execution, change, verify, and PR artifacts", () => {
     expect(
+      ExecutionContractSchema.safeParse({
+        schemaVersion: "vela.execution.v1",
+        taskId: "task-1",
+        worktreePath: ".vela/worktrees/task-1",
+        requirementArtifactId: "artifact-requirement",
+        dslArtifactId: "artifact-dsl",
+        contextManifestArtifactId: "artifact-context",
+        planArtifactId: "artifact-plan",
+        skillPolicy: {
+          allowedFileGlobs: ["frontend/src/**"],
+          forbiddenFileGlobs: ["backend/**"],
+          maxFilesChanged: 4
+        },
+        instructions: "Implement only the approved plan."
+      }).success
+    ).toBe(false);
+
+    expect(
       ExecutionContractSchema.parse({
         schemaVersion: "vela.execution.v1",
         taskId: "task-1",
         worktreePath: ".vela/worktrees/task-1",
+        runtime: {
+          kind: "opencode",
+          bindingId: "runtime-1",
+          worktreeId: "worktree-1",
+          primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://127.0.0.1:4097" }
+        },
+        runtimePolicy: {
+          permissionMode: "accept_edits_with_escalation",
+          subagentPolicy: "disabled",
+          eventScope: "primary_session"
+        },
+        sourceArtifactVersions: {
+          requirement: { id: "artifact-requirement", version: 1 },
+          dsl: { id: "artifact-dsl", version: 1 },
+          contextManifest: { id: "artifact-context", version: 1 },
+          plan: { id: "artifact-plan", version: 1 }
+        },
+        skillContract: { id: "frontend-display-derived-field", hash: "sha256:skill-contract" },
         requirementArtifactId: "artifact-requirement",
         dslArtifactId: "artifact-dsl",
         contextManifestArtifactId: "artifact-context",

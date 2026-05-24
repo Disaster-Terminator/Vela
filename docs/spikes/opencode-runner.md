@@ -110,6 +110,51 @@ config/provider changes do not leak across tasks
 Vela managed fallback does not conflict with Retinue-managed OpenCode servers
 ```
 
+## Live Probe Evidence
+
+2026-05-24 local probe:
+
+```bash
+pnpm --filter @vela/opencode-runner probe:live
+```
+
+Observed against a managed loopback server:
+
+```txt
+directory query routing: ok
+x-opencode-directory header routing: ok
+session isolation across two worktrees: ok
+SSE /event connection: ok
+abort: ok
+instance dispose: ok
+session diff for direct git writes: not observed
+permission request: skipped because no pending request existed
+```
+
+The direct-write diff result is expected: `/session/:id/diff` is session-owned
+OpenCode diff, not arbitrary git worktree diff. The real prompt-to-diff path was
+validated separately through the Article live demo:
+
+```bash
+VELA_SANDBOX_REPO_PATH=/home/raystorm/projects/conduit-realworld-example-app \
+VELA_DEMO_SKIP_INSTALL=1 \
+VELA_OPENCODE_DEMO_WAIT_MS=120000 \
+pnpm --filter @vela/demo-runner demo:live
+```
+
+That run reached `verified`, changed only
+`frontend/src/routes/Article/Article.jsx`, and produced a passed audit and
+verify report. PR creation was skipped in that run, so the full PR gate remains
+tracked by the Article E2E issue.
+
+Remaining live evidence still needed before closing the strict probe gate:
+
+```txt
+real permission.asked -> Vela approval -> OpenCode reply
+child/subagent lineage event identity, if P0 enables OpenCode-native task activity
+PR creation on a disposable branch
+```
+
 The adapter must enforce these guards before every OpenCode call:
 
 ```txt

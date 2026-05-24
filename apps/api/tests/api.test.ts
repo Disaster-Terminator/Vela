@@ -802,6 +802,21 @@ describe("Vela API", () => {
       forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
       maxFilesChanged: 4
     });
+    expect(executionArtifact.payload.runtime).toMatchObject({
+      kind: "opencode",
+      bindingId: `runtime-${taskId}`,
+      worktreeId: `worktree-${taskId}`
+    });
+    expect(executionArtifact.payload.runtimePolicy).toEqual({
+      permissionMode: "accept_edits_with_escalation",
+      subagentPolicy: "disabled",
+      eventScope: "primary_session"
+    });
+    expect(executionArtifact.payload.sourceArtifactVersions.plan.version).toBe(1);
+    expect(executionArtifact.payload.skillContract).toMatchObject({
+      id: "frontend-display-derived-field"
+    });
+    expect(executionArtifact.payload.skillContract.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(JSON.stringify(snapshot.json())).not.toContain("ses_primary_secret");
     await app.close();
   });
@@ -1405,12 +1420,13 @@ function createGitWorktreeFixture(): string {
     "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "export function ArticleMeta(){return null;}\n",
     "frontend/src/components/ArticleTags/ArticleTags.jsx": "export function ArticleTags(){return null;}\n",
     "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "export function ArticleAuthorButtons(){return null;}\n",
-    "frontend/src/components/ArticlePreview/ArticlePreview.jsx": "export function ArticlePreview(){return null;}\n",
-    "frontend/src/routes/Home/Home.jsx": "export default function Home(){return null;}\n",
+    "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx": "export function ArticlesPreview(){return null;}\n",
+    "frontend/src/routes/HomeArticles.jsx": "export default function HomeArticles(){return null;}\n",
     "frontend/src/components/PopularTags/PopularTags.jsx": "export function PopularTags(){return null;}\n",
     "frontend/src/services/getTags.js": "export async function getTags(){return [];}\n",
     "frontend/src/routes/Profile/Profile.jsx": "export default function Profile(){return null;}\n",
-    "frontend/src/components/ProfileTabs/ProfileTabs.jsx": "export function ProfileTabs(){return null;}\n"
+    "frontend/src/routes/Profile/ProfileArticles.jsx": "export function ProfileArticles(){return null;}\n",
+    "frontend/src/routes/Profile/ProfileFavArticles.jsx": "export function ProfileFavArticles(){return null;}\n"
   };
   for (const [path, contents] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });

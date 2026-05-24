@@ -56,6 +56,24 @@ describe("OpenCode demo executor", () => {
         schemaVersion: "vela.execution.v1",
         taskId: "task-demo",
         worktreePath: "/tmp/worktree",
+        runtime: {
+          kind: "opencode",
+          bindingId: "runtime-demo",
+          worktreeId: "worktree-demo",
+          primarySessionRef: { provider: "opencode", rawId: "pending-task-demo" }
+        },
+        runtimePolicy: {
+          permissionMode: "accept_edits_with_escalation",
+          subagentPolicy: "disabled",
+          eventScope: "primary_session"
+        },
+        sourceArtifactVersions: {
+          requirement: { id: "req", version: 1 },
+          dsl: { id: "dsl", version: 1 },
+          contextManifest: { id: "ctx", version: 1 },
+          plan: { id: "plan", version: 1 }
+        },
+        skillContract: { id: "frontend-display-derived-field", hash: "sha256:skill" },
         requirementArtifactId: "req",
         dslArtifactId: "dsl",
         contextManifestArtifactId: "ctx",

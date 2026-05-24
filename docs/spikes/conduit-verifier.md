@@ -61,6 +61,8 @@ frontend/src/routes/Article/Article.jsx
 frontend/src/components/ArticleTags/ArticleTags.jsx
 frontend/src/components/ArticleMeta/ArticleMeta.jsx
 frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx
+frontend/src/components/ArticlesPreview/ArticlesPreview.jsx
+frontend/src/routes/HomeArticles.jsx
 ```
 
 Backup demo path for popular-tags changes:
@@ -69,6 +71,15 @@ Backup demo path for popular-tags changes:
 frontend/src/components/PopularTags/PopularTags.jsx
 frontend/src/components/PopularTags/TagButton.jsx
 frontend/src/services/getTags.js
+```
+
+Profile tab context in the current sandbox is route-local, not a standalone
+`ProfileTabs` component:
+
+```txt
+frontend/src/routes/Profile/Profile.jsx
+frontend/src/routes/Profile/ProfileArticles.jsx
+frontend/src/routes/Profile/ProfileFavArticles.jsx
 ```
 
 ## Preconditions

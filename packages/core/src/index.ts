@@ -251,10 +251,36 @@ export const DeliveryPlanSchema = z.object({
 
 export type DeliveryPlan = z.infer<typeof DeliveryPlanSchema>;
 
+const ExecutionSourceArtifactVersionSchema = z.object({
+  id: z.string().min(1),
+  version: z.number().int().positive()
+});
+
 export const ExecutionContractSchema = z.object({
   schemaVersion: z.literal("vela.execution.v1"),
   taskId: z.string().min(1),
   worktreePath: z.string().min(1),
+  runtime: z.object({
+    kind: z.literal("opencode"),
+    bindingId: z.string().min(1),
+    worktreeId: z.string().min(1),
+    primarySessionRef: BackendRawRefSchema
+  }),
+  runtimePolicy: z.object({
+    permissionMode: z.enum(["accept_edits_with_escalation"]),
+    subagentPolicy: z.enum(["disabled", "read_only"]),
+    eventScope: z.enum(["primary_session"])
+  }),
+  sourceArtifactVersions: z.object({
+    requirement: ExecutionSourceArtifactVersionSchema,
+    dsl: ExecutionSourceArtifactVersionSchema,
+    contextManifest: ExecutionSourceArtifactVersionSchema,
+    plan: ExecutionSourceArtifactVersionSchema
+  }),
+  skillContract: z.object({
+    id: z.string().min(1),
+    hash: z.string().min(1)
+  }),
   requirementArtifactId: z.string().min(1),
   dslArtifactId: z.string().min(1),
   contextManifestArtifactId: z.string().min(1),

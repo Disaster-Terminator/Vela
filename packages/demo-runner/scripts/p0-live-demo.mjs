@@ -8,7 +8,8 @@ import { dirname, resolve } from "node:path";
 import { createOpenCodeDemoExecutor, runP0ArticleDemo } from "../dist/index.js";
 
 const baseRepoPath = process.env.VELA_SANDBOX_REPO_PATH;
-const worktreeRoot = process.env.VELA_WORKTREE_ROOT ?? ".vela/worktrees";
+const invocationRoot = resolve(process.env.INIT_CWD ?? process.cwd());
+const worktreeRoot = resolve(invocationRoot, process.env.VELA_WORKTREE_ROOT ?? ".vela/worktrees");
 const databaseUrl = process.env.VELA_DATABASE_URL ?? "file:.vela/vela.db";
 
 if (!baseRepoPath) {
@@ -16,7 +17,9 @@ if (!baseRepoPath) {
   process.exit(2);
 }
 
-const databasePath = databaseUrl.startsWith("file:") ? databaseUrl.slice("file:".length) : databaseUrl;
+const databasePath = databaseUrl.startsWith("file:")
+  ? resolve(invocationRoot, databaseUrl.slice("file:".length))
+  : resolve(invocationRoot, databaseUrl);
 mkdirSync(dirname(resolve(databasePath)), { recursive: true });
 
 const storage = createSqliteStorage({ databasePath });

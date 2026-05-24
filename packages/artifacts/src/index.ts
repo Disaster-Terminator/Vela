@@ -136,9 +136,15 @@ const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
       confidence: 0.95
     },
     {
-      path: "frontend/src/components/ProfileTabs/ProfileTabs.jsx",
-      role: "profile_tab",
-      reason: "renders profile tab navigation and tab content selection",
+      path: "frontend/src/routes/Profile/ProfileArticles.jsx",
+      role: "profile_articles_tab",
+      reason: "renders the authored articles profile tab content",
+      confidence: 0.75
+    },
+    {
+      path: "frontend/src/routes/Profile/ProfileFavArticles.jsx",
+      role: "profile_favorites_tab",
+      reason: "renders the favorited articles profile tab content",
       confidence: 0.7
     }
   ]
@@ -146,13 +152,13 @@ const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
 
 const articlePreviewContextFiles = [
   {
-    path: "frontend/src/components/ArticlePreview/ArticlePreview.jsx",
+    path: "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx",
     role: "article_preview",
     reason: "renders article preview cards in feed/list surfaces",
     confidence: 0.95
   },
   {
-    path: "frontend/src/routes/Home/Home.jsx",
+    path: "frontend/src/routes/HomeArticles.jsx",
     role: "nearby_article_preview_context",
     reason: "hosts article preview feed composition when present",
     confidence: 0.6

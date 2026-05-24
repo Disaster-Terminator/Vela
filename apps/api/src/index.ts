@@ -1344,7 +1344,7 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
       intent: "frontend.display_derived_field",
       entity: "Article",
       layers: ["frontend"],
-      surfaces: [{ kind: "article_preview", componentHint: "ArticlePreview" }],
+      surfaces: [{ kind: "article_preview", componentHint: "ArticlesPreview" }],
       fields: [{ name: "previewMetadata", source: "derived:Article" }],
       constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
       acceptanceCriteria: ["文章预览卡片展示派生信息"],
@@ -1508,6 +1508,27 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
     schemaVersion: "vela.execution.v1",
     taskId: task.id,
     worktreePath: binding.worktree.path,
+    runtime: {
+      kind: "opencode",
+      bindingId: binding.id,
+      worktreeId: binding.worktree.id,
+      primarySessionRef: binding.runtime.primarySessionRef
+    },
+    runtimePolicy: {
+      permissionMode: "accept_edits_with_escalation",
+      subagentPolicy: "disabled",
+      eventScope: "primary_session"
+    },
+    sourceArtifactVersions: {
+      requirement: { id: requirement.id, version: requirement.version },
+      dsl: { id: dsl.id, version: dsl.version },
+      contextManifest: { id: contextManifest.id, version: contextManifest.version },
+      plan: { id: plan.id, version: plan.version }
+    },
+    skillContract: {
+      id: matched?.skill.id ?? "unknown",
+      hash: `sha256:${hashText(stableJson(matched?.skill ?? skillPolicy))}`
+    },
     requirementArtifactId: requirement.id,
     dslArtifactId: dsl.id,
     contextManifestArtifactId: contextManifest.id,
@@ -1776,6 +1797,24 @@ async function waitForOpenCodeSessionIdle(
 
 function hashText(text: string): string {
   return createHash("sha256").update(text).digest("hex");
+}
+
+function stableJson(value: unknown): string {
+  return JSON.stringify(sortJson(value));
+}
+
+function sortJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sortJson(item));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, entryValue]) => [key, sortJson(entryValue)])
+    );
+  }
+  return value;
 }
 
 function buildChangeArtifactFromDiff(input: {
