@@ -20,7 +20,8 @@ bd ready              # Find available work
 bd show <id>          # View issue details
 bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
+bd dolt remote list   # Check whether beads database sync is configured
+bd dolt push          # Push beads data only when a Dolt remote exists
 ```
 
 ## Non-Interactive Shell Commands
@@ -93,4 +94,5 @@ bd close <id>         # Complete work
 - NEVER stop before pushing - that leaves work stranded locally
 - NEVER say "ready to push when you are" - YOU must push
 - If push fails, resolve and retry until it succeeds
+- Do not run `bd dolt push` during normal solo closeout unless `bd dolt remote list` shows a configured remote; with no remote it only prints skip guidance and adds noise. The tracked `.beads/issues.jsonl` export is enough for the repository push path.
 <!-- END BEADS INTEGRATION -->

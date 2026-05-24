@@ -48,6 +48,7 @@ bd close <id>         # Complete work
 - NEVER stop before pushing - that leaves work stranded locally
 - NEVER say "ready to push when you are" - YOU must push
 - If push fails, resolve and retry until it succeeds
+- Do not run `bd dolt push` during normal solo closeout unless `bd dolt remote list` shows a configured remote; with no remote it only prints skip guidance and adds noise. The tracked `.beads/issues.jsonl` export is enough for the repository push path.
 <!-- END BEADS INTEGRATION -->
 
 
