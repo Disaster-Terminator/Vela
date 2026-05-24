@@ -79,7 +79,8 @@ export const TaskSchema = z.object({
   title: z.string().min(1),
   stage: TaskStageSchema,
   createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime()
+  updatedAt: z.string().datetime(),
+  archivedAt: z.string().datetime().nullable().optional()
 });
 
 export type Task = z.infer<typeof TaskSchema>;

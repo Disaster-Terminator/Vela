@@ -36,7 +36,11 @@ import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
   tasksLoaded?: boolean;
+  taskView?: "active" | "archived";
+  onTaskViewChange?: (view: "active" | "archived") => void;
   onCreateTask?: (requirement: string) => void | Promise<void>;
+  onArchiveTask?: (taskId: string) => void | Promise<void>;
+  onUnarchiveTask?: (taskId: string) => void | Promise<void>;
 };
 
 export type TaskPageProps = {
@@ -133,7 +137,15 @@ const homeExampleTasks = [
   "在 Profile 页面新增 About Me 标签页，展示用户简介。"
 ];
 
-export function HomePage({ tasks = [], tasksLoaded = true, onCreateTask }: HomePageProps) {
+export function HomePage({
+  tasks = [],
+  tasksLoaded = true,
+  taskView = "active",
+  onTaskViewChange,
+  onCreateTask,
+  onArchiveTask,
+  onUnarchiveTask
+}: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
   const [draftText, setDraftText] = useState("");
@@ -277,6 +289,14 @@ export function HomePage({ tasks = [], tasksLoaded = true, onCreateTask }: HomeP
     void onCreateTask?.(requirement);
   }
 
+  function mutateArchive(taskId: string) {
+    if (taskView === "archived") {
+      void onUnarchiveTask?.(taskId);
+    } else {
+      void onArchiveTask?.(taskId);
+    }
+  }
+
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       if (!draftText.trim() && !homeVoicePreventsCollapse(voiceState.status)) {
@@ -381,25 +401,40 @@ export function HomePage({ tasks = [], tasksLoaded = true, onCreateTask }: HomeP
 
         <section className="recent-task-section" data-recent-tasks data-recent-tasks-loading={tasksLoaded ? "false" : "true"}>
           <div className="recent-task-tabs">
-            <button type="button" aria-current="page">任务</button>
-            <button type="button">归档</button>
+            <button type="button" aria-current={taskView === "active" ? "page" : undefined} onClick={() => onTaskViewChange?.("active")}>
+              任务
+            </button>
+            <button type="button" aria-current={taskView === "archived" ? "page" : undefined} onClick={() => onTaskViewChange?.("archived")}>
+              归档
+            </button>
             <Search aria-hidden="true" size={18} />
           </div>
           <div className="recent-task-list">
-            {tasks.length > 0 || tasksLoaded ? <p>{tasks.length > 0 ? "过去 7 天" : "开始你的第一个任务"}</p> : null}
+            {tasks.length > 0 || tasksLoaded ? <p>{tasks.length > 0 ? (taskView === "archived" ? "归档" : "过去 7 天") : taskView === "archived" ? "暂无归档任务" : "开始你的第一个任务"}</p> : null}
             {tasks.length > 0 ? (
               tasks.map((task) => (
-                <a key={task.id} href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-row">
-                  <span>
-                    <strong>{task.title}</strong>
-                    <small>{formatTaskDate(task.updatedAt)} · Conduit sandbox</small>
-                  </span>
-                  <span className="recent-task-diff">
-                    <Badge variant="secondary">{stageLabel(task.stage)}</Badge>
-                  </span>
-                </a>
+                <div key={task.id} className="recent-task-row">
+                  <a href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-link">
+                    <span>
+                      <strong>{task.title}</strong>
+                      <small>{formatTaskDate(task.updatedAt)} · Conduit sandbox</small>
+                    </span>
+                    <span className="recent-task-diff">
+                      <Badge variant="secondary">{stageLabel(task.stage)}</Badge>
+                    </span>
+                  </a>
+                  <button
+                    type="button"
+                    className="recent-task-archive"
+                    data-action={taskView === "archived" ? "unarchive-task" : "archive-task"}
+                    aria-label={taskView === "archived" ? "取消归档" : "归档任务"}
+                    onClick={() => mutateArchive(task.id)}
+                  >
+                    <Archive aria-hidden="true" size={21} />
+                  </button>
+                </div>
               ))
-            ) : tasksLoaded ? (
+            ) : tasksLoaded && taskView === "active" ? (
               <div className="home-example-grid">
                 {homeExampleTasks.map((requirement) => (
                   <button key={requirement} type="button" className="home-example-card" onClick={() => startExample(requirement)}>

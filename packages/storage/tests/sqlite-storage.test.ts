@@ -39,8 +39,32 @@ describe("SQLite storage", () => {
     store.createTask(task);
     store.appendEvent(event);
 
-    expect(store.getTask(task.id)).toEqual(task);
+    expect(store.getTask(task.id)).toEqual({ ...task, archivedAt: null });
     expect(store.listEvents(task.id)).toEqual([event]);
+  });
+
+  it("archives and restores tasks without changing their lifecycle stage", () => {
+    const store = openStore();
+    const task = makeTask();
+    const secondTask = { ...makeTask(), id: "task-2", title: "Another task" };
+    const archivedAt = "2026-05-21T00:00:02.000Z";
+
+    store.createTask(task);
+    store.createTask(secondTask);
+    const archived = store.archiveTask(task.id, archivedAt);
+
+    expect(archived.stage).toBe(task.stage);
+    expect(archived.archivedAt).toBe(archivedAt);
+    expect(store.getTask(task.id)?.archivedAt).toBe(archivedAt);
+    expect(store.listTasks()).toEqual([{ ...secondTask, archivedAt: null }]);
+    expect(store.listTasks({ view: "archived" })).toEqual([archived]);
+
+    const restored = store.unarchiveTask(task.id, "2026-05-21T00:00:03.000Z");
+
+    expect(restored.stage).toBe(task.stage);
+    expect(restored.archivedAt).toBeNull();
+    expect(store.listTasks().map((entry) => entry.id)).toContain(task.id);
+    expect(store.listTasks({ view: "archived" })).toEqual([]);
   });
 
   it("versions artifacts and marks older artifacts of the same kind stale", () => {
@@ -276,7 +300,8 @@ function makeTask(): Task {
     title: "Add article reading metadata",
     stage: "dsl_ready",
     createdAt: "2026-05-21T00:00:00.000Z",
-    updatedAt: "2026-05-21T00:00:00.000Z"
+    updatedAt: "2026-05-21T00:00:00.000Z",
+    archivedAt: null
   };
 }
 

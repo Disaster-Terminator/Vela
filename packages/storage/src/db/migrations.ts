@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   title TEXT NOT NULL,
   stage TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  archived_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS task_events (

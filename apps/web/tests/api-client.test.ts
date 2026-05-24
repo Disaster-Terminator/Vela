@@ -25,6 +25,21 @@ describe("Vela API client", () => {
     expect(calls[0].init?.method).toBe("GET");
   });
 
+  it("loads archived tasks and posts archive actions through Vela API", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(jsonFetch(calls, { tasks: [{ id: "task-1", title: "Add word count", stage: "pr_created", archivedAt: "now" }] }));
+
+    await client.listTasks("archived");
+    await client.archiveTask("task-1");
+    await client.unarchiveTask("task-1");
+
+    expect(calls.map((call) => `${call.init?.method} ${call.input}`)).toEqual([
+      "GET /api/tasks?view=archived",
+      "POST /api/tasks/task-1/archive",
+      "POST /api/tasks/task-1/unarchive"
+    ]);
+  });
+
   it("maps task page controls to Vela endpoints instead of raw OpenCode endpoints", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const client = createVelaApiClient(jsonFetch(calls, { accepted: true }));

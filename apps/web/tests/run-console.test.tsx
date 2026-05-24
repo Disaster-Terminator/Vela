@@ -67,6 +67,7 @@ describe("Vela React run console", () => {
   });
 
   it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {
+    const archiveCalls: string[] = [];
     const html = renderToStaticMarkup(
       <HomePage
         tasks={[
@@ -78,14 +79,41 @@ describe("Vela React run console", () => {
             updatedAt: "2026-05-23T00:00:00.000Z"
           }
         ]}
+        onArchiveTask={(taskId) => archiveCalls.push(taskId)}
       />
     );
 
     expect(html).toContain("/tasks/task-1");
     expect(html).toContain("文章详情页新增字数统计");
     expect(html).toContain("已匹配");
+    expect(html).toContain("data-action=\"archive-task\"");
+    expect(html).toContain("aria-label=\"归档任务\"");
     expect(html).toContain("Conduit sandbox");
     expect(html).not.toContain("Audit and tighten documentation");
+    expect(archiveCalls).toEqual([]);
+  });
+
+  it("renders archived tasks in the archive view with an unarchive hover action", () => {
+    const html = renderToStaticMarkup(
+      <HomePage
+        taskView="archived"
+        tasks={[
+          {
+            id: "task-1",
+            title: "文章详情页新增字数统计",
+            stage: "pr_created",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z",
+            archivedAt: "2026-05-24T00:00:00.000Z"
+          }
+        ]}
+      />
+    );
+
+    expect(html).toContain("aria-current=\"page\">归档");
+    expect(html).toContain("data-action=\"unarchive-task\"");
+    expect(html).toContain("aria-label=\"取消归档\"");
+    expect(html).not.toContain("开始你的第一个任务");
   });
 
   it("does not flash first-task example cards while recent tasks are still loading", () => {

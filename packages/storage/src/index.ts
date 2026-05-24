@@ -21,6 +21,11 @@ export type SqliteStorageOptions = {
   databasePath: string;
 };
 
+export type TaskListOptions = {
+  limit?: number;
+  view?: "active" | "archived";
+};
+
 export type SaveArtifactInput<TPayload> = {
   taskId: string;
   kind: ArtifactKind;
@@ -133,9 +138,11 @@ export type SqliteStorage = {
   close(): void;
   listTables(): string[];
   createTask(task: Task): Task;
-  listTasks(limit?: number): Task[];
+  listTasks(options?: number | TaskListOptions): Task[];
   getTask(id: string): Task | undefined;
   updateTaskStage(id: string, stage: TaskStage, updatedAt: string): Task;
+  archiveTask(id: string, archivedAt: string): Task;
+  unarchiveTask(id: string, updatedAt: string): Task;
   appendEvent(event: TaskEvent): TaskEvent;
   listEvents(taskId: string): TaskEvent[];
   saveArtifact<TPayload>(input: SaveArtifactInput<TPayload>): StoredArtifact<TPayload>;
@@ -168,6 +175,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
     db,
     migrate(): void {
       sqlite.exec(p0MigrationSql);
+      ensureColumn(sqlite, "tasks", "archived_at", "TEXT");
       ensureColumn(sqlite, "task_runtime_bindings", "runtime_ownership", "TEXT NOT NULL DEFAULT 'attached'");
     },
     close(): void {
@@ -187,9 +195,13 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         .run(task);
       return task;
     },
-    listTasks(limit = 20): Task[] {
+    listTasks(options: number | TaskListOptions = 20): Task[] {
+      const normalized = typeof options === "number" ? { limit: options, view: "active" as const } : options;
+      const limit = normalized.limit ?? 20;
+      const view = normalized.view ?? "active";
+      const archivedFilter = view === "archived" ? "archived_at IS NOT NULL" : "archived_at IS NULL";
       const rows = sqlite
-        .prepare("SELECT * FROM tasks ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ?")
+        .prepare(`SELECT * FROM tasks WHERE ${archivedFilter} ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ?`)
         .all(limit) as TaskRow[];
       return rows.map(mapTask);
     },
@@ -199,6 +211,22 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
     },
     updateTaskStage(id: string, stage: TaskStage, updatedAt: string): Task {
       sqlite.prepare("UPDATE tasks SET stage = ?, updated_at = ? WHERE id = ?").run(stage, updatedAt, id);
+      const task = this.getTask(id);
+      if (!task) {
+        throw new Error(`Task not found: ${id}`);
+      }
+      return task;
+    },
+    archiveTask(id: string, archivedAt: string): Task {
+      sqlite.prepare("UPDATE tasks SET archived_at = ?, updated_at = ? WHERE id = ?").run(archivedAt, archivedAt, id);
+      const task = this.getTask(id);
+      if (!task) {
+        throw new Error(`Task not found: ${id}`);
+      }
+      return task;
+    },
+    unarchiveTask(id: string, updatedAt: string): Task {
+      sqlite.prepare("UPDATE tasks SET archived_at = NULL, updated_at = ? WHERE id = ?").run(updatedAt, id);
       const task = this.getTask(id);
       if (!task) {
         throw new Error(`Task not found: ${id}`);
@@ -524,6 +552,7 @@ type TaskRow = {
   stage: TaskStage;
   created_at: string;
   updated_at: string;
+  archived_at: string | null;
 };
 
 function mapTask(row: TaskRow): Task {
@@ -532,7 +561,8 @@ function mapTask(row: TaskRow): Task {
     title: row.title,
     stage: row.stage,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    archivedAt: row.archived_at
   };
 }
 

@@ -305,6 +305,32 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("archives tasks out of the default list and restores them from the archive view", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const archived = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
+    const activeList = await app.inject({ method: "GET", url: "/api/tasks" });
+    const archiveList = await app.inject({ method: "GET", url: "/api/tasks?view=archived" });
+    const restored = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/unarchive` });
+    const restoredList = await app.inject({ method: "GET", url: "/api/tasks" });
+
+    expect(archived.statusCode).toBe(200);
+    expect(archived.json().task.stage).toBe(created.json().task.stage);
+    expect(archived.json().task.archivedAt).toEqual(expect.any(String));
+    expect(activeList.json().tasks).toEqual([]);
+    expect(archiveList.json().tasks).toEqual([expect.objectContaining({ id: taskId, archivedAt: expect.any(String) })]);
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json().task.archivedAt).toBeNull();
+    expect(restoredList.json().tasks).toEqual([expect.objectContaining({ id: taskId, archivedAt: null })]);
+    await app.close();
+  });
+
   it("exposes task events and artifact payloads without raw OpenCode control state", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({

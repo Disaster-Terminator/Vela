@@ -30,11 +30,13 @@ function HomeRoute() {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [taskView, setTaskView] = useState<"active" | "archived">("active");
 
   useEffect(() => {
     let cancelled = false;
+    setTasksLoaded(false);
     api
-      .listTasks()
+      .listTasks(taskView)
       .then((response) => {
         if (!cancelled) {
           setTasks(response.tasks);
@@ -50,15 +52,25 @@ function HomeRoute() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [taskView]);
 
   return (
     <HomePage
       tasks={tasks}
       tasksLoaded={tasksLoaded}
+      taskView={taskView}
+      onTaskViewChange={setTaskView}
       onCreateTask={async (requirement) => {
         const response = await api.createTask(requirement);
         navigate(`/tasks/${encodeURIComponent(response.task.id)}`);
+      }}
+      onArchiveTask={async (taskId) => {
+        await api.archiveTask(taskId);
+        setTasks((current) => current.filter((task) => task.id !== taskId));
+      }}
+      onUnarchiveTask={async (taskId) => {
+        await api.unarchiveTask(taskId);
+        setTasks((current) => current.filter((task) => task.id !== taskId));
       }}
     />
   );

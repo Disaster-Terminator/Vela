@@ -239,15 +239,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     });
   });
 
-  app.get("/api/tasks", async () => {
+  app.get<{ Querystring: { view?: string } }>("/api/tasks", async (request) => {
+    const view = request.query.view === "archived" ? "archived" : "active";
     return {
-      tasks: storage.listTasks(20).map((task) => ({
-        id: task.id,
-        title: task.title,
-        stage: task.stage,
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt
-      }))
+      tasks: storage.listTasks({ limit: 20, view }).map(publicTaskListItem)
     };
   });
 
@@ -258,6 +253,24 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     return { task, artifacts: artifactsForTask(storage, task.id) };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/archive", async (request, reply) => {
+    if (!storage.getTask(request.params.id)) {
+      return taskNotFound(reply);
+    }
+
+    const task = storage.archiveTask(request.params.id, new Date().toISOString());
+    return { task: publicTaskListItem(task) };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/unarchive", async (request, reply) => {
+    if (!storage.getTask(request.params.id)) {
+      return taskNotFound(reply);
+    }
+
+    const task = storage.unarchiveTask(request.params.id, new Date().toISOString());
+    return { task: publicTaskListItem(task) };
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
@@ -885,6 +898,17 @@ function parseGithubRepo(value: string | undefined): { owner: string; repo: stri
   }
 
   return { owner, repo };
+}
+
+function publicTaskListItem(task: Task) {
+  return {
+    id: task.id,
+    title: task.title,
+    stage: task.stage,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+    archivedAt: task.archivedAt ?? null
+  };
 }
 
 function artifactsForTask(storage: SqliteStorage, taskId: string) {

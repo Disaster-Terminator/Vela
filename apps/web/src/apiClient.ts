@@ -14,6 +14,7 @@ export type TaskListItemDto = {
   stage: string;
   createdAt: string;
   updatedAt: string;
+  archivedAt?: string | null;
 };
 
 export type ListTasksResponse = {
@@ -23,9 +24,11 @@ export type ListTasksResponse = {
 export type TaskActionResponse = Record<string, unknown>;
 
 export type VelaApiClient = {
-  listTasks(): Promise<ListTasksResponse>;
+  listTasks(view?: "active" | "archived"): Promise<ListTasksResponse>;
   createTask(requirement: string): Promise<CreateTaskResponse>;
   getSnapshot(taskId: string): Promise<TaskSnapshotDto>;
+  archiveTask(taskId: string): Promise<TaskActionResponse>;
+  unarchiveTask(taskId: string): Promise<TaskActionResponse>;
   postAction(endpoint: string, body?: Record<string, unknown>): Promise<TaskActionResponse>;
   sendMessage(taskId: string, message: string): Promise<TaskActionResponse>;
   submitClarification(taskId: string, message: string): Promise<TaskActionResponse>;
@@ -56,8 +59,8 @@ export function isTaskNotFoundError(error: unknown): boolean {
 
 export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient {
   return {
-    listTasks() {
-      return requestJson(fetchImpl, "/api/tasks", { method: "GET" });
+    listTasks(view = "active") {
+      return requestJson(fetchImpl, view === "archived" ? "/api/tasks?view=archived" : "/api/tasks", { method: "GET" });
     },
     createTask(requirement: string) {
       return requestJson(fetchImpl, "/api/tasks", {
@@ -67,6 +70,12 @@ export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient
     },
     getSnapshot(taskId: string) {
       return requestJson(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" });
+    },
+    archiveTask(taskId: string) {
+      return requestJson(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}/archive`, { method: "POST" });
+    },
+    unarchiveTask(taskId: string) {
+      return requestJson(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}/unarchive`, { method: "POST" });
     },
     postAction(endpoint: string, body?: Record<string, unknown>) {
       return requestJson(fetchImpl, endpoint, { method: "POST", body });
