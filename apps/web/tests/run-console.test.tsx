@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HomePage, TaskPage, homeComposerSubmitState, shouldSubmitComposerKey } from "../src/runConsole.js";
+import { HomePage, TaskPage, homeComposerSubmitState, nextReviewPanelState, shouldSubmitComposerKey } from "../src/runConsole.js";
 import { InlineWaveform } from "../src/components/InlineWaveform.js";
 import type { TaskPageViewModel } from "../src/index.js";
 
@@ -348,6 +348,21 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-review-panel=\"open\"");
     expect(html).toContain("data-active-tab=\"logs\"");
     expect(html).toContain("data-task-mode=\"completed\"");
+  });
+
+  it("keeps a manual review-panel close only within the same task stage", () => {
+    const closedDuringExecution = nextReviewPanelState(
+      { open: false, activeTab: "logs", manualStage: "executing" },
+      { stage: "executing", defaultOpen: true, defaultTab: "logs" }
+    );
+    const reopenedAfterCompletion = nextReviewPanelState(closedDuringExecution, {
+      stage: "pr_ready",
+      defaultOpen: true,
+      defaultTab: "diff"
+    });
+
+    expect(closedDuringExecution).toEqual({ open: false, activeTab: "logs", manualStage: "executing" });
+    expect(reopenedAfterCompletion).toEqual({ open: true, activeTab: "diff", manualStage: undefined });
   });
 
   it("renders 12 bars in the accessible InlineWaveform component", () => {

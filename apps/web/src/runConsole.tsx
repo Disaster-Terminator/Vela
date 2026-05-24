@@ -52,6 +52,11 @@ export type TaskPageProps = {
 };
 
 type ReviewPanelTab = TaskPageViewModel["sidePanel"]["activeTab"] | "verify";
+type ReviewPanelState = {
+  open: boolean;
+  activeTab: ReviewPanelTab;
+  manualStage?: TaskPageViewModel["task"]["stage"];
+};
 
 export type ComposerKeyLike = {
   key: string;
@@ -67,6 +72,25 @@ export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: str
   return isSubmitting
     ? { ariaLabel: "Creating task", label: "…", disabled: true }
     : { ariaLabel: "Start task", label: "↑", disabled: false };
+}
+
+export function nextReviewPanelState(
+  current: ReviewPanelState,
+  next: {
+    stage: TaskPageViewModel["task"]["stage"];
+    defaultOpen: boolean;
+    defaultTab: ReviewPanelTab;
+  }
+): ReviewPanelState {
+  if (current.manualStage === next.stage) {
+    return current;
+  }
+
+  return {
+    open: next.defaultOpen,
+    activeTab: next.defaultTab,
+    manualStage: undefined
+  };
 }
 
 function homeVoiceAriaLabel(status: VoiceStatus): string {
@@ -519,26 +543,24 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
       : diffDefaultStages.has(model.task.stage)
         ? "diff"
         : model.sidePanel.activeTab;
-  const [panel, setPanel] = useState<{ open: boolean; activeTab: ReviewPanelTab; manual: boolean }>({
+  const [panel, setPanel] = useState<ReviewPanelState>({
     open: defaultSidePanelOpen,
     activeTab: defaultPanelTab,
-    manual: false
+    manualStage: undefined
   });
 
   useEffect(() => {
     setPanel((current) =>
-      current.manual
-        ? current
-        : {
-            open: defaultSidePanelOpen,
-            activeTab: defaultPanelTab,
-            manual: false
-          }
+      nextReviewPanelState(current, {
+        stage: model.task.stage,
+        defaultOpen: defaultSidePanelOpen,
+        defaultTab: defaultPanelTab
+      })
     );
-  }, [defaultSidePanelOpen, defaultPanelTab]);
+  }, [defaultSidePanelOpen, defaultPanelTab, model.task.stage]);
 
   function openReviewPanel(activeTab: ReviewPanelTab) {
-    setPanel({ open: true, activeTab, manual: true });
+    setPanel({ open: true, activeTab, manualStage: model.task.stage });
   }
 
   const terminalStage = completedStages.has(model.task.stage);
@@ -550,8 +572,8 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
       endpoints={endpoints}
       activeTab={panel.activeTab}
       splitLayout={splitLayout}
-      onTabChange={(activeTab) => setPanel({ open: true, activeTab, manual: true })}
-      onClose={() => setPanel((current) => ({ ...current, open: false, manual: true }))}
+      onTabChange={(activeTab) => setPanel({ open: true, activeTab, manualStage: model.task.stage })}
+      onClose={() => setPanel((current) => ({ ...current, open: false, manualStage: model.task.stage }))}
     />
   ) : null;
 
