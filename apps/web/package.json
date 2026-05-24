@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "e2e": "playwright test"
+    "e2e": "sh -c 'if [ \"$1\" = \"--\" ]; then shift; fi; exec playwright test \"$@\"' --"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
