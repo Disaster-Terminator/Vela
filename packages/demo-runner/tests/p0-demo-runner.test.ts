@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { ExecutionContract } from "@vela/core";
 import { createRepoRunner } from "@vela/repo-runner";
 import { createSqliteStorage } from "@vela/storage";
 import { runP0ArticleDemo } from "../src/index.js";
@@ -69,6 +70,36 @@ describe("P0 Article demo runner", () => {
       { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }
     ]);
     expect(storage.listEvents("task-demo").map((event) => event.type)).toContain("pr_created");
+    const executionRecord = storage.listArtifactRecords("task-demo", "opencode_execution").at(-1);
+    expect(executionRecord).toBeDefined();
+    const executionContract = storage.getArtifact<ExecutionContract>(executionRecord?.id ?? "")?.payload;
+    expect(executionContract).toMatchObject({
+      schemaVersion: "vela.execution.v1",
+      taskId: "task-demo",
+      runtime: {
+        kind: "opencode",
+        bindingId: "demo-runtime-task-demo",
+        worktreeId: "demo-worktree-task-demo",
+        primarySessionRef: { provider: "opencode", rawId: "pending-task-demo" }
+      },
+      runtimePolicy: {
+        permissionMode: "accept_edits_with_escalation",
+        subagentPolicy: "disabled",
+        eventScope: "primary_session"
+      },
+      sourceArtifactVersions: {
+        requirement: { version: 1 },
+        dsl: { version: 1 },
+        contextManifest: { version: 1 },
+        plan: { version: 1 }
+      },
+      skillContract: { id: "frontend-display-derived-field" }
+    });
+    expect(executionContract?.skillContract.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(executionContract?.sourceArtifactVersions.requirement.id).toBeTruthy();
+    expect(executionContract?.sourceArtifactVersions.dsl.id).toBeTruthy();
+    expect(executionContract?.sourceArtifactVersions.contextManifest.id).toBeTruthy();
+    expect(executionContract?.sourceArtifactVersions.plan.id).toBeTruthy();
     storage.close();
   });
 });
