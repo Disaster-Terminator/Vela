@@ -636,8 +636,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "task is not retryable from current stage" });
     }
 
-    const updatedTask = storage.updateTaskStage(task.id, "requirement_ready", new Date().toISOString());
-    appendEvent(storage, task.id, "stage_transitioned", "requirement_ready", { reason: "retry_requested" });
+    if (storage.getRuntimeBinding(task.id)) {
+      updateRuntimeStatus(storage, task.id, "ready");
+    }
+    const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "retry_requested" });
     return { task: updatedTask };
   });
 

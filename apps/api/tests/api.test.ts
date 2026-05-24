@@ -1503,6 +1503,39 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("moves a failed task back to executable state when retry is requested", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async () => {
+        throw new Error("first execution failed");
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "failed");
+    const retry = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/retry` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().task.stage).toBe("executing");
+    expect(snapshot.json().runtime.status).toBe("ready");
+    expect(snapshot.json().controls).toMatchObject({ canRun: true, canRetry: false });
+    expect(events.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "stage_transitioned",
+          stage: "executing",
+          payload: expect.objectContaining({ reason: "retry_requested" })
+        })
+      ])
+    );
+    await app.close();
+  });
+
   it("composes a web-safe task snapshot with diff, logs, verify status, PR controls, and no raw runtime refs", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
