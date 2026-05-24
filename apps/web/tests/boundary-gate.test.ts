@@ -7,6 +7,7 @@ const sourceFiles = [
   "src/index.ts",
   "src/main.tsx",
   "src/runConsole.tsx",
+  "src/components/ai-event-card.tsx",
   "src/components/DiffViewer.tsx",
   "src/components/task-status-badge.tsx",
   "src/components/pr-status-badge.tsx",
@@ -46,5 +47,13 @@ describe("web boundary gate", () => {
     expect(combined).toContain("PRStatusBadge");
     expect(combined).toContain("tailwind-merge");
     expect(combined).toContain("class-variance-authority");
+  });
+
+  it("subscribes to every Vela stream event that mutates the task view model", () => {
+    const mainSource = readFileSync(join(process.cwd(), "src/main.tsx"), "utf8");
+
+    for (const eventName of ["runtime_event", "question_requested", "question_answered", "permission_requested", "permission_resolved"]) {
+      expect(mainSource).toContain(`addEventListener("${eventName}"`);
+    }
   });
 });

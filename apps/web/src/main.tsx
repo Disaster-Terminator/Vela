@@ -145,6 +145,7 @@ function TaskRoute() {
     source.addEventListener("permission_requested", applyStreamEvent);
     source.addEventListener("permission_resolved", applyStreamEvent);
     source.addEventListener("question_requested", applyStreamEvent);
+    source.addEventListener("question_answered", applyStreamEvent);
     source.addEventListener("task_stage_changed", applyStreamEvent);
     source.addEventListener("verification_completed", refreshFromStream);
     source.addEventListener("pr_created", refreshFromStream);

@@ -108,11 +108,20 @@ pnpm --filter @vela/opencode-runner probe:live
 
 The probe creates a throwaway repo with two worktrees, attaches to the configured
 OpenCode server, checks `?directory` and `x-opencode-directory` routing, creates
-isolated sessions, exercises status/diff/abort/dispose, and never stops an
-attached server. It also opens the directory-scoped event stream and reports
-whether a pending permission request was available to reply to. If no
-`VELA_OPENCODE_SERVER_URL` is provided, it starts and owns a managed fallback
-server for the probe only.
+isolated sessions, sends a real `prompt_async`, samples directory-scoped SSE
+events, triggers and replies to native OpenCode question and permission
+requests, exercises status/diff/abort/dispose, and never stops an attached
+server. Strict mode can require both interactive probes to succeed:
+
+```bash
+VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096 \
+VELA_OPENCODE_PROBE_REQUIRE_QUESTION=1 \
+VELA_OPENCODE_PROBE_REQUIRE_PERMISSION=1 \
+pnpm --filter @vela/opencode-runner probe:live
+```
+
+If no `VELA_OPENCODE_SERVER_URL` is provided, it starts and owns a managed
+fallback server for the probe only.
 
 ## Phase 0.5 Spikes
 
