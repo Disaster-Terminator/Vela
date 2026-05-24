@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import type { TaskRuntimeBinding } from "@vela/core";
+import { createOpenCodeHttpClient } from "@vela/opencode-runner";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
 import { buildApiApp, type BuildApiAppOptions } from "./index.js";
 
@@ -19,7 +20,8 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
     databasePath,
     clarificationGate: env.VELA_CLARIFICATION_GATE !== "0",
     githubEnv: env,
-    bindRuntime: runtimeBinderFromEnv(env)
+    bindRuntime: runtimeBinderFromEnv(env),
+    runtimeAdapter: runtimeAdapterFromEnv(env)
   };
 }
 
@@ -90,6 +92,39 @@ export function runtimeBinderFromEnv(env: ApiServerEnv): BuildApiAppOptions["bin
       createdAt: now,
       updatedAt: now
     } satisfies TaskRuntimeBinding;
+  };
+}
+
+export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["runtimeAdapter"] | undefined {
+  const serverUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
+  if (!serverUrl) {
+    return undefined;
+  }
+  const configuredServerUrl = serverUrl;
+
+  function clientFor(binding: TaskRuntimeBinding) {
+    return createOpenCodeHttpClient({
+      baseUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
+      worktreePath: binding.worktree.path
+    });
+  }
+
+  return {
+    async steer(binding, message) {
+      await clientFor(binding).promptAsync(binding.runtime.primarySessionRef.rawId, {
+        agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
+        parts: [{ type: "text", text: message }]
+      });
+    },
+    async abort(binding) {
+      return clientFor(binding).abort(binding.runtime.primarySessionRef.rawId);
+    },
+    async kill(binding) {
+      await clientFor(binding).dispose();
+    },
+    async respondPermission(binding, permissionId, reply) {
+      await clientFor(binding).respondPermission(binding.runtime.primarySessionRef.rawId, permissionId, reply);
+    }
   };
 }
 

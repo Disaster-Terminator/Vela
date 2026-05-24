@@ -946,7 +946,7 @@ describe("Vela API", () => {
         }
         if (requestUrl.includes("/session/status")) {
           const statusPolls = opencodeRequests.filter((request) => request.includes("/session/status")).length;
-          return new Response(JSON.stringify(statusPolls === 1 ? { ses_real_default: { type: "busy" } } : {}), {
+          return new Response(JSON.stringify(statusPolls === 1 ? {} : statusPolls === 2 ? { ses_real_default: { type: "busy" } } : {}), {
             status: 200,
             headers: { "content-type": "application/json" }
           });
@@ -974,7 +974,7 @@ describe("Vela API", () => {
     expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
     expect(opencodeRequests.some((request) => request.includes("/session?"))).toBe(true);
     expect(opencodeRequests.some((request) => request.includes("/event?"))).toBe(true);
-    expect(opencodeRequests.filter((request) => request.includes("/session/status")).length).toBe(2);
+    expect(opencodeRequests.filter((request) => request.includes("/session/status")).length).toBe(3);
     await app.close();
   });
 

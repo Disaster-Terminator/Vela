@@ -51,8 +51,13 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
     });
     await injectOk(app, "POST", `/api/tasks/${taskId}/plan/accept`);
     await injectOk(app, "POST", `/api/tasks/${taskId}/run`);
+    if (env.VELA_ACCEPTANCE_FAKE_EXECUTION !== "1" && !env.VELA_OPENCODE_SERVER_URL?.trim()) {
+      throw new Error(
+        "OpenCode execution adapter is not configured or did not produce verification artifacts; set VELA_ACCEPTANCE_FAKE_EXECUTION=1 for a dry-run acceptance check or wire the real execution adapter."
+      );
+    }
 
-    const beforePr = await waitForExecutionSnapshot(app, taskId);
+    const beforePr = await waitForExecutionSnapshot(app, taskId, acceptanceWaitMs(env));
     if (!beforePr.verify) {
       throw new Error(
         "OpenCode execution adapter is not configured or did not produce verification artifacts; set VELA_ACCEPTANCE_FAKE_EXECUTION=1 for a dry-run acceptance check or wire the real execution adapter."
@@ -60,6 +65,22 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
     }
     if (beforePr.verify.status !== "passed") {
       throw new Error(`Verifier failed: ${JSON.stringify(beforePr.verify.commands)}`);
+    }
+    if (beforePr.task?.stage !== "pr_ready") {
+      const artifacts = await injectOk(app, "GET", `/api/tasks/${taskId}/artifacts`);
+      const changeArtifact = requireArray(artifacts.artifacts, "artifacts.artifacts")
+        .map((artifact) => asRecord(artifact))
+        .find((artifact) => artifact.kind === "change_artifact");
+      const changePayload = asRecord(changeArtifact?.payload);
+      const diff = await injectOk(app, "GET", `/api/tasks/${taskId}/diff`);
+      throw new Error(
+        [
+          `Execution did not reach pr_ready; current stage is ${String(beforePr.task?.stage ?? "unknown")}.`,
+          `auditStatus=${String(changePayload.auditStatus ?? "unknown")}`,
+          `diff.files=${requireArray(diff.files, "diff.files").join(",") || "(none)"}`,
+          "Check diff audit status, OpenCode output, and logs."
+        ].join(" ")
+      );
     }
 
     await injectOk(app, "POST", `/api/tasks/${taskId}/pr`, {
@@ -107,16 +128,22 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
 async function waitForExecutionSnapshot(
   app: ReturnType<typeof buildApiApp>,
   taskId: string,
-  attempts = 100
+  timeoutMs = 180_000
 ): Promise<Record<string, any>> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() <= deadline) {
     const snapshot = await injectOk(app, "GET", `/api/tasks/${taskId}/snapshot`);
     if (snapshot.verify || snapshot.task?.stage === "failed" || snapshot.task?.stage === "cancelled") {
       return snapshot;
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, Math.min(500, Math.max(0, deadline - Date.now()))));
   }
   return injectOk(app, "GET", `/api/tasks/${taskId}/snapshot`);
+}
+
+function acceptanceWaitMs(env: Record<string, string | undefined>): number {
+  const configured = Number(env.VELA_ACCEPTANCE_WAIT_MS ?? env.VELA_OPENCODE_RUN_TIMEOUT_MS ?? env.VELA_OPENCODE_RUN_WAIT_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured + 5_000 : 180_000;
 }
 
 export function formatP0ApiAcceptanceSummary(summary: P0ApiAcceptanceSummary): string {
@@ -182,7 +209,10 @@ function acceptanceRuntimeOptions(env: Record<string, string | undefined>, repoR
     runTask: fakeExecution
       ? async ({ binding }) => ({
           logs: ["acceptance fake execution adapter produced a deterministic change artifact"],
-          changeArtifact: fakeChangeArtifact(binding.worktree.baseSha),
+          changeArtifact: fakeChangeArtifact(
+            binding.worktree.baseSha,
+            env.VELA_ACCEPTANCE_FAKE_AUDIT_STATUS === "failed" ? "failed" : "passed"
+          ),
           verifyReport: fakeVerifyReport(env.VELA_ACCEPTANCE_FAKE_VERIFY_STATUS === "failed" ? "failed" : "passed")
         })
       : undefined,
@@ -217,7 +247,7 @@ function runPrepareCommand(command: string, cwd: string, env: Record<string, str
   }
 }
 
-function fakeChangeArtifact(baseSha: string): ChangeArtifact {
+function fakeChangeArtifact(baseSha: string, auditStatus: ChangeArtifact["auditStatus"]): ChangeArtifact {
   return {
     schemaVersion: "vela.change.v1",
     baseSha,
@@ -227,7 +257,7 @@ function fakeChangeArtifact(baseSha: string): ChangeArtifact {
     patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+fake acceptance patch",
     forbiddenFilesTouched: [],
     riskFlags: [],
-    auditStatus: "passed"
+    auditStatus
   };
 }
 

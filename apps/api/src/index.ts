@@ -1778,11 +1778,25 @@ async function waitForOpenCodeSessionIdle(
   const pollMs = Number.isFinite(options.pollMs) && options.pollMs > 0 ? options.pollMs : 1000;
   const deadline = Date.now() + timeoutMs;
   let polls = 0;
+  let observedSession = false;
 
   while (true) {
     polls += 1;
     const statusMap = await client.getSessionStatus();
-    const status = statusMap[sessionId] ?? { type: "idle" as const };
+    const status = statusMap[sessionId];
+    if (status) {
+      observedSession = true;
+    }
+    if (!status && observedSession) {
+      return { status: { type: "idle" }, polls };
+    }
+    if (!status && !observedSession && Date.now() < deadline) {
+      await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
+      continue;
+    }
+    if (!status) {
+      throw new Error(`OpenCode session ${sessionId} did not appear in status before timeout`);
+    }
     if (status.type === "idle") {
       return { status, polls };
     }

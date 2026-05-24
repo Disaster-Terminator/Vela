@@ -2,10 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiOptionsFromEnv, databasePathFromEnv, runtimeBinderFromEnv, startApiServer } from "../src/server.js";
 
 describe("API server environment", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("builds product API options without requiring an OpenCode worktree configuration", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
@@ -61,6 +65,46 @@ describe("API server environment", () => {
     expect(binding?.worktree.path).toContain(worktrees);
   });
 
+  it("creates a default OpenCode runtime adapter from env for steering, abort, and permission replies", async () => {
+    const requests: Array<{ url: string; method?: string; body?: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        requests.push({ url: String(url), method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
+        return new Response(JSON.stringify(true), { status: 200, headers: { "content-type": "application/json" } });
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097"
+    });
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    await options.runtimeAdapter?.steer(binding, "保留正文下方位置");
+    const aborted = await options.runtimeAdapter?.abort(binding);
+    await options.runtimeAdapter?.respondPermission(binding, "perm_backend_1", "once");
+
+    expect(aborted).toBe(true);
+    expect(requests).toEqual([
+      {
+        url: `http://127.0.0.1:4097/session/ses_primary/prompt_async?directory=${encodeURIComponent(binding.worktree.path)}`,
+        method: "POST",
+        body: JSON.stringify({ agent: "build", parts: [{ type: "text", text: "保留正文下方位置" }] })
+      },
+      {
+        url: `http://127.0.0.1:4097/session/ses_primary/abort?directory=${encodeURIComponent(binding.worktree.path)}`,
+        method: "POST",
+        body: undefined
+      },
+      {
+        url: `http://127.0.0.1:4097/permission/perm_backend_1/reply?directory=${encodeURIComponent(binding.worktree.path)}`,
+        method: "POST",
+        body: JSON.stringify({ reply: "once" })
+      }
+    ]);
+  });
+
   it("starts a real HTTP server for browser clients", async () => {
     const { app } = await startApiServer({
       env: {
@@ -90,6 +134,37 @@ describe("API server environment", () => {
     }
   });
 });
+
+function runtimeBindingForControl(taskId: string, serverUrl: string) {
+  return {
+    schemaVersion: "vela.runtime_binding.v1" as const,
+    id: `runtime-${taskId}`,
+    taskId,
+    worktree: {
+      id: `worktree-${taskId}`,
+      path: `/tmp/vela/${taskId}`,
+      branch: `vela/${taskId}`,
+      baseSha: "base"
+    },
+    runtime: {
+      kind: "opencode" as const,
+      status: "executing" as const,
+      ownership: "attached" as const,
+      serverProcessRef: {
+        provider: "opencode-server",
+        rawId: "configured-server",
+        serverUrl
+      },
+      primarySessionRef: {
+        provider: "opencode" as const,
+        rawId: "ses_primary",
+        serverUrl
+      }
+    },
+    createdAt: "2026-05-24T00:00:00.000Z",
+    updatedAt: "2026-05-24T00:00:00.000Z"
+  };
+}
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

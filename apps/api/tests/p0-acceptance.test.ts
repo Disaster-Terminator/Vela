@@ -81,6 +81,24 @@ describe("P0 API acceptance command core", () => {
     ).rejects.toThrow(/Verifier failed/);
   });
 
+  it("fails clearly when execution does not produce PR-ready audited changes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-audit-failed-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    await expect(
+      runP0ApiAcceptance({
+        env: {
+          VELA_SANDBOX_REPO_PATH: baseRepo,
+          VELA_WORKTREE_ROOT: join(root, "worktrees"),
+          VELA_ACCEPTANCE_FAKE_EXECUTION: "1",
+          VELA_ACCEPTANCE_FAKE_AUDIT_STATUS: "failed",
+          VELA_ACCEPTANCE_FAKE_PR: "1"
+        }
+      })
+    ).rejects.toThrow(/Execution did not reach pr_ready.*auditStatus=failed/s);
+  });
+
   it("runs an optional prepare command in the created acceptance worktree", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-prepare-"));
     const baseRepo = join(root, "conduit");
