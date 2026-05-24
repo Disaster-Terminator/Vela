@@ -46,7 +46,9 @@ export async function startApiServer(input: StartApiServerInput = {}) {
   const port = parsePort(env.VELA_API_PORT, 8787);
 
   await app.listen({ host, port });
-  return { app, host, port };
+  const address = app.server.address();
+  const actualPort = address && typeof address !== "string" ? address.port : port;
+  return { app, host, port: actualPort };
 }
 
 export function runtimeBinderFromEnv(env: ApiServerEnv): BuildApiAppOptions["bindRuntime"] | undefined {
@@ -156,8 +158,29 @@ function runPrepareCommand(command: string, cwd: string, env: ApiServerEnv): voi
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   startApiServer()
-    .then(({ host, port }) => {
+    .then(({ app, host, port }) => {
       console.log(`Vela API listening on http://${host}:${port}`);
+      let closing = false;
+      const close = (signal: NodeJS.Signals) => {
+        if (closing) {
+          return;
+        }
+        closing = true;
+        app
+          .close()
+          .then(() => {
+            process.exitCode = 0;
+          })
+          .catch((error: unknown) => {
+            console.error(error);
+            process.exitCode = 1;
+          })
+          .finally(() => {
+            process.exit(process.exitCode ?? 0);
+          });
+      };
+      process.once("SIGINT", close);
+      process.once("SIGTERM", close);
     })
     .catch((error: unknown) => {
       console.error(error);

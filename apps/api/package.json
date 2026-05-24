@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests --exclude '**/.vela/**'",
     "accept:p0": "pnpm run build && node scripts/p0-acceptance.mjs",
+    "smoke:dev": "pnpm run build && node scripts/dev-smoke.mjs",
     "start": "node dist/server.js",
     "dev": "pnpm run build && node dist/server.js"
   },
