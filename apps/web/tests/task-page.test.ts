@@ -283,6 +283,31 @@ describe("Codex-like Vela web shell", () => {
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
   });
 
+  it("uses streamed artifact status instead of defaulting live artifacts to current", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [{ id: "artifact-context", kind: "context_manifest" as const, status: "current" as const }],
+      events: [],
+      runtime: null
+    };
+
+    const updated = applyTaskEventToSnapshot(snapshot, {
+      id: "artifact-context",
+      type: "artifact_recorded",
+      kind: "context_manifest",
+      status: "stale",
+      selectedFiles: ["frontend/src/routes/Article/Article.jsx"]
+    });
+
+    expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "context_manifest", status: "stale" });
+  });
+
   it("applies OpenCode question stream frames as selectable clarification prompts", () => {
     const snapshot = {
       task: {

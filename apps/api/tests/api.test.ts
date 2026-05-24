@@ -1012,6 +1012,22 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("includes artifact status in streamed artifact_recorded frames", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+
+    expect(stream.body).toContain("event: artifact_recorded");
+    expect(stream.body).toContain('"kind":"context_manifest"');
+    expect(stream.body).toContain('"status":"current"');
+    await app.close();
+  });
+
   it("runs the approved execution contract through the task runtime binding and is idempotent", async () => {
     let finishExecution: (() => void) | undefined;
     const app = buildApiApp({

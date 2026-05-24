@@ -1,4 +1,4 @@
-import { ArtifactKindSchema, TaskStageSchema, type ArtifactKind, type ArtifactStatus, type TaskStage } from "@vela/core";
+import { ArtifactKindSchema, ArtifactStatusSchema, TaskStageSchema, type ArtifactKind, type ArtifactStatus, type TaskStage } from "@vela/core";
 
 export const webAppName = "@vela/web";
 
@@ -279,13 +279,15 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
     }
 
     const existingArtifactIndex = snapshot.artifacts.findIndex((artifact) => artifact.id === event.id);
-    const nextArtifact = { id: event.id, kind: kind.data, status: "current" as const };
+    const status = typeof event.status === "string" ? ArtifactStatusSchema.safeParse(event.status) : null;
+    const nextArtifact = { id: event.id, kind: kind.data, status: status?.success ? status.data : ("current" as const) };
     const artifacts =
       existingArtifactIndex >= 0
         ? snapshot.artifacts.map((artifact, index) => (index === existingArtifactIndex ? nextArtifact : artifact))
         : [...snapshot.artifacts, nextArtifact];
     const taskEvent = publicTaskEvent(snapshot, event.id, "artifact_recorded", snapshot.task.stage, {
       kind: kind.data,
+      status: nextArtifact.status,
       selectedFiles: stringArray(event.selectedFiles)
     });
 

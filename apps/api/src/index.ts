@@ -386,6 +386,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     appendEvent(storage, task.id, "artifact_recorded", "context_ready", {
       artifactId: contextArtifact.record.id,
       kind: "context_manifest",
+      status: contextArtifact.record.status,
       selectedFiles: contextManifest.files.map((file) => file.path)
     });
     const planArtifact = storage.saveArtifact({
@@ -460,7 +461,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (executionArtifact) {
       appendEvent(storage, task.id, "artifact_recorded", "executing", {
         artifactId: executionArtifact.record.id,
-        kind: executionArtifact.record.kind
+        kind: executionArtifact.record.kind,
+        status: executionArtifact.record.status
       });
     }
 
@@ -1173,7 +1175,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "artifact_recorded") {
-    return pickPayload(event.payload, ["artifactId", "kind", "selectedFiles"]);
+    return pickPayload(event.payload, ["artifactId", "kind", "status", "selectedFiles"]);
   }
 
   if (event.type === "permission_requested") {
@@ -1279,6 +1281,7 @@ function streamFrameForEvent(event: TaskEvent): string {
     return sseFrame("artifact_recorded", {
       id: event.payload.artifactId,
       kind: event.payload.kind,
+      status: event.payload.status,
       selectedFiles: event.payload.selectedFiles
     });
   }
