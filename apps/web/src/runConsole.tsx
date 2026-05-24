@@ -63,20 +63,20 @@ export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: str
 function homeVoiceAriaLabel(status: VoiceStatus): string {
   switch (status) {
     case "checking_support":
-      return "正在检查语音输入支持，点击取消";
+      return "正在检查语音识别支持";
     case "requesting_permission":
-      return "正在请求麦克风权限，点击取消";
+      return "正在请求麦克风权限";
     case "listening":
-      return "停止语音输入";
+      return "停止网页内语音输入";
     case "stopping":
-      return "正在停止语音输入";
+      return "正在停止网页内语音输入";
     case "unsupported":
-      return "浏览器不支持网页内语音识别，点击重试";
+      return "当前浏览器不支持网页内语音识别";
     case "error":
-      return "语音输入出错，点击重试";
+      return "网页内语音输入失败";
     case "idle":
     default:
-      return "开始语音输入";
+      return "开始网页内语音输入";
   }
 }
 
@@ -233,6 +233,16 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
     event.currentTarget.form?.requestSubmit();
   }
 
+  function handleHomeKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && (voiceState.status === "listening" || voiceState.status === "requesting_permission" || voiceState.status === "stopping")) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelVoice();
+      return;
+    }
+    submitOnEnter(event);
+  }
+
   function updateDraftFromManualInput(event: ChangeEvent<HTMLTextAreaElement>) {
     const rawSelection = {
       start: event.currentTarget.selectionStart ?? event.currentTarget.value.length,
@@ -323,7 +333,7 @@ export function HomePage({ tasks = [], onCreateTask }: HomePageProps) {
             onKeyUp={captureRequirementSelection}
             onClick={captureRequirementSelection}
             onFocus={captureRequirementSelection}
-            onKeyDown={submitOnEnter}
+            onKeyDown={handleHomeKeyDown}
           />
           <div className="composer-quick-actions">
             <button
@@ -679,20 +689,20 @@ function TaskControls({
 function taskVoiceAriaLabel(status: VoiceStatus): string {
   switch (status) {
     case "checking_support":
-      return "正在检查任务语音输入支持，点击取消";
+      return "正在检查语音识别支持";
     case "requesting_permission":
-      return "正在请求任务语音输入麦克风权限，点击取消";
+      return "正在请求麦克风权限";
     case "listening":
-      return "停止任务语音输入";
+      return "停止网页内语音输入";
     case "stopping":
-      return "正在停止任务语音输入";
+      return "正在停止网页内语音输入";
     case "unsupported":
-      return "浏览器不支持任务语音输入，点击重试";
+      return "当前浏览器不支持网页内语音识别";
     case "error":
-      return "任务语音输入出错，点击重试";
+      return "网页内语音输入失败";
     case "idle":
     default:
-      return "开始任务语音输入";
+      return "开始网页内语音输入";
   }
 }
 
@@ -805,6 +815,14 @@ function TaskInput({
     await startVoice();
   }
 
+  function handleTaskKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && (voiceState.status === "listening" || voiceState.status === "requesting_permission" || voiceState.status === "stopping")) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelVoice();
+    }
+  }
+
   return (
     <form
       className="task-input"
@@ -833,6 +851,7 @@ function TaskInput({
           captureMessageSelection();
         }}
         onBlur={() => setMessageFocused(false)}
+        onKeyDown={handleTaskKeyDown}
       />
       {model.controls.canStop ? (
         <Button

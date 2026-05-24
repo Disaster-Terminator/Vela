@@ -389,4 +389,52 @@ test.describe("browser native voice input", () => {
     await page.getByRole("button", { name: /Send/ }).click();
     await expect.poll(counters.getTaskMessageRequests).toBe(1);
   });
+
+  test("@cleanup Escape cancels without clearing committed draft text or collapse layout on HomePage", async ({ page }) => {
+    await openHomePage(page);
+    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    await requirement.fill("已有文字");
+    await placeCursorAtEnd(requirement);
+
+    await startVoice(page, /语音/);
+    await page.evaluate((interim) => {
+      const recognition = window.__voiceRecognitionInstances.at(-1);
+      if (!recognition?.onresult) throw new Error("No handler");
+      const result = [{ transcript: interim }] as any;
+      result.isFinal = false;
+      recognition.onresult({ resultIndex: 0, results: [result] });
+    }, "临时");
+
+    await page.keyboard.press("Escape");
+
+    await expect(requirement).toHaveValue("已有文字");
+    await expect(page.locator(".composer-icon-button[data-voice-active=\"true\"]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "开始网页内语音输入" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add context" })).toBeVisible();
+  });
+
+  test("@cleanup cancelVoice stops recognition and cleans media tracks on same page", async ({ page }) => {
+    await openHomePage(page);
+    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    await requirement.fill("已有文字");
+    await placeCursorAtEnd(requirement);
+
+    await startVoice(page, /语音/);
+
+    await page.getByRole("button", { name: /停止/ }).first().click();
+
+    const abortCalls = await page.evaluate(() => {
+      const inst = window.__voiceRecognitionInstances?.at(-1) ?? {};
+      return (inst as any).abortCalls ?? 0;
+    });
+    const stopCalls = await page.evaluate(() => {
+      const inst = window.__voiceRecognitionInstances?.at(-1) ?? {};
+      return (inst as any).stopCalls ?? 0;
+    });
+    const trackStops = await page.evaluate(() => window.__voiceStoppedTracks?.length ?? 0);
+
+    expect(abortCalls + stopCalls).toBeGreaterThan(0);
+    expect(trackStops).toBeGreaterThan(0);
+    await expect(page.locator(".composer-icon-button[data-voice-active=\"true\"]")).toHaveCount(0);
+  });
 });
