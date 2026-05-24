@@ -23,7 +23,11 @@ import { generateClarificationQuestions, validateRequirementDsl } from "@vela/ds
 import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
-import { buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff, buildSkillContextManifestFromWorktree } from "@vela/artifacts";
+import {
+  buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff,
+  buildSkillContextManifestFromWorktree,
+  buildSkillDeliveryPlan
+} from "@vela/artifacts";
 import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
@@ -371,7 +375,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const planArtifact = storage.saveArtifact({
       taskId: task.id,
       kind: "delivery_plan",
-      payload: buildDeliveryPlan(requirement.summary, dsl)
+      payload: buildDeliveryPlan(requirement.summary, dsl, matched.skill, contextManifest)
     });
 
     let taskState = createInitialTaskState(task.id);
@@ -1462,20 +1466,18 @@ function parseJsonObject(content: string): unknown {
   return JSON.parse(fenced?.[1] ?? trimmed);
 }
 
-function buildDeliveryPlan(goal: string, dsl: RequirementDsl): DeliveryPlan {
-  return {
-    schemaVersion: "vela.plan.v1",
+function buildDeliveryPlan(
+  goal: string,
+  dsl: RequirementDsl,
+  skill: SkillDefinition,
+  contextManifest?: ContextManifest
+): DeliveryPlan {
+  return buildSkillDeliveryPlan({
     goal,
-    files: dsl.surfaces.map((surface) => surface.componentHint ?? surface.kind),
-    steps: [
-      "Apply the clarified requirement only within the matched frontend surface",
-      "Keep backend persistence and database schema unchanged",
-      "Run the configured verifier commands before PR handoff"
-    ],
-    outOfScope: ["backend persistence", "database schema changes"],
-    verifyCommands: dsl.verify.commands,
-    risks: ["The target component may need additional context before execution"]
-  };
+    dsl,
+    skill,
+    contextManifest
+  });
 }
 
 function buildExecutionContract(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding): ExecutionContract {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   getP0Skills,
+  loadSkillPackage,
+  loadSkillPackages,
   matchSkill,
   SkillDefinitionSchema
 } from "../src/index.js";
@@ -17,10 +19,29 @@ describe("P0 skill registry and matcher", () => {
 
     for (const skill of skills) {
       expect(SkillDefinitionSchema.safeParse(skill).success).toBe(true);
+      expect(skill.runtimeInstructions).toContain("# ");
       expect(skill.contextStrategy.evidenceRequired).toBe(true);
       expect(skill.verify.commands).toContainEqual({ command: "npm run test", required: false });
       expect(skill.verify.commands).toContainEqual({ command: "npm run build -w frontend", required: true });
     }
+  });
+
+  it("loads skills from contract.json plus SKILL.md packages", () => {
+    const packages = loadSkillPackages();
+
+    expect(packages.map((skill) => skill.id)).toEqual([
+      "frontend-display-derived-field",
+      "frontend-highlight-list-items",
+      "frontend-add-tab"
+    ]);
+    expect(packages[0]?.runtimeInstructions).toContain("Display derived frontend metadata");
+  });
+
+  it("loads a single skill package by directory URL", () => {
+    const skill = loadSkillPackage(new URL("../registry/frontend-add-tab/", import.meta.url));
+
+    expect(skill.id).toBe("frontend-add-tab");
+    expect(skill.runtimeInstructions).toContain("frontend-only tab");
   });
 
   it("matches the Article word-count DSL to the derived-field skill", () => {

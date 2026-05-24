@@ -1,4 +1,5 @@
 import { RequirementDslSchema, VerifyCommandSpecSchema, type RequirementDsl } from "@vela/core";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { z } from "zod";
 
 export const skillsPackageName = "@vela/skills";
@@ -54,7 +55,8 @@ export const SkillDefinitionSchema = z.object({
   verify: z.object({
     commands: z.array(VerifyCommandSpecSchema).min(1),
     expectedSignals: z.array(z.string()).optional()
-  })
+  }),
+  runtimeInstructions: z.string().min(1).optional()
 });
 
 export type SkillDefinition = z.infer<typeof SkillDefinitionSchema>;
@@ -72,7 +74,47 @@ const commonFrontendVerify = {
 
 const dslJsonSchema = { type: "object", required: RequirementDslSchema.keyof().options };
 
-const p0Skills = [
+const bundledSkillPackagesRoot = new URL("../registry/", import.meta.url);
+const bundledP0SkillIds = ["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab"];
+
+export type SkillPackageLoadOptions = {
+  rootUrl?: URL;
+};
+
+export function loadSkillPackages(options: SkillPackageLoadOptions = {}): SkillDefinition[] {
+  const root = options.rootUrl ?? bundledSkillPackagesRoot;
+  if (!existsSync(root)) {
+    return [];
+  }
+
+  const packageNames = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((left, right) => skillPackageOrder(left) - skillPackageOrder(right) || left.localeCompare(right));
+
+  return packageNames.map((name) => loadSkillPackage(new URL(`${name}/`, root)));
+}
+
+export function loadSkillPackage(packageUrl: URL): SkillDefinition {
+  const contract = JSON.parse(readFileSync(new URL("contract.json", packageUrl), "utf8")) as unknown;
+  const runtimeInstructionsUrl = new URL("SKILL.md", packageUrl);
+  const runtimeInstructions = existsSync(runtimeInstructionsUrl) ? readFileSync(runtimeInstructionsUrl, "utf8").trim() : undefined;
+  if (!isRecord(contract)) {
+    throw new Error(`Skill contract must be a JSON object: ${packageUrl.href}`);
+  }
+  return SkillDefinitionSchema.parse({ ...contract, runtimeInstructions });
+}
+
+function skillPackageOrder(id: string): number {
+  const index = bundledP0SkillIds.indexOf(id);
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const fallbackP0Skills = [
   {
     id: "frontend-display-derived-field",
     schemaVersion: "vela.skill.v1",
@@ -249,7 +291,11 @@ const p0Skills = [
 ] satisfies SkillDefinition[];
 
 export function getP0Skills(): SkillDefinition[] {
-  return p0Skills.map((skill) => SkillDefinitionSchema.parse(skill));
+  const packageSkills = loadSkillPackages();
+  if (packageSkills.length > 0) {
+    return packageSkills;
+  }
+  return fallbackP0Skills.map((skill) => SkillDefinitionSchema.parse(skill));
 }
 
 export function matchSkill(dsl: RequirementDsl, skills: SkillDefinition[] = getP0Skills()): SkillMatch {

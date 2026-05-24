@@ -2,11 +2,13 @@
 
 ## Decision
 
-One Vela task maps to one OpenCode primary session.
+One Vela task is a product delivery run. In P0, that delivery run binds one
+task worktree and one OpenCode primary session lineage.
 
 Vela does not implement a separate agent/chat runtime for clarification,
 planning, context discovery, coding, or execution-time steering. The OpenCode
-primary session is the task's single main agent and execution fact source.
+primary session is the delivery run's main runtime agent and execution fact
+source.
 
 Vela implements the product workflow around that session:
 
@@ -46,7 +48,7 @@ protocol over a mature runtime.
 
 ```txt
 Agent
-  One OpenCode primary session per Vela task.
+  One OpenCode primary session lineage per P0 Vela delivery run.
   This session may use OpenCode-native task/subagent activity when allowed by
   stage policy. Those child activities belong to the primary session lineage and
   are not Vela product-level agents.
@@ -131,16 +133,15 @@ This avoids schema explosion while still giving Vela stable gates and UI data.
 
 ## MVP Implication
 
-The next MVP slice should prove this path end to end:
+The next MVP slice should prove the artifact-gated execution path end to end:
 
 ```txt
 Home requirement input
-  -> create Vela task/worktree/OpenCode primary session
-  -> send workflow + Skill packet
-  -> surface OpenCode clarification question
-  -> accept user answer
+  -> create Vela task/worktree/runtime binding
+  -> generate and validate requirement/DSL/skill/context/plan artifacts
   -> surface plan artifact for approval
-  -> execute in same session
+  -> create or bind OpenCode primary session for approved execution
+  -> send workflow + Skill + ExecutionContract packet
   -> mirror OpenCode events / permissions / logs
   -> collect real diff
   -> run Vela verifier
@@ -149,6 +150,11 @@ Home requirement input
 
 Mocked OpenCode remains acceptable for unit tests. The demo path must use a real
 OpenCode session, real target worktree, real diff, and real verification.
+
+Moving clarification, context discovery, and planning narration fully into the
+same OpenCode primary session is a P1a refinement. P0 may let Vela's artifact
+pipeline produce those gates before handing the approved ExecutionContract to
+OpenCode, as long as the product state remains explicit and auditable.
 
 ## Pre-Live OpenCode Gates
 

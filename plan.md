@@ -40,8 +40,9 @@ Single OpenCode primary session, Vela-governed workflow protocol.
 
 ```txt
 一个 Vela Task 只有一个主执行 workspace / worktree。
-一个 Vela Task 绑定一个 OpenCode primary session。
-这个 primary session 是澄清、计划、探索、执行、验证叙述的事实源。
+一个 Vela Task 是产品级 DeliveryRun。
+P0 下，一个 DeliveryRun 绑定一个 task worktree 和一个 OpenCode primary session lineage。
+这个 primary session 是运行时主代理和执行事实源。
 代码工具调用、文件编辑、bash、diff、权限等通用 agent runtime 能力由 OpenCode 承担。
 Vela 不在 primary session 之外再实现一套 Clarifier / Planner / Coder agent loop。
 Vela 内部有真实的 Skill / Artifact / Gate / Control Plane 分层：
@@ -543,7 +544,7 @@ opencodeMessageId
 
 ## 6. AI 编排层
 
-P0 不自研 agent/chat runtime。Vela 的 task 绑定一个 OpenCode primary session，这个 session 是任务的唯一主代理和事实源。
+P0 不自研 agent/chat runtime。Vela 的 task 是产品级 DeliveryRun；P0 下它绑定一个 OpenCode primary session lineage，这个 session 是运行时主代理和执行事实源。
 
 Vela 的 AI 编排层是 workflow control plane，不是第二套 agent loop：
 
@@ -574,20 +575,20 @@ Vela 不把这些能力拆成自己调用 Doubao 的 Clarifier / Planner / Conte
 
 ```txt
 Requirement phase:
-  Vela sends the initial workflow/skill packet to the primary session.
-  OpenCode asks clarification questions through the same session.
-  Vela stores answers and the requirement artifact.
+  Vela records the initial requirement and clarification answers as artifacts.
+  P1a may move the full clarification narration into the primary session.
 
 Plan phase:
-  OpenCode writes the delivery plan in the same session.
+  Vela produces and validates the delivery plan from Skill/context gates.
+  P1a may let the primary session draft the plan narrative.
   Vela validates required sections and shows the plan for user approval.
 
 Context phase:
-  OpenCode inspects the repo and may spawn OpenCode-native read-only task/subagent work.
-  Vela validates file paths, evidence, hashes, and missing context.
+  Vela validates selected files, evidence, hashes, and missing context.
+  P1a may let the primary session or read-only OpenCode task/subagent fill evidence.
 
 Execution phase:
-  Vela sends the approved ExecutionContract to the same session.
+  Vela creates or binds the OpenCode primary session and sends the approved ExecutionContract.
   OpenCode modifies the task worktree under permission policy.
 
 Audit phase:

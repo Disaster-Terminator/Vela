@@ -248,11 +248,22 @@ multi-skill composition planner
 
 Those are P1/P2.
 
-P0 can store skills as TypeScript fixtures while the runtime package loader is
-not yet implemented, but the fixture must already follow the package contract
-above. The next implementation step should make `packages/skills` load from
-package-shaped definitions instead of scattering Article-specific logic into
-artifact builders.
+## Implemented P0 Package Shape
+
+P0 skill packages live inside `@vela/skills`:
+
+```txt
+packages/skills/registry/<skill-id>/
+  contract.json
+  SKILL.md
+```
+
+`contract.json` is parsed by `SkillDefinitionSchema` and is the machine-readable
+fact source. `SKILL.md` is loaded as optional runtime instructions for the
+OpenCode primary session. Existing callers continue to use `getP0Skills()` and
+`matchSkill()`; the loader preserves the frozen P0 skill order while allowing
+future skills to be added by package directory rather than editing matcher
+logic.
 
 ## OpenCode Projection
 
