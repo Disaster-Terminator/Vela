@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { createOpencodeClient } from "@opencode-ai/sdk";
 
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
 
@@ -33,11 +34,96 @@ export type OpenCodeHttpClientOptions = {
   baseUrl: string;
   worktreePath: string;
   fetch?: FetchLike;
+  sdkFactory?: OpenCodeSdkTransportFactory | false;
 };
 
 export type OpenCodeEventSubscribeOptions = OpenCodeHttpClientOptions & {
   signal?: AbortSignal;
 };
+
+export type OpenCodeSdkTransportFactory = (input: { baseUrl: string; directory: string; fetch?: FetchLike }) => OpenCodeSdkTransport;
+
+export type OpenCodeSdkTransport = {
+  createSession(input: {
+    title?: string;
+    parentID?: string;
+    agent?: string;
+    model?: string;
+    permission?: PermissionRule[];
+  }): Promise<OpenCodeSession>;
+  promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
+  getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
+  abort(sessionId: string): Promise<boolean>;
+  getDiff(sessionId: string): Promise<unknown>;
+  dispose(): Promise<boolean>;
+};
+
+type SdkResult<T> =
+  | {
+      data: T;
+      error?: undefined;
+    }
+  | {
+      data?: undefined;
+      error: unknown;
+    };
+
+export function createOpenCodeSdkTransport(input: { baseUrl: string; directory: string; fetch?: FetchLike }): OpenCodeSdkTransport {
+  const sdkFetch = input.fetch
+    ? async (request: Request) => {
+        const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.clone().text();
+        return input.fetch?.(request.url, {
+          method: request.method,
+          headers: request.headers,
+          body: body && body.length > 0 ? body : undefined,
+          signal: request.signal
+        }) ?? fetch(request);
+      }
+    : undefined;
+  const client = createOpencodeClient({
+    baseUrl: input.baseUrl,
+    directory: input.directory,
+    fetch: sdkFetch
+  });
+
+  return {
+    async createSession(sessionInput) {
+      return sdkData<OpenCodeSession>(
+        await client.session.create({
+          body: removeUndefined(sessionInput) as never
+        })
+      );
+    },
+    async promptAsync(sessionId, promptInput) {
+      sdkData<void>(
+        await client.session.promptAsync({
+          path: { id: sessionId },
+          body: promptInput as never
+        })
+      );
+    },
+    async getSessionStatus() {
+      return sdkData<OpenCodeSessionStatusMap>(await client.session.status());
+    },
+    async abort(sessionId) {
+      return sdkData<boolean>(
+        await client.session.abort({
+          path: { id: sessionId }
+        })
+      );
+    },
+    async getDiff(sessionId) {
+      return sdkData<unknown>(
+        await client.session.diff({
+          path: { id: sessionId }
+        })
+      );
+    },
+    async dispose() {
+      return sdkData<boolean>(await client.instance.dispose());
+    }
+  };
+}
 
 export type OpenCodeHttpClient = {
   createSession(input: {
@@ -50,6 +136,7 @@ export type OpenCodeHttpClient = {
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   respondPermission(sessionId: string, permissionId: string, response: PermissionReply): Promise<boolean>;
+  respondQuestion(sessionId: string, questionId: string, answers: string[][]): Promise<boolean>;
   abort(sessionId: string): Promise<boolean>;
   getDiff(sessionId: string): Promise<unknown>;
   dispose(): Promise<boolean>;
@@ -60,21 +147,33 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): OpenCodeHttpClient {
   const fetchImpl = options.fetch ?? fetch;
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  const sdkFactory = options.sdkFactory === false ? undefined : (options.sdkFactory ?? createOpenCodeSdkTransport);
+  const sdk = sdkFactory?.({ baseUrl, directory: options.worktreePath, fetch: fetchImpl });
 
   return {
     async createSession(input) {
+      if (sdk) {
+        return sdk.createSession(input);
+      }
       return requestJson<OpenCodeSession>(fetchImpl, withDirectory(baseUrl, "/session", options.worktreePath), {
         method: "POST",
         body: JSON.stringify(removeUndefined(input))
       });
     },
     async promptAsync(sessionId, input) {
+      if (sdk) {
+        await sdk.promptAsync(sessionId, input);
+        return;
+      }
       await requestNoContent(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/prompt_async`, options.worktreePath), {
         method: "POST",
         body: JSON.stringify(removeUndefined(input))
       });
     },
     async getSessionStatus() {
+      if (sdk) {
+        return sdk.getSessionStatus();
+      }
       return requestJson<OpenCodeSessionStatusMap>(fetchImpl, withDirectory(baseUrl, "/session/status", options.worktreePath), {
         method: "GET"
       });
@@ -89,17 +188,36 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         }
       );
     },
+    async respondQuestion(_sessionId, questionId, answers) {
+      return requestJson<boolean>(
+        fetchImpl,
+        withDirectory(baseUrl, `/question/${encodeURIComponent(questionId)}/reply`, options.worktreePath),
+        {
+          method: "POST",
+          body: JSON.stringify({ answers })
+        }
+      );
+    },
     async abort(sessionId) {
+      if (sdk) {
+        return sdk.abort(sessionId);
+      }
       return requestJson<boolean>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/abort`, options.worktreePath), {
         method: "POST"
       });
     },
     async getDiff(sessionId) {
+      if (sdk) {
+        return sdk.getDiff(sessionId);
+      }
       return requestJson<unknown>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/diff`, options.worktreePath), {
         method: "GET"
       });
     },
     async dispose() {
+      if (sdk) {
+        return sdk.dispose();
+      }
       return requestJson<boolean>(fetchImpl, withDirectory(baseUrl, "/instance/dispose", options.worktreePath), {
         method: "POST"
       });
@@ -174,6 +292,22 @@ export type VelaOpenCodeEvent =
       payload: Record<string, unknown>;
     }
   | {
+      type: "question_requested";
+      sessionId: string;
+      questionId: string;
+      questions: Array<{
+        header: string;
+        question: string;
+        options: Array<{
+          label: string;
+          description: string;
+        }>;
+        multiple?: boolean;
+        custom?: boolean;
+      }>;
+      tool?: Record<string, unknown>;
+    }
+  | {
       type: "raw_event";
       eventType: string;
       payload: unknown;
@@ -228,13 +362,11 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
 
   if (eventType === "question.asked") {
     return {
-      type: "runtime_event",
-      eventType: "runtime.question.requested",
+      type: "question_requested",
       sessionId: requireString(properties.sessionID, "sessionID"),
-      payload: removeUndefined({
-        questionId: properties.id,
-        message: properties.message
-      })
+      questionId: requireString(properties.id, "id"),
+      questions: parseQuestionRequests(properties.questions),
+      tool: isRecord(properties.tool) ? properties.tool : undefined
     };
   }
 
@@ -461,6 +593,57 @@ async function requestJson<T>(fetchImpl: FetchLike, url: string, init: RequestIn
     throw new Error(`OpenCode request failed ${response.status}: ${url}`);
   }
   return (await response.json()) as T;
+}
+
+function sdkData<T>(result: unknown): T {
+  if (!isRecord(result)) {
+    return result as T;
+  }
+  const response = result as SdkResult<T>;
+  if (response.error !== undefined) {
+    throw new Error(`OpenCode SDK request failed: ${formatSdkError(response.error)}`);
+  }
+  return response.data as T;
+}
+
+function formatSdkError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "string") {
+    return error;
+  }
+  return JSON.stringify(error);
+}
+
+function parseQuestionRequests(value: unknown): Array<{
+  header: string;
+  question: string;
+  options: Array<{
+    label: string;
+    description: string;
+  }>;
+  multiple?: boolean;
+  custom?: boolean;
+}> {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter(isRecord).map((item) =>
+    removeUndefined({
+      header: typeof item.header === "string" ? item.header : "",
+      question: typeof item.question === "string" ? item.question : "",
+      options: Array.isArray(item.options)
+        ? item.options.filter(isRecord).map((option) => ({
+            label: typeof option.label === "string" ? option.label : "",
+            description: typeof option.description === "string" ? option.description : ""
+          }))
+        : [],
+      multiple: typeof item.multiple === "boolean" ? item.multiple : undefined,
+      custom: typeof item.custom === "boolean" ? item.custom : undefined
+    })
+  );
 }
 
 async function requestNoContent(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<void> {

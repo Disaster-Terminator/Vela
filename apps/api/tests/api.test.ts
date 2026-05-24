@@ -734,6 +734,101 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("normalizes OpenCode question events into frontend-ready clarification frames", async () => {
+    let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
+    const runtimeCalls: Array<{ questionId: string; answers: string[][] }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => {
+        binding = runtimeBindingForTask(task.id, now);
+        return binding;
+      },
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined,
+        respondQuestion: async (_binding, questionId, answers) => {
+          runtimeCalls.push({ questionId, answers });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const ingested = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: binding?.worktree.path,
+        payload: {
+          type: "question.asked",
+          properties: {
+            id: "que_backend_secret",
+            sessionID: "ses_primary_secret",
+            questions: [
+              {
+                header: "Scope",
+                question: "哪些页面需要改？",
+                options: [
+                  { label: "Article", description: "文章详情页" },
+                  { label: "Profile", description: "个人页" }
+                ],
+                multiple: true,
+                custom: true
+              }
+            ],
+            tool: { callID: "call_question_1" }
+          }
+        }
+      }
+    });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const questionEvent = events
+      .json()
+      .events.find((event: { type: string; payload: Record<string, unknown> }) => event.type === "message_received" && event.payload.subtype === "question_requested");
+    const publicQuestionId = questionEvent.payload.questionId;
+    const answered = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions`,
+      payload: { questionId: publicQuestionId, answers: [["Article", "自定义范围"]] }
+    });
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+
+    expect(ingested.statusCode).toBe(202);
+    expect(answered.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([{ questionId: "que_backend_secret", answers: [["Article", "自定义范围"]] }]);
+    expect(events.json().events).toContainEqual(
+      expect.objectContaining({
+        type: "message_received",
+        payload: expect.objectContaining({
+          subtype: "question_requested",
+          questionId: publicQuestionId,
+          questions: [
+            {
+              header: "Scope",
+              question: "哪些页面需要改？",
+              options: [
+                { label: "Article", description: "文章详情页" },
+                { label: "Profile", description: "个人页" }
+              ],
+              multiple: true,
+              custom: true
+            }
+          ]
+        })
+      })
+    );
+    expect(stream.body).toContain("event: question_requested");
+    expect(stream.body).toContain("哪些页面需要改？");
+    expect(stream.body).not.toContain("ses_primary_secret");
+    expect(stream.body).not.toContain("que_backend_secret");
+    await app.close();
+  });
+
   it("rejects OpenCode events that do not match the task runtime binding", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -1077,8 +1172,12 @@ describe("Vela API", () => {
       }),
       fetch: async (url, init) => {
         const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        const directoryHeader = init?.headers ? new Headers(init.headers).get("x-opencode-directory") : null;
+        const matchesWorktree =
+          new URL(requestUrl).searchParams.get("directory") === worktree || decodeURIComponent(directoryHeader ?? "") === worktree;
         opencodeRequests.push(requestUrl);
-        if (requestUrl.endsWith("/session?directory=" + encodeURIComponent(worktree))) {
+        if (requestPath === "/session" && matchesWorktree) {
           const sessionBody = JSON.parse(String(init?.body)) as { permission?: Array<{ permission: string; action: string }> };
           expect(sessionBody.permission).toContainEqual({ permission: "task", pattern: "*", action: "deny" });
           expect(sessionBody.permission).toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
@@ -1140,7 +1239,7 @@ describe("Vela API", () => {
     expect(snapshot.json().verify.status).toBe("passed");
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
     expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
-    expect(opencodeRequests.some((request) => request.includes("/session?"))).toBe(true);
+    expect(opencodeRequests.some((request) => new URL(request).pathname === "/session")).toBe(true);
     expect(opencodeRequests.some((request) => request.includes("/event?"))).toBe(true);
     expect(opencodeRequests.filter((request) => request.includes("/session/status")).length).toBe(3);
     await app.close();
@@ -1167,7 +1266,7 @@ describe("Vela API", () => {
       }),
       fetch: async (url) => {
         const requestUrl = String(url);
-        if (requestUrl.endsWith("/session?directory=" + encodeURIComponent(worktree))) {
+        if (new URL(requestUrl).pathname === "/session") {
           return new Response(JSON.stringify({ id: "ses_timeout", title: "Vela execution" }), {
             status: 200,
             headers: { "content-type": "application/json" }

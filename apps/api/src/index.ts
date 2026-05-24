@@ -128,6 +128,7 @@ export type RuntimeAdapter = {
   abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
   kill?(binding: TaskRuntimeBinding): Promise<void>;
   respondPermission(binding: TaskRuntimeBinding, permissionId: string, reply: RuntimePermissionReply): Promise<void>;
+  respondQuestion?(binding: TaskRuntimeBinding, questionId: string, answers: string[][]): Promise<void>;
 };
 
 const artifactOrder: ArtifactKind[] = [
@@ -688,6 +689,39 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return { permissions };
   });
 
+  app.post<{ Params: { id: string }; Body: { questionId?: string; answers?: string[][] } }>(
+    "/api/tasks/:id/questions",
+    async (request, reply) => {
+      const task = storage.getTask(request.params.id);
+      if (!task) {
+        return taskNotFound(reply);
+      }
+
+      const answers = request.body.answers;
+      if (!Array.isArray(answers) || answers.some((answer) => !Array.isArray(answer) || answer.some((value) => typeof value !== "string"))) {
+        return reply.code(400).send({ error: "answers must be an array of string arrays" });
+      }
+
+      const question = findPendingQuestion(storage, task.id, request.body.questionId);
+      if (!question) {
+        return reply.code(404).send({ error: "question not found" });
+      }
+
+      const runtimeBinding = storage.getRuntimeBinding(task.id);
+      if (!runtimeBinding || !options.runtimeAdapter?.respondQuestion) {
+        return reply.code(501).send({ error: "runtime question reply is not configured" });
+      }
+
+      await options.runtimeAdapter.respondQuestion(runtimeBinding, question.backendQuestionId, answers);
+      appendEvent(storage, task.id, "message_received", task.stage, {
+        subtype: "question_answered",
+        questionId: question.publicQuestionId,
+        answers
+      });
+      return { accepted: true };
+    }
+  );
+
   app.get<{ Params: { id: string } }>("/api/tasks/:id/diff", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) {
@@ -1104,7 +1138,7 @@ function logLineForEvent(event: TaskEvent): string {
 
 function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   if (event.type === "message_received") {
-    return pickPayload(event.payload, ["message", "requirement", "runtimeEvent", "backend"]);
+    return pickPayload(event.payload, ["message", "requirement", "runtimeEvent", "backend", "subtype", "questionId", "questions"]);
   }
 
   if (event.type === "stage_transitioned") {
@@ -1191,6 +1225,13 @@ function streamFrameForEvent(event: TaskEvent): string {
   }
 
   if (event.type === "message_received") {
+    if (event.payload.subtype === "question_requested") {
+      return sseFrame("question_requested", {
+        id: event.id,
+        ...publicEventPayload(event)
+      });
+    }
+
     return sseFrame("new_transcript_entry", {
       id: event.id,
       role: "user",
@@ -1260,11 +1301,48 @@ function findPendingPermission(
   };
 }
 
+function findPendingQuestion(
+  storage: SqliteStorage,
+  taskId: string,
+  publicQuestionId: string | undefined
+): { publicQuestionId: string; backendQuestionId: string } | undefined {
+  const event = storage
+    .listEvents(taskId)
+    .find(
+      (candidate) =>
+        candidate.type === "message_received" &&
+        candidate.payload.subtype === "question_requested" &&
+        typeof candidate.payload.questionId === "string" &&
+        candidate.payload.questionId === publicQuestionId &&
+        typeof candidate.payload.backendQuestionId === "string"
+    );
+
+  if (!event) {
+    return undefined;
+  }
+
+  return {
+    publicQuestionId: event.payload.questionId as string,
+    backendQuestionId: event.payload.backendQuestionId as string
+  };
+}
+
 function appendTranslatedOpenCodeEvent(
   storage: SqliteStorage,
   task: Task,
   translated: VelaOpenCodeEvent
 ): { permissionId?: unknown } {
+  if (translated.type === "question_requested") {
+    const publicQuestionId = randomUUID();
+    appendEvent(storage, task.id, "message_received", task.stage, {
+      subtype: "question_requested",
+      questionId: publicQuestionId,
+      backendQuestionId: translated.questionId,
+      questions: translated.questions
+    });
+    return {};
+  }
+
   if (translated.type === "runtime_event") {
     appendEvent(storage, task.id, "runtime_event", task.stage, {
       subtype: translated.eventType,

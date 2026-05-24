@@ -8,6 +8,128 @@ import {
 } from "../src/index.js";
 
 describe("OpenCode runner adapter", () => {
+  it("uses the official OpenCode SDK transport by default", async () => {
+    const requests: Array<{ url: string; method: string; directory: string | null; body?: unknown }> = [];
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const request = new Request(url, init);
+      const requestUrl = new URL(request.url);
+      const bodyText = request.method === "GET" ? "" : await request.text();
+      requests.push({
+        url: request.url,
+        method: request.method,
+        directory: request.headers.get("x-opencode-directory"),
+        body: bodyText ? JSON.parse(bodyText) : undefined
+      });
+
+      if (requestUrl.pathname === "/session" && request.method === "POST") {
+        return jsonResponse({ id: "ses_sdk_default", parentID: null, title: "Task root" });
+      }
+      if (requestUrl.pathname === "/session/status") {
+        return jsonResponse({ ses_sdk_default: { type: "idle" } });
+      }
+      if (requestUrl.pathname === "/session/ses_sdk_default/diff") {
+        return jsonResponse([{ path: "README.md" }]);
+      }
+      if (requestUrl.pathname === "/session/ses_sdk_default/prompt_async") {
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse(true);
+    });
+
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch
+    });
+
+    const session = await client.createSession({ title: "Task root" });
+    await client.promptAsync(session.id, { agent: "build", parts: [{ type: "text", text: "Run" }] });
+    const status = await client.getSessionStatus();
+    await client.abort(session.id);
+    const diff = await client.getDiff(session.id);
+    await client.dispose();
+
+    expect(status).toEqual({ ses_sdk_default: { type: "idle" } });
+    expect(diff).toEqual([{ path: "README.md" }]);
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      "POST http://127.0.0.1:4096/session",
+      "POST http://127.0.0.1:4096/session/ses_sdk_default/prompt_async",
+      "GET http://127.0.0.1:4096/session/status?directory=%2Ftmp%2Fvela-worktree",
+      "POST http://127.0.0.1:4096/session/ses_sdk_default/abort",
+      "GET http://127.0.0.1:4096/session/ses_sdk_default/diff?directory=%2Ftmp%2Fvela-worktree",
+      "POST http://127.0.0.1:4096/instance/dispose"
+    ]);
+    expect(
+      requests.every((request) => {
+        const requestUrl = new URL(request.url);
+        const headerDirectory = request.directory ? decodeURIComponent(request.directory) : undefined;
+        return headerDirectory === "/tmp/vela-worktree" || requestUrl.searchParams.get("directory") === "/tmp/vela-worktree";
+      })
+    ).toBe(true);
+    expect(requests[1]?.body).toEqual({
+      agent: "build",
+      parts: [{ type: "text", text: "Run" }]
+    });
+  });
+
+  it("uses an injected OpenCode SDK transport before raw HTTP fallback", async () => {
+    const calls: string[] = [];
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      sdkFactory: (input) => {
+        calls.push(`factory:${input.baseUrl}:${input.directory}`);
+        return {
+          async createSession(sessionInput) {
+            calls.push(`create:${sessionInput.title}:${sessionInput.permission?.length ?? 0}`);
+            return { id: "ses_sdk", title: sessionInput.title };
+          },
+          async promptAsync(sessionId, promptInput) {
+            calls.push(`prompt:${sessionId}:${promptInput.agent}`);
+          },
+          async getSessionStatus() {
+            calls.push("status");
+            return { ses_sdk: { type: "idle" } };
+          },
+          async abort(sessionId) {
+            calls.push(`abort:${sessionId}`);
+            return true;
+          },
+          async getDiff(sessionId) {
+            calls.push(`diff:${sessionId}`);
+            return [{ path: "README.md" }];
+          },
+          async dispose() {
+            calls.push("dispose");
+            return true;
+          }
+        };
+      }
+    });
+
+    const session = await client.createSession({
+      title: "Task root",
+      permission: buildStagePermissionRules("execution")
+    });
+    await client.promptAsync(session.id, { agent: "build", parts: [{ type: "text", text: "Run" }] });
+    const status = await client.getSessionStatus();
+    await client.abort(session.id);
+    const diff = await client.getDiff(session.id);
+    await client.dispose();
+
+    expect(calls).toEqual([
+      "factory:http://127.0.0.1:4096:/tmp/vela-worktree",
+      "create:Task root:11",
+      "prompt:ses_sdk:build",
+      "status",
+      "abort:ses_sdk",
+      "diff:ses_sdk",
+      "dispose"
+    ]);
+    expect(status).toEqual({ ses_sdk: { type: "idle" } });
+    expect(diff).toEqual([{ path: "README.md" }]);
+  });
+
   it("routes session and prompt calls through the task worktree directory", async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("/session") && init?.method === "POST") {
@@ -21,7 +143,8 @@ describe("OpenCode runner adapter", () => {
     const client = createOpenCodeHttpClient({
       baseUrl: "http://127.0.0.1:4096",
       worktreePath: "/tmp/vela-worktree",
-      fetch
+      fetch,
+      sdkFactory: false
     });
 
     const session = await client.createSession({ title: "Task root" });
@@ -44,7 +167,7 @@ describe("OpenCode runner adapter", () => {
     expect(status).toEqual({ ses_parent: { type: "busy" } });
   });
 
-  it("bridges permission replies, abort, diff, and dispose endpoints", async () => {
+  it("bridges permission replies, question replies, abort, diff, and dispose endpoints", async () => {
     const fetch = vi.fn(async (url: string) => {
       if (url.includes("/diff")) {
         return jsonResponse([{ path: "README.md", hunks: [] }]);
@@ -54,21 +177,25 @@ describe("OpenCode runner adapter", () => {
     const client = createOpenCodeHttpClient({
       baseUrl: "http://127.0.0.1:4096/",
       worktreePath: "/tmp/vela-worktree",
-      fetch
+      fetch,
+      sdkFactory: false
     });
 
     await client.respondPermission("ses_1", "perm_1", "once");
+    await client.respondQuestion("ses_1", "que_1", [["Article", "custom scope"]]);
     await client.abort("ses_1");
     const diff = await client.getDiff("ses_1");
     await client.dispose();
 
     expect(fetch.mock.calls.map((call) => call[0])).toEqual([
       "http://127.0.0.1:4096/permission/perm_1/reply?directory=%2Ftmp%2Fvela-worktree",
+      "http://127.0.0.1:4096/question/que_1/reply?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/session/ses_1/abort?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/session/ses_1/diff?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/instance/dispose?directory=%2Ftmp%2Fvela-worktree"
     ]);
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ reply: "once" });
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ answers: [["Article", "custom scope"]] });
     expect(diff).toEqual([{ path: "README.md", hunks: [] }]);
   });
 
@@ -141,20 +268,35 @@ describe("OpenCode runner adapter", () => {
         payload: {
           type: "question.asked",
           properties: {
-            id: "q_1",
+            id: "que_1",
             sessionID: "ses_1",
-            message: "Which route should be updated?"
+            questions: [
+              {
+                header: "Scope",
+                question: "Which route should be updated?",
+                options: [{ label: "Auth", description: "Authentication route" }],
+                multiple: true,
+                custom: true
+              }
+            ],
+            tool: { callID: "call_question_1" }
           }
         }
       })
     ).toEqual({
-      type: "runtime_event",
-      eventType: "runtime.question.requested",
+      type: "question_requested",
       sessionId: "ses_1",
-      payload: {
-        questionId: "q_1",
-        message: "Which route should be updated?"
-      }
+      questionId: "que_1",
+      questions: [
+        {
+          header: "Scope",
+          question: "Which route should be updated?",
+          options: [{ label: "Auth", description: "Authentication route" }],
+          multiple: true,
+          custom: true
+        }
+      ],
+      tool: { callID: "call_question_1" }
     });
 
     expect(

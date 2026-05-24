@@ -16,6 +16,19 @@ export type TaskPageViewModel = {
     id: string;
     role: "user" | "assistant" | "system";
     text: string;
+    question?: {
+      questionId: string;
+      questions: Array<{
+        header: string;
+        question: string;
+        options: Array<{
+          label: string;
+          description: string;
+        }>;
+        multiple?: boolean;
+        custom?: boolean;
+      }>;
+    };
   }>;
   artifacts: Array<{
     id: string;
@@ -106,6 +119,7 @@ export type VelaApiEndpoints = {
   stream: string;
   messages: string;
   clarifications: string;
+  questions: string;
   acceptPlan: string;
   run: string;
   stop: string;
@@ -125,6 +139,7 @@ export function velaApiEndpointsForTask(taskId: string): VelaApiEndpoints {
     stream: `${base}/stream`,
     messages: `${base}/messages`,
     clarifications: `${base}/clarifications`,
+    questions: `${base}/questions`,
     acceptPlan: `${base}/plan/accept`,
     run: `${base}/run`,
     stop: `${base}/abort`,
@@ -150,8 +165,9 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
         .filter((event) => !isInternalDiagnosticEvent(event))
         .map((event) => ({
           id: event.id,
-          role: event.type === "message_received" ? "user" : "system",
-          text: transcriptText(event)
+          role: event.type === "message_received" && event.payload.subtype !== "question_requested" ? "user" : "system",
+          text: transcriptText(event),
+          question: questionPayload(event)
         })),
     artifacts: snapshot.artifacts.map((artifact) => ({
       id: artifact.id,
@@ -284,6 +300,15 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
     };
   }
 
+  if (event.type === "question_requested") {
+    const taskEvent = publicTaskEvent(snapshot, event.id, "message_received", snapshot.task.stage, {
+      subtype: "question_requested",
+      questionId: firstString(event.questionId),
+      questions: questionArray(event.questions)
+    });
+    return appendTaskEvent(snapshot, taskEvent);
+  }
+
   if (typeof event.subtype !== "string" && event.type !== "runtime_event") {
     return snapshot;
   }
@@ -334,6 +359,10 @@ function sanitizeStreamPayload(payload: Record<string, unknown>): Record<string,
 
 function firstString(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === "string" && value.length > 0);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringArray(value: unknown): string[] {
@@ -388,6 +417,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
             (entry) => `
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
                 ${escapeHtml(entry.text)}
+                ${entry.question ? renderQuestionRequest(entry.question, endpoints.questions) : ""}
               </article>
             `
           )
@@ -480,6 +510,11 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
 }
 
 function transcriptText(event: TaskSnapshotDto["events"][number]): string {
+  if (event.type === "message_received" && event.payload.subtype === "question_requested") {
+    const questions = questionArray(event.payload.questions);
+    return questions[0]?.question ?? "Clarification requested";
+  }
+
   const message = event.payload.message ?? event.payload.requirement;
   if (typeof message === "string") {
     return message;
@@ -498,6 +533,70 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   }
 
   return event.type;
+}
+
+function questionPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["question"] | undefined {
+  if (event.type !== "message_received" || event.payload.subtype !== "question_requested") {
+    return undefined;
+  }
+  const questionId = firstString(event.payload.questionId);
+  if (!questionId) {
+    return undefined;
+  }
+  return {
+    questionId,
+    questions: questionArray(event.payload.questions)
+  };
+}
+
+function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcript"][number]["question"]>["questions"] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter(isRecord)
+    .map((item) => ({
+      header: firstString(item.header) ?? "",
+      question: firstString(item.question) ?? "",
+      options: Array.isArray(item.options)
+        ? item.options.filter(isRecord).map((option) => ({
+            label: firstString(option.label) ?? "",
+            description: firstString(option.description) ?? ""
+          }))
+        : [],
+      multiple: typeof item.multiple === "boolean" ? item.multiple : undefined,
+      custom: typeof item.custom === "boolean" ? item.custom : undefined
+    }));
+}
+
+function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string): string {
+  return `
+    <form class="question-request" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
+      ${question.questions
+        .map(
+          (item, index) => `
+            <fieldset data-question-index="${index}" ${item.multiple ? "data-multiple=\"true\"" : ""}>
+              <legend>${escapeHtml(item.header || item.question)}</legend>
+              <p>${escapeHtml(item.question)}</p>
+              ${item.options
+                .map(
+                  (option) => `
+                    <label>
+                      <input type="${item.multiple ? "checkbox" : "radio"}" name="question-${index}" value="${escapeHtml(option.label)}" />
+                      <span>${escapeHtml(option.label)}</span>
+                      <small>${escapeHtml(option.description)}</small>
+                    </label>
+                  `
+                )
+                .join("")}
+              ${item.custom !== false ? `<input type="text" name="question-${index}-custom" placeholder="自定义回答" />` : ""}
+            </fieldset>
+          `
+        )
+        .join("")}
+      <button type="submit" data-action="answer-question">回答</button>
+    </form>
+  `;
 }
 
 function isInternalDiagnosticEvent(event: TaskSnapshotDto["events"][number]): boolean {

@@ -74,11 +74,17 @@ describe("API server environment", () => {
   });
 
   it("creates a default OpenCode runtime adapter from env for steering, abort, and permission replies", async () => {
-    const requests: Array<{ url: string; method?: string; body?: string }> = [];
+    const requests: Array<{ url: string; method?: string; body?: string; directory?: string | null }> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-        requests.push({ url: String(url), method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
+        const request = new Request(url, init);
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body: typeof init?.body === "string" ? init.body : undefined,
+          directory: request.headers.get("x-opencode-directory")
+        });
         return new Response(JSON.stringify(true), { status: 200, headers: { "content-type": "application/json" } });
       })
     );
@@ -92,23 +98,33 @@ describe("API server environment", () => {
     await options.runtimeAdapter?.steer(binding, "保留正文下方位置");
     const aborted = await options.runtimeAdapter?.abort(binding);
     await options.runtimeAdapter?.respondPermission(binding, "perm_backend_1", "once");
+    await options.runtimeAdapter?.respondQuestion?.(binding, "que_backend_1", [["Article"]]);
 
     expect(aborted).toBe(true);
     expect(requests).toEqual([
       {
-        url: `http://127.0.0.1:4097/session/ses_primary/prompt_async?directory=${encodeURIComponent(binding.worktree.path)}`,
+        url: "http://127.0.0.1:4097/session/ses_primary/prompt_async",
         method: "POST",
-        body: JSON.stringify({ agent: "build", parts: [{ type: "text", text: "保留正文下方位置" }] })
+        body: JSON.stringify({ agent: "build", parts: [{ type: "text", text: "保留正文下方位置" }] }),
+        directory: encodeURIComponent(binding.worktree.path)
       },
       {
-        url: `http://127.0.0.1:4097/session/ses_primary/abort?directory=${encodeURIComponent(binding.worktree.path)}`,
+        url: "http://127.0.0.1:4097/session/ses_primary/abort",
         method: "POST",
-        body: undefined
+        body: undefined,
+        directory: encodeURIComponent(binding.worktree.path)
       },
       {
         url: `http://127.0.0.1:4097/permission/perm_backend_1/reply?directory=${encodeURIComponent(binding.worktree.path)}`,
         method: "POST",
-        body: JSON.stringify({ reply: "once" })
+        body: JSON.stringify({ reply: "once" }),
+        directory: null
+      },
+      {
+        url: `http://127.0.0.1:4097/question/que_backend_1/reply?directory=${encodeURIComponent(binding.worktree.path)}`,
+        method: "POST",
+        body: JSON.stringify({ answers: [["Article"]] }),
+        directory: null
       }
     ]);
   });

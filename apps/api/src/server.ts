@@ -129,6 +129,9 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
     },
     async respondPermission(binding, permissionId, reply) {
       await clientFor(binding).respondPermission(binding.runtime.primarySessionRef.rawId, permissionId, reply);
+    },
+    async respondQuestion(binding, questionId, answers) {
+      await clientFor(binding).respondQuestion(binding.runtime.primarySessionRef.rawId, questionId, answers);
     }
   };
 }

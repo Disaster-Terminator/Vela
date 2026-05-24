@@ -85,6 +85,7 @@ describe("Codex-like Vela web shell", () => {
       stream: "/api/tasks/task-1/stream",
       messages: "/api/tasks/task-1/messages",
       clarifications: "/api/tasks/task-1/clarifications",
+      questions: "/api/tasks/task-1/questions",
       acceptPlan: "/api/tasks/task-1/plan/accept",
       run: "/api/tasks/task-1/run",
       stop: "/api/tasks/task-1/abort",
@@ -278,6 +279,56 @@ describe("Codex-like Vela web shell", () => {
     expect(updated.permissions).toContainEqual({ id: "perm-public-1", title: "Allow git push", command: "git push", risk: "publishes branch" });
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
+    expect(JSON.stringify(updated)).not.toContain("ses_secret");
+  });
+
+  it("applies OpenCode question stream frames as selectable clarification prompts", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null
+    };
+
+    const updated = applyTaskEventToSnapshot(snapshot, {
+      id: "event-question",
+      type: "question_requested",
+      questionId: "que_1",
+      rawSessionId: "ses_secret",
+      questions: [
+        {
+          header: "Scope",
+          question: "哪些页面需要改？",
+          options: [
+            { label: "Article", description: "文章详情页" },
+            { label: "Profile", description: "个人页" }
+          ],
+          multiple: true,
+          custom: true
+        }
+      ]
+    });
+    const model = taskPageViewModelFromSnapshot(updated);
+    const html = renderTaskPage(model);
+
+    expect(model.transcript[0]).toMatchObject({
+      role: "system",
+      text: "哪些页面需要改？",
+      question: {
+        questionId: "que_1"
+      }
+    });
+    expect(html).toContain("data-question-id=\"que_1\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions\"");
+    expect(html).toContain("type=\"checkbox\"");
+    expect(html).toContain("自定义回答");
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
   });
 

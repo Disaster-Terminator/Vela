@@ -18,6 +18,7 @@
     "probe:live": "node scripts/live-probe.mjs"
   },
   "dependencies": {
+    "@opencode-ai/sdk": "^1.15.10",
     "@vela/core": "workspace:*"
   }
 }

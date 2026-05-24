@@ -557,7 +557,7 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
         )}
       >
         <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
-          <TranscriptMessages model={model} />
+          <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
           <ChangedFiles model={model} onOpenDiff={() => openReviewPanel("diff")} />
           <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
           <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
@@ -649,13 +649,55 @@ function TaskTopbar({
   );
 }
 
-function TranscriptMessages({ model }: { model: TaskPageViewModel }) {
+function TranscriptMessages({
+  model,
+  endpoints,
+  onAction
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+}) {
   return (
     <section className="transcript-messages" aria-label="Transcript messages">
       {model.transcript.map((entry) => (
         <article key={entry.id} className="transcript-message" data-role={entry.role}>
           <Badge variant={entry.role === "user" ? "default" : "secondary"}>{entry.role}</Badge>
           <p>{entry.text}</p>
+          {entry.question ? (
+            <form
+              className="question-request"
+              data-question-id={entry.question.questionId}
+              data-api-endpoint={endpoints.questions}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const answers = entry.question?.questions.map((_, index) => [
+                  ...form.getAll(`question-${index}`).map(String),
+                  ...form.getAll(`question-${index}-custom`).map(String).filter((value) => value.trim().length > 0)
+                ]);
+                void onAction?.("answer-question", endpoints.questions, { questionId: entry.question?.questionId, answers });
+              }}
+            >
+              {entry.question.questions.map((question, index) => (
+                <fieldset key={`${entry.question?.questionId}-${index}`} data-multiple={question.multiple ? "true" : undefined}>
+                  <legend>{question.header || question.question}</legend>
+                  <p>{question.question}</p>
+                  {question.options.map((option) => (
+                    <label key={option.label}>
+                      <input type={question.multiple ? "checkbox" : "radio"} name={`question-${index}`} value={option.label} />
+                      <span>{option.label}</span>
+                      <small>{option.description}</small>
+                    </label>
+                  ))}
+                  {question.custom !== false ? <input type="text" name={`question-${index}-custom`} placeholder="自定义回答" /> : null}
+                </fieldset>
+              ))}
+              <Button type="submit" size="sm" data-action="answer-question">
+                Answer
+              </Button>
+            </form>
+          ) : null}
         </article>
       ))}
     </section>
