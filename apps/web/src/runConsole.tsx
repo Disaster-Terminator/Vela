@@ -676,6 +676,34 @@ function TaskControls({
   );
 }
 
+function taskVoiceAriaLabel(status: VoiceStatus): string {
+  switch (status) {
+    case "checking_support":
+      return "正在检查任务语音输入支持，点击取消";
+    case "requesting_permission":
+      return "正在请求任务语音输入麦克风权限，点击取消";
+    case "listening":
+      return "停止任务语音输入";
+    case "stopping":
+      return "正在停止任务语音输入";
+    case "unsupported":
+      return "浏览器不支持任务语音输入，点击重试";
+    case "error":
+      return "任务语音输入出错，点击重试";
+    case "idle":
+    default:
+      return "开始任务语音输入";
+  }
+}
+
+function taskVoiceShowsWaveform(status: VoiceStatus): boolean {
+  return status === "listening" || status === "stopping" || status === "requesting_permission";
+}
+
+function taskVoiceIsActive(status: VoiceStatus): boolean {
+  return status === "checking_support" || status === "requesting_permission" || status === "listening" || status === "stopping";
+}
+
 function TaskInput({
   model,
   endpoints,
@@ -687,13 +715,94 @@ function TaskInput({
   onAction?: TaskPageProps["onAction"];
   onMessage?: TaskPageProps["onMessage"];
 }) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = new FormData(event.currentTarget).get("message");
-    if (typeof value === "string" && value.trim()) {
-      void onMessage?.(value.trim(), model.task.stage);
-      event.currentTarget.reset();
+  const [draftText, setDraftText] = useState("");
+  const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
+  const [messageFocused, setMessageFocused] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const messageRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
+
+  const updateSelection = useCallback((nextSelection: ComposerSelection) => {
+    selectionRef.current = nextSelection;
+    setSelection(nextSelection);
+  }, []);
+
+  const readMessageSelection = useCallback(() => {
+    const input = messageRef.current;
+    if (!input) {
+      return selectionRef.current;
     }
+
+    return {
+      start: input.selectionStart ?? selectionRef.current.start,
+      end: input.selectionEnd ?? selectionRef.current.end
+    };
+  }, []);
+
+  const captureMessageSelection = useCallback(() => {
+    const nextSelection = readMessageSelection();
+    updateSelection(nextSelection);
+    return nextSelection;
+  }, [readMessageSelection, updateSelection]);
+
+  const { voiceState, startVoice, stopVoice, cancelVoice } = useBrowserVoiceInput({
+    textareaRef: messageRef,
+    draftText,
+    setDraftText,
+    getSelection: captureMessageSelection,
+    onUnsupportedMessage: (message) => {
+      setVoiceNotice(message);
+      messageRef.current?.focus();
+    }
+  });
+  const voiceText = voiceDisplayText(voiceState.insertion) ?? draftText;
+  const voiceMessage = voiceState.message ?? voiceNotice;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = draftText.trim();
+    if (!message) {
+      return;
+    }
+
+    try {
+      await onMessage?.(message, model.task.stage);
+    } catch {
+      return;
+    }
+    if (taskVoiceIsActive(voiceState.status)) {
+      cancelVoice();
+    }
+    setDraftText("");
+    updateSelection({ start: 0, end: 0 });
+  }
+
+  function updateDraftFromManualInput(event: ChangeEvent<HTMLTextAreaElement>) {
+    const rawSelection = {
+      start: event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+      end: event.currentTarget.selectionEnd ?? event.currentTarget.value.length
+    };
+    const manualDraft = removeInterimFromManualDraft(event.currentTarget.value, rawSelection, voiceState.insertion);
+    if (voiceState.insertion) {
+      cancelVoice();
+    }
+    setDraftText(manualDraft.value);
+    updateSelection(manualDraft.selection);
+  }
+
+  async function toggleVoiceInput() {
+    captureMessageSelection();
+    if (voiceState.status === "listening" || voiceState.status === "stopping") {
+      stopVoice();
+      return;
+    }
+    if (voiceState.status === "checking_support" || voiceState.status === "requesting_permission") {
+      cancelVoice();
+      return;
+    }
+
+    setVoiceNotice(null);
+    await startVoice();
   }
 
   return (
@@ -705,9 +814,26 @@ function TaskInput({
       data-api-endpoint={endpoints.messages}
       data-api-clarifications={endpoints.clarifications}
       data-task-stage={model.task.stage}
-      onSubmit={submit}
+      data-message-focused={messageFocused ? "true" : "false"}
+      onSubmit={(event) => void submit(event)}
     >
-      <Textarea name="message" aria-label="请求更改或提出问题" placeholder={inputPlaceholder(model.task.stage)} rows={2} />
+      <Textarea
+        ref={messageRef}
+        name="message"
+        aria-label="请求更改或提出问题"
+        placeholder={inputPlaceholder(model.task.stage)}
+        rows={2}
+        value={voiceText}
+        onChange={updateDraftFromManualInput}
+        onSelect={captureMessageSelection}
+        onKeyUp={captureMessageSelection}
+        onClick={captureMessageSelection}
+        onFocus={() => {
+          setMessageFocused(true);
+          captureMessageSelection();
+        }}
+        onBlur={() => setMessageFocused(false)}
+      />
       {model.controls.canStop ? (
         <Button
           type="button"
@@ -720,10 +846,23 @@ function TaskInput({
           Stop
         </Button>
       ) : null}
-      <Button type="submit">
-        <MessageSquare aria-hidden="true" size={16} />
-        Send
-      </Button>
+      <div className="task-input-voice-actions">
+        <button
+          type="button"
+          aria-label={taskVoiceAriaLabel(voiceState.status)}
+          className="composer-icon-button"
+          data-voice-active={voiceState.status === "listening" || voiceState.status === "stopping" ? "true" : "false"}
+          onClick={() => void toggleVoiceInput()}
+        >
+          <Mic aria-hidden="true" size={18} />
+        </button>
+        <InlineWaveform levels={voiceState.levels} active={taskVoiceShowsWaveform(voiceState.status)} label="任务语音输入波形" />
+        <Button type="submit">
+          <MessageSquare aria-hidden="true" size={16} />
+          Send
+        </Button>
+      </div>
+      {voiceMessage ? <p className="voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
     </form>
   );
 }

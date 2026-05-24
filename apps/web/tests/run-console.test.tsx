@@ -138,6 +138,18 @@ describe("Vela React run console", () => {
     expect(executing).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
   });
 
+  it("renders the task input voice control with accessible mic and stable waveform cluster", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true } })} />);
+
+    expect(html).toContain('class="task-input-voice-actions"');
+    expect(html).toMatch(/<button[^>]+aria-label="[^"]*语音[^"]*"[^>]+data-voice-active="false"/);
+    expect(html).toContain('class="inline-waveform"');
+    expect(html).toContain('aria-label="任务语音输入波形"');
+    expect(html).toContain('name="message"');
+    expect(html).toContain('data-action="stop"');
+    expect(html).toContain('>Send</button>');
+  });
+
   it("keeps persistent progress surfaces out of the scrolling transcript", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", sidePanel: { activeTab: "logs" } })} />);
 
