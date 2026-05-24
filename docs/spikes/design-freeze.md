@@ -28,14 +28,14 @@ The following P0 decisions are locked unless a live implementation probe proves 
 ```txt
 Vela owns the delivery protocol.
 OpenCode is the authoritative backend runtime for the task's primary execution session, not the product protocol.
-Vela owns the workflow/artifact/gate layer over one OpenCode primary session; OpenCode owns the tool-capable runtime loop and internal subagent activity.
+Vela owns the workflow/artifact/gate/control-plane layer over one OpenCode primary session; OpenCode owns the task's agent/chat runtime, tool-capable loop, questions, permissions, and internal task/subagent activity.
 P0 uses one execution workspace/worktree and one OpenCode primary session per task.
-Workflow agents are logical stages: Clarifier, Planner, Context Locator, Coder, Auditor, Verifier.
+Workflow phases are product states and artifact gates, not Vela-authored standalone agent runtimes.
 Context uses stronger-lite: Vela candidates first, OpenCode read-only evidence fill second, Vela validation last.
 Read-only means OpenCode runtime permissions/subagent policy, not prompt convention.
 Frontend never calls OpenCode server directly.
 OpenCode session/permission IDs do not become frontend product state.
-Execution starts from an approved ExecutionContract, not raw PM text.
+The OpenCode primary session starts from a Vela workflow/Skill packet; code-changing execution starts from an approved ExecutionContract, not raw PM text.
 Plain execution steering is forwarded through Vela as execution_followup.
 Structured controls such as stop, permissions, retry, verify, and PR remain Vela API commands.
 Verifier must run real Conduit scripts and must not fake lint when no lint script exists.

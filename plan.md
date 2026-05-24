@@ -28,25 +28,29 @@ OpenCode is a runtime backend.
 P0 定案：
 
 ```txt
-Single execution runtime, multi-stage workflow agents.
+Single OpenCode primary session, Vela-governed workflow protocol.
 
 不是 parallel multi-agent system。
 不是 bare OpenCode wrapper。
 不是照搬现成项目换皮。
+不是 Vela 自研 agent/chat runtime。
 ```
 
 含义：
 
 ```txt
 一个 Vela Task 只有一个主执行 workspace / worktree。
+一个 Vela Task 绑定一个 OpenCode primary session。
+这个 primary session 是澄清、计划、探索、执行、验证叙述的事实源。
 代码工具调用、文件编辑、bash、diff、权限等通用 agent runtime 能力由 OpenCode 承担。
-但 Vela 内部有真实的 Skill / Agent / Orchestrator 分层：
-  Clarifier Agent
-  Planner Agent
-  Context Locator Agent
-  Coder Agent(OpenCode-backed)
-  Auditor Agent
-  Verifier Agent
+Vela 不在 primary session 之外再实现一套 Clarifier / Planner / Coder agent loop。
+Vela 内部有真实的 Skill / Artifact / Gate / Control Plane 分层：
+  Skill package: 约束工作流、澄清槽位、上下文提示、变更策略、验证策略
+  Workflow protocol: 将 OpenCode 推进映射成可审查阶段
+  Artifact gates: 对 requirement / plan / context / diff / verify / PR 做版本化校验
+  Control plane: 管理 session、worktree、权限、停止、steering、重试、PR
+OpenCode primary session 可在 Vela stage policy 下使用原生 task / subagent 能力。
+这些子代理属于 primary session lineage，不是 Vela 产品层多 agent。
 ```
 
 P1/P2 再考虑多执行 Agent、team mode、对抗式 review、历史需求召回和跨栈自动类型联动。
@@ -82,16 +86,16 @@ meta.md / pro.md / Retinue 三路审查一致同意当前 P0 架构可以冻结�
 | 赛题要求 | Vela 对应实现 | P0 状态 |
 | --- | --- | --- |
 | PM 自然语言输入 | 首页单输入框创建 Task | 必做 |
-| 澄清 Agent | Skill slot 驱动的 Clarifier Agent，产出 `requirement.md` | 必做 |
-| 方案 | Planner Agent 产出 `delivery-plan.md` | 必做 |
-| 模块定位 | Context Locator Agent 产出 `context-manifest.json` | 必做 |
-| 代码生成 | Coder Agent 通过 OpenCode 在 worktree 中执行 | 必做 |
+| 澄清 | OpenCode primary session 按 Skill slots 主动提问，Vela 记录澄清 artifact | 必做 |
+| 方案 | 同一个 primary session 产出计划，Vela 展示并门控 `delivery-plan` artifact | 必做 |
+| 模块定位 | primary session 可用 OpenCode 原生只读 task/subagent 探索，Vela 校验 `context-manifest` | 必做 |
+| 代码生成 | 同一个 primary session 在 task worktree 中执行 | 必做 |
 | 写入 Conduit 实仓 | 每个 Task 创建 Conduit worktree，真实落盘 diff | 必做 |
-| Lint / 单测通过率 | Verifier Agent 运行 Skill 指定命令，产出 `verify-report.json` | 必做 |
+| Lint / 单测通过率 | Vela Verifier 独立运行 Skill 指定命令，产出 `verify-report.json` | 必做 |
 | 提交 PR | Vela 后端提供 Create PR 入口，成功后记录 PR artifact | 必做 |
 | 前端对话页 | Codex Web-like task transcript + bottom steering input + resizable Diff/Logs side panel | 必做 |
 | Node 后端 | Vela API / Orchestrator / storage / runner adapter | 必做 |
-| AI 编排层 | Skill / Agent / Orchestrator 三层真实实现 | 必做 |
+| AI 编排层 | Skill / OpenCode primary session / Vela workflow control plane 三层真实实现 | 必做 |
 | 新需求模式注册 | 新增 Skill 文件定义 slots、DSL、context、change policy、verify | 必做 |
 | 人工介入 | 澄清、方案确认、权限审批、失败重试、下游重放 | 必做 |
 | 过程留痕 | Task events + artifacts + model calls + OpenCode session metadata | 必做 |
@@ -103,11 +107,12 @@ meta.md / pro.md / Retinue 三路审查一致同意当前 P0 架构可以冻结�
 风险判断：
 
 ```txt
-只把 prompt 丢给 OpenCode 一次到底 = 不满足赛题。
+只把用户原始 prompt 丢给 OpenCode 一次到底 = 不满足赛题。
 
-Vela 自研澄清、Skill、DSL、计划、上下文、审计、验证、PR 状态机，
-Vela 用 artifact gate / Skill / ContextManifest / Verifier 接管交付协议，
-OpenCode 作为 runtime adapter 执行被批准的阶段任务 = 满足赛题。
+Vela 给一个 OpenCode primary session 注入 Skill / workflow / artifact gate / permission policy，
+并把 OpenCode 原生提问、task 子代理、工具调用、权限、diff、日志映射成 Vela 产品协议 = 满足赛题。
+
+Vela 不自研 agent/chat runtime；原创性来自工作流协议、产物门控、可观测 UI、验证和 PR 交付闭环。
 ```
 
 ---
@@ -538,82 +543,99 @@ opencodeMessageId
 
 ## 6. AI 编排层
 
-P0 使用多阶段逻辑 Agent，而不是并行多 worker，也不是自研通用 autonomous agent framework。
+P0 不自研 agent/chat runtime。Vela 的 task 绑定一个 OpenCode primary session，这个 session 是任务的唯一主代理和事实源。
 
-Agent 在 Vela 中表示一个可测试的 workflow stage component：
+Vela 的 AI 编排层是 workflow control plane，不是第二套 agent loop：
 
 ```txt
-input schema
-runtime adapter
-artifact output schema
-local validator
-transition rule
-event/audit emission
+Task/worktree/session binding
+Skill package selection
+stage prompt / workflow instruction injection
+artifact schema and gate validation
+permission/stop/steering/PR control surface
+OpenCode event normalization
+independent verifier and PR handoff
 ```
 
-OpenCode 内部可以有自己的工具调用 agent loop；Vela 不复制它。
+OpenCode primary session 负责真正的 agentic behavior：
 
 ```txt
-Clarifier Agent
-  input: raw PM requirement + selected/possible skills
-  output: clarification questions, requirement.md
-
-Planner Agent
-  input: requirement.md + skill contract
-  output: delivery-plan.md
-
-Context Locator Agent
-  input: requirement.md + skill retrieval hints + repo index + optional history
-  output: context-manifest.json
-  runtime: Vela context pipeline, optionally backed by OpenCode read-only exploration
-
-Coder Agent
-  input: execution packet
-  runtime: OpenCode
-  output: edits, tool logs, OpenCode session metadata
-
-Auditor Agent
-  input: git diff + skill change policy + DSL
-  output: change-artifact.json
-
-Verifier Agent
-  input: skill verify contract + worktree path
-  output: verify-report.json
+clarify requirement by asking the user
+use tools to inspect repository
+use OpenCode-native task/subagent activity when allowed
+write plan and execution notes
+edit files in the task worktree
+run or request tool commands under permission policy
+answer steering messages
+surface permission and question events
 ```
 
-Agent 不一定等于独立进程。P0 可以由 Node 后端直接调用 Doubao API 实现 Clarifier/Planner/Auditor，由 Vela context pipeline + optional OpenCode read-only session 实现 Context，由 OpenCode 实现 Coder，由 Node command runner 实现 Verifier。
-
-这满足赛题的 Agent 分层，同时避免过早引入并行多 agent 复杂度。
-
-### 6.1 逻辑 Agent 必须是真组件
-
-为避免被评为“只是 prompt 串联”，每个逻辑 Agent 必须有真实代码入口、输入 schema、输出 schema、artifact 写入和可测试行为。
+Vela 不把这些能力拆成自己调用 Doubao 的 Clarifier / Planner / Context / Coder agent。P0 的阶段是产品状态和产物门控，不是独立 agent runtime。
 
 ```txt
-Clarifier Agent:
-  real code: loads Skill slots, computes missing required slots, validates answers
-  model role: phrase questions and summarize answers
+Requirement phase:
+  Vela sends the initial workflow/skill packet to the primary session.
+  OpenCode asks clarification questions through the same session.
+  Vela stores answers and the requirement artifact.
 
-Planner Agent:
-  real code: reads requirement + skill planTemplate, emits bounded plan structure
-  model role: fill human-readable plan details
+Plan phase:
+  OpenCode writes the delivery plan in the same session.
+  Vela validates required sections and shows the plan for user approval.
 
-Context Locator Agent:
-  real code: builds repo candidates from repo index and Skill hints, invokes read-only exploration when needed, records evidence and file sha, validates paths exist
-  model/runtime role: rank ambiguous candidates and explain why files matter when needed
-  implementation: Vela owns ContextManifest schema and validator; OpenCode may provide read-only exploration/runtime support
+Context phase:
+  OpenCode inspects the repo and may spawn OpenCode-native read-only task/subagent work.
+  Vela validates file paths, evidence, hashes, and missing context.
 
-Coder Agent:
-  real code: builds execution packet, starts OpenCode session, enforces adapter boundary
-  model role: OpenCode coding behavior
+Execution phase:
+  Vela sends the approved ExecutionContract to the same session.
+  OpenCode modifies the task worktree under permission policy.
 
-Auditor Agent:
-  real code: parses git diff, checks allowed/forbidden globs and maxFilesChanged
-  model role: summarize risk in human language
+Audit phase:
+  Vela parses git diff and checks Skill change policy.
 
-Verifier Agent:
-  real code: runs commands, captures exit codes, durations, stdout/stderr summaries
-  model role: optional failure explanation
+Verify phase:
+  Vela independently runs required commands and records a VerifyReport.
+
+PR phase:
+  Vela exposes PR creation only after audit/verify gates pass.
+```
+
+这满足赛题的 Agent / Skill / Orchestrator 分层：
+
+```txt
+Agent = one OpenCode primary session per Vela task
+Skill = versioned workflow capability package read by that session and validated by Vela
+Orchestrator = Vela control plane around session lifecycle, gates, artifacts, permissions, verification, PR
+```
+
+### 6.1 Workflow phase 必须是真门控
+
+为避免被评为“只是 prompt 串联”，每个 phase 必须有真实可测试门控，而不是 Vela 自己另起模型聊天：
+
+```txt
+Requirement:
+  gate: required Skill slots answered or intentionally defaulted
+  artifact: requirement
+
+Plan:
+  gate: plan references requirement, scope, files/surfaces, verify strategy, risks
+  artifact: delivery_plan
+
+Context:
+  gate: selected files exist, hashes recorded, missing evidence explicit
+  artifact: context_manifest
+
+Execution:
+  gate: OpenCode primary session is bound to task worktree and ExecutionContract
+  artifact: opencode_execution
+
+Audit:
+  gate: diff obeys allowed/forbidden globs and max file policy
+  artifact: change_artifact
+
+Verify:
+  gate: required commands have concrete exit codes and status
+  artifact: verify_report
 ```
 
 P0 tests should cover at least:
@@ -1642,10 +1664,10 @@ inline permission cards
 
 ```txt
 Skill registry
-Clarifier Agent
+OpenCode primary session clarification workflow
 requirement.md
 dsl.json
-Planner Agent
+primary session plan workflow
 context-manifest.json
 delivery-plan.md
 ```
@@ -1710,8 +1732,10 @@ Task event payload supports raw OpenCode events
 对策：
 
 ```txt
-Vela 自研 Clarifier / DSL / Skill / Context / Plan / Audit / Verify / PR state machine。
-OpenCode 只在 Coder Agent 阶段出现。
+Vela 不复刻 TUI，也不把前端直连 raw OpenCode server。
+Vela 给一个 OpenCode primary session 注入 Skill / workflow / artifact gate / permission policy。
+Vela 将 OpenCode 的提问、task 子代理、权限、工具调用、diff、日志映射成可审查的 PM-to-PR 产品协议。
+Vela 独立执行 audit / verify / PR gate，避免只相信 OpenCode 自述。
 ```
 
 ### 风险 2：不满足 Agent 分层
@@ -1719,9 +1743,12 @@ OpenCode 只在 Coder Agent 阶段出现。
 对策：
 
 ```txt
-明确多阶段逻辑 Agent：
-Clarifier / Planner / Context / Coder / Auditor / Verifier。
-每个 Agent 有输入、输出和 artifact。
+明确三层：
+Agent = 一个 Vela task 绑定的 OpenCode primary session。
+Skill = 版本化工作流能力包，包含说明、澄清槽位、上下文提示、变更策略和验证策略。
+Orchestrator = Vela control plane，负责 session/worktree 绑定、artifact gate、权限、停止、steering、验证和 PR。
+
+Workflow phase 是产品状态和门控，不是 Vela 自研的独立 agent runtime。
 ```
 
 ### 风险 3：前端耦合 OpenCode 导致返工

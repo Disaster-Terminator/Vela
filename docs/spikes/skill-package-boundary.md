@@ -226,12 +226,12 @@ an already accepted Vela stage:
 
 ```txt
 match                -> skill selection
-clarificationSlots   -> Clarifier Agent
+clarificationSlots   -> OpenCode primary session clarification workflow
 dslSchema            -> requirement DSL gate
-contextStrategy      -> Context Locator Agent
-planTemplate         -> Planner Agent
-changePolicy         -> Auditor / execution guard
-verify               -> Verifier Agent
+contextStrategy      -> OpenCode primary session context workflow + Vela ContextManifest gate
+planTemplate         -> primary session planning workflow + Vela DeliveryPlan gate
+changePolicy         -> Vela audit / execution guard
+verify               -> Vela independent verifier
 ```
 
 P0 does not need:
@@ -316,4 +316,3 @@ P1:
   Add skill package validation command.
   Add one new demo skill by adding only a package directory.
 ```
-
