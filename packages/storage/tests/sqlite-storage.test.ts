@@ -85,6 +85,22 @@ describe("SQLite storage", () => {
     expect(store.listTasks({ view: "archived" }).map((entry) => entry.id)).toEqual([secondTask.id, firstTask.id]);
   });
 
+  it("counts active and archived tasks independently of the page limit", () => {
+    const store = openStore();
+    const firstTask = makeTask();
+    const secondTask = { ...makeTask(), id: "task-2", title: "Another task" };
+    const thirdTask = { ...makeTask(), id: "task-3", title: "Third task" };
+
+    store.createTask(firstTask);
+    store.createTask(secondTask);
+    store.createTask(thirdTask);
+    store.archiveTask(firstTask.id, "2026-05-21T00:00:02.000Z");
+
+    expect(store.listTasks({ view: "active", limit: 1 })).toHaveLength(1);
+    expect(store.countTasks("active")).toBe(2);
+    expect(store.countTasks("archived")).toBe(1);
+  });
+
   it("versions artifacts and marks older artifacts of the same kind stale", () => {
     const store = openStore();
     const task = makeTask();

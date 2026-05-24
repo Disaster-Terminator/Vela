@@ -35,6 +35,7 @@ import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
+  taskTotal?: number;
   tasksLoaded?: boolean;
   taskView?: "active" | "archived";
   onTaskViewChange?: (view: "active" | "archived") => void;
@@ -139,6 +140,7 @@ const homeExampleTasks = [
 
 export function HomePage({
   tasks = [],
+  taskTotal,
   tasksLoaded = true,
   taskView = "active",
   onTaskViewChange,
@@ -158,6 +160,8 @@ export function HomePage({
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const archivePendingRef = useRef<Set<string>>(new Set());
   const submitState = homeComposerSubmitState(isSubmitting);
+  const visibleTaskTotal = taskTotal ?? tasks.length;
+  const visibleTasks = tasks.filter((task) => (taskView === "archived" ? task.archivedAt != null : task.archivedAt == null));
 
   const updateSelection = useCallback((nextSelection: ComposerSelection) => {
     selectionRef.current = nextSelection;
@@ -422,14 +426,24 @@ export function HomePage({
             <Search aria-hidden="true" size={18} />
           </div>
           <div className="recent-task-list">
-            {tasks.length > 0 || tasksLoaded ? <p>{tasks.length > 0 ? (taskView === "archived" ? "归档" : "过去 7 天") : taskView === "archived" ? "暂无归档任务" : "开始你的第一个任务"}</p> : null}
-            {tasks.length > 0 ? (
-              tasks.map((task) => (
+            {visibleTasks.length > 0 || visibleTaskTotal > 0 || tasksLoaded ? (
+              <p>
+                {visibleTasks.length > 0 || visibleTaskTotal > 0
+                  ? `${taskView === "archived" ? "归档" : "过去 7 天"} · ${visibleTaskTotal}`
+                  : taskView === "archived"
+                    ? "暂无归档任务"
+                    : "开始你的第一个任务"}
+              </p>
+            ) : null}
+            {visibleTasks.length > 0 ? (
+              visibleTasks.map((task) => (
                 <div key={task.id} className="recent-task-row" data-archive-pending={archivePendingIds.has(task.id) ? "true" : "false"}>
                   <a href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-link">
                     <span>
                       <strong>{task.title}</strong>
-                      <small>{formatTaskDate(task.updatedAt)} · Conduit sandbox</small>
+                      <small>
+                        {formatTaskDate(task.updatedAt)} · Conduit sandbox · {task.id.slice(0, 8)}
+                      </small>
                     </span>
                     <span className="recent-task-diff">
                       <Badge variant="secondary">{stageLabel(task.stage)}</Badge>
@@ -447,7 +461,7 @@ export function HomePage({
                   </button>
                 </div>
               ))
-            ) : tasksLoaded && taskView === "active" ? (
+            ) : tasksLoaded && taskView === "active" && visibleTaskTotal === 0 ? (
               <div className="home-example-grid">
                 {homeExampleTasks.map((requirement) => (
                   <button key={requirement} type="button" className="home-example-card" onClick={() => startExample(requirement)}>

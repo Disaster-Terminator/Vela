@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
 import { createOpenCodeHttpClient } from "@vela/opencode-runner";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
@@ -11,6 +12,8 @@ export type ApiServerEnv = Record<string, string | undefined>;
 export type StartApiServerInput = {
   env?: ApiServerEnv;
 };
+
+const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", ".vela/vela.db");
 
 export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppOptions {
   const databasePath = databasePathFromEnv(env);
@@ -36,7 +39,7 @@ export function databasePathFromEnv(env: ApiServerEnv): string {
     return databaseUrl.slice("file:".length);
   }
 
-  return databaseUrl || ".vela/vela.db";
+  return databaseUrl || defaultDatabasePath;
 }
 
 export async function startApiServer(input: StartApiServerInput = {}) {

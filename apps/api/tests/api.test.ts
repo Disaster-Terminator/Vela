@@ -299,6 +299,7 @@ describe("Vela API", () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.tasks).toHaveLength(1);
+    expect(body.total).toBe(1);
     expect(body.tasks[0].title).toBe("文章详情页新增字数统计，展示在正文下方");
     expect(JSON.stringify(body)).not.toContain("opencode");
     expect(JSON.stringify(body)).not.toContain("GITHUB_TOKEN");
@@ -319,6 +320,7 @@ describe("Vela API", () => {
     const activeList = await app.inject({ method: "GET", url: "/api/tasks" });
     const archiveList = await app.inject({ method: "GET", url: "/api/tasks?view=archived" });
     const restored = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/unarchive` });
+    const restoredAgain = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/unarchive` });
     const restoredList = await app.inject({ method: "GET", url: "/api/tasks" });
 
     expect(archived.statusCode).toBe(200);
@@ -330,7 +332,34 @@ describe("Vela API", () => {
     expect(archiveList.json().tasks).toEqual([expect.objectContaining({ id: taskId, archivedAt: expect.any(String) })]);
     expect(restored.statusCode).toBe(200);
     expect(restored.json().task.archivedAt).toBeNull();
+    expect(restoredAgain.statusCode).toBe(200);
+    expect(restoredAgain.json().task.archivedAt).toBeNull();
     expect(restoredList.json().tasks).toEqual([expect.objectContaining({ id: taskId, archivedAt: null })]);
+    await app.close();
+  });
+
+  it("returns task view totals so archive rows cannot look unchanged by page backfill", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const createdIds: string[] = [];
+
+    for (let index = 0; index < 22; index += 1) {
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/tasks",
+        payload: { requirement: `归档分页测试 ${index}` }
+      });
+      createdIds.push(created.json().task.id);
+      await app.inject({ method: "POST", url: `/api/tasks/${created.json().task.id}/archive` });
+    }
+
+    const beforeRestore = await app.inject({ method: "GET", url: "/api/tasks?view=archived" });
+    await app.inject({ method: "POST", url: `/api/tasks/${createdIds[0]}/unarchive` });
+    const afterRestore = await app.inject({ method: "GET", url: "/api/tasks?view=archived" });
+
+    expect(beforeRestore.json().tasks).toHaveLength(20);
+    expect(beforeRestore.json().total).toBe(22);
+    expect(afterRestore.json().tasks).toHaveLength(20);
+    expect(afterRestore.json().total).toBe(21);
     await app.close();
   });
 

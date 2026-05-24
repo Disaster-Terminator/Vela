@@ -19,6 +19,7 @@ export type TaskListItemDto = {
 
 export type ListTasksResponse = {
   tasks: TaskListItemDto[];
+  total: number;
 };
 
 export type TaskActionResponse = Record<string, unknown>;

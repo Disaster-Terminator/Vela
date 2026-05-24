@@ -85,6 +85,8 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("/tasks/task-1");
     expect(html).toContain("文章详情页新增字数统计");
+    expect(html).toContain("过去 7 天 · 1");
+    expect(html).toContain("task-1");
     expect(html).toContain("已匹配");
     expect(html).toContain("data-action=\"archive-task\"");
     expect(html).toContain("aria-label=\"归档任务\"");
@@ -97,6 +99,7 @@ describe("Vela React run console", () => {
     const html = renderToStaticMarkup(
       <HomePage
         taskView="archived"
+        taskTotal={33}
         tasks={[
           {
             id: "task-1",
@@ -111,9 +114,70 @@ describe("Vela React run console", () => {
     );
 
     expect(html).toContain("aria-current=\"page\">归档");
+    expect(html).toContain("归档 · 33");
     expect(html).toContain("data-action=\"unarchive-task\"");
     expect(html).toContain("aria-label=\"取消归档\"");
     expect(html).not.toContain("开始你的第一个任务");
+  });
+
+  it("does not render stale list rows whose archive state does not match the selected view", () => {
+    const html = renderToStaticMarkup(
+      <HomePage
+        taskView="active"
+        taskTotal={2}
+        tasks={[
+          {
+            id: "active-task",
+            title: "Active task",
+            stage: "created",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z",
+            archivedAt: null
+          },
+          {
+            id: "stale-archived-task",
+            title: "Stale archived task",
+            stage: "created",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z",
+            archivedAt: "2026-05-24T00:00:00.000Z"
+          }
+        ]}
+      />
+    );
+
+    expect(html).toContain("Active task");
+    expect(html).not.toContain("Stale archived task");
+  });
+
+  it("does not render active rows from a stale response in the archive view", () => {
+    const html = renderToStaticMarkup(
+      <HomePage
+        taskView="archived"
+        taskTotal={2}
+        tasks={[
+          {
+            id: "active-task",
+            title: "Active task",
+            stage: "created",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z",
+            archivedAt: null
+          },
+          {
+            id: "archived-task",
+            title: "Archived task",
+            stage: "created",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z",
+            archivedAt: "2026-05-24T00:00:00.000Z"
+          }
+        ]}
+      />
+    );
+
+    expect(html).not.toContain("Active task");
+    expect(html).toContain("Archived task");
   });
 
   it("does not flash first-task example cards while recent tasks are still loading", () => {

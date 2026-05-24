@@ -139,6 +139,7 @@ export type SqliteStorage = {
   listTables(): string[];
   createTask(task: Task): Task;
   listTasks(options?: number | TaskListOptions): Task[];
+  countTasks(view?: "active" | "archived"): number;
   getTask(id: string): Task | undefined;
   updateTaskStage(id: string, stage: TaskStage, updatedAt: string): Task;
   archiveTask(id: string, archivedAt: string): Task;
@@ -205,6 +206,11 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         .prepare(`SELECT * FROM tasks WHERE ${archivedFilter} ORDER BY ${orderBy} LIMIT ?`)
         .all(limit) as TaskRow[];
       return rows.map(mapTask);
+    },
+    countTasks(view: "active" | "archived" = "active"): number {
+      const archivedFilter = view === "archived" ? "archived_at IS NOT NULL" : "archived_at IS NULL";
+      const row = sqlite.prepare(`SELECT COUNT(*) AS count FROM tasks WHERE ${archivedFilter}`).get() as { count: number };
+      return row.count;
     },
     getTask(id: string): Task | undefined {
       const row = sqlite.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as TaskRow | undefined;

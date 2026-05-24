@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { createVelaApiClient, isTaskNotFoundError, type TaskListItemDto } from "./apiClient.js";
@@ -29,20 +29,25 @@ function App() {
 function HomeRoute() {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
+  const [taskTotal, setTaskTotal] = useState(0);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskView, setTaskView] = useState<"active" | "archived">("active");
+  const taskViewRef = useRef(taskView);
+  taskViewRef.current = taskView;
 
   const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean) => {
     setTasksLoaded(false);
     try {
       const response = await api.listTasks(view);
-      if (!cancelled()) {
+      if (!cancelled() && taskViewRef.current === view) {
         setTasks(response.tasks);
+        setTaskTotal(response.total);
         setTasksLoaded(true);
       }
     } catch {
-      if (!cancelled()) {
+      if (!cancelled() && taskViewRef.current === view) {
         setTasks([]);
+        setTaskTotal(0);
         setTasksLoaded(true);
       }
     }
@@ -59,6 +64,7 @@ function HomeRoute() {
   return (
     <HomePage
       tasks={tasks}
+      taskTotal={taskTotal}
       tasksLoaded={tasksLoaded}
       taskView={taskView}
       onTaskViewChange={setTaskView}

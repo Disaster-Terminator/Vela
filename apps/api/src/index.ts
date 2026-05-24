@@ -242,7 +242,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Querystring: { view?: string } }>("/api/tasks", async (request) => {
     const view = request.query.view === "archived" ? "archived" : "active";
     return {
-      tasks: storage.listTasks({ limit: 20, view }).map(publicTaskListItem)
+      tasks: storage.listTasks({ limit: 20, view }).map(publicTaskListItem),
+      total: storage.countTasks(view)
     };
   });
 

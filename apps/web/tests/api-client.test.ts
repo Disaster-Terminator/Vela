@@ -16,11 +16,12 @@ describe("Vela API client", () => {
 
   it("loads recent tasks from Vela API", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
-    const client = createVelaApiClient(jsonFetch(calls, { tasks: [{ id: "task-1", title: "Add word count", stage: "created" }] }));
+    const client = createVelaApiClient(jsonFetch(calls, { tasks: [{ id: "task-1", title: "Add word count", stage: "created" }], total: 12 }));
 
     const response = await client.listTasks();
 
     expect(response.tasks[0].title).toBe("Add word count");
+    expect(response.total).toBe(12);
     expect(calls[0].input).toBe("/api/tasks?view=active");
     expect(calls[0].init?.method).toBe("GET");
   });

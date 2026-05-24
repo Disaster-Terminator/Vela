@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiOptionsFromEnv, databasePathFromEnv, runtimeBinderFromEnv, startApiServer } from "../src/server.js";
 
@@ -26,6 +26,14 @@ describe("API server environment", () => {
       ".vela/direct.db"
     );
     expect(databasePathFromEnv({ VELA_DATABASE_URL: "file:./.vela/from-url.db" })).toBe("./.vela/from-url.db");
+  });
+
+  it("defaults to the repository-local Vela database instead of the process cwd", () => {
+    const databasePath = databasePathFromEnv({});
+
+    expect(isAbsolute(databasePath)).toBe(true);
+    expect(databasePath.endsWith("/.vela/vela.db")).toBe(true);
+    expect(databasePath).not.toContain("/apps/api/.vela/");
   });
 
   it("creates a ready runtime binding from repo/worktree/OpenCode env without exposing fake acceptance adapters", () => {
