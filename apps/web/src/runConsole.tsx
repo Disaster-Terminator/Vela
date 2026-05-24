@@ -20,6 +20,7 @@ import {
   X
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type KeyboardEvent } from "react";
+import { Group, Panel, Separator } from "react-resizable-panels";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Textarea } from "./components/ui/textarea.js";
@@ -540,6 +541,25 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
 
   const terminalStage = completedStages.has(model.task.stage);
   const splitLayout = panel.open;
+  const transcriptPane = (
+    <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
+      <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+      <ChangedFiles model={model} onOpenDiff={() => openReviewPanel("diff")} />
+      <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
+      <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+      <TaskInput model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
+    </section>
+  );
+  const reviewPane = panel.open ? (
+    <ReviewSidePanel
+      model={model}
+      endpoints={endpoints}
+      activeTab={panel.activeTab}
+      splitLayout={splitLayout}
+      onTabChange={(activeTab) => setPanel({ open: true, activeTab, manual: true })}
+      onClose={() => setPanel((current) => ({ ...current, open: false, manual: true }))}
+    />
+  ) : null;
 
   return (
     <div
@@ -556,23 +576,26 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
           panel.open && "task-console-layout-open"
         )}
       >
-        <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
-          <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-          <ChangedFiles model={model} onOpenDiff={() => openReviewPanel("diff")} />
-          <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
-          <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
-          <TaskInput model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
-        </section>
         {panel.open ? (
-          <ReviewSidePanel
-            model={model}
-            endpoints={endpoints}
-            activeTab={panel.activeTab}
-            splitLayout={splitLayout}
-            onTabChange={(activeTab) => setPanel({ open: true, activeTab, manual: true })}
-            onClose={() => setPanel((current) => ({ ...current, open: false, manual: true }))}
-          />
-        ) : null}
+          <Group
+            id={`task-${model.task.id}-review-layout`}
+            className="task-resizable-group"
+            orientation="horizontal"
+            defaultLayout={{ "task-transcript": 44, "task-review": 56 }}
+            resizeTargetMinimumSize={{ fine: 12, coarse: 32 }}
+            data-task-resizable-split="true"
+          >
+            <Panel id="task-transcript" className="task-resizable-pane task-resizable-pane-transcript" minSize="32%" defaultSize="44%">
+              {transcriptPane}
+            </Panel>
+            <Separator id="task-review-resizer" className="task-resize-handle" />
+            <Panel id="task-review" className="task-resizable-pane task-resizable-pane-review" minSize="50%" defaultSize="56%" collapsible collapsedSize="0%">
+              {reviewPane}
+            </Panel>
+          </Group>
+        ) : (
+          transcriptPane
+        )}
       </main>
     </div>
   );

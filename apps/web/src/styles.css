@@ -693,9 +693,46 @@ textarea {
 
 .task-console-layout-open {
   height: calc(100vh - 68px);
-  display: grid;
-  grid-template-columns: minmax(360px, 44vw) minmax(50vw, 1fr);
+  display: block;
   overflow: hidden;
+}
+
+.task-resizable-group {
+  height: 100%;
+  width: 100%;
+}
+
+.task-resizable-pane {
+  min-width: 0;
+  height: 100%;
+}
+
+.task-resizable-pane-transcript {
+  background: var(--background);
+}
+
+.task-resizable-pane-review {
+  background: #15161a;
+}
+
+.task-resize-handle {
+  position: relative;
+  width: 10px;
+  flex: 0 0 10px;
+  background: var(--background);
+  cursor: col-resize;
+}
+
+.task-resize-handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--border);
+}
+
+.task-resize-handle:hover::after,
+.task-resize-handle[data-resize-handle-active]::after {
+  background: #52525b;
 }
 
 .task-transcript {
@@ -796,9 +833,11 @@ textarea {
 }
 
 .review-panel {
-  min-width: 50vw;
+  min-width: 0;
+  height: 100%;
   border-left: 1px solid var(--border);
   background: #15161a;
+  overflow-y: auto;
 }
 
 .task-console-layout-open .review-panel {
@@ -936,9 +975,17 @@ textarea {
 
 @media (max-width: 900px) {
   .task-console-layout-open {
-    grid-template-columns: 1fr;
     height: auto;
     overflow: visible;
+  }
+
+  .task-resizable-group {
+    display: block !important;
+    height: auto;
+  }
+
+  .task-resize-handle {
+    display: none;
   }
 
   .task-console-layout-open .task-transcript,

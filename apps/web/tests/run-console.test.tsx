@@ -200,6 +200,13 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-vela-task-shell=\"true\"");
     expect(html).toContain("data-task-mode=\"completed\"");
     expect(html).toContain("data-task-transcript");
+    expect(html).toContain("data-task-resizable-split=\"true\"");
+    expect(html).toContain("data-group=\"true\"");
+    expect(html).toContain("id=\"task-task-1-review-layout\"");
+    expect(html).toContain("data-testid=\"task-transcript\"");
+    expect(html).toContain("data-testid=\"task-review\"");
+    expect(html).toContain("data-testid=\"task-review-resizer\"");
+    expect(html).toContain("role=\"separator\"");
     expect(html).toContain("data-scroll-region=\"left\"");
     expect(html).toContain("data-scroll-region=\"right\"");
     expect(html).toContain("data-review-panel-min=\"50\"");
