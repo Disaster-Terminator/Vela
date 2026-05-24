@@ -1093,7 +1093,8 @@ function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resol
       id: event.payload.publicPermissionId,
       title: event.payload.title,
       command: event.payload.command,
-      risk: event.payload.risk
+      risk: event.payload.risk,
+      patterns: stringArrayPayload(event.payload.patterns)
     }));
 }
 
@@ -1179,7 +1180,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "permission_requested") {
-    return pickPayload(event.payload, ["publicPermissionId", "title", "command", "risk"]);
+    return pickPayload(event.payload, ["publicPermissionId", "title", "command", "risk", "patterns"]);
   }
 
   if (event.type === "permission_resolved") {
@@ -1227,6 +1228,10 @@ function pickPayload(payload: Record<string, unknown>, keys: string[]): Record<s
   return Object.fromEntries(keys.filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]]));
 }
 
+function stringArrayPayload(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
 function streamFrameForEvent(event: TaskEvent): string {
   if (event.type === "stage_transitioned") {
     return sseFrame("task_stage_changed", { id: event.id, newStage: event.stage, updatedAt: event.createdAt });
@@ -1237,7 +1242,8 @@ function streamFrameForEvent(event: TaskEvent): string {
       id: event.payload.publicPermissionId,
       title: event.payload.title,
       command: event.payload.command,
-      risk: event.payload.risk
+      risk: event.payload.risk,
+      patterns: event.payload.patterns
     });
   }
 
@@ -1413,7 +1419,8 @@ function appendTranslatedOpenCodeEvent(
     backendSessionId: translated.sessionId,
     title: translated.permission,
     command: typeof translated.metadata.command === "string" ? translated.metadata.command : undefined,
-    risk: translated.patterns.join(", ")
+    risk: translated.patterns.join(", "),
+    patterns: translated.patterns
   });
 
   return { permissionId: permissionEvent.payload.publicPermissionId };

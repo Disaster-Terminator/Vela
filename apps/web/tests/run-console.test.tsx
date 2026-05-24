@@ -385,7 +385,7 @@ function taskModel(input: {
       { id: "artifact-6", kind: "change_artifact", status: "current" },
       { id: "artifact-7", kind: "verify_report", status: "current" }
     ],
-    permissions: [{ id: "perm-1", title: "Approve write command", command: "npm test", risk: "Runs in worktree" }],
+    permissions: [{ id: "perm-1", title: "Approve write command", command: "npm test", risk: "Runs in worktree", patterns: ["npm test"] }],
     controls: {
       canAcceptPlan: false,
       canRun: false,

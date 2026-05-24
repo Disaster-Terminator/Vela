@@ -110,7 +110,7 @@ describe("Codex-like Vela web shell", () => {
         updatedAt: "2026-05-21T00:00:01.000Z"
       },
       artifacts: [{ id: "artifact-1", kind: "dsl", version: 1, status: "current", payload: { hidden: "payload" } }],
-      permissions: [{ id: "perm-1", title: "bash", command: "git push", risk: "git push" }],
+      permissions: [{ id: "perm-1", title: "bash", command: "git push", risk: "git push", patterns: ["git push"] }],
       diff: {
         files: ["frontend/src/routes/Article/Article.jsx"],
         unifiedDiff: "modified Article.jsx",
@@ -277,7 +277,13 @@ describe("Codex-like Vela web shell", () => {
 
     expect(updated.task.stage).toBe("context_ready");
     expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "context_manifest", status: "current" });
-    expect(updated.permissions).toContainEqual({ id: "perm-public-1", title: "Allow git push", command: "git push", risk: "publishes branch" });
+    expect(updated.permissions).toContainEqual({
+      id: "perm-public-1",
+      title: "Allow git push",
+      command: "git push",
+      risk: "publishes branch",
+      patterns: []
+    });
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
@@ -306,6 +312,43 @@ describe("Codex-like Vela web shell", () => {
     });
 
     expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "context_manifest", status: "stale" });
+  });
+
+  it("preserves structured permission patterns from live permission frames", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "waiting_permission" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null
+    };
+
+    const updated = applyTaskEventToSnapshot(snapshot, {
+      id: "perm-public-1",
+      type: "permission_requested",
+      title: "Allow bash",
+      command: "git push origin main",
+      risk: "git push",
+      patterns: ["git push", "git push origin main"],
+      backendPermissionId: "perm_backend_secret",
+      rawSessionId: "ses_primary_secret"
+    });
+
+    expect(updated.permissions).toContainEqual({
+      id: "perm-public-1",
+      title: "Allow bash",
+      command: "git push origin main",
+      risk: "git push",
+      patterns: ["git push", "git push origin main"]
+    });
+    expect(JSON.stringify(updated)).not.toContain("perm_backend_secret");
+    expect(JSON.stringify(updated)).not.toContain("ses_primary_secret");
   });
 
   it("applies OpenCode question stream frames as selectable clarification prompts", () => {

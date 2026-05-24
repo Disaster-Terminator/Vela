@@ -47,6 +47,7 @@ export type TaskPageViewModel = {
     title: string;
     command?: string;
     risk?: string;
+    patterns?: string[];
   }>;
   controls: {
     canAcceptPlan: boolean;
@@ -308,7 +309,8 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
           id: event.id,
           title,
           command: firstString(event.command),
-          risk: firstString(event.risk)
+          risk: firstString(event.risk),
+          patterns: stringArray(event.patterns)
         }
       ]
     };
@@ -529,6 +531,7 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
             <article data-ai-event-card="permission" data-permission-id="${escapeHtml(permission.id)}">
               <h2>${escapeHtml(permission.title)}</h2>
               ${permission.command ? `<code>${escapeHtml(permission.command)}</code>` : ""}
+              ${(permission.patterns ?? []).length > 0 ? `<ul>${(permission.patterns ?? []).map((pattern) => `<li><code>${escapeHtml(pattern)}</code></li>`).join("")}</ul>` : ""}
               ${permission.risk ? `<p>${escapeHtml(permission.risk)}</p>` : ""}
               <button data-action="allow-permission" data-api-endpoint="${endpoints.permissions}">Allow</button>
               <button data-action="deny-permission" data-api-endpoint="${endpoints.permissions}">Deny</button>

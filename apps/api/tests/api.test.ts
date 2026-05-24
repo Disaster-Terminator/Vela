@@ -726,7 +726,8 @@ describe("Vela API", () => {
         id: publicPermissionId,
         title: "bash",
         command: "git push origin main",
-        risk: "git push"
+        risk: "git push",
+        patterns: ["git push"]
       }
     ]);
     expect(resolved.statusCode).toBe(200);
@@ -735,6 +736,7 @@ describe("Vela API", () => {
     expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", decision: "once" }]);
     expect(stream.headers["content-type"]).toContain("text/event-stream");
     expect(stream.body).toContain("event: permission_requested");
+    expect(stream.body).toContain('"patterns":["git push"]');
     expect(stream.body).toContain("event: task_stage_changed");
     expect(JSON.stringify(events.json())).not.toContain("perm_backend_secret");
     expect(JSON.stringify(events.json())).not.toContain("ses_primary_secret");
