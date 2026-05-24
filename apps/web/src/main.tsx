@@ -101,7 +101,7 @@ function TaskRoute() {
     }
 
     const source = new EventSource(`${velaApiEndpointsForTask(taskId).stream}?live=1`);
-    const applyRuntimeEvent = (event: MessageEvent<string>) => {
+    const applyStreamEvent = (event: MessageEvent<string>) => {
       try {
         const payload = JSON.parse(event.data) as TaskStreamEventDto;
         setSnapshot((current) => (current ? applyTaskEventToSnapshot(current, payload) : current));
@@ -113,10 +113,12 @@ function TaskRoute() {
       void refresh();
     };
 
-    source.addEventListener("runtime_event", applyRuntimeEvent);
-    source.addEventListener("permission_requested", refreshFromStream);
-    source.addEventListener("permission_resolved", refreshFromStream);
-    source.addEventListener("task_stage_changed", refreshFromStream);
+    source.addEventListener("runtime_event", applyStreamEvent);
+    source.addEventListener("new_transcript_entry", applyStreamEvent);
+    source.addEventListener("artifact_recorded", applyStreamEvent);
+    source.addEventListener("permission_requested", applyStreamEvent);
+    source.addEventListener("permission_resolved", applyStreamEvent);
+    source.addEventListener("task_stage_changed", applyStreamEvent);
     source.addEventListener("verification_completed", refreshFromStream);
     source.addEventListener("pr_created", refreshFromStream);
     source.addEventListener("error", refreshFromStream);

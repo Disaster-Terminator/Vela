@@ -820,6 +820,12 @@ function TaskInput({
       event.preventDefault();
       event.stopPropagation();
       cancelVoice();
+      return;
+    }
+    captureMessageSelection();
+    if (shouldSubmitComposerKey(event)) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
     }
   }
 

@@ -193,6 +193,57 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
   });
 
+  it("applies live transcript, artifact, permission, and stage stream frames without raw OpenCode ids", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "created" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null
+    };
+
+    const withTranscript = applyTaskEventToSnapshot(snapshot, {
+      id: "event-message",
+      type: "new_transcript_entry",
+      role: "user",
+      text: "文章详情页新增字数统计"
+    });
+    const withArtifact = applyTaskEventToSnapshot(withTranscript, {
+      id: "artifact-context",
+      type: "artifact_recorded",
+      kind: "context_manifest",
+      selectedFiles: ["frontend/src/routes/Article/Article.jsx"]
+    });
+    const withPermission = applyTaskEventToSnapshot(withArtifact, {
+      id: "perm-public-1",
+      type: "permission_requested",
+      title: "Allow git push",
+      command: "git push",
+      risk: "publishes branch",
+      rawSessionId: "ses_secret"
+    });
+    const updated = applyTaskEventToSnapshot(withPermission, {
+      id: "event-stage",
+      type: "task_stage_changed",
+      newStage: "context_ready",
+      rawSessionId: "ses_secret"
+    });
+    const model = taskPageViewModelFromSnapshot(updated);
+
+    expect(updated.task.stage).toBe("context_ready");
+    expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "context_manifest", status: "current" });
+    expect(updated.permissions).toContainEqual({ id: "perm-public-1", title: "Allow git push", command: "git push", risk: "publishes branch" });
+    expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
+    expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
+    expect(JSON.stringify(updated)).not.toContain("ses_secret");
+  });
+
   it("keeps the review panel available on the right during running review stages", () => {
     const runningStages = ["auditing", "verifying"] as const;
 

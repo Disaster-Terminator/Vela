@@ -1,4 +1,4 @@
-import type { ArtifactKind, ArtifactStatus, TaskStage } from "@vela/core";
+import { ArtifactKindSchema, TaskStageSchema, type ArtifactKind, type ArtifactStatus, type TaskStage } from "@vela/core";
 
 export const webAppName = "@vela/web";
 
@@ -202,25 +202,140 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
     return snapshot;
   }
 
-  if (typeof event.subtype !== "string") {
+  if (event.type === "task_stage_changed") {
+    const newStage = typeof event.newStage === "string" ? TaskStageSchema.safeParse(event.newStage) : null;
+    if (!newStage?.success) {
+      return snapshot;
+    }
+
+    const taskEvent = publicTaskEvent(snapshot, event.id, "stage_transitioned", newStage.data, {});
+    return appendTaskEvent(
+      {
+        ...snapshot,
+        task: {
+          ...snapshot.task,
+          stage: newStage.data,
+          updatedAt: typeof event.updatedAt === "string" ? event.updatedAt : snapshot.task.updatedAt
+        }
+      },
+      taskEvent
+    );
+  }
+
+  if (event.type === "new_transcript_entry") {
+    const role = event.role === "user" || event.role === "assistant" || event.role === "system" ? event.role : "system";
+    const message = firstString(event.text, event.message, event.content);
+    if (!message) {
+      return snapshot;
+    }
+
+    const taskEvent = publicTaskEvent(snapshot, event.id, role === "user" ? "message_received" : "assistant_message", snapshot.task.stage, {
+      message
+    });
+    return appendTaskEvent(snapshot, taskEvent);
+  }
+
+  if (event.type === "artifact_recorded") {
+    const kind = typeof event.kind === "string" ? ArtifactKindSchema.safeParse(event.kind) : null;
+    if (!kind?.success) {
+      return snapshot;
+    }
+
+    const existingArtifactIndex = snapshot.artifacts.findIndex((artifact) => artifact.id === event.id);
+    const nextArtifact = { id: event.id, kind: kind.data, status: "current" as const };
+    const artifacts =
+      existingArtifactIndex >= 0
+        ? snapshot.artifacts.map((artifact, index) => (index === existingArtifactIndex ? nextArtifact : artifact))
+        : [...snapshot.artifacts, nextArtifact];
+    const taskEvent = publicTaskEvent(snapshot, event.id, "artifact_recorded", snapshot.task.stage, {
+      kind: kind.data,
+      selectedFiles: stringArray(event.selectedFiles)
+    });
+
+    return appendTaskEvent({ ...snapshot, artifacts }, taskEvent);
+  }
+
+  if (event.type === "permission_requested") {
+    if (snapshot.permissions?.some((permission) => permission.id === event.id)) {
+      return snapshot;
+    }
+
+    const title = firstString(event.title, event.command) ?? "Permission requested";
+    return {
+      ...snapshot,
+      permissions: [
+        ...(snapshot.permissions ?? []),
+        {
+          id: event.id,
+          title,
+          command: firstString(event.command),
+          risk: firstString(event.risk)
+        }
+      ]
+    };
+  }
+
+  if (event.type === "permission_resolved") {
+    return {
+      ...snapshot,
+      permissions: (snapshot.permissions ?? []).filter((permission) => permission.id !== event.id)
+    };
+  }
+
+  if (typeof event.subtype !== "string" && event.type !== "runtime_event") {
     return snapshot;
   }
 
   const { id, type, stage, ...payload } = event;
-  const taskEvent: TaskSnapshotDto["events"][number] = {
-    id,
-    type: typeof type === "string" ? type : "runtime_event",
-    stage: stage ?? snapshot.task.stage,
-    payload
-  };
+  const taskEvent = publicTaskEvent(snapshot, id, typeof type === "string" ? type : "runtime_event", stage ?? snapshot.task.stage, payload);
+
+  return appendTaskEvent(snapshot, taskEvent);
+}
+
+function appendTaskEvent(snapshot: TaskSnapshotDto, event: TaskSnapshotDto["events"][number]): TaskSnapshotDto {
+  if (snapshot.events.some((existing) => existing.id === event.id)) {
+    return snapshot;
+  }
 
   return {
     ...snapshot,
-    events: [...snapshot.events, taskEvent],
+    events: [...snapshot.events, event],
     logs: {
-      lines: [...(snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)), logLineForTaskEvent(taskEvent)]
+      lines: [...(snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)), logLineForTaskEvent(event)]
     }
   };
+}
+
+function publicTaskEvent(
+  snapshot: TaskSnapshotDto,
+  id: string,
+  type: string,
+  stage: TaskStage,
+  payload: Record<string, unknown>
+): TaskSnapshotDto["events"][number] {
+  return {
+    id,
+    type,
+    stage: TaskStageSchema.safeParse(stage).success ? stage : snapshot.task.stage,
+    payload: sanitizeStreamPayload(payload)
+  };
+}
+
+function sanitizeStreamPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(payload).filter(([key]) => {
+      const lowerKey = key.toLowerCase();
+      return !lowerKey.startsWith("raw") && !lowerKey.includes("backend") && lowerKey !== "sessionid" && lowerKey !== "permissionid";
+    })
+  );
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === "string" && value.length > 0);
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0) : [];
 }
 
 export function renderHomePage(): string {
