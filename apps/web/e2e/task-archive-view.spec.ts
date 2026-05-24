@@ -1,0 +1,79 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const appBaseUrl = "http://127.0.0.1:5173";
+const activeTask = {
+  id: "active-task-fixture",
+  title: "Active task fixture",
+  stage: "created",
+  createdAt: "2026-05-24T00:00:00.000Z",
+  updatedAt: "2026-05-24T00:00:00.000Z",
+  archivedAt: null
+};
+const archivedTask = {
+  id: "archived-task-fixture",
+  title: "Archived task fixture",
+  stage: "pr_created",
+  createdAt: "2026-05-23T00:00:00.000Z",
+  updatedAt: "2026-05-24T00:00:00.000Z",
+  archivedAt: "2026-05-24T00:00:00.000Z"
+};
+
+async function installTaskListRoutes(page: Page) {
+  const requestedTaskListUrls: string[] = [];
+  let archived = false;
+
+  await page.route("**/api/tasks**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+
+    if (request.method() !== "GET" || url.pathname !== "/api/tasks") {
+      await route.fallback();
+      return;
+    }
+
+    requestedTaskListUrls.push(`${url.pathname}${url.search}`);
+    if (url.searchParams.get("view") === "archived") {
+      await route.fulfill({ json: { tasks: archived ? [archivedTask] : [] } });
+      return;
+    }
+
+    await route.fulfill({ json: { tasks: archived ? [] : [activeTask] } });
+  });
+
+  await page.route(`**/api/tasks/${activeTask.id}/archive`, async (route) => {
+    archived = true;
+    await route.fulfill({ json: { task: archivedTask } });
+  });
+
+  await page.route(`**/api/tasks/${archivedTask.id}/unarchive`, async (route) => {
+    archived = false;
+    await route.fulfill({ json: { task: activeTask } });
+  });
+
+  return { requestedTaskListUrls };
+}
+
+test("home task and archive tabs request and render separate task views", async ({ page }) => {
+  const routes = await installTaskListRoutes(page);
+
+  await page.goto(appBaseUrl);
+  await expect(page.getByText(activeTask.title)).toBeVisible();
+  await expect(page.getByText(archivedTask.title)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "归档任务" }).click();
+  await expect(page.getByText(activeTask.title)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "归档" }).click();
+  await expect(page.getByText(archivedTask.title)).toBeVisible();
+  await expect(page.getByText(activeTask.title)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "取消归档" }).click();
+  await expect(page.getByText(archivedTask.title)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "任务" }).click();
+  await expect(page.getByText(activeTask.title)).toBeVisible();
+  await expect(page.getByText(archivedTask.title)).toHaveCount(0);
+
+  expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=active");
+  expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=archived");
+});

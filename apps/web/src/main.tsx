@@ -32,27 +32,29 @@ function HomeRoute() {
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskView, setTaskView] = useState<"active" | "archived">("active");
 
+  const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean) => {
+    setTasksLoaded(false);
+    try {
+      const response = await api.listTasks(view);
+      if (!cancelled()) {
+        setTasks(response.tasks);
+        setTasksLoaded(true);
+      }
+    } catch {
+      if (!cancelled()) {
+        setTasks([]);
+        setTasksLoaded(true);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    setTasksLoaded(false);
-    api
-      .listTasks(taskView)
-      .then((response) => {
-        if (!cancelled) {
-          setTasks(response.tasks);
-          setTasksLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setTasks([]);
-          setTasksLoaded(true);
-        }
-      });
+    void loadTasks(taskView, () => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [taskView]);
+  }, [loadTasks, taskView]);
 
   return (
     <HomePage
@@ -66,11 +68,11 @@ function HomeRoute() {
       }}
       onArchiveTask={async (taskId) => {
         await api.archiveTask(taskId);
-        setTasks((current) => current.filter((task) => task.id !== taskId));
+        await loadTasks(taskView, () => false);
       }}
       onUnarchiveTask={async (taskId) => {
         await api.unarchiveTask(taskId);
-        setTasks((current) => current.filter((task) => task.id !== taskId));
+        await loadTasks(taskView, () => false);
       }}
     />
   );

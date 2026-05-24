@@ -5,7 +5,8 @@ export const tasks = sqliteTable("tasks", {
   title: text("title").notNull(),
   stage: text("stage").notNull(),
   createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull()
+  updatedAt: text("updated_at").notNull(),
+  archivedAt: text("archived_at")
 });
 
 export const taskEvents = sqliteTable("task_events", {

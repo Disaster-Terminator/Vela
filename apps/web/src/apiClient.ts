@@ -60,7 +60,7 @@ export function isTaskNotFoundError(error: unknown): boolean {
 export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient {
   return {
     listTasks(view = "active") {
-      return requestJson(fetchImpl, view === "archived" ? "/api/tasks?view=archived" : "/api/tasks", { method: "GET" });
+      return requestJson(fetchImpl, `/api/tasks?view=${encodeURIComponent(view)}`, { method: "GET" });
     },
     createTask(requirement: string) {
       return requestJson(fetchImpl, "/api/tasks", {

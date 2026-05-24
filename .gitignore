@@ -8,6 +8,7 @@
 node_modules/
 dist/
 coverage/
+.omo/evidence/
 .turbo/
 .next/
 tmp/

@@ -21,7 +21,7 @@ describe("Vela API client", () => {
     const response = await client.listTasks();
 
     expect(response.tasks[0].title).toBe("Add word count");
-    expect(calls[0].input).toBe("/api/tasks");
+    expect(calls[0].input).toBe("/api/tasks?view=active");
     expect(calls[0].init?.method).toBe("GET");
   });
 
