@@ -712,6 +712,12 @@ describe("Vela API", () => {
       url: `/api/tasks/${taskId}/permissions`,
       payload: { permissionId: publicPermissionId, decision: "allow" }
     });
+    const afterResolved = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const repeatedResolve = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/permissions`,
+      payload: { permissionId: publicPermissionId, decision: "allow" }
+    });
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
 
     expect(ingested.statusCode).toBe(202);
@@ -724,9 +730,12 @@ describe("Vela API", () => {
       }
     ]);
     expect(resolved.statusCode).toBe(200);
+    expect(afterResolved.json().task.stage).toBe("executing");
+    expect(repeatedResolve.statusCode).toBe(409);
     expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", decision: "once" }]);
     expect(stream.headers["content-type"]).toContain("text/event-stream");
     expect(stream.body).toContain("event: permission_requested");
+    expect(stream.body).toContain("event: task_stage_changed");
     expect(JSON.stringify(events.json())).not.toContain("perm_backend_secret");
     expect(JSON.stringify(events.json())).not.toContain("ses_primary_secret");
     expect(stream.body).not.toContain("perm_backend_secret");
@@ -823,6 +832,7 @@ describe("Vela API", () => {
       })
     );
     expect(stream.body).toContain("event: question_requested");
+    expect(stream.body).toContain("event: question_answered");
     expect(stream.body).toContain("哪些页面需要改？");
     expect(stream.body).not.toContain("ses_primary_secret");
     expect(stream.body).not.toContain("que_backend_secret");

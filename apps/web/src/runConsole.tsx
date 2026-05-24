@@ -22,12 +22,12 @@ import {
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type KeyboardEvent } from "react";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card.js";
 import { Textarea } from "./components/ui/textarea.js";
 import { InlineWaveform } from "./components/InlineWaveform.js";
 import { DiffViewer } from "./components/DiffViewer.js";
 import { PRStatusBadge } from "./components/pr-status-badge.js";
 import { TaskStatusBadge } from "./components/task-status-badge.js";
+import { PermissionRequestCard, QuestionRequestCard, ToolEventCard } from "./components/ai-event-card.js";
 import type { TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
@@ -665,38 +665,14 @@ function TranscriptMessages({
           <Badge variant={entry.role === "user" ? "default" : "secondary"}>{entry.role}</Badge>
           <p>{entry.text}</p>
           {entry.question ? (
-            <form
-              className="question-request"
-              data-question-id={entry.question.questionId}
-              data-api-endpoint={endpoints.questions}
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = new FormData(event.currentTarget);
-                const answers = entry.question?.questions.map((_, index) => [
-                  ...form.getAll(`question-${index}`).map(String),
-                  ...form.getAll(`question-${index}-custom`).map(String).filter((value) => value.trim().length > 0)
-                ]);
-                void onAction?.("answer-question", endpoints.questions, { questionId: entry.question?.questionId, answers });
-              }}
-            >
-              {entry.question.questions.map((question, index) => (
-                <fieldset key={`${entry.question?.questionId}-${index}`} data-multiple={question.multiple ? "true" : undefined}>
-                  <legend>{question.header || question.question}</legend>
-                  <p>{question.question}</p>
-                  {question.options.map((option) => (
-                    <label key={option.label}>
-                      <input type={question.multiple ? "checkbox" : "radio"} name={`question-${index}`} value={option.label} />
-                      <span>{option.label}</span>
-                      <small>{option.description}</small>
-                    </label>
-                  ))}
-                  {question.custom !== false ? <input type="text" name={`question-${index}-custom`} placeholder="自定义回答" /> : null}
-                </fieldset>
-              ))}
-              <Button type="submit" size="sm" data-action="answer-question">
-                Answer
-              </Button>
-            </form>
+            <QuestionRequestCard
+              question={entry.question}
+              endpoint={endpoints.questions}
+              onAnswer={(body) => onAction?.("answer-question", endpoints.questions, body)}
+            />
+          ) : null}
+          {entry.tool ? (
+            <ToolEventCard tool={entry.tool} />
           ) : null}
         </article>
       ))}
@@ -720,34 +696,17 @@ function PermissionCards({
   return (
     <section className="permission-list" aria-label="Permission requests">
       {model.permissions.map((permission) => (
-        <Card key={permission.id} data-permission-id={permission.id}>
-          <CardHeader>
-            <CardTitle>{permission.title}</CardTitle>
-            {permission.risk ? <CardDescription>{permission.risk}</CardDescription> : null}
-          </CardHeader>
-          <CardContent>
-            {permission.command ? <code>{permission.command}</code> : null}
-            <div className="permission-actions">
-              <Button
-                type="button"
-                data-action="allow-permission"
-                data-api-endpoint={endpoints.permissions}
-                onClick={() => void onAction?.("allow-permission", endpoints.permissions, { permissionId: permission.id, decision: "allow" })}
-              >
-                Allow
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                data-action="deny-permission"
-                data-api-endpoint={endpoints.permissions}
-                onClick={() => void onAction?.("deny-permission", endpoints.permissions, { permissionId: permission.id, decision: "deny" })}
-              >
-                Deny
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <PermissionRequestCard
+          key={permission.id}
+          permission={permission}
+          endpoint={endpoints.permissions}
+          onResolve={(decision) =>
+            onAction?.(decision === "allow" ? "allow-permission" : "deny-permission", endpoints.permissions, {
+              permissionId: permission.id,
+              decision
+            })
+          }
+        />
       ))}
     </section>
   );

@@ -216,6 +216,62 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("evidence-chain");
   });
 
+  it("renders OpenCode event surfaces through reusable AI event cards", () => {
+    const model = taskModel({
+      stage: "executing",
+      controls: { canStop: true },
+      transcript: [
+        { id: "event-user", role: "user", text: "文章详情页新增字数统计" },
+        {
+          id: "event-question",
+          role: "system",
+          text: "哪些页面需要改？",
+          question: {
+            questionId: "public-question-1",
+            questions: [
+              {
+                header: "Scope",
+                question: "哪些页面需要改？",
+                options: [
+                  { label: "Article", description: "文章详情页" },
+                  { label: "Profile", description: "个人页" }
+                ],
+                multiple: true,
+                custom: true
+              }
+            ]
+          }
+        },
+        {
+          id: "event-tool",
+          role: "system",
+          text: "pnpm test",
+          tool: {
+            subtype: "runtime.tool.completed",
+            tool: "bash",
+            title: "pnpm test",
+            command: "pnpm test",
+            status: "completed"
+          }
+        }
+      ]
+    });
+
+    const html = renderToStaticMarkup(<TaskPage model={model} />);
+
+    expect(html).toContain('data-ai-event-card="question"');
+    expect(html).toContain('data-ai-event-card="tool"');
+    expect(html).toContain('data-ai-event-card="permission"');
+    expect(html).toContain('data-question-id="public-question-1"');
+    expect(html).toContain('data-api-endpoint="/api/tasks/task-1/questions"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain("自定义回答");
+    expect(html).toContain('data-tool-status="completed"');
+    expect(html).toContain('data-permission-id="perm-1"');
+    expect(html).not.toContain("backend-question");
+    expect(html).not.toContain("ses_secret");
+  });
+
   it("maps clarifying and executing stages to different task input endpoints", () => {
     const clarifying = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "clarifying", sidePanel: { open: false } })} />);
     const executing = renderToStaticMarkup(
@@ -301,10 +357,11 @@ function taskModel(input: {
   stage: TaskPageViewModel["task"]["stage"];
   controls?: Partial<TaskPageViewModel["controls"]>;
   sidePanel?: Partial<TaskPageViewModel["sidePanel"]>;
+  transcript?: TaskPageViewModel["transcript"];
 }): TaskPageViewModel {
   return {
     task: { id: "task-1", title: "Add word count", stage: input.stage },
-    transcript: [
+    transcript: input.transcript ?? [
       { id: "event-1", role: "user", text: "文章详情页新增字数统计" },
       { id: "event-2", role: "system", text: "Skill matched: frontend-display-derived-field" }
     ],

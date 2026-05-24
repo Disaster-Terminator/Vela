@@ -97,6 +97,37 @@ Create PR -> Vela API
 
 Do not create separate `Chat` and `OpenCode` chat modes. There is one task input with context-aware behavior.
 
+## UI Primitive Source
+
+Use AI Elements / shadcn-style public component patterns as copy-in UI
+primitives for the task console, not as Vela's runtime state machine. Vela owns
+the DTOs, SSE event model, task lifecycle, and action endpoints.
+
+Adopted P0 primitives:
+
+```txt
+PromptInput-like composer shell -> Vela task input / steering input
+Message / Conversation-like transcript rows -> TaskPageViewModel.transcript
+Tool card -> normalized runtime.tool.* events
+Confirmation / form card -> OpenCode question_requested mapped to Vela question endpoint
+Permission card -> OpenCode permission_requested mapped to Vela permission endpoint
+Diff / log panel -> Vela artifacts and task event logs
+```
+
+Rejected coupling:
+
+```txt
+@ai-sdk/react chat state as Vela runtime
+assistant-ui runtime session ownership
+frontend OpenCode SDK/server calls
+frontend-held raw OpenCode session, question, or permission ids
+whole-app migration from async-code / OpenHands / Cline-like apps
+```
+
+The implementation boundary is `apps/web/src/components/*` consuming
+`TaskPageViewModel` and `VelaApiEndpoints`. Component code may resemble public
+OSS UI patterns, but product state must stay in Vela API DTOs.
+
 ## Primary Session Projection
 
 Each task page is a Codex Web-like projection of one OpenCode primary session

@@ -218,6 +218,7 @@ describe("Codex-like Vela web shell", () => {
 
     const updated = applyTaskEventToSnapshot(snapshot, {
       id: "event-1",
+      type: "runtime_event",
       subtype: "runtime.tool.completed",
       opencodeEventType: "session.next.tool.success",
       toolCallId: "call-1",
@@ -326,10 +327,160 @@ describe("Codex-like Vela web shell", () => {
       }
     });
     expect(html).toContain("data-question-id=\"que_1\"");
+    expect(html).toContain("data-ai-event-card=\"question\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions\"");
     expect(html).toContain("type=\"checkbox\"");
     expect(html).toContain("自定义回答");
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
+  });
+
+  it("removes answered OpenCode question prompts from interactive transcript cards", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null
+    };
+
+    const withQuestion = applyTaskEventToSnapshot(snapshot, {
+      id: "event-question",
+      type: "question_requested",
+      questionId: "que_1",
+      questions: [
+        {
+          header: "Scope",
+          question: "哪些页面需要改？",
+          options: [{ label: "Article", description: "文章详情页" }],
+          multiple: false,
+          custom: true
+        }
+      ]
+    });
+    const answered = applyTaskEventToSnapshot(withQuestion, {
+      id: "event-answer",
+      type: "question_answered",
+      questionId: "que_1",
+      answers: [["Article"]]
+    });
+    const model = taskPageViewModelFromSnapshot(answered);
+    const html = renderTaskPage(model);
+
+    expect(model.transcript.find((entry) => entry.id === "event-question")?.question).toBeUndefined();
+    expect(model.transcript.map((entry) => entry.text)).toContain("Question answered");
+    expect(html).not.toContain("data-question-id=\"que_1\"");
+    expect(html).not.toContain("data-action=\"answer-question\"");
+  });
+
+  it("keeps unanswered OpenCode questions visible when another question is answered", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null
+    };
+
+    const withFirstQuestion = applyTaskEventToSnapshot(snapshot, {
+      id: "event-question-1",
+      type: "question_requested",
+      questionId: "que_1",
+      questions: [{ header: "Scope", question: "改哪个页面？", options: [{ label: "Article", description: "" }] }]
+    });
+    const withSecondQuestion = applyTaskEventToSnapshot(withFirstQuestion, {
+      id: "event-question-2",
+      type: "question_requested",
+      questionId: "que_2",
+      questions: [{ header: "Verify", question: "跑什么测试？", options: [{ label: "pnpm test", description: "" }] }]
+    });
+    const answered = applyTaskEventToSnapshot(withSecondQuestion, {
+      id: "event-answer-1",
+      type: "question_answered",
+      questionId: "que_1",
+      answers: [["Article"]]
+    });
+    const html = renderTaskPage(taskPageViewModelFromSnapshot(answered));
+
+    expect(html).not.toContain("data-question-id=\"que_1\"");
+    expect(html).toContain("data-question-id=\"que_2\"");
+    expect(html).toContain("跑什么测试？");
+  });
+
+  it("ignores malformed runtime-like stream frames that omit the runtime_event type", () => {
+    const snapshot = {
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null
+    };
+
+    const updated = applyTaskEventToSnapshot(snapshot, {
+      id: "event-tool",
+      subtype: "runtime.tool.completed",
+      tool: "bash",
+      command: "pnpm test"
+    });
+
+    expect(updated.events).toHaveLength(0);
+  });
+
+  it("maps runtime tool events into structured transcript tool cards", () => {
+    const updated = applyTaskEventToSnapshot(
+      {
+        task: {
+          id: "task-1",
+          title: "Add word count",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.000Z",
+          updatedAt: "2026-05-23T00:00:00.000Z"
+        },
+        artifacts: [],
+        events: [],
+        runtime: null
+      },
+      {
+        id: "event-tool",
+        type: "runtime_event",
+        subtype: "runtime.tool.completed",
+        opencodeEventType: "session.next.tool.success",
+        tool: "bash",
+        title: "pnpm test",
+        command: "pnpm test",
+        status: "completed"
+      }
+    );
+    const model = taskPageViewModelFromSnapshot(updated);
+
+    expect(model.transcript[0]).toMatchObject({
+      role: "system",
+      text: expect.stringContaining("pnpm test"),
+      tool: {
+        subtype: "runtime.tool.completed",
+        tool: "bash",
+        title: "pnpm test",
+        command: "pnpm test",
+        status: "completed"
+      }
+    });
   });
 
   it("keeps the review panel available on the right during running review stages", () => {

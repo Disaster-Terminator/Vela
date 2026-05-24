@@ -29,6 +29,13 @@ export type TaskPageViewModel = {
         custom?: boolean;
       }>;
     };
+    tool?: {
+      subtype: string;
+      tool?: string;
+      title?: string;
+      command?: string;
+      status?: string;
+    };
   }>;
   artifacts: Array<{
     id: string;
@@ -153,6 +160,13 @@ export function velaApiEndpointsForTask(taskId: string): VelaApiEndpoints {
 }
 
 export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPageViewModel {
+  const answeredQuestionIds = new Set(
+    snapshot.events
+      .filter((event) => event.type === "message_received" && event.payload.subtype === "question_answered")
+      .map((event) => firstString(event.payload.questionId))
+      .filter((questionId): questionId is string => Boolean(questionId))
+  );
+
   return {
     task: {
       id: snapshot.task.id,
@@ -167,7 +181,8 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
           id: event.id,
           role: event.type === "message_received" && event.payload.subtype !== "question_requested" ? "user" : "system",
           text: transcriptText(event),
-          question: questionPayload(event)
+          question: questionPayload(event, answeredQuestionIds),
+          tool: toolPayload(event)
         })),
     artifacts: snapshot.artifacts.map((artifact) => ({
       id: artifact.id,
@@ -247,9 +262,13 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
       return snapshot;
     }
 
-    const taskEvent = publicTaskEvent(snapshot, event.id, role === "user" ? "message_received" : "assistant_message", snapshot.task.stage, {
-      message
-    });
+    const taskEvent =
+      role === "user"
+        ? publicTaskEvent(snapshot, event.id, "message_received", snapshot.task.stage, { message })
+        : publicTaskEvent(snapshot, event.id, "runtime_event", snapshot.task.stage, {
+            subtype: "transcript.assistant",
+            message
+          });
     return appendTaskEvent(snapshot, taskEvent);
   }
 
@@ -309,7 +328,16 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
     return appendTaskEvent(snapshot, taskEvent);
   }
 
-  if (typeof event.subtype !== "string" && event.type !== "runtime_event") {
+  if (event.type === "question_answered") {
+    const taskEvent = publicTaskEvent(snapshot, event.id, "message_received", snapshot.task.stage, {
+      subtype: "question_answered",
+      questionId: firstString(event.questionId),
+      answers: Array.isArray(event.answers) ? event.answers : []
+    });
+    return appendTaskEvent(snapshot, taskEvent);
+  }
+
+  if (event.type !== "runtime_event") {
     return snapshot;
   }
 
@@ -418,6 +446,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
                 ${escapeHtml(entry.text)}
                 ${entry.question ? renderQuestionRequest(entry.question, endpoints.questions) : ""}
+                ${entry.tool ? renderToolEvent(entry.tool) : ""}
               </article>
             `
           )
@@ -495,7 +524,7 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
       ${model.permissions
         .map(
           (permission) => `
-            <article data-permission-id="${escapeHtml(permission.id)}">
+            <article data-ai-event-card="permission" data-permission-id="${escapeHtml(permission.id)}">
               <h2>${escapeHtml(permission.title)}</h2>
               ${permission.command ? `<code>${escapeHtml(permission.command)}</code>` : ""}
               ${permission.risk ? `<p>${escapeHtml(permission.risk)}</p>` : ""}
@@ -513,6 +542,10 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   if (event.type === "message_received" && event.payload.subtype === "question_requested") {
     const questions = questionArray(event.payload.questions);
     return questions[0]?.question ?? "Clarification requested";
+  }
+
+  if (event.type === "message_received" && event.payload.subtype === "question_answered") {
+    return "Question answered";
   }
 
   const message = event.payload.message ?? event.payload.requirement;
@@ -535,17 +568,33 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   return event.type;
 }
 
-function questionPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["question"] | undefined {
+function questionPayload(
+  event: TaskSnapshotDto["events"][number],
+  answeredQuestionIds: ReadonlySet<string> = new Set()
+): TaskPageViewModel["transcript"][number]["question"] | undefined {
   if (event.type !== "message_received" || event.payload.subtype !== "question_requested") {
     return undefined;
   }
   const questionId = firstString(event.payload.questionId);
-  if (!questionId) {
+  if (!questionId || answeredQuestionIds.has(questionId)) {
     return undefined;
   }
   return {
     questionId,
     questions: questionArray(event.payload.questions)
+  };
+}
+
+function toolPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["tool"] | undefined {
+  if (event.type !== "runtime_event" || typeof event.payload.subtype !== "string" || !event.payload.subtype.startsWith("runtime.tool.")) {
+    return undefined;
+  }
+  return {
+    subtype: event.payload.subtype,
+    tool: firstString(event.payload.tool),
+    title: firstString(event.payload.title),
+    command: firstString(event.payload.command),
+    status: firstString(event.payload.status)
   };
 }
 
@@ -571,7 +620,7 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
 
 function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string): string {
   return `
-    <form class="question-request" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
+    <form class="question-request" data-ai-event-card="question" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
       ${question.questions
         .map(
           (item, index) => `
@@ -596,6 +645,17 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
         .join("")}
       <button type="submit" data-action="answer-question">回答</button>
     </form>
+  `;
+}
+
+function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {
+  return `
+    <section class="tool-event" data-ai-event-card="tool" data-tool-status="${escapeHtml(tool.status ?? "updated")}">
+      <strong>${escapeHtml(tool.title || tool.command || tool.tool || "Tool call")}</strong>
+      <small>${escapeHtml(tool.subtype)}</small>
+      ${tool.tool ? `<span>${escapeHtml(tool.tool)}</span>` : ""}
+      ${tool.command ? `<code>${escapeHtml(tool.command)}</code>` : ""}
+    </section>
   `;
 }
 

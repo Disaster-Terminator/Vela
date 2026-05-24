@@ -661,14 +661,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         return reply.code(404).send({ error: "permission not found" });
       }
       const runtimeReply = mapPermissionDecision(decision);
+      if (runtimeBinding) {
+        await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, runtimeReply);
+      }
       appendEvent(storage, task.id, "permission_resolved", task.stage, {
         permissionId: permission.publicPermissionId,
         decision
       });
-      if (runtimeBinding) {
-        await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, runtimeReply);
-      }
-      return { accepted: true };
+      const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "permission_resolved" });
+      return { accepted: true, task: updatedTask };
     }
   );
 
@@ -1138,7 +1140,7 @@ function logLineForEvent(event: TaskEvent): string {
 
 function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   if (event.type === "message_received") {
-    return pickPayload(event.payload, ["message", "requirement", "runtimeEvent", "backend", "subtype", "questionId", "questions"]);
+    return pickPayload(event.payload, ["message", "requirement", "runtimeEvent", "backend", "subtype", "questionId", "questions", "answers"]);
   }
 
   if (event.type === "stage_transitioned") {
@@ -1232,6 +1234,13 @@ function streamFrameForEvent(event: TaskEvent): string {
       });
     }
 
+    if (event.payload.subtype === "question_answered") {
+      return sseFrame("question_answered", {
+        id: event.id,
+        ...publicEventPayload(event)
+      });
+    }
+
     return sseFrame("new_transcript_entry", {
       id: event.id,
       role: "user",
@@ -1282,13 +1291,20 @@ function findPendingPermission(
   taskId: string,
   publicPermissionId: string | undefined
 ): { publicPermissionId: string; backendPermissionId: string } | undefined {
+  const resolvedIds = new Set(
+    storage
+      .listEvents(taskId)
+      .filter((event) => event.type === "permission_resolved" && typeof event.payload.permissionId === "string")
+      .map((event) => event.payload.permissionId as string)
+  );
   const event = storage
     .listEvents(taskId)
     .find(
       (candidate) =>
         candidate.type === "permission_requested" &&
         typeof candidate.payload.publicPermissionId === "string" &&
-        candidate.payload.publicPermissionId === publicPermissionId
+        candidate.payload.publicPermissionId === publicPermissionId &&
+        !resolvedIds.has(candidate.payload.publicPermissionId)
     );
 
   if (!event) {
