@@ -956,8 +956,8 @@ function ReviewSidePanel({
         <DiffViewer unifiedDiff={model.sidePanel.unifiedDiff} files={model.sidePanel.filesChanged} />
       </section>
       <section data-panel-content="logs" hidden={activeTab !== "logs"}>
-        {model.sidePanel.logLines.map((line) => (
-          <div key={line} data-log-line>
+        {model.sidePanel.logLines.map((line, index) => (
+          <div key={`${index}:${line}`} data-log-line>
             {line}
           </div>
         ))}
