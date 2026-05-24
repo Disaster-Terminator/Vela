@@ -151,10 +151,12 @@ export function HomePage({
   const [draftText, setDraftText] = useState("");
   const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [archivePendingIds, setArchivePendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
+  const archivePendingRef = useRef<Set<string>>(new Set());
   const submitState = homeComposerSubmitState(isSubmitting);
 
   const updateSelection = useCallback((nextSelection: ComposerSelection) => {
@@ -289,11 +291,21 @@ export function HomePage({
     void onCreateTask?.(requirement);
   }
 
-  function mutateArchive(taskId: string) {
-    if (taskView === "archived") {
-      void onUnarchiveTask?.(taskId);
-    } else {
-      void onArchiveTask?.(taskId);
+  async function mutateArchive(taskId: string) {
+    if (archivePendingRef.current.has(taskId)) {
+      return;
+    }
+    archivePendingRef.current.add(taskId);
+    setArchivePendingIds(new Set(archivePendingRef.current));
+    try {
+      if (taskView === "archived") {
+        await onUnarchiveTask?.(taskId);
+      } else {
+        await onArchiveTask?.(taskId);
+      }
+    } finally {
+      archivePendingRef.current.delete(taskId);
+      setArchivePendingIds(new Set(archivePendingRef.current));
     }
   }
 
@@ -413,7 +425,7 @@ export function HomePage({
             {tasks.length > 0 || tasksLoaded ? <p>{tasks.length > 0 ? (taskView === "archived" ? "归档" : "过去 7 天") : taskView === "archived" ? "暂无归档任务" : "开始你的第一个任务"}</p> : null}
             {tasks.length > 0 ? (
               tasks.map((task) => (
-                <div key={task.id} className="recent-task-row">
+                <div key={task.id} className="recent-task-row" data-archive-pending={archivePendingIds.has(task.id) ? "true" : "false"}>
                   <a href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-link">
                     <span>
                       <strong>{task.title}</strong>
@@ -428,7 +440,8 @@ export function HomePage({
                     className="recent-task-archive"
                     data-action={taskView === "archived" ? "unarchive-task" : "archive-task"}
                     aria-label={taskView === "archived" ? "取消归档" : "归档任务"}
-                    onClick={() => mutateArchive(task.id)}
+                    disabled={archivePendingIds.has(task.id)}
+                    onClick={() => void mutateArchive(task.id)}
                   >
                     <Archive aria-hidden="true" size={21} />
                   </button>

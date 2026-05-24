@@ -20,6 +20,8 @@ const archivedTask = {
 
 async function installTaskListRoutes(page: Page) {
   const requestedTaskListUrls: string[] = [];
+  const archiveRequests: string[] = [];
+  const unarchiveRequests: string[] = [];
   let archived = false;
 
   await page.route("**/api/tasks**", async (route) => {
@@ -41,16 +43,19 @@ async function installTaskListRoutes(page: Page) {
   });
 
   await page.route(`**/api/tasks/${activeTask.id}/archive`, async (route) => {
+    archiveRequests.push(route.request().url());
+    await new Promise((resolve) => setTimeout(resolve, 150));
     archived = true;
     await route.fulfill({ json: { task: archivedTask } });
   });
 
   await page.route(`**/api/tasks/${archivedTask.id}/unarchive`, async (route) => {
+    unarchiveRequests.push(route.request().url());
     archived = false;
     await route.fulfill({ json: { task: activeTask } });
   });
 
-  return { requestedTaskListUrls };
+  return { archiveRequests, requestedTaskListUrls, unarchiveRequests };
 }
 
 test("home task and archive tabs request and render separate task views", async ({ page }) => {
@@ -60,8 +65,10 @@ test("home task and archive tabs request and render separate task views", async 
   await expect(page.getByText(activeTask.title)).toBeVisible();
   await expect(page.getByText(archivedTask.title)).toHaveCount(0);
 
-  await page.getByRole("button", { name: "归档任务" }).click();
+  const archiveButton = page.getByRole("button", { name: "归档任务" });
+  await archiveButton.dblclick();
   await expect(page.getByText(activeTask.title)).toHaveCount(0);
+  expect(routes.archiveRequests).toHaveLength(1);
 
   await page.getByRole("button", { name: "归档" }).click();
   await expect(page.getByText(archivedTask.title)).toBeVisible();
@@ -69,6 +76,7 @@ test("home task and archive tabs request and render separate task views", async 
 
   await page.getByRole("button", { name: "取消归档" }).click();
   await expect(page.getByText(archivedTask.title)).toHaveCount(0);
+  expect(routes.unarchiveRequests).toHaveLength(1);
 
   await page.getByRole("button", { name: "任务" }).click();
   await expect(page.getByText(activeTask.title)).toBeVisible();

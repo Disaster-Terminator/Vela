@@ -200,8 +200,9 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
       const limit = normalized.limit ?? 20;
       const view = normalized.view ?? "active";
       const archivedFilter = view === "archived" ? "archived_at IS NOT NULL" : "archived_at IS NULL";
+      const orderBy = view === "archived" ? "archived_at DESC, created_at DESC, id DESC" : "updated_at DESC, created_at DESC, id DESC";
       const rows = sqlite
-        .prepare(`SELECT * FROM tasks WHERE ${archivedFilter} ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ?`)
+        .prepare(`SELECT * FROM tasks WHERE ${archivedFilter} ORDER BY ${orderBy} LIMIT ?`)
         .all(limit) as TaskRow[];
       return rows.map(mapTask);
     },
@@ -218,7 +219,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
       return task;
     },
     archiveTask(id: string, archivedAt: string): Task {
-      sqlite.prepare("UPDATE tasks SET archived_at = ?, updated_at = ? WHERE id = ?").run(archivedAt, archivedAt, id);
+      sqlite.prepare("UPDATE tasks SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL").run(archivedAt, archivedAt, id);
       const task = this.getTask(id);
       if (!task) {
         throw new Error(`Task not found: ${id}`);
@@ -226,7 +227,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
       return task;
     },
     unarchiveTask(id: string, updatedAt: string): Task {
-      sqlite.prepare("UPDATE tasks SET archived_at = NULL, updated_at = ? WHERE id = ?").run(updatedAt, id);
+      sqlite.prepare("UPDATE tasks SET archived_at = NULL, updated_at = ? WHERE id = ? AND archived_at IS NOT NULL").run(updatedAt, id);
       const task = this.getTask(id);
       if (!task) {
         throw new Error(`Task not found: ${id}`);

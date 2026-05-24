@@ -52,19 +52,37 @@ describe("SQLite storage", () => {
     store.createTask(task);
     store.createTask(secondTask);
     const archived = store.archiveTask(task.id, archivedAt);
+    const archivedAgain = store.archiveTask(task.id, "2026-05-21T00:00:04.000Z");
 
     expect(archived.stage).toBe(task.stage);
     expect(archived.archivedAt).toBe(archivedAt);
+    expect(archivedAgain.archivedAt).toBe(archivedAt);
     expect(store.getTask(task.id)?.archivedAt).toBe(archivedAt);
     expect(store.listTasks()).toEqual([{ ...secondTask, archivedAt: null }]);
     expect(store.listTasks({ view: "archived" })).toEqual([archived]);
 
     const restored = store.unarchiveTask(task.id, "2026-05-21T00:00:03.000Z");
+    const restoredAgain = store.unarchiveTask(task.id, "2026-05-21T00:00:05.000Z");
 
     expect(restored.stage).toBe(task.stage);
     expect(restored.archivedAt).toBeNull();
+    expect(restoredAgain.archivedAt).toBeNull();
     expect(store.listTasks().map((entry) => entry.id)).toContain(task.id);
     expect(store.listTasks({ view: "archived" })).toEqual([]);
+  });
+
+  it("orders archived tasks by archive time without letting repeated archives change order", () => {
+    const store = openStore();
+    const firstTask = makeTask();
+    const secondTask = { ...makeTask(), id: "task-2", title: "Another task" };
+
+    store.createTask(firstTask);
+    store.createTask(secondTask);
+    store.archiveTask(firstTask.id, "2026-05-21T00:00:02.000Z");
+    store.archiveTask(secondTask.id, "2026-05-21T00:00:04.000Z");
+    store.archiveTask(firstTask.id, "2026-05-21T00:00:06.000Z");
+
+    expect(store.listTasks({ view: "archived" }).map((entry) => entry.id)).toEqual([secondTask.id, firstTask.id]);
   });
 
   it("versions artifacts and marks older artifacts of the same kind stale", () => {

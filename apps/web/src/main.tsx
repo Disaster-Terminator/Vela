@@ -68,10 +68,12 @@ function HomeRoute() {
       }}
       onArchiveTask={async (taskId) => {
         await api.archiveTask(taskId);
+        setTasks((current) => current.filter((task) => task.id !== taskId));
         await loadTasks(taskView, () => false);
       }}
       onUnarchiveTask={async (taskId) => {
         await api.unarchiveTask(taskId);
+        setTasks((current) => current.filter((task) => task.id !== taskId));
         await loadTasks(taskView, () => false);
       }}
     />

@@ -315,6 +315,7 @@ describe("Vela API", () => {
     const taskId = created.json().task.id;
 
     const archived = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
+    const archivedAgain = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
     const activeList = await app.inject({ method: "GET", url: "/api/tasks" });
     const archiveList = await app.inject({ method: "GET", url: "/api/tasks?view=archived" });
     const restored = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/unarchive` });
@@ -323,6 +324,8 @@ describe("Vela API", () => {
     expect(archived.statusCode).toBe(200);
     expect(archived.json().task.stage).toBe(created.json().task.stage);
     expect(archived.json().task.archivedAt).toEqual(expect.any(String));
+    expect(archivedAgain.statusCode).toBe(200);
+    expect(archivedAgain.json().task.archivedAt).toBe(archived.json().task.archivedAt);
     expect(activeList.json().tasks).toEqual([]);
     expect(archiveList.json().tasks).toEqual([expect.objectContaining({ id: taskId, archivedAt: expect.any(String) })]);
     expect(restored.statusCode).toBe(200);
