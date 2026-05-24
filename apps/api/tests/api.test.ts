@@ -61,6 +61,34 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("keeps DSL fallback diagnostics out of the user transcript while showing clarification questions", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      dslModel: {
+        complete: async () => ({ content: JSON.stringify({ schemaVersion: "vela.dsl.v1" }) })
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const transcriptText = JSON.stringify(snapshot.json().transcript);
+    const logsText = JSON.stringify(snapshot.json().logs);
+
+    expect(snapshot.json().task.stage).toBe("clarifying");
+    expect(transcriptText).toContain("文章详情页新增字数统计");
+    expect(transcriptText).toContain("需要澄清");
+    expect(transcriptText).toContain("页面的哪个位置");
+    expect(transcriptText).not.toContain("DSL fallback");
+    expect(logsText).toContain("DSL fallback");
+    await app.close();
+  });
+
   it("does not call a DSL model unless key, model, and base URL are all explicitly configured", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

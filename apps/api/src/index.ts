@@ -905,6 +905,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   const canUseExecutionControls = Boolean(runtimeBinding && isExecutionStage(task.stage));
   const executionActive = options.executionActive ?? false;
   const events = storage.listEvents(task.id).map(publicEvent);
+  const requirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const pr = latestArtifactPayload<{ url?: string; status?: string }>(storage, task.id, "pr_artifact");
@@ -915,11 +916,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       .listArtifactRecords(task.id)
       .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind)),
     events,
-    transcript: events.map((event) => ({
-      id: event.id,
-      role: event.type === "message_received" ? "user" : "system",
-      text: event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
-    })),
+    transcript: transcriptForSnapshot(events, task, requirement),
     permissions: pendingPermissionsForTask(storage, task.id),
     diff: change
       ? {
@@ -960,6 +957,34 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
         }
       : null
   };
+}
+
+function transcriptForSnapshot(
+  events: TaskEvent[],
+  task: Task,
+  requirement?: RequirementArtifact
+): Array<{ id: string; role: "user" | "system"; text: unknown }> {
+  const transcript = events
+    .filter((event) => !isInternalDiagnosticEvent(event))
+    .map((event) => ({
+      id: event.id,
+      role: event.type === "message_received" ? ("user" as const) : ("system" as const),
+      text: event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
+    }));
+
+  if (task.stage === "clarifying" && requirement && requirement.clarificationQuestions.length > 0) {
+    transcript.push({
+      id: `${requirement.schemaVersion}:clarification-questions`,
+      role: "system",
+      text: `需要澄清：${requirement.clarificationQuestions.join("；")}`
+    });
+  }
+
+  return transcript;
+}
+
+function isInternalDiagnosticEvent(event: TaskEvent): boolean {
+  return event.type === "message_received" && typeof event.payload.message === "string" && event.payload.message.startsWith("DSL fallback:");
 }
 
 function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resolvedIds?: Set<string>) {
@@ -1035,6 +1060,12 @@ function logLineForEvent(event: TaskEvent): string {
       event.payload.tool,
       event.payload.command ?? event.payload.filePath ?? event.payload.title ?? event.payload.status ?? event.payload.message
     ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  if (event.type === "message_received") {
+    return [event.createdAt, event.stage, event.type, event.payload.message ?? event.payload.requirement ?? event.payload.runtimeEvent]
       .filter(Boolean)
       .join(" ");
   }

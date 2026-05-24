@@ -165,6 +165,42 @@ describe("Codex-like Vela web shell", () => {
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 
+  it("does not render internal DSL fallback diagnostics as task transcript messages", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "clarifying",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:01.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-1",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-05-21T00:00:00.000Z",
+          payload: { requirement: "文章详情页新增字数统计" }
+        },
+        {
+          id: "event-2",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-05-21T00:00:00.100Z",
+          payload: { message: "DSL fallback: model DSL failed validation: intent: Required" }
+        }
+      ],
+      runtime: null
+    });
+
+    expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
+    expect(JSON.stringify(model.transcript)).not.toContain("DSL fallback");
+    expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("DSL fallback")]));
+  });
+
   it("applies live runtime events to the task snapshot before view-model projection", () => {
     const snapshot = {
       task: {

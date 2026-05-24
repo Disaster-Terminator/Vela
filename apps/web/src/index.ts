@@ -146,11 +146,13 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     },
     transcript:
       snapshot.transcript ??
-      snapshot.events.map((event) => ({
-        id: event.id,
-        role: event.type === "message_received" ? "user" : "system",
-        text: transcriptText(event)
-      })),
+      snapshot.events
+        .filter((event) => !isInternalDiagnosticEvent(event))
+        .map((event) => ({
+          id: event.id,
+          role: event.type === "message_received" ? "user" : "system",
+          text: transcriptText(event)
+        })),
     artifacts: snapshot.artifacts.map((artifact) => ({
       id: artifact.id,
       kind: artifact.kind,
@@ -498,9 +500,14 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   return event.type;
 }
 
+function isInternalDiagnosticEvent(event: TaskSnapshotDto["events"][number]): boolean {
+  return event.type === "message_received" && typeof event.payload.message === "string" && event.payload.message.startsWith("DSL fallback:");
+}
+
 function logLineForTaskEvent(event: TaskSnapshotDto["events"][number]): string {
   if (event.type !== "runtime_event") {
-    return `${event.stage} ${event.type}`;
+    const message = event.payload.message ?? event.payload.requirement ?? event.payload.runtimeEvent;
+    return typeof message === "string" && message.length > 0 ? `${event.stage} ${event.type} ${message}` : `${event.stage} ${event.type}`;
   }
 
   const parts = [
