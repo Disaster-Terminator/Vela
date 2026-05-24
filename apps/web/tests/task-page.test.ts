@@ -182,6 +182,7 @@ describe("Codex-like Vela web shell", () => {
     const updated = applyTaskEventToSnapshot(snapshot, {
       id: "event-1",
       subtype: "runtime.tool.completed",
+      opencodeEventType: "session.next.tool.success",
       toolCallId: "call-1",
       tool: "bash",
       command: "pnpm test",
@@ -190,7 +191,7 @@ describe("Codex-like Vela web shell", () => {
     const model = taskPageViewModelFromSnapshot(updated);
 
     expect(updated.events).toHaveLength(1);
-    expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
+    expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("session.next.tool.success bash pnpm test")]));
   });
 
   it("applies live transcript, artifact, permission, and stage stream frames without raw OpenCode ids", () => {

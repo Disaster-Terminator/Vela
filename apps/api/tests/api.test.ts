@@ -401,19 +401,101 @@ describe("Vela API", () => {
     expect(snapshot.json().events).toContainEqual(
       expect.objectContaining({
         type: "runtime_event",
-        payload: {
+        payload: expect.objectContaining({
           subtype: "runtime.tool.completed",
+          opencodeEventType: "message.part.updated",
           toolCallId: "call_1",
           tool: "bash",
           title: "pnpm test",
           command: "pnpm test",
+          input: { command: "pnpm test" },
           status: "completed"
-        }
+        })
       })
     );
-    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
+    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
     expect(stream.body).toContain("event: runtime_event");
     expect(stream.body).toContain("runtime.tool.completed");
+    await app.close();
+  });
+
+  it("normalizes real OpenCode session.next tool events into public logs and SSE", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => ({
+        schemaVersion: "vela.runtime_binding.v1",
+        id: `runtime-${task.id}`,
+        taskId: task.id,
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: "/tmp/vela-worktree",
+          branch: `vela/${task.id}`,
+          baseSha: "base"
+        },
+        runtime: {
+          kind: "opencode",
+          status: "executing",
+          ownership: "attached",
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_1",
+            serverUrl: "http://127.0.0.1:4096"
+          }
+        },
+        createdAt: now,
+        updatedAt: now
+      })
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: "/tmp/vela-worktree",
+        payload: {
+          type: "session.next.tool.called",
+          properties: {
+            sessionID: "ses_1",
+            callID: "call_read_1",
+            name: "read",
+            input: { filePath: "frontend/src/routes/Article/Article.jsx" },
+            provider: "local",
+            timestamp: 1779610000000
+          }
+        }
+      }
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+
+    expect(response.statusCode).toBe(202);
+    expect(snapshot.json().events).toContainEqual(
+      expect.objectContaining({
+        type: "runtime_event",
+        payload: expect.objectContaining({
+          subtype: "runtime.tool.called",
+          opencodeEventType: "session.next.tool.called",
+          toolCallId: "call_read_1",
+          tool: "read",
+          title: "frontend/src/routes/Article/Article.jsx",
+          filePath: "frontend/src/routes/Article/Article.jsx",
+          status: "running",
+          input: { filePath: "frontend/src/routes/Article/Article.jsx" }
+        })
+      })
+    );
+    expect(snapshot.json().logs.lines).toEqual(
+      expect.arrayContaining([expect.stringContaining("session.next.tool.called read frontend/src/routes/Article/Article.jsx")])
+    );
+    expect(stream.body).toContain("session.next.tool.called");
+    expect(stream.body).toContain("frontend/src/routes/Article/Article.jsx");
+    expect(JSON.stringify(snapshot.json())).not.toContain("127.0.0.1:4096");
     await app.close();
   });
 
@@ -970,7 +1052,7 @@ describe("Vela API", () => {
     expect(diff.json().unifiedDiff).toContain("diff --git");
     expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(snapshot.json().verify.status).toBe("passed");
-    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.tool.completed bash pnpm test")]));
+    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
     expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
     expect(opencodeRequests.some((request) => request.includes("/session?"))).toBe(true);
     expect(opencodeRequests.some((request) => request.includes("/event?"))).toBe(true);

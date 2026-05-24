@@ -125,10 +125,12 @@ describe("OpenCode runner adapter", () => {
       eventType: "runtime.tool.completed",
       sessionId: "ses_1",
       payload: {
+        opencodeEventType: "message.part.updated",
         toolCallId: "call_1",
         tool: "bash",
         title: "pnpm test",
         command: "pnpm test",
+        input: { command: "pnpm test" },
         status: "completed"
       }
     });
@@ -172,6 +174,74 @@ describe("OpenCode runner adapter", () => {
       sessionId: "ses_1",
       payload: {
         status: "idle"
+      }
+    });
+  });
+
+  it("translates real OpenCode session.next tool events into visible runtime tool events", () => {
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "session.next.tool.called",
+          properties: {
+            sessionID: "ses_1",
+            callID: "call_read_1",
+            name: "read",
+            input: { filePath: "frontend/src/routes/Article/Article.jsx" },
+            provider: "local",
+            timestamp: 1779610000000
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "runtime.tool.called",
+      sessionId: "ses_1",
+      payload: {
+        opencodeEventType: "session.next.tool.called",
+        toolCallId: "call_read_1",
+        tool: "read",
+        title: "frontend/src/routes/Article/Article.jsx",
+        filePath: "frontend/src/routes/Article/Article.jsx",
+        input: { filePath: "frontend/src/routes/Article/Article.jsx" },
+        provider: "local",
+        status: "running"
+      }
+    });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "session.next.tool.success",
+          properties: {
+            sessionID: "ses_1",
+            callID: "call_bash_1",
+            name: "bash",
+            input: { command: "pnpm test" },
+            structured: { exitCode: 0 },
+            content: [{ type: "text", text: "passed" }],
+            provider: "local",
+            timestamp: 1779610000001
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "runtime.tool.completed",
+      sessionId: "ses_1",
+      payload: {
+        opencodeEventType: "session.next.tool.success",
+        toolCallId: "call_bash_1",
+        tool: "bash",
+        title: "pnpm test",
+        command: "pnpm test",
+        input: { command: "pnpm test" },
+        structured: { exitCode: 0 },
+        content: [{ type: "text", text: "passed" }],
+        provider: "local",
+        status: "completed"
       }
     });
   });

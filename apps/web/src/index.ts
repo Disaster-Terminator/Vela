@@ -503,9 +503,13 @@ function logLineForTaskEvent(event: TaskSnapshotDto["events"][number]): string {
     return `${event.stage} ${event.type}`;
   }
 
-  const parts = [event.payload.subtype, event.payload.tool, event.payload.command, event.payload.status, event.payload.message].filter(
-    (part): part is string => typeof part === "string" && part.length > 0
-  );
+  const parts = [
+    event.payload.opencodeEventType ?? event.payload.subtype,
+    event.payload.tool,
+    event.payload.command ?? event.payload.filePath ?? event.payload.title,
+    event.payload.status,
+    event.payload.message
+  ].filter((part): part is string => typeof part === "string" && part.length > 0);
   return parts.length > 0 ? parts.join(" ") : `${event.stage} ${event.type}`;
 }
 

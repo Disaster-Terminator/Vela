@@ -1031,9 +1031,9 @@ function logLineForEvent(event: TaskEvent): string {
     return [
       event.createdAt,
       event.stage,
-      event.payload.subtype,
+      event.payload.opencodeEventType ?? event.payload.subtype,
       event.payload.tool,
-      event.payload.command ?? event.payload.status ?? event.payload.message
+      event.payload.command ?? event.payload.filePath ?? event.payload.title ?? event.payload.status ?? event.payload.message
     ]
       .filter(Boolean)
       .join(" ");
@@ -1070,11 +1070,18 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   if (event.type === "runtime_event") {
     return pickPayload(event.payload, [
       "subtype",
+      "opencodeEventType",
       "toolCallId",
       "tool",
       "title",
       "command",
+      "filePath",
+      "input",
+      "structured",
+      "content",
+      "provider",
       "status",
+      "error",
       "questionId",
       "message"
     ]);

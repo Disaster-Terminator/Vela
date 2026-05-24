@@ -205,14 +205,25 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
         eventType: status === "completed" || status === "error" ? `runtime.tool.${status}` : "runtime.tool.updated",
         sessionId: requireString(part.sessionID, "part.sessionID"),
         payload: removeUndefined({
+          opencodeEventType: eventType,
           toolCallId: part.callID,
           tool: part.tool,
-          title: state.title,
+          title: typeof state.title === "string" ? state.title : titleFromToolInput(input),
           command: input.command,
+          filePath: input.filePath,
+          input,
+          structured: isRecord(state.structured) ? state.structured : undefined,
+          content: Array.isArray(state.content) ? state.content : undefined,
+          error: state.error,
           status
         })
       };
     }
+  }
+
+  const nextToolEvent = translateSessionNextToolEvent(eventType, properties);
+  if (nextToolEvent) {
+    return nextToolEvent;
   }
 
   if (eventType === "question.asked") {
@@ -240,6 +251,107 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
   }
 
   return { type: "raw_event", eventType, payload: event.payload };
+}
+
+function translateSessionNextToolEvent(eventType: string, properties: Record<string, unknown>): VelaOpenCodeEvent | undefined {
+  if (!eventType.startsWith("session.next.tool.")) {
+    return undefined;
+  }
+
+  const sessionId = requireString(properties.sessionID, "sessionID");
+  const input = isRecord(properties.input) ? properties.input : undefined;
+  const basePayload = removeUndefined({
+    opencodeEventType: eventType,
+    toolCallId: properties.callID,
+    tool: properties.name,
+    provider: properties.provider,
+    title: titleFromToolInput(input),
+    command: input?.command,
+    filePath: input?.filePath,
+    input,
+    structured: isRecord(properties.structured) ? properties.structured : undefined,
+    content: Array.isArray(properties.content) ? properties.content : undefined,
+    error: properties.error
+  });
+
+  if (eventType === "session.next.tool.called") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.called",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, status: "running" })
+    };
+  }
+
+  if (eventType === "session.next.tool.success") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.completed",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, status: "completed" })
+    };
+  }
+
+  if (eventType === "session.next.tool.failed") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.error",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, status: "error" })
+    };
+  }
+
+  if (eventType === "session.next.tool.progress") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.progress",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, status: "running" })
+    };
+  }
+
+  if (eventType === "session.next.tool.input.started") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.input_started",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, status: "pending" })
+    };
+  }
+
+  if (eventType === "session.next.tool.input.delta") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.input_delta",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, inputDelta: properties.delta, status: "pending" })
+    };
+  }
+
+  if (eventType === "session.next.tool.input.ended") {
+    return {
+      type: "runtime_event",
+      eventType: "runtime.tool.input_ended",
+      sessionId,
+      payload: removeUndefined({ ...basePayload, status: "pending" })
+    };
+  }
+
+  return undefined;
+}
+
+function titleFromToolInput(input: Record<string, unknown> | undefined): string | undefined {
+  if (!input) {
+    return undefined;
+  }
+  for (const key of ["command", "filePath", "path", "pattern"]) {
+    const value = input[key];
+    if (typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  const entries = Object.entries(input);
+  return entries.length > 0 ? JSON.stringify(Object.fromEntries(entries.slice(0, 3))) : undefined;
 }
 
 export function buildStagePermissionRules(stage: OpenCodeStage): PermissionRule[] {
