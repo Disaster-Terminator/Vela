@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HomePage, TaskPage, homeComposerSubmitState, shouldSubmitComposerKey } from "../src/runConsole.js";
+import { InlineWaveform } from "../src/components/InlineWaveform.js";
 import type { TaskPageViewModel } from "../src/index.js";
 
 describe("Vela React run console", () => {
@@ -158,6 +159,19 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-review-panel=\"open\"");
     expect(html).toContain("data-active-tab=\"logs\"");
     expect(html).toContain("data-task-mode=\"completed\"");
+  });
+
+  it("renders 12 bars in the accessible InlineWaveform component", () => {
+    const html = renderToStaticMarkup(<InlineWaveform levels={[10, 50, 90]} active={true} label="Voice active" />);
+    
+    expect(html).toContain('aria-label="Voice active"');
+    expect(html).toContain('data-active="true"');
+    const barMatches = html.match(/class="inline-waveform-bar"/g);
+    expect(barMatches).toHaveLength(12);
+    expect(html).toContain('--level:10');
+    expect(html).toContain('--level:50');
+    expect(html).toContain('--level:90');
+    expect(html).toContain('--level:0');
   });
 });
 

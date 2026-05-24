@@ -913,3 +913,43 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* Voice Waveform and Status */
+.inline-waveform {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 46px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.inline-waveform-bar {
+  width: 2px;
+  height: calc(2px + (22px * (var(--level, 0) / 100)));
+  background-color: currentColor;
+  border-radius: 1px;
+  transition: height 50ms linear;
+}
+
+.inline-waveform[data-active="true"] .inline-waveform-bar {
+  background-color: #ef4444;
+}
+
+.composer-icon-button[data-voice-active="true"] {
+  color: #ef4444;
+}
+
+.voice-status-message {
+  font-size: 12px;
+  color: #a1a1aa;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.task-input-voice-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+}
