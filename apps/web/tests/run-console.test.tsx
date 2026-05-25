@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HomePage, TaskPage, homeComposerSubmitState, nextReviewPanelState, shouldSubmitComposerKey } from "../src/runConsole.js";
+import {
+  HomePage,
+  TaskPage,
+  homeComposerSubmitState,
+  nextReviewPanelState,
+  stopComposerDraftState,
+  shouldSubmitComposerKey
+} from "../src/runConsole.js";
 import { InlineWaveform } from "../src/components/InlineWaveform.js";
 import type { TaskPageViewModel } from "../src/index.js";
 
@@ -357,6 +364,22 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("run-summary-grid");
     expect(html).not.toContain("Artifacts");
     expect(html).not.toContain("Permissions");
+  });
+
+  it("recovers pending OpenCode steering into the task composer when stop is clicked", () => {
+    expect(stopComposerDraftState("先别改导航")).toEqual({
+      draftText: "先别改导航",
+      pendingSteeringText: null,
+      notice: "已中断运行，刚才的 steering 已回填到输入框。确认后可重新发送。",
+      selection: { start: 5, end: 5 }
+    });
+
+    expect(stopComposerDraftState(null)).toEqual({
+      draftText: null,
+      pendingSteeringText: null,
+      notice: null,
+      selection: null
+    });
   });
 
   it("opens the diff review panel by default for completed delivery stages", () => {

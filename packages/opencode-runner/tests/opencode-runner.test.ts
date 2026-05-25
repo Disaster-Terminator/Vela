@@ -167,6 +167,90 @@ describe("OpenCode runner adapter", () => {
     expect(status).toEqual({ ses_parent: { type: "busy" } });
   });
 
+  it("uses OpenCode v2 deferred prompt delivery for steering", async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes("/api/session/ses_parent/prompt")) {
+        return new Response(null, { status: 204 });
+      }
+      if (requestUrl.includes("/session/ses_parent/prompt_async")) {
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse(true);
+    });
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch,
+      sdkFactory: false
+    });
+
+    await client.prompt("ses_parent", { agent: "build", parts: [{ type: "text", text: "先只改 Article" }] }, "deferred");
+
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "http://127.0.0.1:4096/api/session/ses_parent/prompt?directory=%2Ftmp%2Fvela-worktree"
+    );
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      prompt: { text: "先只改 Article" },
+      delivery: "deferred"
+    });
+  });
+
+  it("uses OpenCode v2 immediate prompt delivery without legacy prompt_async fallback", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes("/api/session/ses_parent/prompt")) {
+        return new Response(null, { status: 204 });
+      }
+      if (requestUrl.includes("/session/ses_parent/prompt_async")) {
+        throw new Error("immediate delivery must not call prompt_async");
+      }
+      return jsonResponse(true);
+    });
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch,
+      sdkFactory: false
+    });
+
+    await client.prompt("ses_parent", { agent: "build", parts: [{ type: "text", text: "立即插入这条消息" }] }, "immediate");
+
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+      "http://127.0.0.1:4096/api/session/ses_parent/prompt?directory=%2Ftmp%2Fvela-worktree"
+    ]);
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      prompt: { text: "立即插入这条消息" },
+      delivery: "immediate"
+    });
+  });
+
+  it("falls back from missing v2 deferred prompt delivery to prompt_async", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes("/api/session/ses_parent/prompt")) {
+        return new Response("not found", { status: 404 });
+      }
+      if (requestUrl.includes("/session/ses_parent/prompt_async")) {
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse(true);
+    });
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch,
+      sdkFactory: false
+    });
+
+    await client.prompt("ses_parent", { agent: "build", parts: [{ type: "text", text: "兼容旧 server" }] }, "deferred");
+
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+      "http://127.0.0.1:4096/api/session/ses_parent/prompt?directory=%2Ftmp%2Fvela-worktree",
+      "http://127.0.0.1:4096/session/ses_parent/prompt_async?directory=%2Ftmp%2Fvela-worktree"
+    ]);
+  });
+
   it("bridges permission/question list and reply endpoints, abort, diff, and dispose endpoints", async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/permission?") && init?.method === "GET") {

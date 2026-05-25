@@ -121,9 +121,9 @@ describe("API server environment", () => {
     expect(aborted).toBe(true);
     expect(requests).toEqual([
       {
-        url: "http://127.0.0.1:4097/session/ses_primary/prompt_async",
+        url: `http://127.0.0.1:4097/api/session/ses_primary/prompt?directory=${encodeURIComponent(binding.worktree.path)}`,
         method: "POST",
-        body: JSON.stringify({ agent: "build", parts: [{ type: "text", text: "保留正文下方位置" }] }),
+        body: JSON.stringify({ prompt: { text: "保留正文下方位置" }, delivery: "deferred" }),
         directory: encodeURIComponent(binding.worktree.path)
       },
       {

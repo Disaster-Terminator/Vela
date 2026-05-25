@@ -74,6 +74,24 @@ export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: str
     : { ariaLabel: "Start task", label: "↑", disabled: false };
 }
 
+export function stopComposerDraftState(pendingSteeringText: string | null): {
+  draftText: string | null;
+  pendingSteeringText: string | null;
+  notice: string | null;
+  selection: ComposerSelection | null;
+} {
+  if (!pendingSteeringText) {
+    return { draftText: null, pendingSteeringText: null, notice: null, selection: null };
+  }
+
+  return {
+    draftText: pendingSteeringText,
+    pendingSteeringText: null,
+    notice: "已中断运行，刚才的 steering 已回填到输入框。确认后可重新发送。",
+    selection: { start: pendingSteeringText.length, end: pendingSteeringText.length }
+  };
+}
+
 export function nextReviewPanelState(
   current: ReviewPanelState,
   next: {
@@ -369,78 +387,80 @@ export function HomePage({
       </header>
 
       <section className="home-console-inner">
-        <h1>接下来我们需要编写什么代码？</h1>
-        <form
-          method="post"
-          action="/api/tasks"
-          data-vela-api="create-task"
-          data-home-composer="vela-task-composer"
-          data-composer-expanded={composerExpanded ? "true" : "false"}
-          onSubmit={submit}
-          onFocus={() => setComposerExpanded(true)}
-          onBlur={collapseIfLeavingComposer}
-          className={cn("home-task-form", composerExpanded && "home-task-form-expanded")}
-        >
-          <button type="button" aria-label="Add context" className="composer-icon-button composer-leading-action">
-            +
-          </button>
-          <Textarea
-            ref={requirementRef}
-            name="requirement"
-            aria-label="Requirement"
-            placeholder="描述任务"
-            rows={1}
-            value={voiceText}
-            onChange={updateDraftFromManualInput}
-            onInput={resizeRequirementInput}
-            onSelect={captureRequirementSelection}
-            onKeyUp={captureRequirementSelection}
-            onClick={captureRequirementSelection}
-            onFocus={captureRequirementSelection}
-            onKeyDown={handleHomeKeyDown}
-          />
-          <div className="composer-quick-actions">
-            <button
-              type="button"
-              aria-label={homeVoiceAriaLabel(voiceState.status)}
-              className="composer-icon-button"
-              data-voice-active={voiceState.status === "listening" || voiceState.status === "stopping" ? "true" : "false"}
-              onClick={() => void toggleVoiceInput()}
-            >
-              <Mic aria-hidden="true" size={20} />
+        <div className="home-composer-sticky">
+          <h1>接下来我们需要编写什么代码？</h1>
+          <form
+            method="post"
+            action="/api/tasks"
+            data-vela-api="create-task"
+            data-home-composer="vela-task-composer"
+            data-composer-expanded={composerExpanded ? "true" : "false"}
+            onSubmit={submit}
+            onFocus={() => setComposerExpanded(true)}
+            onBlur={collapseIfLeavingComposer}
+            className={cn("home-task-form", composerExpanded && "home-task-form-expanded")}
+          >
+            <button type="button" aria-label="Add context" className="composer-icon-button composer-leading-action">
+              +
             </button>
-            <InlineWaveform levels={voiceState.levels} active={voiceWaveformActive} label="语音输入波形" />
-            <Button
-              type="submit"
-              size="icon"
-              aria-label={submitState.ariaLabel}
-              className="composer-submit"
-              disabled={submitState.disabled}
-              data-submitting={isSubmitting ? "true" : "false"}
-            >
-              {submitState.label}
-            </Button>
-          </div>
-          <div className="home-composer-controls">
-            <span className="composer-pill">
-              <Monitor aria-hidden="true" size={15} />
-              Disaster-Terminator/R...
-              <ChevronDown aria-hidden="true" size={15} />
-            </span>
-            <span className="composer-pill">
-              <GitBranch aria-hidden="true" size={15} />
-              main
-              <ChevronDown aria-hidden="true" size={15} />
-            </span>
-            <span className="composer-pill">
-              <Layers3 aria-hidden="true" size={15} />
-              1x
-              <ChevronDown aria-hidden="true" size={15} />
-            </span>
-          </div>
-          {voiceMessage ? <p className="home-submit-error voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
-          {submitError ? <p className="home-submit-error">{submitError}</p> : null}
-        </form>
+            <Textarea
+              ref={requirementRef}
+              name="requirement"
+              aria-label="Requirement"
+              placeholder="描述任务"
+              rows={1}
+              value={voiceText}
+              onChange={updateDraftFromManualInput}
+              onInput={resizeRequirementInput}
+              onSelect={captureRequirementSelection}
+              onKeyUp={captureRequirementSelection}
+              onClick={captureRequirementSelection}
+              onFocus={captureRequirementSelection}
+              onKeyDown={handleHomeKeyDown}
+            />
+            <div className="composer-quick-actions">
+              <button
+                type="button"
+                aria-label={homeVoiceAriaLabel(voiceState.status)}
+                className="composer-icon-button"
+                data-voice-active={voiceState.status === "listening" || voiceState.status === "stopping" ? "true" : "false"}
+                onClick={() => void toggleVoiceInput()}
+              >
+                <Mic aria-hidden="true" size={20} />
+              </button>
+              <InlineWaveform levels={voiceState.levels} active={voiceWaveformActive} label="语音输入波形" />
+              <Button
+                type="submit"
+                size="icon"
+                aria-label={submitState.ariaLabel}
+                className="composer-submit"
+                disabled={submitState.disabled}
+                data-submitting={isSubmitting ? "true" : "false"}
+              >
+                {submitState.label}
+              </Button>
+            </div>
+            <div className="home-composer-controls">
+              <span className="composer-pill">
+                <Monitor aria-hidden="true" size={15} />
+                Disaster-Terminator/R...
+                <ChevronDown aria-hidden="true" size={15} />
+              </span>
+              <span className="composer-pill">
+                <GitBranch aria-hidden="true" size={15} />
+                main
+                <ChevronDown aria-hidden="true" size={15} />
+              </span>
+              <span className="composer-pill">
+                <Layers3 aria-hidden="true" size={15} />
+                1x
+                <ChevronDown aria-hidden="true" size={15} />
+              </span>
+            </div>
+            {voiceMessage ? <p className="home-submit-error voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
+            {submitError ? <p className="home-submit-error">{submitError}</p> : null}
+          </form>
+        </div>
 
         <section className="recent-task-section" data-recent-tasks data-recent-tasks-loading={tasksLoaded ? "false" : "true"}>
           <div className="recent-task-tabs">
@@ -977,6 +997,7 @@ function TaskMessageComposer({
   onMessage?: TaskPageProps["onMessage"];
 }) {
   const [draftText, setDraftText] = useState("");
+  const [pendingSteeringText, setPendingSteeringText] = useState<string | null>(null);
   const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
   const [messageFocused, setMessageFocused] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
@@ -1031,6 +1052,7 @@ function TaskMessageComposer({
     } catch {
       return;
     }
+    setPendingSteeringText(model.controls.canStop ? message : null);
     if (taskVoiceIsActive(voiceState.status)) {
       cancelVoice();
     }
@@ -1080,6 +1102,22 @@ function TaskMessageComposer({
     }
   }
 
+  async function stopTask() {
+    await onAction?.("stop", endpoints.stop);
+    const nextDraft = stopComposerDraftState(pendingSteeringText);
+    if (nextDraft.draftText && nextDraft.selection) {
+      setDraftText(nextDraft.draftText);
+      setPendingSteeringText(nextDraft.pendingSteeringText);
+      setVoiceNotice(nextDraft.notice);
+      updateSelection(nextDraft.selection);
+      requestAnimationFrame(() => {
+        const input = messageRef.current;
+        input?.focus();
+        input?.setSelectionRange(nextDraft.selection?.start ?? 0, nextDraft.selection?.end ?? 0);
+      });
+    }
+  }
+
   return (
     <form
       className="task-input"
@@ -1116,7 +1154,8 @@ function TaskMessageComposer({
           variant="outline"
           data-action="stop"
           data-api-endpoint={endpoints.stop}
-          onClick={() => void onAction?.("stop", endpoints.stop)}
+          data-recovers-steering={pendingSteeringText ? "true" : "false"}
+          onClick={() => void stopTask()}
         >
           <Square aria-hidden="true" size={14} />
           Stop

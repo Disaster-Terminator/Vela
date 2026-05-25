@@ -115,11 +115,11 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   }
 
   return {
-    async steer(binding, message) {
-      await clientFor(binding).promptAsync(binding.runtime.primarySessionRef.rawId, {
+    async steer(binding, message, delivery = "deferred") {
+      await clientFor(binding).prompt(binding.runtime.primarySessionRef.rawId, {
         agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
         parts: [{ type: "text", text: message }]
-      });
+      }, delivery);
     },
     async abort(binding) {
       return clientFor(binding).abort(binding.runtime.primarySessionRef.rawId);

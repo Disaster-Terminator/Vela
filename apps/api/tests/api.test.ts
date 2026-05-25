@@ -622,7 +622,7 @@ describe("Vela API", () => {
   });
 
   it("projects runtime binding as a Vela task snapshot and routes controls through the backend adapter", async () => {
-    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; reply?: string; permissionId?: string }> = [];
+    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; delivery?: string; reply?: string; permissionId?: string }> = [];
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => ({
@@ -654,8 +654,8 @@ describe("Vela API", () => {
         updatedAt: now
       }),
       runtimeAdapter: {
-        steer: async (binding, message) => {
-          runtimeCalls.push({ kind: "steer", sessionId: binding.runtime.primarySessionRef.rawId, message });
+        steer: async (binding, message, delivery) => {
+          runtimeCalls.push({ kind: "steer", sessionId: binding.runtime.primarySessionRef.rawId, message, delivery });
         },
         abort: async (binding) => {
           runtimeCalls.push({ kind: "abort", sessionId: binding.runtime.primarySessionRef.rawId });
@@ -693,7 +693,7 @@ describe("Vela API", () => {
     expect(steer.json()).toEqual({ accepted: true, forwardedToExecution: true });
     expect(abort.statusCode).toBe(200);
     expect(runtimeCalls).toEqual([
-      { kind: "steer", sessionId: "ses_primary_secret", message: "只改 Article 组件" },
+      { kind: "steer", sessionId: "ses_primary_secret", message: "只改 Article 组件", delivery: "deferred" },
       { kind: "abort", sessionId: "ses_primary_secret" }
     ]);
     await app.close();

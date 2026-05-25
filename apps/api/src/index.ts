@@ -38,6 +38,7 @@ import {
   type OpenCodeHttpClient,
   type OpenCodePermissionRequest,
   type OpenCodeQuestionRequest,
+  type PromptDelivery,
   type OpenCodeSessionStatus,
   type VelaOpenCodeEvent
 } from "@vela/opencode-runner";
@@ -130,7 +131,7 @@ export type RunTaskResult = {
 };
 
 export type RuntimeAdapter = {
-  steer(binding: TaskRuntimeBinding, message: string): Promise<void>;
+  steer(binding: TaskRuntimeBinding, message: string, delivery?: PromptDelivery): Promise<void>;
   abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
   kill?(binding: TaskRuntimeBinding): Promise<void>;
   listPermissions?(binding: TaskRuntimeBinding): Promise<OpenCodePermissionRequest[]>;
@@ -1523,7 +1524,7 @@ async function appendAndMaybeForwardRuntimeMessage(
     }
     try {
       appendEvent(storage, task.id, "message_received", task.stage, { message });
-      await options.runtimeAdapter?.steer(runtimeBinding, message);
+      await options.runtimeAdapter?.steer(runtimeBinding, message, "deferred");
       return { status: "ok", forwardedToExecution: true };
     } finally {
       reservation.release();

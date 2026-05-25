@@ -189,18 +189,23 @@ textarea {
 .home-console {
   min-height: 100vh;
   display: block;
-  padding: 20px 44px 80px;
+  padding: 0 44px 80px;
 }
 
 .home-console-inner {
   width: min(768px, 100%);
-  margin: 30px auto 0;
+  margin: 0 auto;
 }
 
 .home-topnav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  background: var(--background);
+  padding: 20px 0 8px;
 }
 
 .home-brand,
@@ -252,6 +257,14 @@ textarea {
 .tone-toggle:hover {
   color: var(--text);
   background: var(--surface);
+}
+
+.home-composer-sticky {
+  position: sticky;
+  top: 54px;
+  z-index: 15;
+  background: var(--background);
+  padding: 28px 0 24px;
 }
 
 .home-console h1 {
@@ -438,7 +451,8 @@ textarea {
 
 .recent-task-section {
   width: min(768px, 100%);
-  margin: 24px auto 0;
+  margin: 0 auto;
+  padding-top: 18px;
 }
 
 .recent-task-tabs {
@@ -640,12 +654,16 @@ textarea {
 }
 
 .task-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   height: 68px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
   border-bottom: 1px solid var(--border);
+  background: var(--background);
   padding: 0 22px;
 }
 
@@ -747,6 +765,8 @@ textarea {
 }
 
 .task-console-layout-open .task-transcript {
+  height: 100%;
+  box-sizing: border-box;
   max-width: none;
   margin: 0;
   overflow-y: auto;

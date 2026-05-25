@@ -1,5 +1,6 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { createOpencodeClient } from "@opencode-ai/sdk";
+import { createOpencodeClient as createOpencodeV2Client } from "@opencode-ai/sdk/v2";
 
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
 
@@ -61,6 +62,7 @@ export type PromptAsyncInput = {
   system?: string;
   parts: Array<Record<string, unknown>>;
 };
+export type PromptDelivery = "deferred" | "immediate";
 
 export type OpenCodeHttpClientOptions = {
   baseUrl: string;
@@ -83,6 +85,7 @@ export type OpenCodeSdkTransport = {
     model?: string;
     permission?: PermissionRule[];
   }): Promise<OpenCodeSession>;
+  prompt?(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   abort(sessionId: string): Promise<boolean>;
@@ -102,7 +105,8 @@ type SdkResult<T> =
 
 export function createOpenCodeSdkTransport(input: { baseUrl: string; directory: string; fetch?: FetchLike }): OpenCodeSdkTransport {
   const sdkFetch = input.fetch
-    ? async (request: Request) => {
+    ? async (resource: string | URL | Request, init?: RequestInit) => {
+        const request = resource instanceof Request ? resource : new Request(resource, init);
         const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.clone().text();
         return input.fetch?.(request.url, {
           method: request.method,
@@ -117,12 +121,27 @@ export function createOpenCodeSdkTransport(input: { baseUrl: string; directory: 
     directory: input.directory,
     fetch: sdkFetch
   });
+  const v2Client = createOpencodeV2Client({
+    baseUrl: input.baseUrl,
+    directory: input.directory,
+    fetch: sdkFetch
+  });
 
   return {
     async createSession(sessionInput) {
       return sdkData<OpenCodeSession>(
         await client.session.create({
           body: removeUndefined(sessionInput) as never
+        })
+      );
+    },
+    async prompt(sessionId, promptInput, delivery) {
+      sdkData<void>(
+        await v2Client.v2.session.prompt({
+          sessionID: sessionId,
+          directory: input.directory,
+          prompt: promptAsyncInputToPrompt(promptInput),
+          delivery
         })
       );
     },
@@ -165,6 +184,7 @@ export type OpenCodeHttpClient = {
     model?: string;
     permission?: PermissionRule[];
   }): Promise<OpenCodeSession>;
+  prompt(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   listPermissions(): Promise<OpenCodePermissionRequest[]>;
@@ -204,6 +224,31 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         method: "POST",
         body: JSON.stringify(removeUndefined(input))
       });
+    },
+    async prompt(sessionId, input, delivery) {
+      if (sdk?.prompt) {
+        await sdk.prompt(sessionId, input, delivery);
+        return;
+      }
+      const response = await fetchImpl(withDirectory(baseUrl, `/api/session/${sessionId}/prompt`, options.worktreePath), withJsonHeaders({
+        method: "POST",
+        body: JSON.stringify(removeUndefined({ prompt: promptAsyncInputToPrompt(input), delivery }))
+      }));
+      if (response.ok) {
+        return;
+      }
+      if (delivery === "deferred" && (response.status === 404 || response.status === 405)) {
+        if (sdk) {
+          await sdk.promptAsync(sessionId, input);
+        } else {
+          await requestNoContent(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/prompt_async`, options.worktreePath), {
+            method: "POST",
+            body: JSON.stringify(removeUndefined(input))
+          });
+        }
+        return;
+      }
+      throw new Error(`OpenCode request failed ${response.status}: ${withDirectory(baseUrl, `/api/session/${sessionId}/prompt`, options.worktreePath)}`);
     },
     async getSessionStatus() {
       if (sdk) {
@@ -656,6 +701,15 @@ function sdkData<T>(result: unknown): T {
     throw new Error(`OpenCode SDK request failed: ${formatSdkError(response.error)}`);
   }
   return response.data as T;
+}
+
+function promptAsyncInputToPrompt(input: PromptAsyncInput): { text: string } {
+  return {
+    text: input.parts
+      .map((part) => (typeof part.text === "string" ? part.text : ""))
+      .filter((text) => text.length > 0)
+      .join("\n")
+  };
 }
 
 function formatSdkError(error: unknown): string {
