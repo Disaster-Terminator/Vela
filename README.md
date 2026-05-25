@@ -103,6 +103,22 @@ acceptance can be run with `VELA_ACCEPTANCE_FAKE_EXECUTION=1` and
 `VELA_ACCEPTANCE_FAKE_PR=1`; without an execution adapter it fails explicitly
 instead of pretending the task completed.
 
+To drive the already-running dev API so the same task remains visible in the
+web UI, use the live smoke helper:
+
+```bash
+pnpm run smoke:p0-live -- --api http://127.0.0.1:8787 --create-pr
+```
+
+This calls the public HTTP API (`create -> clarify -> accept plan -> run -> PR`)
+instead of spinning up an in-memory app. If the API was started without a
+runtime binding, it fails before answering clarification with the missing
+environment variables instead of leaving the task stuck.
+
+By default it creates a fresh smoke task and waits up to 15 minutes. To advance
+an existing task, pass `--task <id> --force-existing-task`; without the force
+flag it will refuse to mutate an existing task after inspection.
+
 OpenCode shared-server live probe:
 
 ```bash

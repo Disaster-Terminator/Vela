@@ -10,6 +10,7 @@
     "test": "pnpm -r --if-present test",
     "test:api": "pnpm --filter @vela/api test",
     "accept:p0": "pnpm --filter @vela/api accept:p0",
+    "smoke:p0-live": "pnpm --filter @vela/api smoke:p0-live",
     "track-task": "pnpm --filter @vela/api track-task",
     "dev": "pnpm -r --parallel --filter './apps/*' dev"
   },
