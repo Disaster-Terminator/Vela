@@ -1196,7 +1196,7 @@ describe("Vela API", () => {
       payload: {
         answers: [
           { slot: "placement", value: "正文下方" },
-          { slot: "emptyState", value: "正文为空时显示 0 字" }
+          { slot: "emptyBodyBehavior", value: "正文为空时显示 0 字" }
         ]
       }
     });
@@ -1229,6 +1229,65 @@ describe("Vela API", () => {
     expect(accepted.json().task.stage).toBe("executing");
     expect(executionSteer.json()).toEqual({ accepted: true, forwardedToExecution: true });
     expect(runtimeCalls).toEqual(["steer"]);
+    await app.close();
+  });
+
+  it("keeps the task in clarification when required slots are missing", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const partial = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/clarifications`,
+      payload: { answers: [{ slot: "placement", value: "正文下方" }] }
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(partial.statusCode).toBe(200);
+    expect(partial.json().task.stage).toBe("clarifying");
+    expect(partial.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement", "requirement"]);
+    expect(snapshot.json().blockingInteraction.question.questions).toEqual([
+      expect.objectContaining({ slot: "emptyBodyBehavior" })
+    ]);
+    expect(JSON.stringify(snapshot.json().blockingInteraction)).not.toContain("placement");
+    await app.close();
+  });
+
+  it("does not accept unrelated clarification slots as required answers", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const unrelated = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/clarifications`,
+      payload: { answers: [{ slot: "followup", value: "请按常规实现" }] }
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(unrelated.statusCode).toBe(200);
+    expect(unrelated.json().task.stage).toBe("clarifying");
+    expect(snapshot.json().blockingInteraction.question.questions.map((question: { slot: string }) => question.slot)).toEqual([
+      "placement",
+      "emptyBodyBehavior"
+    ]);
     await app.close();
   });
 
@@ -2193,7 +2252,12 @@ async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Prom
   await app.inject({
     method: "POST",
     url: `/api/tasks/${taskId}/clarifications`,
-    payload: { answers: [{ slot: "placement", value: "正文下方" }] }
+    payload: {
+      answers: [
+        { slot: "placement", value: "正文下方" },
+        { slot: "emptyBodyBehavior", value: "正文为空时显示 0 字" }
+      ]
+    }
   });
   await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
   return taskId;

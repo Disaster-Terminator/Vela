@@ -368,8 +368,29 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "task has no runtime binding" });
     }
 
-    const requirement = buildClarifiedRequirementArtifact(currentRequirement, answers);
+    const activeQuestions = normalizeClarificationQuestions(currentRequirement.clarificationQuestions);
+    const activeSlots = new Set(activeQuestions.map((question) => question.slot));
+    const acceptedAnswers = answers.filter((answer) => activeSlots.has(answer.slot));
+    const clarifiedRequirement = buildClarifiedRequirementArtifact(currentRequirement, acceptedAnswers);
+    const missingQuestions = activeQuestions.filter((question) => !hasClarificationAnswer(clarifiedRequirement.clarificationAnswers, question.slot));
+    const requirement =
+      missingQuestions.length > 0
+        ? {
+            ...clarifiedRequirement,
+            clarificationQuestions: missingQuestions
+          }
+        : clarifiedRequirement;
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+    if (missingQuestions.length > 0) {
+      const updatedTask = storage.updateTaskStage(task.id, "clarifying", new Date().toISOString());
+      appendEvent(storage, task.id, "artifact_recorded", updatedTask.stage, {
+        artifactId: requirementArtifact.record.id,
+        kind: "requirement",
+        status: requirementArtifact.record.status
+      });
+      return { task: updatedTask, artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact) };
+    }
+
     const dsl = await finalizeRequirementDsl(requirement.summary, options);
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
     const matched = matchSkill(dsl);
@@ -1679,11 +1700,36 @@ function buildClarifiedRequirementArtifact(
   requirement: RequirementArtifact,
   answers: RequirementArtifact["clarificationAnswers"]
 ): RequirementArtifact {
+  const clarificationAnswers = mergeClarificationAnswers(requirement.clarificationAnswers, answers);
   return {
     ...requirement,
-    clarificationAnswers: [...requirement.clarificationAnswers, ...answers],
-    summary: `${requirement.rawRequirement}\n已澄清：${answers.map((answer) => `${answer.slot}=${String(answer.value)}`).join("；")}`
+    clarificationAnswers,
+    summary:
+      clarificationAnswers.length > 0
+        ? `${requirement.rawRequirement}\n已澄清：${clarificationAnswers.map((answer) => `${answer.slot}=${String(answer.value)}`).join("；")}`
+        : requirement.rawRequirement
   };
+}
+
+function mergeClarificationAnswers(
+  existing: RequirementArtifact["clarificationAnswers"],
+  incoming: RequirementArtifact["clarificationAnswers"]
+): RequirementArtifact["clarificationAnswers"] {
+  const bySlot = new Map<string, unknown>();
+  for (const answer of [...existing, ...incoming]) {
+    if (isAnsweredValue(answer.value)) {
+      bySlot.set(answer.slot, answer.value);
+    }
+  }
+  return [...bySlot.entries()].map(([slot, value]) => ({ slot, value }));
+}
+
+function hasClarificationAnswer(answers: RequirementArtifact["clarificationAnswers"], slot: string): boolean {
+  return answers.some((answer) => answer.slot === slot && isAnsweredValue(answer.value));
+}
+
+function isAnsweredValue(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== "";
 }
 
 function buildRequirementDsl(rawRequirement: string): RequirementDsl {

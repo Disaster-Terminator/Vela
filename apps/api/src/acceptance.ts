@@ -47,7 +47,10 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
     const taskId = requireString(created.task?.id, "created.task.id");
 
     await injectOk(app, "POST", `/api/tasks/${taskId}/clarifications`, {
-      answers: [{ slot: "placement", value: "正文下方" }]
+      answers: [
+        { slot: "placement", value: "正文下方" },
+        { slot: "emptyBodyBehavior", value: "正文为空时显示 0 字" }
+      ]
     });
     await injectOk(app, "POST", `/api/tasks/${taskId}/plan/accept`);
     await injectOk(app, "POST", `/api/tasks/${taskId}/run`);
