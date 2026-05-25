@@ -66,10 +66,25 @@ describe("repo worktree runner", () => {
   it("defaults VELA_WORKTREE_ROOT to the Vela local state directory", () => {
     const { baseRepoPath } = createFixtureRepo();
     const runner = createRepoRunnerFromEnv({
-      VELA_SANDBOX_REPO_PATH: baseRepoPath
+      VELA_SANDBOX_REPO_PATH: baseRepoPath,
+      INIT_CWD: process.cwd()
     });
 
     expect(runner.resolveWorktreePath("env-task")).toBe(resolve(".vela/worktrees/env-task"));
+  });
+
+  it("resolves relative VELA_WORKTREE_ROOT from the invocation root instead of the package cwd", () => {
+    const { baseRepoPath } = createFixtureRepo();
+    const invocationRoot = mkdtempSync(join(tmpdir(), "vela-invocation-root-"));
+    tempDirs.push(invocationRoot);
+
+    const runner = createRepoRunnerFromEnv({
+      VELA_SANDBOX_REPO_PATH: baseRepoPath,
+      VELA_WORKTREE_ROOT: ".vela/worktrees",
+      INIT_CWD: invocationRoot
+    });
+
+    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(invocationRoot, ".vela/worktrees/env-task"));
   });
 
   it("rejects overlapping base repo and worktree roots", () => {

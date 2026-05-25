@@ -91,6 +91,11 @@ VELA_WORKTREE_ROOT=.vela/worktrees
 VELA_ACCEPTANCE_PREPARE_COMMAND="npm install"
 ```
 
+Relative `VELA_WORKTREE_ROOT` values resolve from `VELA_PROJECT_ROOT` when set,
+otherwise from pnpm's invocation directory (`INIT_CWD`). This keeps the managed
+worktrees under the Vela workspace even when a filtered package script runs from
+`apps/api`.
+
 The command exercises the product API chain and prints task id, artifact chain,
 diff files, verifier status, log count, and PR status/URL. Until the real
 OpenCode execution adapter is wired into the API process, local dry-run

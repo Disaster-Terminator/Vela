@@ -81,11 +81,15 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
 
 export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): RepoRunner {
   const baseRepoPath = env.VELA_SANDBOX_REPO_PATH ?? env.VELA_BASE_REPO_PATH;
-  const worktreeRoot = env.VELA_WORKTREE_ROOT || ".vela/worktrees";
+  const configuredWorktreeRoot = env.VELA_WORKTREE_ROOT || ".vela/worktrees";
 
   if (!baseRepoPath) {
     throw new Error("VELA_SANDBOX_REPO_PATH is required");
   }
+
+  const worktreeRoot = isAbsolute(configuredWorktreeRoot)
+    ? configuredWorktreeRoot
+    : resolve(env.VELA_PROJECT_ROOT ?? env.INIT_CWD ?? process.cwd(), configuredWorktreeRoot);
 
   return createRepoRunner({ baseRepoPath, worktreeRoot });
 }
