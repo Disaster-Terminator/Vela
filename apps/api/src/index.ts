@@ -985,8 +985,14 @@ async function createPrForTask(
     };
   }
 
-  if (task.stage !== "pr_ready") {
-    return reply.code(409).send({ error: "task is not ready for PR creation" });
+  let nextState;
+  try {
+    nextState = executeTaskCommand(taskStateFromTask(task), { type: "create_pr" });
+  } catch (error) {
+    if (error instanceof IllegalTaskCommandError) {
+      return reply.code(409).send({ error: "task is not ready for PR creation" });
+    }
+    throw error;
   }
 
   const createPr = options.createPr ?? createGithubPrProvider(options);
@@ -1022,13 +1028,13 @@ async function createPrForTask(
   if (deliveryMemory) {
     storage.createDeliveryMemory(deliveryMemory);
   }
-  const updatedTask = storage.updateTaskStage(task.id, "pr_created", new Date().toISOString());
-  appendEvent(storage, task.id, "pr_created", "pr_created", {
+  const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
+  appendEvent(storage, task.id, "pr_created", nextState.stage, {
     artifactId: artifact.record.id,
     url: pr.url,
     status: pr.status
   });
-  appendEvent(storage, task.id, "stage_transitioned", "pr_created", { reason: "pr_created" });
+  appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "pr_created" });
 
   return {
     task: updatedTask,

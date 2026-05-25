@@ -110,6 +110,9 @@ describe("Vela stage reducer", () => {
     expect(
       executeTaskCommand({ ...createInitialTaskState("task-1"), stage: "waiting_permission" }, { type: "resolve_permission" }).stage
     ).toBe("executing");
+    expect(executeTaskCommand({ ...createInitialTaskState("task-1"), stage: "pr_ready" }, { type: "create_pr" }).stage).toBe(
+      "pr_created"
+    );
   });
 
   it("rejects commands that do not match the current stage", () => {
@@ -121,7 +124,8 @@ describe("Vela stage reducer", () => {
       [{ ...createInitialTaskState("task-1"), stage: "pr_created" as const }, { type: "abort_execution" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "retry_from_failed" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "pr_created" as const }, { type: "retry_from_failed" as const }],
-      [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "resolve_permission" as const }]
+      [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "resolve_permission" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "verified" as const }, { type: "create_pr" as const }]
     ] as const;
 
     for (const [state, command] of rejected) {

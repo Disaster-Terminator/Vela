@@ -54,20 +54,23 @@ export type TaskCommand =
   | { type: "accept_plan" }
   | { type: "abort_execution" }
   | { type: "retry_from_failed" }
-  | { type: "resolve_permission" };
+  | { type: "resolve_permission" }
+  | { type: "create_pr" };
 
 const commandTargets: Readonly<Record<TaskCommand["type"], TaskStage>> = {
   accept_plan: "executing",
   abort_execution: "cancelled",
   retry_from_failed: "executing",
-  resolve_permission: "executing"
+  resolve_permission: "executing",
+  create_pr: "pr_created"
 };
 
 const commandSources: Readonly<Record<TaskCommand["type"], readonly TaskStage[]>> = {
   accept_plan: ["waiting_user"],
   abort_execution: ["executing", "waiting_permission"],
   retry_from_failed: ["failed"],
-  resolve_permission: ["waiting_permission"]
+  resolve_permission: ["waiting_permission"],
+  create_pr: ["pr_ready"]
 };
 
 export class IllegalTaskCommandError extends Error {
