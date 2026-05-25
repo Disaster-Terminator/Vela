@@ -64,6 +64,18 @@ export const permissionRequests = sqliteTable("permission_requests", {
   resolvedAt: text("resolved_at")
 });
 
+export const questionRequests = sqliteTable("question_requests", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  executionRunId: text("execution_run_id"),
+  backendQuestionId: text("backend_question_id"),
+  payloadJson: text("payload_json").notNull(),
+  status: text("status").notNull(),
+  answersJson: text("answers_json"),
+  createdAt: text("created_at").notNull(),
+  resolvedAt: text("resolved_at")
+});
+
 export const repos = sqliteTable("repos", {
   id: text("id").primaryKey(),
   owner: text("owner").notNull(),

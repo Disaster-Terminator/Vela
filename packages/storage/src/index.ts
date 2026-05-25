@@ -104,6 +104,29 @@ export type ResolvePermissionRequestInput = {
   resolvedAt: string;
 };
 
+export type QuestionRequestRecord = {
+  id: string;
+  taskId: string;
+  executionRunId: string | null;
+  backendQuestionId: string | null;
+  payload: JsonRecord;
+  status: string;
+  answers: string[][] | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export type CreateQuestionRequestInput = Omit<QuestionRequestRecord, "answers" | "resolvedAt"> & {
+  answers?: string[][] | null;
+  resolvedAt?: string | null;
+};
+
+export type ResolveQuestionRequestInput = {
+  status: string;
+  answers: string[][];
+  resolvedAt: string;
+};
+
 export type VerifyRunRecord = {
   id: string;
   taskId: string;
@@ -162,6 +185,9 @@ export type SqliteStorage = {
   createPermissionRequest(input: CreatePermissionRequestInput): PermissionRequestRecord;
   resolvePermissionRequest(id: string, input: ResolvePermissionRequestInput): PermissionRequestRecord;
   listPermissionRequests(taskId: string): PermissionRequestRecord[];
+  createQuestionRequest(input: CreateQuestionRequestInput): QuestionRequestRecord;
+  resolveQuestionRequest(id: string, input: ResolveQuestionRequestInput): QuestionRequestRecord;
+  listQuestionRequests(taskId: string): QuestionRequestRecord[];
   createVerifyRun(input: CreateVerifyRunInput): VerifyRunRecord;
   listVerifyRuns(taskId: string): VerifyRunRecord[];
   createPrArtifactRecord(input: PrArtifactRecord): PrArtifactRecord;
@@ -510,6 +536,41 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         .all(taskId) as PermissionRequestRow[];
       return rows.map(mapPermissionRequest);
     },
+    createQuestionRequest(input: CreateQuestionRequestInput): QuestionRequestRecord {
+      const record: QuestionRequestRecord = {
+        ...input,
+        answers: input.answers ?? null,
+        resolvedAt: input.resolvedAt ?? null
+      };
+      sqlite
+        .prepare(
+          `INSERT INTO question_requests
+           (id, task_id, execution_run_id, backend_question_id, payload_json, status, answers_json, created_at, resolved_at)
+           VALUES (@id, @taskId, @executionRunId, @backendQuestionId, @payloadJson, @status, @answersJson, @createdAt, @resolvedAt)`
+        )
+        .run({
+          ...record,
+          payloadJson: JSON.stringify(record.payload),
+          answersJson: record.answers ? JSON.stringify(record.answers) : null
+        });
+      return record;
+    },
+    resolveQuestionRequest(id: string, input: ResolveQuestionRequestInput): QuestionRequestRecord {
+      sqlite
+        .prepare("UPDATE question_requests SET status = @status, answers_json = @answersJson, resolved_at = @resolvedAt WHERE id = @id")
+        .run({ id, status: input.status, answersJson: JSON.stringify(input.answers), resolvedAt: input.resolvedAt });
+      const row = sqlite.prepare("SELECT * FROM question_requests WHERE id = ?").get(id) as QuestionRequestRow | undefined;
+      if (!row) {
+        throw new Error(`Question request not found: ${id}`);
+      }
+      return mapQuestionRequest(row);
+    },
+    listQuestionRequests(taskId: string): QuestionRequestRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM question_requests WHERE task_id = ? ORDER BY created_at ASC, id ASC")
+        .all(taskId) as QuestionRequestRow[];
+      return rows.map(mapQuestionRequest);
+    },
     createVerifyRun(input: CreateVerifyRunInput): VerifyRunRecord {
       const record: VerifyRunRecord = { ...input, completedAt: input.completedAt ?? null };
       sqlite
@@ -660,6 +721,18 @@ type PermissionRequestRow = {
   resolved_at: string | null;
 };
 
+type QuestionRequestRow = {
+  id: string;
+  task_id: string;
+  execution_run_id: string | null;
+  backend_question_id: string | null;
+  payload_json: string;
+  status: string;
+  answers_json: string | null;
+  created_at: string;
+  resolved_at: string | null;
+};
+
 type VerifyRunRow = {
   id: string;
   task_id: string;
@@ -760,6 +833,20 @@ function mapPermissionRequest(row: PermissionRequestRow): PermissionRequestRecor
   };
 }
 
+function mapQuestionRequest(row: QuestionRequestRow): QuestionRequestRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    executionRunId: row.execution_run_id,
+    backendQuestionId: row.backend_question_id,
+    payload: parseJsonObject(row.payload_json),
+    status: row.status,
+    answers: row.answers_json ? parseStringMatrix(row.answers_json) : null,
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at
+  };
+}
+
 function mapVerifyRun(row: VerifyRunRow): VerifyRunRecord {
   return {
     id: row.id,
@@ -818,6 +905,14 @@ function parseJsonArray(value: string): unknown[] {
     throw new Error("Expected JSON array payload");
   }
   return parsed;
+}
+
+function parseStringMatrix(value: string): string[][] {
+  const parsed = parseJsonArray(value);
+  if (parsed.some((entry) => !Array.isArray(entry) || entry.some((item) => typeof item !== "string"))) {
+    throw new Error("Expected JSON string matrix payload");
+  }
+  return parsed as string[][];
 }
 
 function parseVersionMap(value: string): Record<string, number> {

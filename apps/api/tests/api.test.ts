@@ -1025,6 +1025,79 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("persists OpenCode question request lifecycle records across answer resolution", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-question-lifecycle-"));
+    const databasePath = join(root, "vela.db");
+    let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
+    const app = buildApiApp({
+      databasePath,
+      bindRuntime: ({ task, now }) => {
+        binding = runtimeBindingForTask(task.id, now);
+        return binding;
+      },
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined,
+        respondQuestion: async () => undefined
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: binding?.worktree.path,
+        payload: {
+          type: "question.asked",
+          properties: {
+            id: "que_backend_secret",
+            sessionID: "ses_primary_secret",
+            questions: [{ header: "Scope", question: "哪些页面需要改？", options: [{ label: "Article", description: "文章详情页" }] }]
+          }
+        }
+      }
+    });
+    const pendingStore = createSqliteStorage({ databasePath });
+    pendingStore.migrate();
+    const [pendingQuestion] = pendingStore.listQuestionRequests(taskId);
+    pendingStore.close();
+
+    const answered = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions`,
+      payload: { questionId: pendingQuestion?.id, answers: [["Article"]] }
+    });
+    await app.close();
+
+    const resolvedStore = createSqliteStorage({ databasePath });
+    resolvedStore.migrate();
+    const [resolvedQuestion] = resolvedStore.listQuestionRequests(taskId);
+    resolvedStore.close();
+
+    expect(answered.statusCode).toBe(200);
+    expect(pendingQuestion).toMatchObject({
+      taskId,
+      backendQuestionId: "que_backend_secret",
+      status: "pending",
+      payload: {
+        questions: [{ header: "Scope", question: "哪些页面需要改？", options: [{ label: "Article", description: "文章详情页" }] }]
+      }
+    });
+    expect(resolvedQuestion).toMatchObject({
+      id: pendingQuestion?.id,
+      status: "answered",
+      answers: [["Article"]]
+    });
+    expect(JSON.stringify(resolvedQuestion)).not.toContain("ses_primary_secret");
+  });
+
   it("rejects native OpenCode question requests through the runtime adapter", async () => {
     const runtimeCalls: Array<{ questionId: string; rejected?: true }> = [];
     let binding: ReturnType<typeof runtimeBindingForTask> | undefined;

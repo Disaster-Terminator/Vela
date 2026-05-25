@@ -784,6 +784,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       }
 
       await options.runtimeAdapter.respondQuestion(runtimeBinding, question.backendQuestionId, answers);
+      const existingQuestionRecord = storage
+        .listQuestionRequests(task.id)
+        .find((record) => record.id === question.publicQuestionId && record.status === "pending");
+      if (existingQuestionRecord) {
+        storage.resolveQuestionRequest(question.publicQuestionId, {
+          status: "answered",
+          answers,
+          resolvedAt: new Date().toISOString()
+        });
+      }
       appendEvent(storage, task.id, "message_received", task.stage, {
         subtype: "question_answered",
         questionId: question.publicQuestionId,
@@ -813,6 +823,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     await options.runtimeAdapter.rejectQuestion(runtimeBinding, question.backendQuestionId);
+    const existingQuestionRecord = storage
+      .listQuestionRequests(task.id)
+      .find((record) => record.id === question.publicQuestionId && record.status === "pending");
+    if (existingQuestionRecord) {
+      storage.resolveQuestionRequest(question.publicQuestionId, {
+        status: "rejected",
+        answers: [],
+        resolvedAt: new Date().toISOString()
+      });
+    }
     appendEvent(storage, task.id, "message_received", task.stage, {
       subtype: "question_rejected",
       questionId: question.publicQuestionId
@@ -1085,6 +1105,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const pr = latestArtifactPayload<{ url?: string; status?: string }>(storage, task.id, "pr_artifact");
   const permissions = pendingPermissionsForTask(storage, task.id);
+  const questions = pendingQuestionsForTask(storage, task.id);
 
   return {
     task,
@@ -1093,7 +1114,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind)),
     events,
     transcript: transcriptForSnapshot(events, task, requirement),
-    blockingInteraction: blockingInteractionForSnapshot(events, task, requirement, permissions),
+    blockingInteraction: blockingInteractionForSnapshot(events, task, requirement, permissions, questions),
     permissions,
     diff: change
       ? {
@@ -1213,7 +1234,8 @@ function blockingInteractionForSnapshot(
   events: TaskEvent[],
   task: Task,
   requirement: RequirementArtifact | undefined,
-  permissions: ReturnType<typeof pendingPermissionsForTask>
+  permissions: ReturnType<typeof pendingPermissionsForTask>,
+  questions: ReturnType<typeof pendingQuestionsForTask>
 ): BlockingInteraction | undefined {
   if (task.stage === "clarifying" && requirement && requirement.clarificationQuestions.length > 0) {
     return {
@@ -1227,33 +1249,15 @@ function blockingInteractionForSnapshot(
     };
   }
 
-  const resolvedQuestionIds = new Set(
-    events
-      .filter(
-        (event) =>
-          event.type === "message_received" &&
-          (event.payload.subtype === "question_answered" || event.payload.subtype === "question_rejected") &&
-          typeof event.payload.questionId === "string"
-      )
-      .map((event) => event.payload.questionId as string)
-  );
-  const pendingQuestion = events.find(
-    (event) =>
-      event.type === "message_received" &&
-      event.payload.subtype === "question_requested" &&
-      typeof event.payload.questionId === "string" &&
-      !resolvedQuestionIds.has(event.payload.questionId)
-  );
+  const pendingQuestion = questions[0];
   if (pendingQuestion) {
     return {
       kind: "question",
       source: "opencode_runtime",
       question: {
         answerMode: "runtime_question",
-        questionId: pendingQuestion.payload.questionId as string,
-        questions: normalizeClarificationQuestions(
-          Array.isArray(pendingQuestion.payload.questions) ? (pendingQuestion.payload.questions as RequirementArtifact["clarificationQuestions"]) : []
-        )
+        questionId: pendingQuestion.id,
+        questions: pendingQuestion.questions
       }
     };
   }
@@ -1338,6 +1342,50 @@ function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resol
     }));
 }
 
+function pendingQuestionsForTask(storage: SqliteStorage, taskId: string, resolvedIds?: Set<string>) {
+  const records = storage.listQuestionRequests(taskId);
+  if (records.length > 0) {
+    return records
+      .filter((record) => record.status === "pending")
+      .map((record) => ({
+        id: record.id,
+        questions: normalizeClarificationQuestions(
+          Array.isArray(record.payload.questions) ? (record.payload.questions as RequirementArtifact["clarificationQuestions"]) : []
+        )
+      }));
+  }
+
+  const resolved =
+    resolvedIds ??
+    new Set(
+      storage
+        .listEvents(taskId)
+        .filter(
+          (event) =>
+            event.type === "message_received" &&
+            (event.payload.subtype === "question_answered" || event.payload.subtype === "question_rejected") &&
+            typeof event.payload.questionId === "string"
+        )
+        .map((event) => event.payload.questionId as string)
+    );
+
+  return storage
+    .listEvents(taskId)
+    .filter(
+      (event) =>
+        event.type === "message_received" &&
+        event.payload.subtype === "question_requested" &&
+        typeof event.payload.questionId === "string" &&
+        !resolved.has(event.payload.questionId)
+    )
+    .map((event) => ({
+      id: event.payload.questionId as string,
+      questions: normalizeClarificationQuestions(
+        Array.isArray(event.payload.questions) ? (event.payload.questions as RequirementArtifact["clarificationQuestions"]) : []
+      )
+    }));
+}
+
 function permissionEventPayloadsByPublicId(storage: SqliteStorage, taskId: string): Map<string, Record<string, unknown>> {
   return new Map(
     storage
@@ -1398,6 +1446,9 @@ function hasBackendPermissionRequest(storage: SqliteStorage, taskId: string, bac
 }
 
 function hasBackendQuestionRequest(storage: SqliteStorage, taskId: string, backendQuestionId: string): boolean {
+  if (storage.listQuestionRequests(taskId).some((record) => record.backendQuestionId === backendQuestionId)) {
+    return true;
+  }
   return storage
     .listEvents(taskId)
     .some(
@@ -1414,6 +1465,15 @@ function appendRuntimeQuestionRequest(
   request: { questionId: string; questions: OpenCodeQuestionRequest["questions"] }
 ): void {
   const publicQuestionId = randomUUID();
+  storage.createQuestionRequest({
+    id: publicQuestionId,
+    taskId: task.id,
+    executionRunId: null,
+    backendQuestionId: request.questionId,
+    payload: { questions: request.questions },
+    status: "pending",
+    createdAt: new Date().toISOString()
+  });
   appendEvent(storage, task.id, "message_received", task.stage, {
     subtype: "question_requested",
     questionId: publicQuestionId,
@@ -1808,6 +1868,16 @@ function findPendingQuestion(
   taskId: string,
   publicQuestionId: string | undefined
 ): { publicQuestionId: string; backendQuestionId: string } | undefined {
+  const record = storage
+    .listQuestionRequests(taskId)
+    .find((candidate) => candidate.id === publicQuestionId && candidate.status === "pending");
+  if (record) {
+    return {
+      publicQuestionId: record.id,
+      backendQuestionId: record.backendQuestionId ?? "unknown"
+    };
+  }
+
   const closedQuestionIds = closedQuestionIdsForTask(storage, taskId);
   const event = storage
     .listEvents(taskId)
@@ -1832,7 +1902,14 @@ function findPendingQuestion(
 }
 
 function isClosedQuestion(storage: SqliteStorage, taskId: string, publicQuestionId: string | undefined): boolean {
-  return typeof publicQuestionId === "string" && closedQuestionIdsForTask(storage, taskId).has(publicQuestionId);
+  if (typeof publicQuestionId !== "string") {
+    return false;
+  }
+  const record = storage.listQuestionRequests(taskId).find((candidate) => candidate.id === publicQuestionId);
+  if (record) {
+    return record.status === "answered" || record.status === "rejected";
+  }
+  return closedQuestionIdsForTask(storage, taskId).has(publicQuestionId);
 }
 
 function closedQuestionIdsForTask(storage: SqliteStorage, taskId: string): Set<string> {

@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS permission_requests (
   resolved_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS question_requests (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  execution_run_id TEXT,
+  backend_question_id TEXT,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  answers_json TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS repos (
   id TEXT PRIMARY KEY,
   owner TEXT NOT NULL,

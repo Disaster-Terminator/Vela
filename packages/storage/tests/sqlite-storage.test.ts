@@ -20,6 +20,7 @@ describe("SQLite storage", () => {
         "execution_runs",
         "model_calls",
         "permission_requests",
+        "question_requests",
         "pr_artifacts",
         "repos",
         "task_events",
@@ -279,6 +280,20 @@ describe("SQLite storage", () => {
       response: "allow",
       resolvedAt: "2026-05-21T00:00:03.000Z"
     });
+    const question = store.createQuestionRequest({
+      id: "question-1",
+      taskId: task.id,
+      executionRunId: execution.id,
+      backendQuestionId: "que_backend",
+      payload: { questions: [{ question: "哪些页面需要改？", options: [{ label: "Article" }] }] },
+      status: "pending",
+      createdAt: "2026-05-21T00:00:02.500Z"
+    });
+    const answeredQuestion = store.resolveQuestionRequest("question-1", {
+      status: "answered",
+      answers: [["Article"]],
+      resolvedAt: "2026-05-21T00:00:03.500Z"
+    });
     const verifyRun = store.createVerifyRun({
       id: "verify-1",
       taskId: task.id,
@@ -315,9 +330,11 @@ describe("SQLite storage", () => {
     });
     expect(store.listExecutionRuns(task.id)).toEqual([completedExecution]);
     expect(store.listPermissionRequests(task.id)).toEqual([resolvedPermission]);
+    expect(store.listQuestionRequests(task.id)).toEqual([answeredQuestion]);
     expect(store.listVerifyRuns(task.id)).toEqual([verifyRun]);
     expect(store.listPrArtifactRecords(task.id)).toEqual([pr]);
     expect(permission.status).toBe("pending");
+    expect(question.status).toBe("pending");
   });
 });
 
