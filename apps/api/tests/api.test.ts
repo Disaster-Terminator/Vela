@@ -142,6 +142,27 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("rejects task creation in runtime-required mode when execution runtime is not configured", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      requireRuntime: true,
+      clarificationGate: true
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      code: "RUNTIME_NOT_CONFIGURED",
+      error: expect.stringContaining("VELA_SANDBOX_REPO_PATH")
+    });
+    await app.close();
+  });
+
   it("does not call a DSL model unless key, model, and base URL are all explicitly configured", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

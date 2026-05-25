@@ -21,6 +21,15 @@ describe("API server environment", () => {
     expect(options.bindRuntime).toBeUndefined();
   });
 
+  it("marks runtime-required API options from environment", () => {
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_REQUIRE_RUNTIME: "1"
+    });
+
+    expect(options.requireRuntime).toBe(true);
+  });
+
   it("accepts either VELA_DATABASE_PATH or file-style VELA_DATABASE_URL", () => {
     expect(databasePathFromEnv({ VELA_DATABASE_PATH: ".vela/direct.db", VELA_DATABASE_URL: "file:./ignored.db" })).toBe(
       ".vela/direct.db"

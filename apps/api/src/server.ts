@@ -22,6 +22,7 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
   return {
     databasePath,
     clarificationGate: env.VELA_CLARIFICATION_GATE !== "0",
+    requireRuntime: env.VELA_REQUIRE_RUNTIME === "1",
     githubEnv: env,
     bindRuntime: runtimeBinderFromEnv(env),
     runtimeAdapter: runtimeAdapterFromEnv(env)

@@ -99,6 +99,22 @@ function taskNotFound(reply: FastifyReply) {
   });
 }
 
+function runtimeRequiredError(options: BuildApiAppOptions, runTask: BuildApiAppOptions["runTask"]): string | null {
+  if (!options.requireRuntime) {
+    return null;
+  }
+  if (!options.bindRuntime) {
+    return "Runtime-required mode needs VELA_SANDBOX_REPO_PATH so tasks get an isolated worktree.";
+  }
+  if (!runTask) {
+    return "Runtime-required mode needs VELA_OPENCODE_SERVER_URL so Vela can dispatch execution to OpenCode.";
+  }
+  if (!options.runtimeAdapter) {
+    return "Runtime-required mode needs VELA_OPENCODE_SERVER_URL so Vela can answer OpenCode questions, permissions, steering, and aborts.";
+  }
+  return null;
+}
+
 function taskStateFromTask(task: Task) {
   return {
     ...createInitialTaskState(task.id),
@@ -114,6 +130,7 @@ export type BuildApiAppOptions = {
   databasePath: string;
   verifyRun?: CommandRunner;
   clarificationGate?: boolean;
+  requireRuntime?: boolean;
   bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
   runTask?: (input: {
     task: Task;
@@ -198,6 +215,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const rawRequirement = request.body.requirement?.trim();
     if (!rawRequirement) {
       return reply.code(400).send({ error: "requirement is required" });
+    }
+
+    const runtimeError = runtimeRequiredError(options, configuredRunTask);
+    if (runtimeError) {
+      return reply.code(503).send({ error: runtimeError, code: "RUNTIME_NOT_CONFIGURED" });
     }
 
     const now = new Date().toISOString();

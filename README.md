@@ -63,11 +63,7 @@ Local dev stack:
 
 ```bash
 # terminal 1
-VELA_DATABASE_PATH=.vela/dev.db \
-VELA_SANDBOX_REPO_PATH=/path/to/conduit-realworld-example-app \
-VELA_WORKTREE_ROOT=.vela/worktrees \
-VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4097 \
-pnpm --filter @vela/api dev
+pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096
 
 # terminal 2
 pnpm --filter @vela/web dev
@@ -76,6 +72,12 @@ pnpm --filter @vela/web dev
 The web app listens on `http://127.0.0.1:5173` and proxies `/api/*` to
 `http://127.0.0.1:8787` by default. Override the proxy with
 `VELA_API_PROXY_TARGET`.
+
+`dev:runtime` starts the API in runtime-required mode. If the sandbox repo or
+OpenCode server is missing, task creation fails before a stuck task can be
+created. It sets `VELA_PROJECT_ROOT` so relative `VELA_WORKTREE_ROOT` values stay
+under the Vela workspace even though the API package script runs from
+`apps/api`.
 
 P0 API acceptance command:
 

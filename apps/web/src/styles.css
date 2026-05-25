@@ -1005,29 +1005,29 @@ textarea {
 }
 
 .task-input-blocked .question-request {
-  max-height: min(42vh, 340px);
+  max-height: min(30vh, 260px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .question-request > [data-slot="card-header"] {
-  gap: 2px;
-  padding: 9px 14px 4px;
+  gap: 3px;
+  padding: 7px 14px 3px;
 }
 
 .question-request > [data-slot="card-header"] > [data-slot="card-title"] {
   gap: 6px;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .question-request > [data-slot="card-header"] > [data-slot="card-description"] {
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 11px;
+  line-height: 1.25;
 }
 
 .question-request > [data-slot="card-content"] {
-  gap: 7px;
-  padding: 4px 14px 10px;
+  gap: 6px;
+  padding: 3px 14px 8px;
 }
 
 .question-request:focus-visible {
@@ -1037,11 +1037,11 @@ textarea {
 
 .question-dock-item {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 9px;
   background: #0b0b0b;
-  padding: 8px 10px;
+  padding: 6px 9px;
 }
 
 .question-dock-header {
@@ -1052,20 +1052,20 @@ textarea {
 }
 
 .question-dock-header span {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 650;
 }
 
 .question-dock-header small,
 .question-option small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .question-dock-item p {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.3;
 }
 
 .question-option-list,
@@ -1087,8 +1087,8 @@ textarea {
   color: inherit;
   font: inherit;
   text-align: left;
-  min-height: 40px;
-  padding: 6px 8px;
+  min-height: 32px;
+  padding: 5px 8px;
   cursor: pointer;
 }
 
@@ -1129,7 +1129,7 @@ textarea {
 }
 
 .question-option-label {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1138,8 +1138,8 @@ textarea {
   border-radius: 999px;
   background: #f4f4f5;
   color: #09090b;
-  padding: 2px 8px;
-  font-size: 11px;
+  padding: 1px 6px;
+  font-size: 10px;
   font-weight: 650;
 }
 
@@ -1150,12 +1150,12 @@ textarea {
 
 .question-progress {
   display: flex;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 5px;
+  margin-top: 2px;
 }
 
 .question-progress-segment {
-  height: 3px;
+  height: 2px;
   flex: 1;
   border: 0;
   border-radius: 999px;
@@ -1182,7 +1182,7 @@ textarea {
 
 .question-review {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .question-review h3,
@@ -1192,16 +1192,16 @@ textarea {
 
 .question-review-list {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 
 .question-review-item {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: #0b0b0b;
-  padding: 7px 9px;
+  padding: 5px 8px;
 }
 
 .question-review-item span {
@@ -1216,13 +1216,13 @@ textarea {
 .question-request textarea,
 .permission-request textarea,
 .permissions textarea {
-  min-height: 44px;
+  min-height: 34px;
   resize: vertical;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: #0c0c0c;
   color: var(--text);
-  padding: 7px 9px;
+  padding: 6px 8px;
 }
 
 .question-actions,
@@ -1230,15 +1230,17 @@ textarea {
 .task-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 4px;
+  gap: 6px;
+  margin-top: 2px;
 }
 
 .question-request .question-actions {
   position: sticky;
   bottom: 0;
+  z-index: 1;
   padding-top: 4px;
-  background: linear-gradient(180deg, transparent, #101010 28%);
+  background: #101010;
+  box-shadow: 0 -6px 10px #101010;
 }
 
 .permission-request code,
