@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { createVelaApiClient, isTaskNotFoundError, type TaskListItemDto } from "./apiClient.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import {
@@ -28,12 +28,28 @@ function App() {
 
 function HomeRoute() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
   const [taskTotal, setTaskTotal] = useState(0);
   const [tasksLoaded, setTasksLoaded] = useState(false);
-  const [taskView, setTaskView] = useState<"active" | "archived">("active");
+  const taskView: "active" | "archived" = searchParams.get("view") === "archived" ? "archived" : "active";
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
+
+  const setTaskView = useCallback(
+    (view: "active" | "archived") => {
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        if (view === "archived") {
+          next.set("view", "archived");
+        } else {
+          next.delete("view");
+        }
+        return next;
+      });
+    },
+    [setSearchParams]
+  );
 
   const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean) => {
     setTasksLoaded(false);

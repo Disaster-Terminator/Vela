@@ -43,7 +43,14 @@ import {
   type VelaOpenCodeEvent
 } from "@vela/opencode-runner";
 import { runVerifier, type CommandRunner } from "@vela/verifier";
-import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type GitRunner } from "@vela/pr";
+import {
+  commitAndPushBranch,
+  createPullRequestArtifact,
+  createPullRequestArtifactWithGh,
+  mapGithubError,
+  type GhRunner,
+  type GitRunner
+} from "@vela/pr";
 
 export const apiAppName = "@vela/api";
 type RuntimePermissionReply = {
@@ -104,6 +111,7 @@ export type BuildApiAppOptions = {
   createPr?: (input: CreatePrInput) => Promise<PrArtifact>;
   githubEnv?: Record<string, string | undefined>;
   gitRun?: GitRunner;
+  ghRun?: GhRunner;
   fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
   dslModel?: Pick<ArkChatClient, "complete">;
@@ -961,11 +969,12 @@ async function createPrForTask(
 
 function createGithubPrProvider(options: BuildApiAppOptions): BuildApiAppOptions["createPr"] | undefined {
   const env = options.githubEnv ?? process.env;
+  const provider = env.VELA_GITHUB_PR_PROVIDER?.trim() || (env.VELA_GITHUB_TOKEN || env.GITHUB_TOKEN ? "api" : "");
   const token = env.VELA_GITHUB_TOKEN ?? env.GITHUB_TOKEN;
   const repoConfig = parseGithubRepo(env.VELA_GITHUB_REPO ?? env.GITHUB_REPO);
   const owner = env.VELA_GITHUB_OWNER ?? repoConfig?.owner;
   const repo = env.VELA_GITHUB_REPO_NAME ?? repoConfig?.repo;
-  if (!token || !owner || !repo) {
+  if (!owner || !repo || (provider !== "gh" && !token)) {
     return undefined;
   }
 
@@ -976,6 +985,23 @@ function createGithubPrProvider(options: BuildApiAppOptions): BuildApiAppOptions
       message: `Vela: ${task.title}`,
       run: options.gitRun
     });
+    const baseBranch = request.baseBranch?.trim() || env.VELA_GITHUB_BASE_BRANCH || env.GITHUB_BASE_BRANCH || "main";
+    const title = request.title?.trim() || task.title;
+    const body = request.body ?? "Created by Vela.";
+
+    if (provider === "gh") {
+      return createPullRequestArtifactWithGh({
+        cwd: binding.worktree.path,
+        owner,
+        repo,
+        headBranch: commit.branch,
+        baseBranch,
+        title,
+        body,
+        commitSha: commit.commitSha,
+        run: options.ghRun
+      });
+    }
 
     return createPullRequestArtifact({
       octokit: {
@@ -1008,9 +1034,9 @@ function createGithubPrProvider(options: BuildApiAppOptions): BuildApiAppOptions
       owner,
       repo,
       headBranch: commit.branch,
-      baseBranch: request.baseBranch?.trim() || env.VELA_GITHUB_BASE_BRANCH || env.GITHUB_BASE_BRANCH || "main",
-      title: request.title?.trim() || task.title,
-      body: request.body ?? "Created by Vela.",
+      baseBranch,
+      title,
+      body,
       commitSha: commit.commitSha
     });
   };
@@ -2443,6 +2469,8 @@ function createDefaultOpenCodeRunTask(
                 text: [
                   "You are executing a Vela PM-to-PR task in the configured git worktree.",
                   "Apply only the accepted delivery plan. Do not create commits or PRs.",
+                  "You must satisfy every acceptance criterion in the DSL and delivery plan before stopping.",
+                  "For the article word-count task, implement both the word count and the estimated reading time; do not stop after only one of them.",
                   `Task: ${task.id}`,
                   `Execution contract: ${JSON.stringify(executionContract)}`,
                   `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,

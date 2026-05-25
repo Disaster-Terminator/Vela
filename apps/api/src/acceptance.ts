@@ -7,6 +7,7 @@ export type P0ApiAcceptanceInput = {
   env?: Record<string, string | undefined>;
   requirement?: string;
   databasePath?: string;
+  disallowFakeRuntime?: boolean;
 };
 
 export type P0ApiAcceptanceSummary = {
@@ -33,6 +34,9 @@ export type P0ApiAcceptanceSummary = {
 
 export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Promise<P0ApiAcceptanceSummary> {
   const env = input.env ?? process.env;
+  if (input.disallowFakeRuntime && (env.VELA_ACCEPTANCE_FAKE_EXECUTION === "1" || env.VELA_ACCEPTANCE_FAKE_PR === "1")) {
+    throw new Error("P0 acceptance requires real execution and real PR handoff; fake execution/PR flags are for tests only.");
+  }
   const repoRunner = createRepoRunnerFromEnv(env);
   const app = buildApiApp({
     databasePath: input.databasePath ?? ":memory:",
@@ -85,6 +89,8 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
         ].join(" ")
       );
     }
+    const diffBeforePr = await injectOk(app, "GET", `/api/tasks/${taskId}/diff`);
+    assertP0ArticleDiff(requireString(diffBeforePr.unifiedDiff, "diff.unifiedDiff"));
 
     await injectOk(app, "POST", `/api/tasks/${taskId}/pr`, {
       title: `Vela acceptance: ${beforePr.task.title}`,
@@ -212,10 +218,11 @@ function acceptanceRuntimeOptions(env: Record<string, string | undefined>, repoR
     runTask: fakeExecution
       ? async ({ binding }) => ({
           logs: ["acceptance fake execution adapter produced a deterministic change artifact"],
-          changeArtifact: fakeChangeArtifact(
-            binding.worktree.baseSha,
-            env.VELA_ACCEPTANCE_FAKE_AUDIT_STATUS === "failed" ? "failed" : "passed"
-          ),
+        changeArtifact: fakeChangeArtifact(
+          binding.worktree.baseSha,
+            env.VELA_ACCEPTANCE_FAKE_AUDIT_STATUS === "failed" ? "failed" : "passed",
+            { omitReadingTime: env.VELA_ACCEPTANCE_FAKE_OMIT_READING_TIME === "1" }
+        ),
           verifyReport: fakeVerifyReport(env.VELA_ACCEPTANCE_FAKE_VERIFY_STATUS === "failed" ? "failed" : "passed")
         })
       : undefined,
@@ -250,14 +257,30 @@ function runPrepareCommand(command: string, cwd: string, env: Record<string, str
   }
 }
 
-function fakeChangeArtifact(baseSha: string, auditStatus: ChangeArtifact["auditStatus"]): ChangeArtifact {
+function assertP0ArticleDiff(unifiedDiff: string): void {
+  if (!/\b(wordCount|words?|字数?)\b|字/.test(unifiedDiff)) {
+    throw new Error("Diff does not show article word count behavior");
+  }
+  if (!/(reading|readTime|readingTime|minutes?|分钟|阅读时间)/i.test(unifiedDiff)) {
+    throw new Error("Diff does not show estimated reading time behavior");
+  }
+}
+
+function fakeChangeArtifact(
+  baseSha: string,
+  auditStatus: ChangeArtifact["auditStatus"],
+  options: { omitReadingTime?: boolean } = {}
+): ChangeArtifact {
+  const patch = options.omitReadingTime
+    ? "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+const wordCount = body.length;\n+<p>{wordCount} 字</p>"
+    : "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+const wordCount = body.length;\n+const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));\n+<p>{wordCount} 字 · {readingMinutes} 分钟阅读</p>";
   return {
     schemaVersion: "vela.change.v1",
     baseSha,
     headSha: "acceptance-head",
     filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
     diffSummary: "modified Article.jsx",
-    patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+fake acceptance patch",
+    patch,
     forbiddenFilesTouched: [],
     riskFlags: [],
     auditStatus

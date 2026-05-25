@@ -99,6 +99,24 @@ describe("P0 API acceptance command core", () => {
     ).rejects.toThrow(/Execution did not reach pr_ready.*auditStatus=failed/s);
   });
 
+  it("fails clearly when the produced diff misses required reading time behavior", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-reading-time-missing-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    await expect(
+      runP0ApiAcceptance({
+        env: {
+          VELA_SANDBOX_REPO_PATH: baseRepo,
+          VELA_WORKTREE_ROOT: join(root, "worktrees"),
+          VELA_ACCEPTANCE_FAKE_EXECUTION: "1",
+          VELA_ACCEPTANCE_FAKE_PR: "1",
+          VELA_ACCEPTANCE_FAKE_OMIT_READING_TIME: "1"
+        }
+      })
+    ).rejects.toThrow(/Diff does not show estimated reading time/);
+  });
+
   it("runs an optional prepare command in the created acceptance worktree", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-prepare-"));
     const baseRepo = join(root, "conduit");
@@ -139,6 +157,24 @@ describe("P0 API acceptance command core", () => {
 
   it("fails clearly when required sandbox environment is missing", async () => {
     await expect(runP0ApiAcceptance({ env: {} })).rejects.toThrow(/VELA_SANDBOX_REPO_PATH is required/);
+  });
+
+  it("rejects fake execution and PR flags in strict P0 mode", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-acceptance-strict-fake-"));
+    const baseRepo = join(root, "conduit");
+    createConduitLikeRepo(baseRepo);
+
+    await expect(
+      runP0ApiAcceptance({
+        disallowFakeRuntime: true,
+        env: {
+          VELA_SANDBOX_REPO_PATH: baseRepo,
+          VELA_WORKTREE_ROOT: join(root, "worktrees"),
+          VELA_ACCEPTANCE_FAKE_EXECUTION: "1",
+          VELA_ACCEPTANCE_FAKE_PR: "1"
+        }
+      })
+    ).rejects.toThrow(/P0 acceptance requires real execution and real PR handoff/);
   });
 });
 

@@ -8,6 +8,7 @@ export type GitRunResult = {
 };
 
 export type GitRunner = (cwd: string, args: string[]) => GitRunResult;
+export type GhRunner = (cwd: string, args: string[]) => GitRunResult;
 
 export type CommitAndPushInput = {
   cwd: string;
@@ -85,6 +86,47 @@ export async function createPullRequestArtifact(input: CreatePullRequestArtifact
   };
 }
 
+export type CreatePullRequestArtifactWithGhInput = {
+  cwd: string;
+  owner: string;
+  repo: string;
+  headBranch: string;
+  baseBranch: string;
+  title: string;
+  body?: string;
+  commitSha: string;
+  run?: GhRunner;
+};
+
+export function createPullRequestArtifactWithGh(input: CreatePullRequestArtifactWithGhInput): PrArtifact {
+  const run = input.run ?? runGh;
+  const url = run(input.cwd, [
+    "pr",
+    "create",
+    "--repo",
+    `${input.owner}/${input.repo}`,
+    "--head",
+    input.headBranch,
+    "--base",
+    input.baseBranch,
+    "--title",
+    input.title,
+    "--body",
+    input.body ?? ""
+  ]).stdout.trim();
+
+  return {
+    schemaVersion: "vela.pr.v1",
+    provider: "github",
+    owner: input.owner,
+    repo: input.repo,
+    branch: input.headBranch,
+    commitSha: input.commitSha,
+    url,
+    status: "created"
+  };
+}
+
 export type GithubErrorKind =
   | "github_auth_failed"
   | "github_permission_or_rate_limit"
@@ -110,6 +152,16 @@ export function mapGithubError(error: { status?: number }): GithubErrorKind {
 function runGit(cwd: string, args: string[]): GitRunResult {
   return {
     stdout: execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"]
+    })
+  };
+}
+
+function runGh(cwd: string, args: string[]): GitRunResult {
+  return {
+    stdout: execFileSync("gh", args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"]

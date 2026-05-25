@@ -2290,6 +2290,77 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("uses gh CLI PR provider when configured for local OAuth", async () => {
+    const gitCalls: Array<{ cwd: string; args: string[] }> = [];
+    const ghCalls: Array<{ cwd: string; args: string[] }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_GITHUB_PR_PROVIDER: "gh",
+        VELA_GITHUB_REPO: "Disaster-Terminator/conduit-realworld-example-app",
+        VELA_GITHUB_BASE_BRANCH: "main"
+      },
+      gitRun: (cwd, args) => {
+        gitCalls.push({ cwd, args });
+        return { stdout: args[0] === "rev-parse" ? "commit-sha\n" : "" };
+      },
+      ghRun: (cwd, args) => {
+        ghCalls.push({ cwd, args });
+        return { stdout: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/10\n" };
+      },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "modified Article.jsx",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+gh patch",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/pr`,
+      payload: { title: "Ship word count", body: "Verified by Vela" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(gitCalls.map((call) => call.args)).toContainEqual(["push", "origin", `vela/${taskId}`]);
+    expect(ghCalls.map((call) => call.args)).toEqual([
+      [
+        "pr",
+        "create",
+        "--repo",
+        "Disaster-Terminator/conduit-realworld-example-app",
+        "--head",
+        `vela/${taskId}`,
+        "--base",
+        "main",
+        "--title",
+        "Ship word count",
+        "--body",
+        "Verified by Vela"
+      ]
+    ]);
+    expect(response.json().pr.url).toContain("/pull/10");
+    expect(JSON.stringify(response.json())).not.toContain("GITHUB_TOKEN");
+    await app.close();
+  });
+
   it("exposes honest diff, log, and permission endpoints before execution has produced changes", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({

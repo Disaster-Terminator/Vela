@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { commitAndPushBranch, createPullRequestArtifact, mapGithubError } from "../src/index.js";
+import { commitAndPushBranch, createPullRequestArtifact, createPullRequestArtifactWithGh, mapGithubError } from "../src/index.js";
 
 describe("PR handoff", () => {
   it("commits and pushes the task branch with git only inside the worktree", () => {
@@ -58,6 +58,50 @@ describe("PR handoff", () => {
       branch: "vela/task-1",
       commitSha: "abc123",
       url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/7",
+      status: "created"
+    });
+  });
+
+  it("creates a PR artifact through gh CLI for local OAuth based handoff", async () => {
+    const run = vi.fn(() => ({
+      stdout: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/11\n"
+    }));
+
+    const artifact = createPullRequestArtifactWithGh({
+      cwd: "/tmp/worktree",
+      owner: "Disaster-Terminator",
+      repo: "conduit-realworld-example-app",
+      headBranch: "vela/task-1",
+      baseBranch: "main",
+      title: "Add word count",
+      body: "Verified by Vela",
+      commitSha: "abc123",
+      run
+    });
+
+    expect(run).toHaveBeenCalledWith("/tmp/worktree", [
+      "pr",
+      "create",
+      "--repo",
+      "Disaster-Terminator/conduit-realworld-example-app",
+      "--head",
+      "vela/task-1",
+      "--base",
+      "main",
+      "--title",
+      "Add word count",
+      "--body",
+      "Verified by Vela"
+    ]);
+    expect(JSON.stringify(artifact)).not.toContain("token");
+    expect(artifact).toEqual({
+      schemaVersion: "vela.pr.v1",
+      provider: "github",
+      owner: "Disaster-Terminator",
+      repo: "conduit-realworld-example-app",
+      branch: "vela/task-1",
+      commitSha: "abc123",
+      url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/11",
       status: "created"
     });
   });

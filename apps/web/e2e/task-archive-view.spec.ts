@@ -85,3 +85,20 @@ test("home task and archive tabs request and render separate task views", async 
   expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=active");
   expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=archived");
 });
+
+test("home task and archive tab state is addressable from the URL", async ({ page }) => {
+  const routes = await installTaskListRoutes(page);
+
+  await page.goto(`${appBaseUrl}/?view=archived`);
+  await expect(page.getByRole("button", { name: "归档", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("暂无归档任务")).toBeVisible();
+  expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=archived");
+
+  await page.getByRole("button", { name: "任务", exact: true }).click();
+  await expect(page).toHaveURL(`${appBaseUrl}/`);
+  await expect(page.getByRole("button", { name: "任务", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText(activeTask.title)).toBeVisible();
+
+  await page.getByRole("button", { name: "归档", exact: true }).click();
+  await expect(page).toHaveURL(`${appBaseUrl}/?view=archived`);
+});
