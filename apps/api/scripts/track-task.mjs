@@ -28,6 +28,7 @@ export function selectTask(tasks, explicitTaskId) {
 export function buildTaskReport(input) {
   const snapshot = input.snapshot ?? {};
   const task = snapshot.task ?? input.task ?? {};
+  const errors = Array.isArray(input.errors) ? input.errors : [];
   const runtime = snapshot.runtime ?? null;
   const controls = snapshot.controls ?? {};
   const permissions = input.permissions?.permissions ?? snapshot.permissions ?? [];
@@ -45,9 +46,14 @@ export function buildTaskReport(input) {
     `updated: ${task.updatedAt ?? "(unknown)"}`,
     `worktree branch: ${runtime?.worktree?.branch ?? "none"}`,
     `controls: ${compactJson(controls)}`,
+    `data warnings: ${errors.length}`,
     "",
     `pending questions: ${pendingQuestions.length}`
   ];
+
+  for (const error of errors) {
+    lines.push(`- ${error.name}: ${error.message}`);
+  }
 
   for (const question of pendingQuestions) {
     lines.push(`- ${question.questionId}`);
@@ -100,15 +106,24 @@ export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch
   }
 
   const encodedTaskId = encodeURIComponent(task.id);
-  const [snapshot, events, logs, permissions, diff] = await Promise.all([
-    fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/snapshot`),
-    fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/events`),
-    fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/logs`),
-    fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/permissions`),
-    fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/diff`)
+  const snapshot = await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/snapshot`);
+  const [events, logs, permissions, diff] = await Promise.all([
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/events`, "events", { events: [] }),
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/logs`, "logs", { text: "", events: [] }),
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/permissions`, "permissions", { permissions: [] }),
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/diff`, "diff", snapshot.diff ?? { files: [], unifiedDiff: "" })
   ]);
+  const errors = [events, logs, permissions, diff].flatMap((result) => result.error ? [result.error] : []);
 
-  return { task, snapshot, events, logs, permissions, diff };
+  return {
+    task,
+    snapshot,
+    events: events.value,
+    logs: logs.value,
+    permissions: permissions.value,
+    diff: diff.value,
+    errors
+  };
 }
 
 async function loadLatestTask(apiBaseUrl, fetchImpl) {
@@ -127,6 +142,20 @@ async function fetchJson(fetchImpl, url) {
   return body;
 }
 
+async function fetchOptionalJson(fetchImpl, url, name, fallback) {
+  try {
+    return { value: await fetchJson(fetchImpl, url) };
+  } catch (error) {
+    return {
+      value: fallback,
+      error: {
+        name,
+        message: error instanceof Error ? error.message : String(error)
+      }
+    };
+  }
+}
+
 function parseJson(text, url) {
   try {
     return JSON.parse(text);
@@ -135,14 +164,18 @@ function parseJson(text, url) {
   }
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const taskIndex = argv.indexOf("--task");
+  const latest = argv.includes("--latest");
   const watch = argv.includes("--watch");
+  const json = argv.includes("--json");
   const help = argv.includes("--help") || argv.includes("-h");
   const intervalIndex = argv.indexOf("--interval");
   return {
     help,
+    latest,
     watch,
+    json,
     intervalMs: Math.max(500, Number.parseInt(argv[intervalIndex + 1] ?? "2000", 10) || 2000),
     taskId: taskIndex >= 0 ? argv[taskIndex + 1] : undefined
   };
@@ -175,7 +208,7 @@ function timestamp(value) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run track-task -- [--task <id>] [--api <base-url>] [--watch] [--interval <ms>]
+  console.log(`Usage: pnpm run track-task -- [--latest] [--task <id>] [--api <base-url>] [--json] [--watch] [--interval <ms>]
 
 Examples:
   pnpm run track-task -- --latest
@@ -193,8 +226,8 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 
   const apiBaseUrl = resolveApiBaseUrl(argv, env);
   do {
-    const report = buildTaskReport(await loadTaskInspection({ apiBaseUrl, taskId: args.taskId }));
-    console.log(report);
+    const inspection = await loadTaskInspection({ apiBaseUrl, taskId: args.taskId });
+    console.log(args.json ? JSON.stringify(inspection, null, 2) : buildTaskReport(inspection));
     if (!args.watch) {
       return;
     }

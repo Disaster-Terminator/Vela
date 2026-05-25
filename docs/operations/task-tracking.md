@@ -9,7 +9,9 @@ the latest active task or a specific task id through the API-backed tracker.
 ```bash
 pnpm run track-task -- --latest
 pnpm run track-task -- --task <task-id>
+pnpm run track-task -- --latest --json
 pnpm run track-task -- --watch
+pnpm run track-task -- --watch --interval 1000
 ```
 
 Connection resolution:
