@@ -286,12 +286,64 @@ describe("Vela React run console", () => {
     expect(html).toContain('data-task-input-blocked="question"');
     expect(html).toContain('data-question-id="public-question-1"');
     expect(html).toContain('data-api-endpoint="/api/tasks/task-1/questions"');
-    expect(html).toContain('type="checkbox"');
-    expect(html).toContain("自定义回答");
+    expect(html).toContain('role="checkbox"');
+    expect(html).toContain("手动输入答案");
     expect(html).toContain('data-tool-status="completed"');
     expect(html).not.toContain('data-permission-id="perm-1"');
     expect(html).not.toContain("backend-question");
     expect(html).not.toContain("ses_secret");
+  });
+
+  it("renders OpenCode question requests as a one-question wizard instead of stacked fields", () => {
+    const model = taskModel({
+      stage: "executing",
+      transcript: [
+        { id: "event-user", role: "user", text: "文章详情页新增字数统计" },
+        {
+          id: "event-question",
+          role: "system",
+          text: "需要确认两个细节",
+          question: {
+            questionId: "public-question-1",
+            questions: [
+              {
+                header: "Scope",
+                question: "派生信息展示在哪里？",
+                options: [
+                  { label: "Article header", description: "放在标题和作者信息附近" },
+                  { label: "Article footer", description: "放在正文结束后" }
+                ],
+                multiple: false,
+                custom: true
+              },
+              {
+                header: "Empty content",
+                question: "正文为空时如何展示？",
+                options: [
+                  { label: "Show zero", description: "字数为 0，阅读时间为 1 分钟" },
+                  { label: "Hide metadata", description: "不展示派生信息" }
+                ],
+                multiple: false,
+                custom: true
+              }
+            ]
+          }
+        }
+      ]
+    });
+
+    const html = renderToStaticMarkup(<TaskPage model={model} />);
+
+    expect(html).toContain('data-question-wizard="true"');
+    expect(html).toContain('data-current-question-index="0"');
+    expect(html).toContain('data-question-progress-segment="0"');
+    expect(html).toContain('data-question-progress-segment="1"');
+    expect(html).toContain("派生信息展示在哪里？");
+    expect(html).toContain("Article header");
+    expect(html).toContain("放在标题和作者信息附近");
+    expect(html).toContain("手动输入答案");
+    expect(html).not.toContain("正文为空时如何展示？");
+    expect(html).not.toContain("Hide metadata");
   });
 
   it("maps clarifying and executing stages to different task input endpoints", () => {

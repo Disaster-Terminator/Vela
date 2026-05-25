@@ -3,6 +3,8 @@ import {
   renderHomePage,
   renderTaskPage,
   applyTaskEventToSnapshot,
+  questionWizardNextState,
+  questionWizardSubmitBody,
   taskPageViewModelFromSnapshot,
   velaApiEndpointsForTask,
   type TaskPageViewModel
@@ -394,7 +396,7 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-question-option=\"Article\"");
     expect(html).toContain("data-action=\"reject-question\"");
     expect(html).not.toContain("<fieldset");
-    expect(html).toContain("自定义回答");
+    expect(html).toContain("手动输入答案");
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
   });
 
@@ -644,6 +646,75 @@ describe("Codex-like Vela web shell", () => {
     expect(html).not.toContain("data-question-id=\"que_1\"");
     expect(html).toContain("data-question-id=\"que_2\"");
     expect(html).toContain("跑什么测试？");
+  });
+
+  it("renders only the active OpenCode question in static task markup", () => {
+    const model: TaskPageViewModel = {
+      task: { id: "task-1", title: "Add word count", stage: "executing" },
+      transcript: [
+        {
+          id: "event-question",
+          role: "system",
+          text: "需要确认两个细节",
+          question: {
+            questionId: "que_1",
+            questions: [
+              {
+                header: "Scope",
+                question: "派生信息展示在哪里？",
+                options: [{ label: "Article header", description: "放在标题和作者信息附近" }]
+              },
+              {
+                header: "Empty",
+                question: "正文为空时如何展示？",
+                options: [{ label: "Show zero", description: "字数为 0" }]
+              }
+            ]
+          }
+        }
+      ],
+      artifacts: [],
+      permissions: [],
+      controls: { canAcceptPlan: false, canRun: false, canStop: true, canVerify: false, canRetry: false, canCreatePr: false },
+      pr: { status: "none", url: null },
+      sidePanel: { open: true, activeTab: "logs", filesChanged: [], unifiedDiff: "", logLines: [] }
+    };
+
+    const html = renderTaskPage(model);
+
+    expect(html).toContain("data-question-wizard=\"true\"");
+    expect(html).toContain("data-current-question-index=\"0\"");
+    expect(html).toContain("派生信息展示在哪里？");
+    expect(html).toContain("Article header");
+    expect(html).not.toContain("正文为空时如何展示？");
+    expect(html).not.toContain("Show zero");
+  });
+
+  it("advances single-choice question wizard state and submits all answers together", () => {
+    const question = {
+      questionId: "que_1",
+      questions: [
+        {
+          header: "Scope",
+          question: "派生信息展示在哪里？",
+          options: [{ label: "Article header", description: "放在标题和作者信息附近" }],
+          multiple: false
+        },
+        {
+          header: "Empty",
+          question: "正文为空时如何展示？",
+          options: [{ label: "Show zero", description: "字数为 0" }],
+          multiple: false
+        }
+      ]
+    };
+
+    const afterFirst = questionWizardNextState(question, { currentIndex: 0, review: false, answers: [[], []] }, "Article header");
+    const afterSecond = questionWizardNextState(question, afterFirst, "Show zero");
+
+    expect(afterFirst).toEqual({ currentIndex: 1, review: false, answers: [["Article header"], []] });
+    expect(afterSecond).toEqual({ currentIndex: 1, review: true, answers: [["Article header"], ["Show zero"]] });
+    expect(questionWizardSubmitBody(question, afterSecond)).toEqual({ questionId: "que_1", answers: [["Article header"], ["Show zero"]] });
   });
 
   it("ignores malformed runtime-like stream frames that omit the runtime_event type", () => {

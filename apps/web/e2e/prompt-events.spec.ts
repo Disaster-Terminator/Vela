@@ -6,6 +6,7 @@ const taskId = "prompt-events-fixture";
 type CapturedRequests = {
   createdRequirements: string[];
   taskMessages: string[];
+  permissionReplies: unknown[];
 };
 
 async function installEventSourceMock(page: Page) {
@@ -72,7 +73,7 @@ async function installEventSourceMock(page: Page) {
 }
 
 async function setupApiRoutes(page: Page): Promise<CapturedRequests> {
-  const captured: CapturedRequests = { createdRequirements: [], taskMessages: [] };
+  const captured: CapturedRequests = { createdRequirements: [], taskMessages: [], permissionReplies: [] };
   const now = "2026-05-24T00:00:00.000Z";
 
   await page.route("**/api/tasks", async (route) => {
@@ -136,6 +137,11 @@ async function setupApiRoutes(page: Page): Promise<CapturedRequests> {
     await route.fulfill({ status: 202, json: { accepted: true, forwardedToExecution: true } });
   });
 
+  await page.route(`**/api/tasks/${taskId}/permissions`, async (route) => {
+    captured.permissionReplies.push(await route.request().postDataJSON());
+    await route.fulfill({ status: 202, json: { accepted: true } });
+  });
+
   return captured;
 }
 
@@ -152,13 +158,129 @@ test("home prompt creates a task, task page applies live Vela events, and Enter 
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
   await expect(page.getByText("Vela 已收到需求，正在收集上下文。")).toBeVisible();
   await expect(page.getByText("Context evidence: frontend/src/routes/Article/Article.jsx")).toBeVisible();
-  await expect(page.getByText("Allow test command")).toBeVisible();
+  await expect(page.getByText("Runs in isolated task worktree")).toBeVisible();
   await expect(page.locator(".topbar-meta").getByText("context_ready", { exact: true })).toBeVisible();
   await expect(page.getByText("must-not-render")).toHaveCount(0);
+  await page.getByRole("button", { name: "允许一次" }).click();
+  await expect.poll(() => captured.permissionReplies).toEqual([{ permissionId: "perm-public-1", reply: "once" }]);
 
   const message = page.getByRole("textbox", { name: "请求更改或提出问题" });
   await message.fill("保留正文下方位置");
   await message.press("Enter");
 
   await expect.poll(() => captured.taskMessages).toEqual(["保留正文下方位置"]);
+});
+
+test("task question request uses one-question wizard and submits all answers together", async ({ page }) => {
+  const now = "2026-05-24T00:00:00.000Z";
+  const questionTaskId = "question-wizard-fixture";
+  const capturedAnswers: unknown[] = [];
+
+  await page.addInitScript(() => {
+    class EmptyEventSource {
+      url: string;
+      constructor(url: string) {
+        this.url = url;
+      }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+
+    Object.defineProperty(window, "EventSource", {
+      configurable: true,
+      writable: true,
+      value: EmptyEventSource
+    });
+  });
+
+  await page.route(`**/api/tasks/${questionTaskId}/snapshot`, async (route) => {
+    await route.fulfill({
+      json: {
+        task: {
+          id: questionTaskId,
+          title: "Question wizard visual check",
+          stage: "clarifying",
+          createdAt: now,
+          updatedAt: now
+        },
+        artifacts: [],
+        events: [
+          {
+            id: "event-user-1",
+            type: "message_received",
+            stage: "created",
+            payload: { requirement: "文章详情页新增字数统计，并展示预计阅读时间。" }
+          },
+          {
+            id: "event-question-1",
+            type: "message_received",
+            stage: "clarifying",
+            payload: {
+              subtype: "question_requested",
+              questionId: "que_public_1",
+              questions: [
+                {
+                  header: "展示位置",
+                  question: "派生信息应该展示在页面的哪个位置？",
+                  options: [
+                    { label: "标题下方", description: "靠近文章元信息，读者更容易发现。" },
+                    { label: "正文末尾", description: "不打断阅读主路径。" }
+                  ]
+                },
+                {
+                  header: "空正文状态",
+                  question: "正文为空时应该如何展示字数和预计阅读时间？",
+                  options: [
+                    { label: "显示 0 字 / 0 分钟", description: "保留字段稳定性。" },
+                    { label: "隐藏派生信息", description: "减少空状态噪音。" }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        permissions: [],
+        controls: {
+          canAcceptPlan: false,
+          canRun: false,
+          canStop: true,
+          canVerify: false,
+          canRetry: false,
+          canCreatePr: false
+        },
+        pr: { status: "not_ready", url: null },
+        runtime: {
+          status: "waiting_for_question",
+          worktree: { branch: "task/question-wizard-fixture" },
+          controls: { canSteer: false, canStop: true, canCreatePr: false }
+        }
+      }
+    });
+  });
+
+  await page.route(`**/api/tasks/${questionTaskId}/questions`, async (route) => {
+    capturedAnswers.push(await route.request().postDataJSON());
+    await route.fulfill({ status: 202, json: { accepted: true } });
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${questionTaskId}`);
+
+  const wizard = page.locator('[data-question-wizard="true"]');
+  await expect(wizard).toHaveAttribute("data-current-question-index", "0");
+  await expect(wizard.getByText("派生信息应该展示在页面的哪个位置？")).toBeVisible();
+  await expect(wizard.getByText("正文为空时应该如何展示字数和预计阅读时间？")).toHaveCount(0);
+
+  await page.locator('[data-question-option="标题下方"]').click();
+  await expect(wizard).toHaveAttribute("data-current-question-index", "1");
+  await expect(wizard.getByText("正文为空时应该如何展示字数和预计阅读时间？")).toBeVisible();
+  await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-answered", "true");
+
+  await page.locator('[data-question-option="显示 0 字 / 0 分钟"]').click();
+  await expect(page.locator('[data-question-confirmation="true"]')).toBeVisible();
+  await expect(page.getByText("标题下方")).toBeVisible();
+  await expect(page.getByText("显示 0 字 / 0 分钟")).toBeVisible();
+
+  await page.getByRole("button", { name: "确认并继续" }).click();
+  await expect.poll(() => capturedAnswers).toEqual([{ questionId: "que_public_1", answers: [["标题下方"], ["显示 0 字 / 0 分钟"]] }]);
 });

@@ -22,6 +22,87 @@ export type TaskQuestionViewModel = {
   }>;
 };
 
+export type QuestionWizardState = {
+  currentIndex: number;
+  review: boolean;
+  answers: string[][];
+};
+
+export type QuestionWizardSubmitBody = { questionId: string; answers: string[][] } | { answers: Array<{ slot: string; value: unknown }> };
+
+export function questionWizardInitialState(question: TaskQuestionViewModel): QuestionWizardState {
+  return {
+    currentIndex: 0,
+    review: false,
+    answers: question.questions.map(() => [])
+  };
+}
+
+export function questionWizardNextState(question: TaskQuestionViewModel, state: QuestionWizardState, value: string): QuestionWizardState {
+  const answers = normalizedQuestionAnswers(question, state);
+  const currentIndex = clampQuestionIndex(question, state.currentIndex);
+  const currentQuestion = question.questions[currentIndex];
+  if (!currentQuestion) {
+    return { currentIndex: 0, review: true, answers };
+  }
+
+  if (currentQuestion.multiple) {
+    const current = answers[currentIndex] ?? [];
+    answers[currentIndex] = current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+    return { currentIndex, review: false, answers };
+  }
+
+  answers[currentIndex] = value.trim() ? [value] : [];
+  return advanceQuestionWizard(question, { currentIndex, review: false, answers });
+}
+
+export function questionWizardManualAnswerState(question: TaskQuestionViewModel, state: QuestionWizardState, value: string): QuestionWizardState {
+  const answers = normalizedQuestionAnswers(question, state);
+  const currentIndex = clampQuestionIndex(question, state.currentIndex);
+  answers[currentIndex] = value.trim() ? [value] : [];
+  return { currentIndex, review: false, answers };
+}
+
+export function advanceQuestionWizard(question: TaskQuestionViewModel, state: QuestionWizardState): QuestionWizardState {
+  const currentIndex = clampQuestionIndex(question, state.currentIndex);
+  if (currentIndex >= Math.max(0, question.questions.length - 1)) {
+    return { currentIndex, review: true, answers: normalizedQuestionAnswers(question, state) };
+  }
+  return { currentIndex: currentIndex + 1, review: false, answers: normalizedQuestionAnswers(question, state) };
+}
+
+export function backQuestionWizard(question: TaskQuestionViewModel, state: QuestionWizardState): QuestionWizardState {
+  const answers = normalizedQuestionAnswers(question, state);
+  if (state.review) {
+    return { currentIndex: Math.max(0, question.questions.length - 1), review: false, answers };
+  }
+  return { currentIndex: Math.max(0, state.currentIndex - 1), review: false, answers };
+}
+
+export function questionWizardSubmitBody(question: TaskQuestionViewModel, state: QuestionWizardState): QuestionWizardSubmitBody {
+  const answers = normalizedQuestionAnswers(question, state);
+  if (question.answerMode === "clarification") {
+    return {
+      answers: question.questions.map((item, index) => {
+        const value = answers[index] ?? [];
+        return {
+          slot: item.slot ?? `clarification-${index + 1}`,
+          value: value.length > 1 ? value : (value[0] ?? "")
+        };
+      })
+    };
+  }
+  return { questionId: question.questionId, answers };
+}
+
+function normalizedQuestionAnswers(question: TaskQuestionViewModel, state: QuestionWizardState): string[][] {
+  return question.questions.map((_, index) => [...(state.answers[index] ?? [])]);
+}
+
+function clampQuestionIndex(question: TaskQuestionViewModel, index: number): number {
+  return Math.max(0, Math.min(Math.max(0, question.questions.length - 1), index));
+}
+
 export type TaskPermissionViewModel = {
   id: string;
   title: string;
@@ -777,14 +858,28 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
 }
 
 function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string): string {
+  const item = question.questions[0];
+  const progress = question.questions
+    .map(
+      (_, index) => `
+        <button type="button" class="question-progress-segment" data-question-progress-segment="${index}" data-active="${index === 0 ? "true" : "false"}" data-answered="false" aria-label="问题 ${index + 1}"></button>
+      `
+    )
+    .join("");
+  if (!item) {
+    return `
+      <form class="question-request question-dock question-wizard" data-ai-event-card="question" data-question-wizard="true" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-current-question-index="0" data-api-endpoint="${escapeHtml(endpoint)}">
+        <div class="question-progress">${progress}</div>
+      </form>
+    `;
+  }
+
   return `
-    <form class="question-request question-dock" data-ai-event-card="question" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
-      ${question.questions
-        .map(
-          (item, index) => `
-            <section class="question-dock-item" data-question-index="${index}" ${item.slot ? `data-slot="${escapeHtml(item.slot)}"` : ""} ${item.multiple ? "data-multiple=\"true\"" : ""}>
+    <form class="question-request question-dock question-wizard" data-ai-event-card="question" data-question-wizard="true" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-current-question-index="0" data-api-endpoint="${escapeHtml(endpoint)}">
+      <div class="question-progress">${progress}</div>
+            <section class="question-dock-item" data-question-index="0" ${item.slot ? `data-slot="${escapeHtml(item.slot)}"` : ""} ${item.multiple ? "data-multiple=\"true\"" : ""}>
               <div class="question-dock-header">
-                <span>${escapeHtml(item.header || `问题 ${index + 1}`)}</span>
+                <span>${escapeHtml(item.header || "问题 1")}</span>
                 <small>${item.multiple ? "可多选" : "单选"}</small>
               </div>
               <p>${escapeHtml(item.question)}</p>
@@ -793,7 +888,7 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
                 .map(
                   (option) => `
                     <label class="question-option" data-question-option="${escapeHtml(option.label)}">
-                      <input type="${item.multiple ? "checkbox" : "radio"}" name="${question.answerMode === "clarification" ? `clarification-${index}` : `question-${index}`}" value="${escapeHtml(option.label)}" />
+                      <input type="${item.multiple ? "checkbox" : "radio"}" name="${question.answerMode === "clarification" ? "clarification-0" : "question-0"}" value="${escapeHtml(option.label)}" />
                       <span class="question-option-label">${escapeHtml(option.label)}</span>
                       <small>${escapeHtml(option.description)}</small>
                     </label>
@@ -801,13 +896,10 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
                 )
                 .join("")}
               </div>
-              ${item.custom !== false ? `<textarea name="${question.answerMode === "clarification" ? `clarification-${index}-custom` : `question-${index}-custom`}" placeholder="自定义回答"></textarea>` : ""}
+              ${item.custom !== false ? `<textarea name="${question.answerMode === "clarification" ? "clarification-0-custom" : "question-0-custom"}" placeholder="手动输入答案"></textarea>` : ""}
             </section>
-          `
-        )
-        .join("")}
       <div class="question-actions">
-        <button type="submit" data-action="answer-question">回答</button>
+        <button type="button" data-action="next-question">${question.questions.length > 1 ? "下一题" : "查看确认"}</button>
         ${question.answerMode === "clarification" ? "" : `<button type="button" data-action="reject-question" data-api-endpoint="${escapeHtml(endpoint)}/${escapeHtml(question.questionId)}/reject">取消</button>`}
       </div>
     </form>

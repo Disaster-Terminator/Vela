@@ -1,6 +1,14 @@
 import { Ban, Check, ChevronRight, HelpCircle, Infinity, Terminal, X } from "lucide-react";
 import { useState } from "react";
-import type { TaskPageViewModel } from "../index.js";
+import {
+  advanceQuestionWizard,
+  backQuestionWizard,
+  questionWizardInitialState,
+  questionWizardManualAnswerState,
+  questionWizardNextState,
+  questionWizardSubmitBody,
+  type TaskPageViewModel
+} from "../index.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card.js";
@@ -24,84 +32,138 @@ export function QuestionRequestCard({
   onReject?: () => void | Promise<void>;
 }) {
   const runtimeQuestion = question.answerMode !== "clarification";
+  const [wizardState, setWizardState] = useState(() => questionWizardInitialState(question));
+  const currentQuestion = question.questions[wizardState.currentIndex] ?? question.questions[0];
+  const currentAnswers = wizardState.answers[wizardState.currentIndex] ?? [];
+  const currentCustomAnswer = currentAnswers.length === 1 && !currentQuestion?.options.some((option) => option.label === currentAnswers[0]) ? currentAnswers[0] : "";
+  const submitAnswer = () => {
+    void onAnswer?.(questionWizardSubmitBody(question, wizardState));
+  };
+
   return (
-    <Card className="ai-event-card question-request question-dock" data-ai-event-card="question" data-question-id={question.questionId} data-api-endpoint={endpoint}>
+    <Card
+      className="ai-event-card question-request question-dock question-wizard"
+      data-ai-event-card="question"
+      data-question-wizard="true"
+      data-question-id={question.questionId}
+      data-current-question-index={wizardState.currentIndex}
+      data-question-review={wizardState.review ? "true" : "false"}
+      data-api-endpoint={endpoint}
+    >
       <CardHeader>
         <CardTitle>
           <HelpCircle aria-hidden="true" size={16} />
           {runtimeQuestion ? "请确认后继续" : "确认几个细节"}
         </CardTitle>
         <CardDescription>{runtimeQuestion ? "处理后任务会继续执行。" : "回答后我会继续整理方案。"}</CardDescription>
+        <div className="question-progress" aria-label={`${wizardState.currentIndex + 1}/${Math.max(1, question.questions.length)} 个问题`}>
+          {question.questions.map((item, index) => {
+            const answered = (wizardState.answers[index]?.length ?? 0) > 0;
+            return (
+              <button
+                key={`${question.questionId}-progress-${index}`}
+                type="button"
+                className="question-progress-segment"
+                data-question-progress-segment={index}
+                data-active={!wizardState.review && index === wizardState.currentIndex ? "true" : "false"}
+                data-answered={answered ? "true" : "false"}
+                aria-label={item.header || `问题 ${index + 1}`}
+                onClick={() => setWizardState((state) => ({ ...state, currentIndex: index, review: false }))}
+              />
+            );
+          })}
+        </div>
       </CardHeader>
       <CardContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            const answers = question.questions.map((item, index) => [
-              ...form.getAll(`question-${index}`).map(String),
-              ...form.getAll(`clarification-${index}`).map(String),
-              ...form.getAll(`question-${index}-custom`).map(String).filter((value) => value.trim().length > 0),
-              ...form.getAll(`clarification-${index}-custom`).map(String).filter((value) => value.trim().length > 0)
-            ]);
-            if (question.answerMode === "clarification") {
-              void onAnswer?.({
-                answers: question.questions.map((item, index) => ({
-                  slot: item.slot ?? `clarification-${index + 1}`,
-                  value: answers[index] && answers[index].length > 1 ? answers[index] : (answers[index]?.[0] ?? "")
-                }))
-              });
-              return;
-            }
-            void onAnswer?.({ questionId: question.questionId, answers });
-          }}
-        >
-          {question.questions.map((item, index) => (
+        {wizardState.review ? (
+          <div className="question-review" data-question-confirmation="true">
+            <h3>确认答案</h3>
+            <div className="question-review-list">
+              {question.questions.map((item, index) => (
+                <div key={`${question.questionId}-review-${index}`} className="question-review-item">
+                  <span>{item.header || `问题 ${index + 1}`}</span>
+                  <p>{item.question}</p>
+                  <small>{(wizardState.answers[index] ?? []).join("，") || "未回答"}</small>
+                </div>
+              ))}
+            </div>
+            <div className="question-actions">
+              <Button type="button" size="sm" variant="outline" onClick={() => setWizardState((state) => backQuestionWizard(question, state))}>
+                返回修改
+              </Button>
+              <Button type="button" size="sm" data-action="answer-question" onClick={submitAnswer}>
+                确认并继续
+              </Button>
+            </div>
+          </div>
+        ) : currentQuestion ? (
+          <>
             <section
-              key={`${question.questionId}-${index}`}
               className="question-dock-item"
-              data-question-index={index}
-              data-slot={item.slot}
-              data-multiple={item.multiple ? "true" : undefined}
+              data-question-index={wizardState.currentIndex}
+              data-slot={currentQuestion.slot}
+              data-multiple={currentQuestion.multiple ? "true" : undefined}
             >
               <div className="question-dock-header">
-              <span>{item.header || `问题 ${index + 1}`}</span>
-                <small>{item.multiple ? "可多选" : "单选"}</small>
+                <span>{currentQuestion.header || `问题 ${wizardState.currentIndex + 1}`}</span>
+                <small>{currentQuestion.multiple ? "可多选" : "单选"}</small>
               </div>
-              <p>{item.question}</p>
+              <p>{currentQuestion.question}</p>
               <div className="question-option-list">
-                {item.options.map((option) => (
-                  <label key={option.label} className="question-option" data-question-option={option.label}>
-                    <input type={item.multiple ? "checkbox" : "radio"} name={question.answerMode === "clarification" ? `clarification-${index}` : `question-${index}`} value={option.label} />
-                    <span className="question-option-label">{option.label}</span>
-                    <small>{option.description}</small>
-                  </label>
-                ))}
+                {currentQuestion.options.map((option) => {
+                  const picked = currentAnswers.includes(option.label);
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      className="question-option"
+                      data-question-option={option.label}
+                      data-picked={picked ? "true" : "false"}
+                      role={currentQuestion.multiple ? "checkbox" : "radio"}
+                      aria-checked={picked}
+                      onClick={() => setWizardState((state) => questionWizardNextState(question, state, option.label))}
+                    >
+                      <span className="question-option-mark" aria-hidden="true" />
+                      <span className="question-option-label">{option.label}</span>
+                      <small>{option.description}</small>
+                    </button>
+                  );
+                })}
               </div>
-              {item.custom !== false ? (
-                <Textarea name={question.answerMode === "clarification" ? `clarification-${index}-custom` : `question-${index}-custom`} placeholder="自定义回答" />
+              {currentQuestion.custom !== false ? (
+                <Textarea
+                  name={question.answerMode === "clarification" ? `clarification-${wizardState.currentIndex}-custom` : `question-${wizardState.currentIndex}-custom`}
+                  placeholder="手动输入答案"
+                  value={currentCustomAnswer}
+                  onChange={(event) => setWizardState((state) => questionWizardManualAnswerState(question, state, event.currentTarget.value))}
+                />
               ) : null}
             </section>
-          ))}
-          <div className="question-actions">
-            <Button type="submit" size="sm" data-action="answer-question">
-              回答
-            </Button>
-            {runtimeQuestion ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                data-action="reject-question"
-                data-api-endpoint={`${endpoint}/${question.questionId}/reject`}
-                onClick={() => void onReject?.()}
-              >
-                <Ban aria-hidden="true" size={14} />
-                取消
+            <div className="question-actions">
+              {wizardState.currentIndex > 0 ? (
+                <Button type="button" size="sm" variant="outline" onClick={() => setWizardState((state) => backQuestionWizard(question, state))}>
+                  上一步
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" data-action="next-question" onClick={() => setWizardState((state) => advanceQuestionWizard(question, state))}>
+                {wizardState.currentIndex >= question.questions.length - 1 ? "查看确认" : "下一题"}
               </Button>
-            ) : null}
-          </div>
-        </form>
+              {runtimeQuestion ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-action="reject-question"
+                  data-api-endpoint={`${endpoint}/${question.questionId}/reject`}
+                  onClick={() => void onReject?.()}
+                >
+                  <Ban aria-hidden="true" size={14} />
+                  取消
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
       </CardContent>
     </Card>
   );
