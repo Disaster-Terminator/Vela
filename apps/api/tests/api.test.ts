@@ -1093,6 +1093,147 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("recovers pending OpenCode permissions from the runtime adapter on reconnect", async () => {
+    const runtimeCalls: Array<{ permissionId: string; reply: string }> = [];
+    let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => {
+        binding = runtimeBindingForTask(task.id, now);
+        return binding;
+      },
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        listPermissions: async () => [
+          {
+            id: "perm_recovered_secret",
+            sessionID: "ses_primary_secret",
+            permission: "bash",
+            patterns: ["git push"],
+            metadata: { command: "git push origin main" },
+            always: ["git push *"]
+          }
+        ],
+        listQuestions: async () => [],
+        respondPermission: async (_binding, permissionId, input) => {
+          runtimeCalls.push({ permissionId, reply: input.reply });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const firstSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const secondSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const permissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
+    const publicPermissionId = firstSnapshot.json().blockingInteraction.permission.id;
+    const resolved = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/permissions`,
+      payload: { permissionId: publicPermissionId, reply: "once" }
+    });
+
+    expect(binding?.runtime.primarySessionRef.rawId).toBe("ses_primary_secret");
+    expect(firstSnapshot.json().task.stage).toBe("waiting_permission");
+    expect(firstSnapshot.json().blockingInteraction).toMatchObject({
+      kind: "permission",
+      permission: {
+        id: publicPermissionId,
+        title: "bash",
+        command: "git push origin main",
+        patterns: ["git push"],
+        always: ["git push *"]
+      }
+    });
+    expect(secondSnapshot.json().blockingInteraction.permission.id).toBe(publicPermissionId);
+    expect(permissions.json().permissions).toHaveLength(1);
+    expect(JSON.stringify(firstSnapshot.json())).not.toContain("perm_recovered_secret");
+    expect(JSON.stringify(firstSnapshot.json())).not.toContain("ses_primary_secret");
+    expect(resolved.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([{ permissionId: "perm_recovered_secret", reply: "once" }]);
+    await app.close();
+  });
+
+  it("recovers pending OpenCode questions from the runtime adapter on reconnect", async () => {
+    const runtimeCalls: Array<{ questionId: string; answers: string[][] }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        listPermissions: async () => [],
+        listQuestions: async () => [
+          {
+            id: "que_recovered_secret",
+            sessionID: "ses_primary_secret",
+            questions: [
+              {
+                header: "Scope",
+                question: "哪些页面需要改？",
+                options: [{ label: "Article", description: "文章详情页" }],
+                multiple: false,
+                custom: true
+              }
+            ]
+          }
+        ],
+        respondPermission: async () => undefined,
+        respondQuestion: async (_binding, questionId, answers) => {
+          runtimeCalls.push({ questionId, answers });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const firstSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const publicQuestionId = firstSnapshot.json().blockingInteraction.question.questionId;
+    const answered = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions`,
+      payload: { questionId: publicQuestionId, answers: [["Article"]] }
+    });
+
+    expect(firstSnapshot.json().blockingInteraction).toMatchObject({
+      kind: "question",
+      question: {
+        answerMode: "runtime_question",
+        questionId: publicQuestionId,
+        questions: [
+          {
+            header: "Scope",
+            question: "哪些页面需要改？",
+            options: [{ label: "Article", description: "文章详情页" }],
+            multiple: false,
+            custom: true
+          }
+        ]
+      }
+    });
+    expect(
+      events
+        .json()
+        .events.filter((event: { type: string; payload: Record<string, unknown> }) => event.type === "message_received" && event.payload.subtype === "question_requested")
+    ).toHaveLength(1);
+    expect(JSON.stringify(firstSnapshot.json())).not.toContain("que_recovered_secret");
+    expect(JSON.stringify(firstSnapshot.json())).not.toContain("ses_primary_secret");
+    expect(answered.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([{ questionId: "que_recovered_secret", answers: [["Article"]] }]);
+    await app.close();
+  });
+
   it("rejects OpenCode events that do not match the task runtime binding", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

@@ -167,8 +167,14 @@ describe("OpenCode runner adapter", () => {
     expect(status).toEqual({ ses_parent: { type: "busy" } });
   });
 
-  it("bridges permission replies, question replies, abort, diff, and dispose endpoints", async () => {
-    const fetch = vi.fn(async (url: string) => {
+  it("bridges permission/question list and reply endpoints, abort, diff, and dispose endpoints", async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/permission?") && init?.method === "GET") {
+        return jsonResponse([{ id: "perm_1", sessionID: "ses_1", permission: "bash", patterns: ["git push"], metadata: {}, always: [] }]);
+      }
+      if (String(url).includes("/question?") && init?.method === "GET") {
+        return jsonResponse([{ id: "que_1", sessionID: "ses_1", questions: [{ header: "Scope", question: "Which route?", options: [] }] }]);
+      }
       if (url.includes("/diff")) {
         return jsonResponse([{ path: "README.md", hunks: [] }]);
       }
@@ -181,6 +187,8 @@ describe("OpenCode runner adapter", () => {
       sdkFactory: false
     });
 
+    const permissions = await client.listPermissions();
+    const questions = await client.listQuestions();
     await client.respondPermission("ses_1", "perm_1", { reply: "once" });
     await client.respondQuestion("ses_1", "que_1", [["Article", "custom scope"]]);
     await client.abort("ses_1");
@@ -188,14 +196,18 @@ describe("OpenCode runner adapter", () => {
     await client.dispose();
 
     expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+      "http://127.0.0.1:4096/permission?directory=%2Ftmp%2Fvela-worktree",
+      "http://127.0.0.1:4096/question?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/permission/perm_1/reply?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/question/que_1/reply?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/session/ses_1/abort?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/session/ses_1/diff?directory=%2Ftmp%2Fvela-worktree",
       "http://127.0.0.1:4096/instance/dispose?directory=%2Ftmp%2Fvela-worktree"
     ]);
-    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ reply: "once" });
-    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ answers: [["Article", "custom scope"]] });
+    expect(permissions).toEqual([{ id: "perm_1", sessionID: "ses_1", permission: "bash", patterns: ["git push"], metadata: {}, always: [] }]);
+    expect(questions).toEqual([{ id: "que_1", sessionID: "ses_1", questions: [{ header: "Scope", question: "Which route?", options: [] }] }]);
+    expect(JSON.parse(String(fetch.mock.calls[2]?.[1]?.body))).toEqual({ reply: "once" });
+    expect(JSON.parse(String(fetch.mock.calls[3]?.[1]?.body))).toEqual({ answers: [["Article", "custom scope"]] });
     expect(diff).toEqual([{ path: "README.md", hunks: [] }]);
   });
 

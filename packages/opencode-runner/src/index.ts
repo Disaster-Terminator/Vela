@@ -16,6 +16,35 @@ export type PermissionRule = {
   action: PermissionAction;
 };
 
+export type OpenCodePermissionRequest = {
+  id: string;
+  sessionID: string;
+  permission: string;
+  patterns: string[];
+  metadata: Record<string, unknown>;
+  always: string[];
+  tool?: {
+    messageID: string;
+    callID: string;
+  };
+};
+
+export type OpenCodeQuestionRequest = {
+  id: string;
+  sessionID: string;
+  questions: Array<{
+    header: string;
+    question: string;
+    options: Array<{ label: string; description: string }>;
+    multiple?: boolean;
+    custom?: boolean;
+  }>;
+  tool?: {
+    messageID: string;
+    callID: string;
+  };
+};
+
 export type OpenCodeSession = {
   id: string;
   parentID?: string | null;
@@ -138,6 +167,8 @@ export type OpenCodeHttpClient = {
   }): Promise<OpenCodeSession>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
+  listPermissions(): Promise<OpenCodePermissionRequest[]>;
+  listQuestions(): Promise<OpenCodeQuestionRequest[]>;
   respondPermission(sessionId: string, permissionId: string, response: PermissionReply): Promise<boolean>;
   respondQuestion(sessionId: string, questionId: string, answers: string[][]): Promise<boolean>;
   rejectQuestion(sessionId: string, questionId: string): Promise<boolean>;
@@ -179,6 +210,16 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         return sdk.getSessionStatus();
       }
       return requestJson<OpenCodeSessionStatusMap>(fetchImpl, withDirectory(baseUrl, "/session/status", options.worktreePath), {
+        method: "GET"
+      });
+    },
+    async listPermissions() {
+      return requestJson<OpenCodePermissionRequest[]>(fetchImpl, withDirectory(baseUrl, "/permission", options.worktreePath), {
+        method: "GET"
+      });
+    },
+    async listQuestions() {
+      return requestJson<OpenCodeQuestionRequest[]>(fetchImpl, withDirectory(baseUrl, "/question", options.worktreePath), {
         method: "GET"
       });
     },

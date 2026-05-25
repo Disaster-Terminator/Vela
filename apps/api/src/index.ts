@@ -36,6 +36,8 @@ import {
   translateOpenCodeEvent,
   type OpenCodeGlobalEvent,
   type OpenCodeHttpClient,
+  type OpenCodePermissionRequest,
+  type OpenCodeQuestionRequest,
   type OpenCodeSessionStatus,
   type VelaOpenCodeEvent
 } from "@vela/opencode-runner";
@@ -131,6 +133,8 @@ export type RuntimeAdapter = {
   steer(binding: TaskRuntimeBinding, message: string): Promise<void>;
   abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
   kill?(binding: TaskRuntimeBinding): Promise<void>;
+  listPermissions?(binding: TaskRuntimeBinding): Promise<OpenCodePermissionRequest[]>;
+  listQuestions?(binding: TaskRuntimeBinding): Promise<OpenCodeQuestionRequest[]>;
   respondPermission(binding: TaskRuntimeBinding, permissionId: string, reply: RuntimePermissionReply): Promise<void>;
   respondQuestion?(binding: TaskRuntimeBinding, questionId: string, answers: string[][]): Promise<void>;
   rejectQuestion?(binding: TaskRuntimeBinding, questionId: string): Promise<void>;
@@ -287,7 +291,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    return snapshotForTask(storage, task, { executionActive: activeExecutions.has(task.id) });
+    await reconcileRuntimeBlockingInteractions(storage, options, task);
+    const latestTask = storage.getTask(task.id) ?? task;
+    return snapshotForTask(storage, latestTask, { executionActive: activeExecutions.has(task.id) });
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
@@ -731,6 +737,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
+    await reconcileRuntimeBlockingInteractions(storage, options, task);
     const resolvedIds = new Set(
       storage
         .listEvents(task.id)
@@ -1314,6 +1321,126 @@ function permissionEventPayloadsByPublicId(storage: SqliteStorage, taskId: strin
   );
 }
 
+async function reconcileRuntimeBlockingInteractions(storage: SqliteStorage, options: BuildApiAppOptions, task: Task): Promise<void> {
+  if (!isExecutionStage(task.stage)) {
+    return;
+  }
+  const runtimeBinding = storage.getRuntimeBinding(task.id);
+  if (!runtimeBinding || !options.runtimeAdapter) {
+    return;
+  }
+
+  if (options.runtimeAdapter.listPermissions) {
+    try {
+      const permissions = await options.runtimeAdapter.listPermissions(runtimeBinding);
+      for (const permission of permissions.filter((entry) => entry.sessionID === runtimeBinding.runtime.primarySessionRef.rawId)) {
+        if (!hasBackendPermissionRequest(storage, task.id, permission.id)) {
+          appendRuntimePermissionRequest(storage, storage.getTask(task.id) ?? task, {
+            permissionId: permission.id,
+            sessionId: permission.sessionID,
+            permission: permission.permission,
+            patterns: permission.patterns,
+            always: permission.always,
+            metadata: permission.metadata
+          });
+        }
+      }
+    } catch {
+      // Older OpenCode servers may not expose list endpoints; keep reconnect best-effort.
+    }
+  }
+
+  if (options.runtimeAdapter.listQuestions) {
+    try {
+      const questions = await options.runtimeAdapter.listQuestions(runtimeBinding);
+      for (const question of questions.filter((entry) => entry.sessionID === runtimeBinding.runtime.primarySessionRef.rawId)) {
+        if (!hasBackendQuestionRequest(storage, task.id, question.id)) {
+          appendRuntimeQuestionRequest(storage, storage.getTask(task.id) ?? task, {
+            questionId: question.id,
+            questions: question.questions
+          });
+        }
+      }
+    } catch {
+      // Older OpenCode servers may not expose list endpoints; keep reconnect best-effort.
+    }
+  }
+}
+
+function hasBackendPermissionRequest(storage: SqliteStorage, taskId: string, backendPermissionId: string): boolean {
+  return storage.listPermissionRequests(taskId).some((record) => record.backendPermissionId === backendPermissionId);
+}
+
+function hasBackendQuestionRequest(storage: SqliteStorage, taskId: string, backendQuestionId: string): boolean {
+  return storage
+    .listEvents(taskId)
+    .some(
+      (event) =>
+        event.type === "message_received" &&
+        event.payload.subtype === "question_requested" &&
+        event.payload.backendQuestionId === backendQuestionId
+    );
+}
+
+function appendRuntimeQuestionRequest(
+  storage: SqliteStorage,
+  task: Task,
+  request: { questionId: string; questions: OpenCodeQuestionRequest["questions"] }
+): void {
+  const publicQuestionId = randomUUID();
+  appendEvent(storage, task.id, "message_received", task.stage, {
+    subtype: "question_requested",
+    questionId: publicQuestionId,
+    backendQuestionId: request.questionId,
+    questions: request.questions
+  });
+}
+
+function appendRuntimePermissionRequest(
+  storage: SqliteStorage,
+  task: Task,
+  request: {
+    permissionId: string;
+    sessionId: string;
+    permission: string;
+    patterns: string[];
+    always: string[];
+    metadata: Record<string, unknown>;
+  }
+): { permissionId: unknown } {
+  const updatedTask =
+    task.stage === "waiting_permission" ? task : storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
+  if (task.stage !== "waiting_permission") {
+    appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
+  }
+  const publicPermissionId = randomUUID();
+  const command = typeof request.metadata.command === "string" ? request.metadata.command : request.patterns.join(", ") || request.permission;
+  const risk = request.patterns.join(", ") || "requested";
+  storage.createPermissionRequest({
+    id: publicPermissionId,
+    taskId: task.id,
+    executionRunId: null,
+    backendPermissionId: request.permissionId,
+    tool: request.permission,
+    inputSummary: command,
+    riskLevel: risk,
+    status: "pending",
+    createdAt: new Date().toISOString()
+  });
+  const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
+    publicPermissionId,
+    backendPermissionId: request.permissionId,
+    backendSessionId: request.sessionId,
+    title: request.permission,
+    command,
+    risk,
+    patterns: request.patterns,
+    always: request.always
+  });
+
+  return { permissionId: permissionEvent.payload.publicPermissionId };
+}
+
 function bindRuntimeForTask(
   storage: SqliteStorage,
   options: BuildApiAppOptions,
@@ -1643,11 +1770,8 @@ function appendTranslatedOpenCodeEvent(
   translated: VelaOpenCodeEvent
 ): { permissionId?: unknown } {
   if (translated.type === "question_requested") {
-    const publicQuestionId = randomUUID();
-    appendEvent(storage, task.id, "message_received", task.stage, {
-      subtype: "question_requested",
-      questionId: publicQuestionId,
-      backendQuestionId: translated.questionId,
+    appendRuntimeQuestionRequest(storage, task, {
+      questionId: translated.questionId,
       questions: translated.questions
     });
     return {};
@@ -1669,34 +1793,14 @@ function appendTranslatedOpenCodeEvent(
     return {};
   }
 
-  const updatedTask = storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
-  appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
-  const publicPermissionId = randomUUID();
-  const command = typeof translated.metadata.command === "string" ? translated.metadata.command : translated.patterns.join(", ") || translated.permission;
-  const risk = translated.patterns.join(", ") || "requested";
-  storage.createPermissionRequest({
-    id: publicPermissionId,
-    taskId: task.id,
-    executionRunId: null,
-    backendPermissionId: translated.permissionId,
-    tool: translated.permission,
-    inputSummary: command,
-    riskLevel: risk,
-    status: "pending",
-    createdAt: new Date().toISOString()
-  });
-  const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
-    publicPermissionId,
-    backendPermissionId: translated.permissionId,
-    backendSessionId: translated.sessionId,
-    title: translated.permission,
-    command,
-    risk,
+  return appendRuntimePermissionRequest(storage, task, {
+    permissionId: translated.permissionId,
+    sessionId: translated.sessionId,
+    permission: translated.permission,
     patterns: translated.patterns,
-    always: translated.always
+    always: translated.always,
+    metadata: translated.metadata
   });
-
-  return { permissionId: permissionEvent.payload.publicPermissionId };
 }
 
 function validateRuntimeEventBinding(binding: TaskRuntimeBinding, event: OpenCodeGlobalEvent): string | undefined {
