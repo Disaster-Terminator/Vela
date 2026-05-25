@@ -80,7 +80,8 @@ describe("P0 Article demo runner", () => {
         kind: "opencode",
         bindingId: "demo-runtime-task-demo",
         worktreeId: "demo-worktree-task-demo",
-        primarySessionRef: { provider: "opencode", rawId: "pending-task-demo" }
+        primarySessionRef: { provider: "opencode", rawId: "pending-task-demo" },
+        executionRunId: "demo-execution-task-demo"
       },
       runtimePolicy: {
         permissionMode: "accept_edits_with_escalation",

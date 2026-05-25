@@ -498,19 +498,6 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "task has no runtime binding" });
     }
 
-    const executionContract = buildExecutionContract(storage, task, binding);
-    const existingExecution = latestArtifactPayload<ExecutionContract>(storage, task.id, "opencode_execution");
-    const executionArtifact = existingExecution
-      ? undefined
-      : storage.saveArtifact({ taskId: task.id, kind: "opencode_execution", payload: executionContract });
-    if (executionArtifact) {
-      appendEvent(storage, task.id, "artifact_recorded", "executing", {
-        artifactId: executionArtifact.record.id,
-        kind: executionArtifact.record.kind,
-        status: executionArtifact.record.status
-      });
-    }
-
     const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
     if (!dsl) {
       return reply.code(409).send({ error: "task has no DSL artifact to run" });
@@ -522,13 +509,29 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const activeExecution = activeExecutions.get(task.id);
     if (activeExecution) {
-      return reply.code(202).send({ accepted: true, task, artifact: executionArtifact?.record, idempotent: true });
+      const executionArtifact = currentArtifactRecord(storage, task.id, "opencode_execution");
+      return reply.code(202).send({ accepted: true, task, artifact: executionArtifact, idempotent: true });
     }
+
+    const attempt = createExecutionAttempt(storage, task, binding);
+    const attemptBinding = storage.updateRuntimeBinding(task.id, {
+      runtime: { ...binding.runtime, status: "executing", currentExecutionRunId: attempt.id },
+      updatedAt: new Date().toISOString()
+    });
+    const executionContract = buildExecutionContract(storage, task, attemptBinding);
+    const executionArtifact = storage.saveArtifact({ taskId: task.id, kind: "opencode_execution", payload: executionContract });
+    appendEvent(storage, task.id, "artifact_recorded", "executing", {
+      artifactId: executionArtifact.record.id,
+      kind: executionArtifact.record.kind,
+      status: executionArtifact.record.status,
+      currentAttemptId: attempt.id
+    });
 
     const executionPromise = runExecutionInBackground({
       storage,
       task,
-      binding,
+      binding: attemptBinding,
+      executionRunId: attempt.id,
       executionContract,
       dsl,
       runTask: configuredRunTask
@@ -679,8 +682,12 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(409).send({ error: "task is not retryable from current stage" });
     }
 
-    if (storage.getRuntimeBinding(task.id)) {
-      updateRuntimeStatus(storage, task.id, "ready");
+    const retryBinding = storage.getRuntimeBinding(task.id);
+    if (retryBinding) {
+      storage.updateRuntimeBinding(task.id, {
+        runtime: { ...retryBinding.runtime, status: "ready", currentExecutionRunId: undefined },
+        updatedAt: new Date().toISOString()
+      });
     }
     const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "retry_requested" });
@@ -1194,6 +1201,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   const pr = latestArtifactPayload<{ url?: string; status?: string }>(storage, task.id, "pr_artifact");
   const permissions = pendingPermissionsForTask(storage, task.id);
   const questions = pendingQuestionsForTask(storage, task.id);
+  const attempts = storage.listExecutionRuns(task.id);
 
   return {
     task,
@@ -1235,6 +1243,13 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       ? {
           status: runtimeBinding.runtime.status,
           worktree: { branch: runtimeBinding.worktree.branch },
+          currentAttemptId: runtimeBinding.runtime.currentExecutionRunId ?? null,
+          attempts: attempts.map((attempt) => ({
+            id: attempt.id,
+            status: attempt.status,
+            startedAt: attempt.startedAt,
+            completedAt: attempt.completedAt
+          })),
           controls: {
             canSteer: canUseExecutionControls,
             canStop: executionActive || canUseExecutionControls,
@@ -1556,7 +1571,7 @@ function appendRuntimeQuestionRequest(
   storage.createQuestionRequest({
     id: publicQuestionId,
     taskId: task.id,
-    executionRunId: null,
+    executionRunId: storage.getRuntimeBinding(task.id)?.runtime.currentExecutionRunId ?? null,
     backendQuestionId: request.questionId,
     payload: { questions: request.questions },
     status: "pending",
@@ -1593,7 +1608,7 @@ function appendRuntimePermissionRequest(
   storage.createPermissionRequest({
     id: publicPermissionId,
     taskId: task.id,
-    executionRunId: null,
+    executionRunId: storage.getRuntimeBinding(task.id)?.runtime.currentExecutionRunId ?? null,
     backendPermissionId: request.permissionId,
     tool: request.permission,
     inputSummary: command,
@@ -1780,6 +1795,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
       "error",
       "operation",
       "attempt",
+      "currentAttemptId",
       "questionId",
       "message"
     ]);
@@ -2019,6 +2035,7 @@ function appendTranslatedOpenCodeEvent(
   task: Task,
   translated: VelaOpenCodeEvent
 ): { permissionId?: unknown } {
+  const currentAttemptId = storage.getRuntimeBinding(task.id)?.runtime.currentExecutionRunId;
   if (translated.type === "question_requested") {
     appendRuntimeQuestionRequest(storage, task, {
       questionId: translated.questionId,
@@ -2030,6 +2047,7 @@ function appendTranslatedOpenCodeEvent(
   if (translated.type === "runtime_event") {
     appendEvent(storage, task.id, "runtime_event", task.stage, {
       subtype: translated.eventType,
+      currentAttemptId,
       ...translated.payload
     });
     return {};
@@ -2038,6 +2056,7 @@ function appendTranslatedOpenCodeEvent(
   if (translated.type !== "permission_requested") {
     appendEvent(storage, task.id, "message_received", task.stage, {
       runtimeEvent: translated.eventType,
+      currentAttemptId,
       backend: "opencode"
     });
     return {};
@@ -2063,7 +2082,22 @@ function validateRuntimeEventBinding(binding: TaskRuntimeBinding, event: OpenCod
     return "runtime event session does not match task primary session";
   }
 
+  const executionRunId = runtimeEventExecutionRunId(event);
+  if (executionRunId && executionRunId !== binding.runtime.currentExecutionRunId) {
+    return "runtime event execution run does not match current attempt";
+  }
+
   return undefined;
+}
+
+function runtimeEventExecutionRunId(event: OpenCodeGlobalEvent): string | undefined {
+  const properties = event.payload.properties;
+  if (!properties) {
+    return undefined;
+  }
+
+  const executionRunId = properties.executionRunId ?? properties.currentAttemptId;
+  return typeof executionRunId === "string" && executionRunId.length > 0 ? executionRunId : undefined;
 }
 
 function runtimeEventSessionId(event: OpenCodeGlobalEvent): string | undefined {
@@ -2435,6 +2469,7 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
       kind: "opencode",
       bindingId: binding.id,
       worktreeId: binding.worktree.id,
+      executionRunId: binding.runtime.currentExecutionRunId ?? "unknown",
       primarySessionRef: binding.runtime.primarySessionRef
     },
     runtimePolicy: {
@@ -2461,10 +2496,22 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
   };
 }
 
+function createExecutionAttempt(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding) {
+  return storage.createExecutionRun({
+    id: randomUUID(),
+    taskId: task.id,
+    worktreeId: binding.worktree.id,
+    opencodeSessionId: binding.runtime.primarySessionRef.rawId,
+    status: "running",
+    startedAt: new Date().toISOString()
+  });
+}
+
 async function runExecutionInBackground(input: {
   storage: SqliteStorage;
   task: Task;
   binding: TaskRuntimeBinding;
+  executionRunId: string;
   executionContract: ExecutionContract;
   dsl: RequirementDsl;
   runTask: NonNullable<BuildApiAppOptions["runTask"]>;
@@ -2478,12 +2525,29 @@ async function runExecutionInBackground(input: {
     });
     const currentTask = input.storage.getTask(input.task.id);
     if (!currentTask || currentTask.stage === "cancelled") {
+      input.storage.updateExecutionRun(input.executionRunId, {
+        status: "cancelled",
+        completedAt: new Date().toISOString()
+      });
       return;
     }
     finalizeRunTaskResult(input.storage, currentTask, result);
+    input.storage.updateExecutionRun(input.executionRunId, {
+      status: "completed",
+      completedAt: new Date().toISOString(),
+      result: {
+        filesChanged: result.changeArtifact.filesChanged.length,
+        verifyStatus: result.verifyReport.status
+      }
+    });
     updateRuntimeStatus(input.storage, input.task.id, "completed");
   } catch (error) {
     const failedTask = input.storage.updateTaskStage(input.task.id, "failed", new Date().toISOString());
+    input.storage.updateExecutionRun(input.executionRunId, {
+      status: "failed",
+      completedAt: new Date().toISOString(),
+      result: { error: error instanceof Error ? error.message : "execution failed" }
+    });
     appendEvent(input.storage, input.task.id, "error", failedTask.stage, {
       code: "execution_failed",
       message: error instanceof Error ? error.message : "execution failed"
@@ -2642,6 +2706,9 @@ function createDefaultOpenCodeRunTask(
         permission: buildStagePermissionRules("execution")
       })
     );
+    if (binding.runtime.currentExecutionRunId) {
+      storage.updateExecutionRun(binding.runtime.currentExecutionRunId, { opencodeSessionId: session.id });
+    }
     const activeBinding = storage.updateRuntimeBinding(task.id, {
       runtime: {
         ...binding.runtime,

@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS task_runtime_bindings (
   runtime_kind TEXT NOT NULL,
   runtime_status TEXT NOT NULL,
   runtime_ownership TEXT NOT NULL DEFAULT 'attached',
+  execution_run_id TEXT REFERENCES execution_runs(id) ON DELETE SET NULL,
   server_process_ref_json TEXT,
   primary_session_ref_json TEXT NOT NULL,
   active_message_ref_json TEXT,

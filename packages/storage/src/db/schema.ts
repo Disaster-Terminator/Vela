@@ -139,6 +139,7 @@ export const taskRuntimeBindings = sqliteTable(
     runtimeKind: text("runtime_kind").notNull(),
     runtimeStatus: text("runtime_status").notNull(),
     runtimeOwnership: text("runtime_ownership").notNull(),
+    executionRunId: text("execution_run_id").references(() => executionRuns.id, { onDelete: "set null" }),
     serverProcessRefJson: text("server_process_ref_json"),
     primarySessionRefJson: text("primary_session_ref_json").notNull(),
     activeMessageRefJson: text("active_message_ref_json"),

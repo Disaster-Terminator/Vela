@@ -115,6 +115,7 @@ export async function runP0ArticleDemo(input: RunP0ArticleDemoInput): Promise<Ru
   const planArtifact = input.storage.saveArtifact({ taskId: task.id, kind: "delivery_plan", payload: deliveryPlan });
   task = stage(input.storage, task, "plan_ready", { artifactId: planArtifact.record.id });
 
+  const executionRunId = `demo-execution-${task.id}`;
   const executionContract: ExecutionContract = {
     schemaVersion: "vela.execution.v1",
     taskId: task.id,
@@ -123,7 +124,8 @@ export async function runP0ArticleDemo(input: RunP0ArticleDemoInput): Promise<Ru
       kind: "opencode",
       bindingId: `demo-runtime-${task.id}`,
       worktreeId: `demo-worktree-${task.id}`,
-      primarySessionRef: { provider: "opencode", rawId: `pending-${task.id}` }
+      primarySessionRef: { provider: "opencode", rawId: `pending-${task.id}` },
+      executionRunId
     },
     runtimePolicy: {
       permissionMode: "accept_edits_with_escalation",

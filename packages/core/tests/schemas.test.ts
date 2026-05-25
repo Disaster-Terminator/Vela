@@ -177,6 +177,7 @@ describe("P0 core schemas", () => {
           rawId: "ses_primary",
           serverUrl: "http://127.0.0.1:4096"
         },
+        currentExecutionRunId: "execution-1",
         activeMessageRef: {
           provider: "opencode",
           rawId: "msg_1"
@@ -188,6 +189,7 @@ describe("P0 core schemas", () => {
 
     expect(binding.id).toBe("runtime-1");
     expect(binding.runtime.primarySessionRef.rawId).toBe("ses_primary");
+    expect(binding.runtime.currentExecutionRunId).toBe("execution-1");
     expect(binding.runtime.serverProcessRef?.rawId).toBe("pid:1234");
     expect(TaskRuntimeBindingSchema.safeParse({ ...binding, id: "ses_primary" }).success).toBe(false);
     expect(
@@ -251,6 +253,7 @@ describe("P0 core schemas", () => {
           kind: "opencode",
           bindingId: "runtime-1",
           worktreeId: "worktree-1",
+          executionRunId: "execution-1",
           primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://127.0.0.1:4097" }
         },
         runtimePolicy: {

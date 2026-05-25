@@ -265,6 +265,10 @@ describe("SQLite storage", () => {
       completedAt: "2026-05-21T00:00:05.000Z",
       result: { changedFiles: 1 }
     });
+    const bindingWithAttempt = store.updateRuntimeBinding(task.id, {
+      runtime: { ...binding.runtime, currentExecutionRunId: execution.id },
+      updatedAt: "2026-05-21T00:00:01.500Z"
+    });
     const permission = store.createPermissionRequest({
       id: "permission-1",
       taskId: task.id,
@@ -330,6 +334,8 @@ describe("SQLite storage", () => {
       cleanedAt: null
     });
     expect(store.listExecutionRuns(task.id)).toEqual([completedExecution]);
+    expect(bindingWithAttempt.runtime.currentExecutionRunId).toBe(execution.id);
+    expect(store.getRuntimeBinding(task.id)?.runtime.currentExecutionRunId).toBe(execution.id);
     expect(store.listPermissionRequests(task.id)).toEqual([resolvedPermission]);
     expect(store.listQuestionRequests(task.id)).toEqual([answeredQuestion]);
     expect(store.listVerifyRuns(task.id)).toEqual([verifyRun]);

@@ -705,9 +705,11 @@ describe("Vela API", () => {
     const abort = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
 
     expect(snapshot.statusCode).toBe(200);
-    expect(snapshot.json().runtime).toEqual({
+    expect(snapshot.json().runtime).toMatchObject({
       status: "executing",
       worktree: { branch: `vela/${taskId}` },
+      currentAttemptId: null,
+      attempts: [],
       controls: { canSteer: true, canStop: true, canCreatePr: false }
     });
     expect(JSON.stringify(snapshot.json())).not.toContain("ses_primary_secret");
@@ -1358,10 +1360,22 @@ describe("Vela API", () => {
         payload: { type: "permission.asked", properties: { id: "perm_1", sessionID: "ses_other", permission: "bash" } }
       }
     });
+    const wrongAttempt = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: `/tmp/vela/${taskId}`,
+        payload: {
+          type: "session.updated",
+          properties: { sessionID: "ses_primary_secret", executionRunId: "execution-stale" }
+        }
+      }
+    });
     const permissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
 
     expect(wrongDirectory.statusCode).toBe(409);
     expect(wrongSession.statusCode).toBe(409);
+    expect(wrongAttempt.statusCode).toBe(409);
     expect(permissions.json().permissions).toEqual([]);
     await app.close();
   });
@@ -2123,12 +2137,36 @@ describe("Vela API", () => {
   });
 
   it("moves a failed task back to executable state when retry is requested", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-runtime-attempt-"));
+    const databasePath = join(root, "vela.db");
+    let runCalls = 0;
     const app = buildApiApp({
-      databasePath: ":memory:",
+      databasePath,
       clarificationGate: true,
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
-      runTask: async () => {
-        throw new Error("first execution failed");
+      runTask: async ({ binding }) => {
+        runCalls += 1;
+        if (runCalls === 1) {
+          throw new Error("first execution failed");
+        }
+        return {
+          changeArtifact: {
+            schemaVersion: "vela.change.v1",
+            baseSha: binding.worktree.baseSha,
+            headSha: "retry-head",
+            filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+            diffSummary: "retry changed Article.jsx",
+            patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+retry patch",
+            forbiddenFilesTouched: [],
+            riskFlags: [],
+            auditStatus: "passed"
+          },
+          verifyReport: {
+            schemaVersion: "vela.verify.v1",
+            commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+            status: "passed"
+          }
+        };
       }
     });
     const taskId = await createAcceptedPlanTask(app);
@@ -2143,6 +2181,7 @@ describe("Vela API", () => {
     expect(retry.json().task.stage).toBe("executing");
     expect(snapshot.json().runtime.status).toBe("ready");
     expect(snapshot.json().controls).toMatchObject({ canRun: true, canRetry: false });
+    expect(snapshot.json().runtime.attempts).toEqual([expect.objectContaining({ status: "failed" })]);
     expect(events.json().events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -2152,7 +2191,25 @@ describe("Vela API", () => {
         })
       ])
     );
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const completedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     await app.close();
+
+    const store = createSqliteStorage({ databasePath });
+    store.migrate();
+    const attempts = store.listExecutionRuns(taskId);
+    store.close();
+
+    expect(runCalls).toBe(2);
+    expect(attempts.map((attempt) => attempt.status)).toEqual(["failed", "completed"]);
+    expect(attempts[0]?.id).not.toBe(attempts[1]?.id);
+    expect(completedSnapshot.json().runtime.currentAttemptId).toBe(attempts[1]?.id);
+    expect(completedSnapshot.json().runtime.attempts).toEqual([
+      expect.objectContaining({ id: attempts[0]?.id, status: "failed" }),
+      expect.objectContaining({ id: attempts[1]?.id, status: "completed" })
+    ]);
   });
 
   it("composes a web-safe task snapshot with diff, logs, verify status, PR controls, and no raw runtime refs", async () => {

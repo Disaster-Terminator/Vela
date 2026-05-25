@@ -74,6 +74,7 @@ export type CreateExecutionRunInput = Omit<ExecutionRunRecord, "completedAt" | "
 };
 
 export type UpdateExecutionRunInput = {
+  opencodeSessionId?: string | null;
   status?: string;
   completedAt?: string | null;
   result?: JsonRecord | null;
@@ -267,6 +268,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
       sqlite.exec(p0MigrationSql);
       ensureColumn(sqlite, "tasks", "archived_at", "TEXT");
       ensureColumn(sqlite, "task_runtime_bindings", "runtime_ownership", "TEXT NOT NULL DEFAULT 'attached'");
+      ensureColumn(sqlite, "task_runtime_bindings", "execution_run_id", "TEXT REFERENCES execution_runs(id) ON DELETE SET NULL");
       ensureColumn(sqlite, "model_calls", "latency_ms", "INTEGER");
       ensureColumn(sqlite, "model_calls", "prompt_tokens", "INTEGER");
       ensureColumn(sqlite, "model_calls", "completion_tokens", "INTEGER");
@@ -437,9 +439,9 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         sqlite
           .prepare(
             `INSERT INTO task_runtime_bindings
-             (id, task_id, worktree_id, runtime_kind, runtime_status, runtime_ownership, server_process_ref_json, primary_session_ref_json,
+             (id, task_id, worktree_id, runtime_kind, runtime_status, runtime_ownership, execution_run_id, server_process_ref_json, primary_session_ref_json,
               active_message_ref_json, last_event_ref_json, created_at, updated_at)
-             VALUES (@id, @taskId, @worktreeId, @runtimeKind, @runtimeStatus, @runtimeOwnership, @serverProcessRefJson, @primarySessionRefJson,
+             VALUES (@id, @taskId, @worktreeId, @runtimeKind, @runtimeStatus, @runtimeOwnership, @executionRunId, @serverProcessRefJson, @primarySessionRefJson,
               @activeMessageRefJson, @lastEventRefJson, @createdAt, @updatedAt)`
           )
           .run({
@@ -449,6 +451,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
             runtimeKind: parsedBinding.runtime.kind,
             runtimeStatus: parsedBinding.runtime.status,
             runtimeOwnership: parsedBinding.runtime.ownership,
+            executionRunId: parsedBinding.runtime.currentExecutionRunId ?? null,
             serverProcessRefJson: parsedBinding.runtime.serverProcessRef
               ? JSON.stringify(parsedBinding.runtime.serverProcessRef)
               : null,
@@ -483,6 +486,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
           `UPDATE task_runtime_bindings
            SET runtime_status = @runtimeStatus,
                runtime_ownership = @runtimeOwnership,
+               execution_run_id = @executionRunId,
                server_process_ref_json = @serverProcessRefJson,
                primary_session_ref_json = @primarySessionRefJson,
                active_message_ref_json = @activeMessageRefJson,
@@ -494,6 +498,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
           taskId,
           runtimeStatus: updated.runtime.status,
           runtimeOwnership: updated.runtime.ownership,
+          executionRunId: updated.runtime.currentExecutionRunId ?? null,
           serverProcessRefJson: updated.runtime.serverProcessRef ? JSON.stringify(updated.runtime.serverProcessRef) : null,
           primarySessionRefJson: JSON.stringify(updated.runtime.primarySessionRef),
           activeMessageRefJson: updated.runtime.activeMessageRef ? JSON.stringify(updated.runtime.activeMessageRef) : null,
@@ -512,6 +517,7 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
              trb.runtime_kind,
              trb.runtime_status,
              trb.runtime_ownership,
+             trb.execution_run_id,
              trb.server_process_ref_json,
              trb.primary_session_ref_json,
              trb.active_message_ref_json,
@@ -554,12 +560,15 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         throw new Error(`Execution run not found: ${id}`);
       }
       const next = {
+        opencodeSessionId: input.opencodeSessionId === undefined ? existing.opencode_session_id : input.opencodeSessionId,
         status: input.status ?? existing.status,
         completedAt: input.completedAt === undefined ? existing.completed_at : input.completedAt,
         resultJson: input.result === undefined ? existing.result_json : input.result ? JSON.stringify(input.result) : null
       };
       sqlite
-        .prepare("UPDATE execution_runs SET status = @status, completed_at = @completedAt, result_json = @resultJson WHERE id = @id")
+        .prepare(
+          "UPDATE execution_runs SET opencode_session_id = @opencodeSessionId, status = @status, completed_at = @completedAt, result_json = @resultJson WHERE id = @id"
+        )
         .run({ id, ...next });
       const updated = sqlite.prepare("SELECT * FROM execution_runs WHERE id = ?").get(id) as ExecutionRunRow | undefined;
       if (!updated) {
@@ -842,6 +851,7 @@ type RuntimeBindingRow = {
   runtime_kind: "opencode";
   runtime_status: TaskRuntimeBinding["runtime"]["status"];
   runtime_ownership: TaskRuntimeBinding["runtime"]["ownership"];
+  execution_run_id: string | null;
   server_process_ref_json: string | null;
   primary_session_ref_json: string;
   active_message_ref_json: string | null;
@@ -975,7 +985,8 @@ function mapRuntimeBinding(row: RuntimeBindingRow): TaskRuntimeBinding {
       serverProcessRef: row.server_process_ref_json ? parseJsonObject(row.server_process_ref_json) : undefined,
       primarySessionRef: parseJsonObject(row.primary_session_ref_json),
       activeMessageRef: row.active_message_ref_json ? parseJsonObject(row.active_message_ref_json) : undefined,
-      lastEventRef: row.last_event_ref_json ? parseJsonObject(row.last_event_ref_json) : undefined
+      lastEventRef: row.last_event_ref_json ? parseJsonObject(row.last_event_ref_json) : undefined,
+      currentExecutionRunId: row.execution_run_id ?? undefined
     },
     createdAt: row.created_at,
     updatedAt: row.updated_at

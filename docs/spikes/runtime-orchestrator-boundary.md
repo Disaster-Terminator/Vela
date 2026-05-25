@@ -345,6 +345,26 @@ requirement/plan change -> ask user to stop and return to the upstream artifact 
 
 This preserves the Codex Web-like steering intuition while keeping Vela as the control plane.
 
+### Retry And Replay Boundary
+
+User-initiated retry creates a new execution attempt. Vela models this with an
+`execution_runs` row that is linked from the active runtime binding as
+`currentExecutionRunId`.
+
+```txt
+Retry -> clear current attempt from runtime binding
+Run   -> new ExecutionRun record
+      -> clean isolated task worktree check
+      -> new OpenCode primary session binding when using the OpenCode runner
+      -> fresh execution session
+```
+
+Vela does not implement OpenCode session rewind, checkpoint restore, or state
+fork as the product replay primitive. OpenCode raw session objects are preserved
+for audit and event projection, but Vela-owned artifacts, task events,
+execution-run records, verifier outputs, and PR artifacts remain the product
+fact source for retry and future replay.
+
 ## Framework Choice
 
 Do not make LangGraph, LangChain, Mastra, or a similar framework the main P0 orchestrator unless a later spike proves a concrete advantage.

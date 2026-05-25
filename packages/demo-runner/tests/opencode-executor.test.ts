@@ -13,7 +13,25 @@ describe("OpenCode demo executor", () => {
         async promptAsync(sessionId, input) {
           calls.push(`prompt:${sessionId}:${input.agent}:${JSON.stringify(input.parts).includes("Article word count")}`);
         },
+        async prompt() {
+          return undefined;
+        },
+        async getSessionStatus() {
+          return {};
+        },
+        async listPermissions() {
+          return [];
+        },
+        async listQuestions() {
+          return [];
+        },
         async respondPermission() {
+          return true;
+        },
+        async respondQuestion() {
+          return true;
+        },
+        async rejectQuestion() {
           return true;
         },
         async abort() {
@@ -60,7 +78,8 @@ describe("OpenCode demo executor", () => {
           kind: "opencode",
           bindingId: "runtime-demo",
           worktreeId: "worktree-demo",
-          primarySessionRef: { provider: "opencode", rawId: "pending-task-demo" }
+          primarySessionRef: { provider: "opencode", rawId: "pending-task-demo" },
+          executionRunId: "execution-demo"
         },
         runtimePolicy: {
           permissionMode: "accept_edits_with_escalation",
