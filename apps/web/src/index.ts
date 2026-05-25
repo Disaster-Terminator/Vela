@@ -514,6 +514,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
             `
           )
           .join("")}
+        ${renderArtifactGateCards(model)}
         ${renderComposerSurface(model, endpoints, activeQuestion)}
         <nav class="artifact-chain" aria-label="Artifact chain">
           ${model.artifacts
@@ -540,6 +541,32 @@ export function renderTaskView(model: TaskPageViewModel): string {
       </section>
       ${renderSidePanel(model, endpoints)}
     </main>
+  `;
+}
+
+function renderArtifactGateCards(model: TaskPageViewModel): string {
+  if (model.artifacts.length === 0) {
+    return "";
+  }
+
+  return `
+    <section class="artifact-gates" aria-label="Artifact gates">
+      ${model.artifacts
+        .map(
+          (artifact) => `
+            <article
+              data-artifact-gate-card
+              data-artifact-id="${escapeHtml(artifact.id)}"
+              data-artifact-kind="${artifact.kind}"
+              data-status="${artifact.status}"
+            >
+              <h2>${escapeHtml(artifactKindLabel(artifact.kind))}</h2>
+              <span>${escapeHtml(artifact.status)}</span>
+            </article>
+          `
+        )
+        .join("")}
+    </section>
   `;
 }
 
@@ -789,6 +816,31 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
 
 function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoints: VelaApiEndpoints): string {
   return question.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;
+}
+
+function artifactKindLabel(kind: ArtifactKind): string {
+  switch (kind) {
+    case "requirement":
+      return "Requirement";
+    case "dsl":
+      return "Requirement DSL";
+    case "skill_match":
+      return "Skill Match";
+    case "context_manifest":
+      return "Context Manifest";
+    case "delivery_plan":
+      return "Delivery Plan";
+    case "opencode_execution":
+      return "OpenCode Execution";
+    case "change_artifact":
+      return "Change Artifact";
+    case "verify_report":
+      return "Verify Report";
+    case "pr_artifact":
+      return "PR Artifact";
+    default:
+      return kind;
+  }
 }
 
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {

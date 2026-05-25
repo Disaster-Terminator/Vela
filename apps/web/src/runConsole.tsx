@@ -656,6 +656,7 @@ function TaskTranscript({
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
       <StageRail stage={model.task.stage} />
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+      <ArtifactGateCards model={model} />
       <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
       <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
@@ -700,6 +701,55 @@ function ChangedFiles({ model, onOpenDiff }: { model: TaskPageViewModel; onOpenD
       </div>
     </section>
   );
+}
+
+function ArtifactGateCards({ model }: { model: TaskPageViewModel }) {
+  if (model.artifacts.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="artifact-gates" aria-label="Artifact gates">
+      {model.artifacts.map((artifact) => (
+        <article
+          key={artifact.id}
+          className="artifact-gate-card"
+          data-artifact-gate-card
+          data-artifact-id={artifact.id}
+          data-artifact-kind={artifact.kind}
+          data-status={artifact.status}
+        >
+          <h2>{artifactKindLabel(artifact.kind)}</h2>
+          <Badge variant="outline">{artifact.status}</Badge>
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function artifactKindLabel(kind: TaskPageViewModel["artifacts"][number]["kind"]): string {
+  switch (kind) {
+    case "requirement":
+      return "Requirement";
+    case "dsl":
+      return "Requirement DSL";
+    case "skill_match":
+      return "Skill Match";
+    case "context_manifest":
+      return "Context Manifest";
+    case "delivery_plan":
+      return "Delivery Plan";
+    case "opencode_execution":
+      return "OpenCode Execution";
+    case "change_artifact":
+      return "Change Artifact";
+    case "verify_report":
+      return "Verify Report";
+    case "pr_artifact":
+      return "PR Artifact";
+    default:
+      return kind;
+  }
 }
 
 function TaskTopbar({

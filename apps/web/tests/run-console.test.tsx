@@ -201,6 +201,9 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-task-shell=\"true\"");
     expect(html).toContain("data-task-mode=\"completed\"");
     expect(html).toContain("data-task-transcript");
+    expect(html).toContain("data-artifact-gate-card");
+    expect(html).toContain("Requirement");
+    expect(html).toContain("Delivery Plan");
     expect(html).toContain("data-stage-rail=\"true\"");
     expect(html).toContain("data-task-resizable-split=\"true\"");
     expect(html).toContain("data-group=\"true\"");

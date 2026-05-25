@@ -152,6 +152,8 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.logLines).toEqual(["2026-05-21T00:00:01.000Z executing stage_transitioned"]);
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
+    expect(renderTaskPage(model)).toContain("data-artifact-gate-card");
+    expect(renderTaskPage(model)).toContain("Requirement DSL");
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 
