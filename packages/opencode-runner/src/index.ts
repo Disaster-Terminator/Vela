@@ -728,6 +728,7 @@ function parseQuestionRequests(value: unknown): Array<{
   options: Array<{
     label: string;
     description: string;
+    recommended?: boolean;
   }>;
   multiple?: boolean;
   custom?: boolean;
@@ -743,7 +744,15 @@ function parseQuestionRequests(value: unknown): Array<{
       options: Array.isArray(item.options)
         ? item.options.filter(isRecord).map((option) => ({
             label: typeof option.label === "string" ? option.label : "",
-            description: typeof option.description === "string" ? option.description : ""
+            description: typeof option.description === "string" ? option.description : "",
+            recommended:
+              typeof option.recommended === "boolean"
+                ? option.recommended
+                : typeof option.default === "boolean"
+                  ? option.default
+                  : typeof option.selected === "boolean"
+                    ? option.selected
+                    : undefined
           }))
         : [],
       multiple: typeof item.multiple === "boolean" ? item.multiple : undefined,

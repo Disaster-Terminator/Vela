@@ -299,7 +299,7 @@ describe("Vela API", () => {
     expect(questionText).toContain("用户简介为空");
     expect(requirement.clarificationQuestions[0]).toMatchObject({
       slot: "tabLabel",
-      options: [{ label: "About Me", description: "推荐默认值" }],
+      options: [{ label: "About Me", description: "推荐默认值", recommended: true }],
       custom: true
     });
     await app.close();

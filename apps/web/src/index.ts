@@ -16,6 +16,7 @@ export type TaskQuestionViewModel = {
     options: Array<{
       label: string;
       description: string;
+      recommended?: boolean;
     }>;
     multiple?: boolean;
     custom?: boolean;
@@ -34,7 +35,13 @@ export function questionWizardInitialState(question: TaskQuestionViewModel): Que
   return {
     currentIndex: 0,
     review: false,
-    answers: question.questions.map(() => [])
+    answers: question.questions.map((item) => {
+      const recommended = item.options.filter((option) => option.recommended).map((option) => option.label);
+      if (item.multiple) {
+        return recommended;
+      }
+      return recommended[0] ? [recommended[0]] : [];
+    })
   };
 }
 
@@ -849,7 +856,15 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
       options: Array.isArray(item.options)
         ? item.options.filter(isRecord).map((option) => ({
             label: firstString(option.label) ?? "",
-            description: firstString(option.description) ?? ""
+            description: firstString(option.description) ?? "",
+            recommended:
+              typeof option.recommended === "boolean"
+                ? option.recommended
+                : typeof option.default === "boolean"
+                  ? option.default
+                  : typeof option.selected === "boolean"
+                    ? option.selected
+                    : undefined
           }))
         : [],
       multiple: typeof item.multiple === "boolean" ? item.multiple : undefined,
@@ -862,7 +877,7 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
   const progress = question.questions
     .map(
       (_, index) => `
-        <button type="button" class="question-progress-segment" data-question-progress-segment="${index}" data-active="${index === 0 ? "true" : "false"}" data-answered="false" aria-label="问题 ${index + 1}"></button>
+        <button type="button" class="question-progress-segment" data-question-progress-segment="${index}" data-state="${index === 0 ? "active" : "pending"}" data-active="${index === 0 ? "true" : "false"}" data-answered="false" aria-label="问题 ${index + 1}"></button>
       `
     )
     .join("");
@@ -887,9 +902,10 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
               ${item.options
                 .map(
                   (option) => `
-                    <label class="question-option" data-question-option="${escapeHtml(option.label)}">
+                    <label class="question-option" data-question-option="${escapeHtml(option.label)}" ${option.recommended ? "data-recommended=\"true\"" : ""}>
                       <input type="${item.multiple ? "checkbox" : "radio"}" name="${question.answerMode === "clarification" ? "clarification-0" : "question-0"}" value="${escapeHtml(option.label)}" />
                       <span class="question-option-label">${escapeHtml(option.label)}</span>
+                      ${option.recommended ? `<span class="question-option-badge">推荐</span>` : ""}
                       <small>${escapeHtml(option.description)}</small>
                     </label>
                   `

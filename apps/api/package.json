@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @vela/opencode-runner build && vitest run --passWithNoTests --exclude '**/.vela/**'",
+    "test": "pnpm --filter @vela/core build && pnpm --filter @vela/dsl build && pnpm --filter @vela/skills build && pnpm --filter @vela/opencode-runner build && vitest run --passWithNoTests --exclude '**/.vela/**'",
     "accept:p0": "pnpm run build && node scripts/p0-acceptance.mjs",
     "smoke:dev": "pnpm run build && node scripts/dev-smoke.mjs",
     "track-task": "node scripts/track-task.mjs",

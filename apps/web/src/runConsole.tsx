@@ -1,11 +1,13 @@
 import {
   ArrowLeft,
+  ArrowUp,
   Archive,
   ChevronDown,
   FileCode2,
   GitBranch,
   GitPullRequest,
   Layers3,
+  LoaderCircle,
   MessageSquare,
   Mic,
   Moon,
@@ -68,10 +70,10 @@ export function shouldSubmitComposerKey(event: ComposerKeyLike): boolean {
   return event.key === "Enter" && !event.shiftKey && !event.isComposing;
 }
 
-export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: string; label: string; disabled: boolean } {
+export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: string; label: string; icon: "arrow" | "loading"; disabled: boolean } {
   return isSubmitting
-    ? { ariaLabel: "Creating task", label: "…", disabled: true }
-    : { ariaLabel: "Start task", label: "↑", disabled: false };
+    ? { ariaLabel: "Creating task", label: "发送中", icon: "loading", disabled: true }
+    : { ariaLabel: "Start task", label: "发送", icon: "arrow", disabled: false };
 }
 
 export function stopComposerDraftState(pendingSteeringText: string | null): {
@@ -260,12 +262,10 @@ export function HomePage({
     document.documentElement.dataset.tone = nextTone;
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function createTaskFromComposer(requirement: string) {
     if (isSubmitting) {
       return;
     }
-    const requirement = draftText.trim();
     if (requirement) {
       setSubmitError(null);
       setIsSubmitting(true);
@@ -277,6 +277,11 @@ export function HomePage({
         setIsSubmitting(false);
       }
     }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await createTaskFromComposer(draftText.trim());
   }
 
   function resizeRequirementInput() {
@@ -337,7 +342,15 @@ export function HomePage({
   }
 
   function startExample(requirement: string) {
-    void onCreateTask?.(requirement);
+    setDraftText(requirement);
+    const nextSelection = { start: requirement.length, end: requirement.length };
+    updateSelection(nextSelection);
+    setComposerExpanded(true);
+    window.requestAnimationFrame(() => {
+      requirementRef.current?.focus();
+      requirementRef.current?.setSelectionRange(requirement.length, requirement.length);
+    });
+    void createTaskFromComposer(requirement);
   }
 
   async function mutateArchive(taskId: string) {
@@ -437,7 +450,8 @@ export function HomePage({
                 disabled={submitState.disabled}
                 data-submitting={isSubmitting ? "true" : "false"}
               >
-                {submitState.label}
+                {submitState.icon === "loading" ? <LoaderCircle aria-hidden="true" size={18} /> : <ArrowUp aria-hidden="true" size={20} strokeWidth={2.5} />}
+                <span className="sr-only">{submitState.label}</span>
               </Button>
             </div>
             <div className="home-composer-controls">

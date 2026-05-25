@@ -16,7 +16,8 @@ const ClarificationSlotSchema = z.object({
     .array(
       z.object({
         label: z.string().min(1),
-        description: z.string().optional()
+        description: z.string().optional(),
+        recommended: z.boolean().optional()
       })
     )
     .optional(),

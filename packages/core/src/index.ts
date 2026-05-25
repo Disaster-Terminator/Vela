@@ -152,7 +152,8 @@ export type TaskRuntimeBinding = z.infer<typeof TaskRuntimeBindingSchema>;
 
 export const ClarificationQuestionOptionSchema = z.object({
   label: z.string().min(1),
-  description: z.string().optional().default("")
+  description: z.string().optional().default(""),
+  recommended: z.boolean().optional()
 });
 
 export const ClarificationQuestionSchema = z.object({

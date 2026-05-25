@@ -16,7 +16,22 @@
       "name": "placement",
       "question": "派生信息应该展示在页面的哪个位置？",
       "required": true,
-      "defaultValue": "正文下方"
+      "defaultValue": "正文下方，评论区上方",
+      "options": [
+        {
+          "label": "正文下方，评论区上方",
+          "description": "推荐：不打断阅读正文，也比评论区更容易被看到。",
+          "recommended": true
+        },
+        {
+          "label": "标题元信息下方",
+          "description": "适合与作者、发布时间等元信息放在一起。"
+        },
+        {
+          "label": "正文末尾",
+          "description": "最保守，不影响文章开头信息密度。"
+        }
+      ]
     },
     {
       "name": "readingSpeedWpm",
@@ -28,7 +43,22 @@
       "name": "emptyBodyBehavior",
       "question": "正文为空时应该如何展示字数和预计阅读时间？",
       "required": true,
-      "defaultValue": "显示 0 字，预计 0 分钟"
+      "defaultValue": "显示 0 字，预计 0 分钟",
+      "options": [
+        {
+          "label": "显示 0 字，预计 0 分钟",
+          "description": "推荐：字段稳定，空状态也有明确反馈。",
+          "recommended": true
+        },
+        {
+          "label": "隐藏派生信息",
+          "description": "减少空正文页面上的信息噪音。"
+        },
+        {
+          "label": "显示暂无正文",
+          "description": "强调内容缺失，而不是展示数值。"
+        }
+      ]
     }
   ],
   "dslSchema": {

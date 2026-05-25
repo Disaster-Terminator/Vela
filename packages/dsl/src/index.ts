@@ -29,7 +29,8 @@ export const ClarificationSlotSchema = z.object({
     .array(
       z.object({
         label: z.string().min(1),
-        description: z.string().optional()
+        description: z.string().optional(),
+        recommended: z.boolean().optional()
       })
     )
     .optional(),
@@ -93,9 +94,9 @@ function defaultValueOptions(defaultValue: unknown): ClarificationQuestion["opti
   if (defaultValue === undefined || defaultValue === null || defaultValue === "") {
     return [];
   }
-  return [{ label: String(defaultValue), description: "推荐默认值" }];
+  return [{ label: String(defaultValue), description: "推荐默认值", recommended: true }];
 }
 
-function normalizeOptions(options: Array<{ label: string; description?: string }>): ClarificationQuestion["options"] {
-  return options.map((option) => ({ label: option.label, description: option.description ?? "" }));
+function normalizeOptions(options: Array<{ label: string; description?: string; recommended?: boolean }>): ClarificationQuestion["options"] {
+  return options.map((option) => ({ label: option.label, description: option.description ?? "", recommended: option.recommended ?? false }));
 }

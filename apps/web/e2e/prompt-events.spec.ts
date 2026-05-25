@@ -171,6 +171,52 @@ test("home prompt creates a task, task page applies live Vela events, and Enter 
   await expect.poll(() => captured.taskMessages).toEqual(["保留正文下方位置"]);
 });
 
+test("home starter card fills the composer and shows submit feedback before navigation", async ({ page }) => {
+  const now = "2026-05-24T00:00:00.000Z";
+  let releaseCreateTask: (() => void) | undefined;
+  const createTaskStarted = new Promise<void>((resolve) => {
+    releaseCreateTask = resolve;
+  });
+  const capturedRequirements: string[] = [];
+
+  await page.route("**/api/tasks", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      await route.fulfill({ json: { tasks: [], total: 0 } });
+      return;
+    }
+    if (request.method() === "POST") {
+      capturedRequirements.push((await request.postDataJSON()).requirement);
+      await createTaskStarted;
+      await route.fulfill({
+        json: {
+          task: {
+            id: taskId,
+            title: "Starter task fixture",
+            stage: "created",
+            createdAt: now,
+            updatedAt: now
+          },
+          artifacts: []
+        }
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto(appBaseUrl);
+  const starter = page.getByRole("button", { name: /文章详情页新增字数统计/ });
+  await starter.click();
+
+  await expect(page.getByRole("textbox", { name: "Requirement" })).toHaveValue(/文章详情页新增字数统计/);
+  await expect(page.getByRole("button", { name: "Creating task" })).toBeDisabled();
+  await expect.poll(() => capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
+
+  releaseCreateTask?.();
+  await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+});
+
 test("task question request uses one-question wizard and submits all answers together", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const questionTaskId = "question-wizard-fixture";
@@ -224,7 +270,7 @@ test("task question request uses one-question wizard and submits all answers tog
                   header: "展示位置",
                   question: "派生信息应该展示在页面的哪个位置？",
                   options: [
-                    { label: "标题下方", description: "靠近文章元信息，读者更容易发现。" },
+                    { label: "标题下方", description: "靠近文章元信息，读者更容易发现。", recommended: true },
                     { label: "正文末尾", description: "不打断阅读主路径。" }
                   ]
                 },
@@ -268,13 +314,17 @@ test("task question request uses one-question wizard and submits all answers tog
 
   const wizard = page.locator('[data-question-wizard="true"]');
   await expect(wizard).toHaveAttribute("data-current-question-index", "0");
+  await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-state", "active");
   await expect(wizard.getByText("派生信息应该展示在页面的哪个位置？")).toBeVisible();
+  await expect(wizard.getByText("推荐")).toBeVisible();
   await expect(wizard.getByText("正文为空时应该如何展示字数和预计阅读时间？")).toHaveCount(0);
 
   await page.locator('[data-question-option="标题下方"]').click();
   await expect(wizard).toHaveAttribute("data-current-question-index", "1");
   await expect(wizard.getByText("正文为空时应该如何展示字数和预计阅读时间？")).toBeVisible();
   await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-answered", "true");
+  await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-state", "answered");
+  await expect(wizard.locator('[data-question-progress-segment="1"]')).toHaveAttribute("data-state", "active");
 
   await page.locator('[data-question-option="显示 0 字 / 0 分钟"]').click();
   await expect(page.locator('[data-question-confirmation="true"]')).toBeVisible();

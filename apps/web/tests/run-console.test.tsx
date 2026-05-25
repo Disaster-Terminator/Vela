@@ -61,8 +61,18 @@ describe("Vela React run console", () => {
   });
 
   it("maps home composer submission state to immediate button feedback", () => {
-    expect(homeComposerSubmitState(false)).toEqual({ ariaLabel: "Start task", label: "↑", disabled: false });
-    expect(homeComposerSubmitState(true)).toEqual({ ariaLabel: "Creating task", label: "…", disabled: true });
+    expect(homeComposerSubmitState(false)).toEqual({ ariaLabel: "Start task", label: "发送", icon: "arrow", disabled: false });
+    expect(homeComposerSubmitState(true)).toEqual({ ariaLabel: "Creating task", label: "发送中", icon: "loading", disabled: true });
+  });
+
+  it("keeps home task/archive switching anchored to the list surface", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const htmlBlock = css.match(/html\s*\{[^}]+\}/s)?.[0] ?? "";
+    const listBlock = css.match(/\.recent-task-list\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(htmlBlock).toContain("scrollbar-gutter: stable;");
+    expect(listBlock).toContain("min-height:");
+    expect(listBlock).toContain("overflow-anchor: none;");
   });
 
   it("lets the home composer grow without exposing an inner textarea scrollbar", () => {

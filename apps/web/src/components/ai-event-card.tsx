@@ -58,14 +58,17 @@ export function QuestionRequestCard({
         <CardDescription>{runtimeQuestion ? "处理后任务会继续执行。" : "回答后我会继续整理方案。"}</CardDescription>
         <div className="question-progress" aria-label={`${wizardState.currentIndex + 1}/${Math.max(1, question.questions.length)} 个问题`}>
           {question.questions.map((item, index) => {
+            const active = !wizardState.review && index === wizardState.currentIndex;
             const answered = (wizardState.answers[index]?.length ?? 0) > 0;
+            const state = active ? "active" : answered ? "answered" : "pending";
             return (
               <button
                 key={`${question.questionId}-progress-${index}`}
                 type="button"
                 className="question-progress-segment"
                 data-question-progress-segment={index}
-                data-active={!wizardState.review && index === wizardState.currentIndex ? "true" : "false"}
+                data-state={state}
+                data-active={active ? "true" : "false"}
                 data-answered={answered ? "true" : "false"}
                 aria-label={item.header || `问题 ${index + 1}`}
                 onClick={() => setWizardState((state) => ({ ...state, currentIndex: index, review: false }))}
@@ -116,15 +119,17 @@ export function QuestionRequestCard({
                     <button
                       key={option.label}
                       type="button"
-                      className="question-option"
-                      data-question-option={option.label}
-                      data-picked={picked ? "true" : "false"}
-                      role={currentQuestion.multiple ? "checkbox" : "radio"}
+                    className="question-option"
+                    data-question-option={option.label}
+                    data-picked={picked ? "true" : "false"}
+                    data-recommended={option.recommended ? "true" : undefined}
+                    role={currentQuestion.multiple ? "checkbox" : "radio"}
                       aria-checked={picked}
                       onClick={() => setWizardState((state) => questionWizardNextState(question, state, option.label))}
                     >
                       <span className="question-option-mark" aria-hidden="true" />
                       <span className="question-option-label">{option.label}</span>
+                      {option.recommended ? <span className="question-option-badge">推荐</span> : null}
                       <small>{option.description}</small>
                     </button>
                   );
@@ -146,7 +151,7 @@ export function QuestionRequestCard({
                 </Button>
               ) : null}
               <Button type="button" size="sm" data-action="next-question" onClick={() => setWizardState((state) => advanceQuestionWizard(question, state))}>
-                {wizardState.currentIndex >= question.questions.length - 1 ? "查看确认" : "下一题"}
+                {wizardState.currentIndex >= question.questions.length - 1 ? "查看确认" : "继续"}
               </Button>
               {runtimeQuestion ? (
                 <Button

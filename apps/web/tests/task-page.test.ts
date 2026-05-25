@@ -3,6 +3,8 @@ import {
   renderHomePage,
   renderTaskPage,
   applyTaskEventToSnapshot,
+  questionWizardInitialState,
+  questionWizardManualAnswerState,
   questionWizardNextState,
   questionWizardSubmitBody,
   taskPageViewModelFromSnapshot,
@@ -715,6 +717,56 @@ describe("Codex-like Vela web shell", () => {
     expect(afterFirst).toEqual({ currentIndex: 1, review: false, answers: [["Article header"], []] });
     expect(afterSecond).toEqual({ currentIndex: 1, review: true, answers: [["Article header"], ["Show zero"]] });
     expect(questionWizardSubmitBody(question, afterSecond)).toEqual({ questionId: "que_1", answers: [["Article header"], ["Show zero"]] });
+  });
+
+  it("keeps multi-select questions on the current step and allows manual answers", () => {
+    const question = {
+      questionId: "que_1",
+      questions: [
+        {
+          header: "Scope",
+          question: "哪些页面需要改？",
+          options: [
+            { label: "Article", description: "文章详情页" },
+            { label: "Profile", description: "个人主页" }
+          ],
+          multiple: true
+        },
+        {
+          header: "Verify",
+          question: "如何验证？",
+          options: [{ label: "pnpm test", description: "运行测试" }],
+          multiple: false
+        }
+      ]
+    };
+
+    const afterArticle = questionWizardNextState(question, { currentIndex: 0, review: false, answers: [[], []] }, "Article");
+    const afterProfile = questionWizardNextState(question, afterArticle, "Profile");
+    const afterManual = questionWizardManualAnswerState(question, afterProfile, "Article 和 Profile 都需要");
+
+    expect(afterArticle).toEqual({ currentIndex: 0, review: false, answers: [["Article"], []] });
+    expect(afterProfile).toEqual({ currentIndex: 0, review: false, answers: [["Article", "Profile"], []] });
+    expect(afterManual).toEqual({ currentIndex: 0, review: false, answers: [["Article 和 Profile 都需要"], []] });
+  });
+
+  it("preselects recommended question options without advancing the wizard", () => {
+    const question = {
+      questionId: "que_1",
+      questions: [
+        {
+          header: "Placement",
+          question: "展示在哪里？",
+          options: [
+            { label: "正文下方", description: "推荐默认值", recommended: true },
+            { label: "标题下方", description: "更醒目" }
+          ],
+          multiple: false
+        }
+      ]
+    };
+
+    expect(questionWizardInitialState(question)).toEqual({ currentIndex: 0, review: false, answers: [["正文下方"]] });
   });
 
   it("ignores malformed runtime-like stream frames that omit the runtime_event type", () => {
