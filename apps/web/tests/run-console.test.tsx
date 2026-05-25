@@ -231,6 +231,7 @@ describe("Vela React run console", () => {
     const model = taskModel({
       stage: "executing",
       controls: { canStop: true },
+      permissions: [{ id: "perm-1", title: "Approve write command", command: "npm test", risk: "Runs in worktree", patterns: ["npm test"] }],
       transcript: [
         { id: "event-user", role: "user", text: "文章详情页新增字数统计" },
         {
@@ -272,13 +273,13 @@ describe("Vela React run console", () => {
 
     expect(html).toContain('data-ai-event-card="question"');
     expect(html).toContain('data-ai-event-card="tool"');
-    expect(html).toContain('data-ai-event-card="permission"');
+    expect(html).toContain('data-task-input-blocked="question"');
     expect(html).toContain('data-question-id="public-question-1"');
     expect(html).toContain('data-api-endpoint="/api/tasks/task-1/questions"');
     expect(html).toContain('type="checkbox"');
     expect(html).toContain("自定义回答");
     expect(html).toContain('data-tool-status="completed"');
-    expect(html).toContain('data-permission-id="perm-1"');
+    expect(html).not.toContain('data-permission-id="perm-1"');
     expect(html).not.toContain("backend-question");
     expect(html).not.toContain("ses_secret");
   });
@@ -315,6 +316,34 @@ describe("Vela React run console", () => {
     expect(html).toContain('name="message"');
     expect(html).toContain('data-action="stop"');
     expect(html).toContain('>Send</button>');
+  });
+
+  it("blocks the task input while native OpenCode permission is pending", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "waiting_permission",
+          permissions: [
+            {
+              id: "perm-1",
+              title: "Approve write command",
+              command: "npm test",
+              risk: "Runs in worktree",
+              patterns: ["npm test"],
+              always: ["npm *"]
+            }
+          ]
+        })}
+      />
+    );
+
+    expect(html).toContain('data-task-input-blocked="permission"');
+    expect(html).toContain('data-action="allow-permission-once"');
+    expect(html).toContain('data-action="allow-permission-always"');
+    expect(html).toContain('data-action="reject-permission"');
+    expect(html).toContain('name="permission-reject-message"');
+    expect(html).not.toContain('name="message"');
+    expect(html).not.toContain('data-action="stop"');
   });
 
   it("keeps persistent progress surfaces out of the scrolling transcript", () => {
@@ -382,6 +411,7 @@ describe("Vela React run console", () => {
 function taskModel(input: {
   stage: TaskPageViewModel["task"]["stage"];
   controls?: Partial<TaskPageViewModel["controls"]>;
+  permissions?: TaskPageViewModel["permissions"];
   sidePanel?: Partial<TaskPageViewModel["sidePanel"]>;
   transcript?: TaskPageViewModel["transcript"];
 }): TaskPageViewModel {
@@ -400,7 +430,7 @@ function taskModel(input: {
       { id: "artifact-6", kind: "change_artifact", status: "current" },
       { id: "artifact-7", kind: "verify_report", status: "current" }
     ],
-    permissions: [{ id: "perm-1", title: "Approve write command", command: "npm test", risk: "Runs in worktree", patterns: ["npm test"] }],
+    permissions: input.permissions ?? [],
     controls: {
       canAcceptPlan: false,
       canRun: false,

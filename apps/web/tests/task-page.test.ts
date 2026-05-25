@@ -30,14 +30,7 @@ describe("Codex-like Vela web shell", () => {
         { id: "artifact-2", kind: "dsl", status: "current" },
         { id: "artifact-3", kind: "skill_match", status: "current" }
       ],
-      permissions: [
-        {
-          id: "perm-1",
-          title: "Approve write command",
-          command: "pnpm test",
-          risk: "Runs project tests in task worktree"
-        }
-      ],
+      permissions: [],
       controls: { canAcceptPlan: true, canRun: true, canStop: true, canVerify: true, canRetry: true, canCreatePr: true },
       pr: { status: "ready", url: null },
       sidePanel: {
@@ -67,10 +60,6 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-panel-tab=\"logs\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/logs\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
-    expect(html).toContain("data-permission-id=\"perm-1\"");
-    expect(html).toContain("data-action=\"allow-permission\"");
-    expect(html).toContain("data-action=\"deny-permission\"");
-    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/permissions\"");
     expect(html).toContain("+ &lt;span&gt;{wordCount}&lt;/span&gt;");
     expect(html).toContain("verification_completed passed");
     expect(html).not.toContain("http://127.0.0.1:4096");
@@ -282,7 +271,8 @@ describe("Codex-like Vela web shell", () => {
       title: "Allow git push",
       command: "git push",
       risk: "publishes branch",
-      patterns: []
+      patterns: [],
+      always: []
     });
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
@@ -336,6 +326,7 @@ describe("Codex-like Vela web shell", () => {
       command: "git push origin main",
       risk: "git push",
       patterns: ["git push", "git push origin main"],
+      always: ["git push *"],
       backendPermissionId: "perm_backend_secret",
       rawSessionId: "ses_primary_secret"
     });
@@ -345,7 +336,8 @@ describe("Codex-like Vela web shell", () => {
       title: "Allow bash",
       command: "git push origin main",
       risk: "git push",
-      patterns: ["git push", "git push origin main"]
+      patterns: ["git push", "git push origin main"],
+      always: ["git push *"]
     });
     expect(JSON.stringify(updated)).not.toContain("perm_backend_secret");
     expect(JSON.stringify(updated)).not.toContain("ses_primary_secret");
@@ -397,7 +389,9 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-question-id=\"que_1\"");
     expect(html).toContain("data-ai-event-card=\"question\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions\"");
-    expect(html).toContain("type=\"checkbox\"");
+    expect(html).toContain("data-question-option=\"Article\"");
+    expect(html).toContain("data-action=\"reject-question\"");
+    expect(html).not.toContain("<fieldset");
     expect(html).toContain("自定义回答");
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
   });
@@ -419,7 +413,7 @@ describe("Codex-like Vela web shell", () => {
         {
           id: "clarification",
           role: "system",
-          text: "需要澄清：展示位置",
+          text: "请确认：展示位置",
           question: {
             answerMode: "clarification",
             questionId: "vela:clarification",
@@ -442,6 +436,88 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/clarifications\"");
     expect(html).toContain("name=\"clarification-0\"");
     expect(html).toContain("正文下方");
+    expect(html).not.toContain("<fieldset");
+  });
+
+  it("renders native OpenCode permission actions instead of a binary allow-deny prompt", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "waiting_permission" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [
+        {
+          id: "perm-public-1",
+          title: "bash",
+          command: "git push origin main",
+          risk: "git push",
+          patterns: ["git push origin main"],
+          always: ["git push *"]
+        }
+      ],
+      runtime: null
+    });
+    const html = renderTaskPage(model);
+
+    expect(html).toContain("data-permission-id=\"perm-public-1\"");
+    expect(html).toContain("data-action=\"allow-permission-once\"");
+    expect(html).toContain("data-action=\"allow-permission-always\"");
+    expect(html).toContain("data-action=\"reject-permission\"");
+    expect(html).toContain("git push *");
+    expect(html).toContain("name=\"permission-reject-message\"");
+    expect(html).not.toContain(">Allow<");
+    expect(html).toContain("data-task-input-blocked=\"permission\"");
+    expect(html).not.toContain("name=\"message\"");
+  });
+
+  it("keeps OpenCode questions as the only blocking composer surface when permission is also pending", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-question",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "executing" as const,
+          createdAt: "2026-05-23T00:00:00.000Z",
+          payload: {
+            subtype: "question_requested",
+            questionId: "que_1",
+            questions: [{ header: "Scope", question: "哪些页面需要改？", options: [{ label: "Article", description: "" }] }]
+          }
+        }
+      ],
+      permissions: [
+        {
+          id: "perm-public-1",
+          title: "bash",
+          command: "git push origin main",
+          risk: "git push",
+          patterns: ["git push origin main"]
+        }
+      ],
+      runtime: null
+    });
+    const html = renderTaskPage(model);
+
+    expect(html).toContain("data-task-input-blocked=\"question\"");
+    expect(html).toContain("data-question-id=\"que_1\"");
+    expect(html).not.toContain("data-permission-id=\"perm-public-1\"");
+    expect(html).not.toContain("name=\"message\"");
+    expect(html).not.toContain("需要澄清");
+    expect(html).not.toContain("Clarification requested");
   });
 
   it("removes answered OpenCode question prompts from interactive transcript cards", () => {
@@ -483,7 +559,7 @@ describe("Codex-like Vela web shell", () => {
     const html = renderTaskPage(model);
 
     expect(model.transcript.find((entry) => entry.id === "event-question")?.question).toBeUndefined();
-    expect(model.transcript.map((entry) => entry.text)).toContain("Question answered");
+    expect(model.transcript.map((entry) => entry.text)).toContain("已确认");
     expect(html).not.toContain("data-question-id=\"que_1\"");
     expect(html).not.toContain("data-action=\"answer-question\"");
   });

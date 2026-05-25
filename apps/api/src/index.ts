@@ -43,7 +43,10 @@ import { runVerifier, type CommandRunner } from "@vela/verifier";
 import { commitAndPushBranch, createPullRequestArtifact, mapGithubError, type GitRunner } from "@vela/pr";
 
 export const apiAppName = "@vela/api";
-type RuntimePermissionReply = "once" | "reject";
+type RuntimePermissionReply = {
+  reply: "once" | "always" | "reject";
+  message?: string;
+};
 type TaskEventSubscriber = (event: TaskEvent) => void;
 type ActiveExecution = {
   promise: Promise<void>;
@@ -130,6 +133,7 @@ export type RuntimeAdapter = {
   kill?(binding: TaskRuntimeBinding): Promise<void>;
   respondPermission(binding: TaskRuntimeBinding, permissionId: string, reply: RuntimePermissionReply): Promise<void>;
   respondQuestion?(binding: TaskRuntimeBinding, questionId: string, answers: string[][]): Promise<void>;
+  rejectQuestion?(binding: TaskRuntimeBinding, questionId: string): Promise<void>;
 };
 
 const artifactOrder: ArtifactKind[] = [
@@ -645,7 +649,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return { task: updatedTask };
   });
 
-  app.post<{ Params: { id: string }; Body: { decision?: "allow" | "deny"; permissionId?: string } }>(
+  app.post<{
+    Params: { id: string };
+    Body: { decision?: "allow" | "deny"; reply?: RuntimePermissionReply["reply"]; message?: string; permissionId?: string };
+  }>(
     "/api/tasks/:id/permissions",
     async (request, reply) => {
       const task = storage.getTask(request.params.id);
@@ -657,9 +664,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         return reply.code(409).send({ error: "task is not waiting for permission" });
       }
 
-      const decision = request.body.decision;
-      if (decision !== "allow" && decision !== "deny") {
-        return reply.code(400).send({ error: "decision must be allow or deny" });
+      const runtimeReply = mapPermissionReply(request.body);
+      if (!runtimeReply) {
+        return reply.code(400).send({ error: "reply must be once, always, or reject" });
       }
 
       const runtimeBinding = storage.getRuntimeBinding(task.id);
@@ -667,13 +674,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       if (!permission) {
         return reply.code(404).send({ error: "permission not found" });
       }
-      const runtimeReply = mapPermissionDecision(decision);
       if (runtimeBinding) {
         await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, runtimeReply);
       }
       appendEvent(storage, task.id, "permission_resolved", task.stage, {
         permissionId: permission.publicPermissionId,
-        decision
+        decision: runtimeReply.reply,
+        ...(runtimeReply.message ? { message: runtimeReply.message } : {})
       });
       const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
       appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "permission_resolved" });
@@ -730,6 +737,30 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return { accepted: true };
     }
   );
+
+  app.post<{ Params: { id: string; questionId: string } }>("/api/tasks/:id/questions/:questionId/reject", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const question = findPendingQuestion(storage, task.id, request.params.questionId);
+    if (!question) {
+      return reply.code(404).send({ error: "question not found" });
+    }
+
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (!runtimeBinding || !options.runtimeAdapter?.rejectQuestion) {
+      return reply.code(501).send({ error: "runtime question reject is not configured" });
+    }
+
+    await options.runtimeAdapter.rejectQuestion(runtimeBinding, question.backendQuestionId);
+    appendEvent(storage, task.id, "message_received", task.stage, {
+      subtype: "question_rejected",
+      questionId: question.publicQuestionId
+    });
+    return { accepted: true };
+  });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/diff", async (request, reply) => {
     const task = storage.getTask(request.params.id);
@@ -1076,7 +1107,7 @@ function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: Re
     transcript.push({
       id: `${requirement.schemaVersion}:clarification-questions`,
       role: "system",
-      text: `需要澄清：${questions.map((question) => question.question).join("；")}`,
+      text: `请确认：${questions.map((question) => question.question).join("；")}`,
       question: {
         answerMode: "clarification",
         questionId: `${requirement.schemaVersion}:clarification-questions`,
@@ -1133,7 +1164,8 @@ function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resol
       title: event.payload.title,
       command: event.payload.command,
       risk: event.payload.risk,
-      patterns: stringArrayPayload(event.payload.patterns)
+      patterns: stringArrayPayload(event.payload.patterns),
+      always: stringArrayPayload(event.payload.always)
     }));
 }
 
@@ -1219,7 +1251,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "permission_requested") {
-    return pickPayload(event.payload, ["publicPermissionId", "title", "command", "risk", "patterns"]);
+    return pickPayload(event.payload, ["publicPermissionId", "title", "command", "risk", "patterns", "always"]);
   }
 
   if (event.type === "permission_resolved") {
@@ -1271,6 +1303,10 @@ function stringArrayPayload(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
+function withoutUndefined<T extends Record<string, unknown>>(input: T): T {
+  return Object.fromEntries(Object.entries(input).filter((entry) => entry[1] !== undefined)) as T;
+}
+
 function streamFrameForEvent(event: TaskEvent): string {
   if (event.type === "stage_transitioned") {
     return sseFrame("task_stage_changed", { id: event.id, newStage: event.stage, updatedAt: event.createdAt });
@@ -1282,7 +1318,8 @@ function streamFrameForEvent(event: TaskEvent): string {
       title: event.payload.title,
       command: event.payload.command,
       risk: event.payload.risk,
-      patterns: event.payload.patterns
+      patterns: event.payload.patterns,
+      always: event.payload.always
     });
   }
 
@@ -1310,6 +1347,13 @@ function streamFrameForEvent(event: TaskEvent): string {
 
     if (event.payload.subtype === "question_answered") {
       return sseFrame("question_answered", {
+        id: event.id,
+        ...publicEventPayload(event)
+      });
+    }
+
+    if (event.payload.subtype === "question_rejected") {
+      return sseFrame("question_rejected", {
         id: event.id,
         ...publicEventPayload(event)
       });
@@ -1452,14 +1496,15 @@ function appendTranslatedOpenCodeEvent(
 
   const updatedTask = storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
   appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
-  const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
+    const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
     publicPermissionId: randomUUID(),
     backendPermissionId: translated.permissionId,
     backendSessionId: translated.sessionId,
     title: translated.permission,
     command: typeof translated.metadata.command === "string" ? translated.metadata.command : undefined,
     risk: translated.patterns.join(", "),
-    patterns: translated.patterns
+    patterns: translated.patterns,
+    always: translated.always
   });
 
   return { permissionId: permissionEvent.payload.publicPermissionId };
@@ -1488,8 +1533,17 @@ function runtimeEventSessionId(event: OpenCodeGlobalEvent): string | undefined {
   return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : undefined;
 }
 
-function mapPermissionDecision(decision: "allow" | "deny"): RuntimePermissionReply {
-  return decision === "allow" ? "once" : "reject";
+function mapPermissionReply(input: { decision?: "allow" | "deny"; reply?: RuntimePermissionReply["reply"]; message?: string }): RuntimePermissionReply | undefined {
+  if (input.reply === "once" || input.reply === "always" || input.reply === "reject") {
+    return withoutUndefined({ reply: input.reply, message: input.message?.trim() || undefined }) as RuntimePermissionReply;
+  }
+  if (input.decision === "allow") {
+    return { reply: "once" };
+  }
+  if (input.decision === "deny") {
+    return withoutUndefined({ reply: "reject", message: input.message?.trim() || undefined }) as RuntimePermissionReply;
+  }
+  return undefined;
 }
 
 function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: ArtifactKind): T | undefined {

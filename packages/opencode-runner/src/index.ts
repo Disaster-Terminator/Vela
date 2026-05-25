@@ -4,7 +4,10 @@ import { createOpencodeClient } from "@opencode-ai/sdk";
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
 
 export type OpenCodeStage = "context" | "planning" | "execution";
-export type PermissionReply = "once" | "always" | "reject";
+export type PermissionReply = {
+  reply: "once" | "always" | "reject";
+  message?: string;
+};
 export type PermissionAction = "allow" | "deny" | "ask";
 
 export type PermissionRule = {
@@ -137,6 +140,7 @@ export type OpenCodeHttpClient = {
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   respondPermission(sessionId: string, permissionId: string, response: PermissionReply): Promise<boolean>;
   respondQuestion(sessionId: string, questionId: string, answers: string[][]): Promise<boolean>;
+  rejectQuestion(sessionId: string, questionId: string): Promise<boolean>;
   abort(sessionId: string): Promise<boolean>;
   getDiff(sessionId: string): Promise<unknown>;
   dispose(): Promise<boolean>;
@@ -184,7 +188,7 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         withDirectory(baseUrl, `/permission/${encodeURIComponent(permissionId)}/reply`, options.worktreePath),
         {
           method: "POST",
-          body: JSON.stringify({ reply: response })
+          body: JSON.stringify(removeUndefined(response))
         }
       );
     },
@@ -197,6 +201,11 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
           body: JSON.stringify({ answers })
         }
       );
+    },
+    async rejectQuestion(_sessionId, questionId) {
+      return requestJson<boolean>(fetchImpl, withDirectory(baseUrl, `/question/${encodeURIComponent(questionId)}/reject`, options.worktreePath), {
+        method: "POST"
+      });
     },
     async abort(sessionId) {
       if (sdk) {
@@ -283,6 +292,7 @@ export type VelaOpenCodeEvent =
       permissionId: string;
       permission: string;
       patterns: string[];
+      always: string[];
       metadata: Record<string, unknown>;
     }
   | {
@@ -324,6 +334,7 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
       permissionId: requireString(properties.id, "id"),
       permission: requireString(properties.permission, "permission"),
       patterns: Array.isArray(properties.patterns) ? properties.patterns.map(String) : [],
+      always: Array.isArray(properties.always) ? properties.always.map(String) : [],
       metadata: isRecord(properties.metadata) ? properties.metadata : {}
     };
   }

@@ -181,7 +181,7 @@ describe("OpenCode runner adapter", () => {
       sdkFactory: false
     });
 
-    await client.respondPermission("ses_1", "perm_1", "once");
+    await client.respondPermission("ses_1", "perm_1", { reply: "once" });
     await client.respondQuestion("ses_1", "que_1", [["Article", "custom scope"]]);
     await client.abort("ses_1");
     const diff = await client.getDiff("ses_1");
@@ -210,6 +210,7 @@ describe("OpenCode runner adapter", () => {
             sessionID: "ses_1",
             permission: "bash",
             patterns: ["git push"],
+            always: ["git push *"],
             metadata: { command: "git push" }
           }
         }
@@ -220,6 +221,7 @@ describe("OpenCode runner adapter", () => {
       permissionId: "perm_1",
       permission: "bash",
       patterns: ["git push"],
+      always: ["git push *"],
       metadata: { command: "git push" }
     });
   });

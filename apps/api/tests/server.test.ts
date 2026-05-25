@@ -97,7 +97,7 @@ describe("API server environment", () => {
 
     await options.runtimeAdapter?.steer(binding, "保留正文下方位置");
     const aborted = await options.runtimeAdapter?.abort(binding);
-    await options.runtimeAdapter?.respondPermission(binding, "perm_backend_1", "once");
+    await options.runtimeAdapter?.respondPermission(binding, "perm_backend_1", { reply: "once" });
     await options.runtimeAdapter?.respondQuestion?.(binding, "que_backend_1", [["Article"]]);
 
     expect(aborted).toBe(true);

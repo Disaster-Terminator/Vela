@@ -82,7 +82,7 @@ describe("Vela API", () => {
 
     expect(snapshot.json().task.stage).toBe("clarifying");
     expect(transcriptText).toContain("文章详情页新增字数统计");
-    expect(transcriptText).toContain("需要澄清");
+    expect(transcriptText).toContain("请确认");
     expect(transcriptText).toContain("页面的哪个位置");
     expect(snapshot.json().transcript).toContainEqual(
       expect.objectContaining({
@@ -608,7 +608,7 @@ describe("Vela API", () => {
   });
 
   it("projects runtime binding as a Vela task snapshot and routes controls through the backend adapter", async () => {
-    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; decision?: string; permissionId?: string }> = [];
+    const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; reply?: string; permissionId?: string }> = [];
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => ({
@@ -647,8 +647,8 @@ describe("Vela API", () => {
           runtimeCalls.push({ kind: "abort", sessionId: binding.runtime.primarySessionRef.rawId });
           return true;
         },
-        respondPermission: async (binding, _permissionId, decision) => {
-          runtimeCalls.push({ kind: "permission", sessionId: binding.runtime.primarySessionRef.rawId, decision });
+        respondPermission: async (binding, _permissionId, input) => {
+          runtimeCalls.push({ kind: "permission", sessionId: binding.runtime.primarySessionRef.rawId, reply: input.reply });
         }
       }
     });
@@ -686,7 +686,7 @@ describe("Vela API", () => {
   });
 
   it("normalizes OpenCode permission events and streams only Vela-safe frames", async () => {
-    const runtimeCalls: Array<{ permissionId: string; decision: string }> = [];
+    const runtimeCalls: Array<{ permissionId: string; reply: string; message?: string }> = [];
     let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -697,8 +697,8 @@ describe("Vela API", () => {
       runtimeAdapter: {
         steer: async () => undefined,
         abort: async () => true,
-        respondPermission: async (_binding, permissionId, decision) => {
-          runtimeCalls.push({ permissionId, decision });
+        respondPermission: async (_binding, permissionId, input) => {
+          runtimeCalls.push({ permissionId, ...input });
         }
       }
     });
@@ -721,6 +721,7 @@ describe("Vela API", () => {
             sessionID: "ses_primary_secret",
             permission: "bash",
             patterns: ["git push"],
+            always: ["git push *"],
             metadata: { command: "git push origin main" }
           }
         }
@@ -749,13 +750,14 @@ describe("Vela API", () => {
         title: "bash",
         command: "git push origin main",
         risk: "git push",
-        patterns: ["git push"]
+        patterns: ["git push"],
+        always: ["git push *"]
       }
     ]);
     expect(resolved.statusCode).toBe(200);
     expect(afterResolved.json().task.stage).toBe("executing");
     expect(repeatedResolve.statusCode).toBe(409);
-    expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", decision: "once" }]);
+    expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", reply: "once" }]);
     expect(stream.headers["content-type"]).toContain("text/event-stream");
     expect(stream.body).toContain("event: permission_requested");
     expect(stream.body).toContain('"patterns":["git push"]');
@@ -767,9 +769,92 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("forwards native OpenCode permission always and reject feedback replies", async () => {
+    const runtimeCalls: Array<{ permissionId: string; reply: string; message?: string }> = [];
+    let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => {
+        binding = runtimeBindingForTask(task.id, now);
+        return binding;
+      },
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async (_binding, permissionId, input) => {
+          runtimeCalls.push({ permissionId, ...input });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: binding?.worktree.path,
+        payload: {
+          type: "permission.asked",
+          properties: {
+            id: "perm_always_backend",
+            sessionID: "ses_primary_secret",
+            permission: "bash",
+            patterns: ["git push origin main"],
+            always: ["git push *"],
+            metadata: { command: "git push origin main" }
+          }
+        }
+      }
+    });
+    const firstPermission = (await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` })).json().permissions[0];
+    const always = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/permissions`,
+      payload: { permissionId: firstPermission.id, reply: "always" }
+    });
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: binding?.worktree.path,
+        payload: {
+          type: "permission.asked",
+          properties: {
+            id: "perm_reject_backend",
+            sessionID: "ses_primary_secret",
+            permission: "bash",
+            patterns: ["rm -rf dist"],
+            always: ["rm *"],
+            metadata: { command: "rm -rf dist" }
+          }
+        }
+      }
+    });
+    const secondPermission = (await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` })).json().permissions[0];
+    const rejected = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/permissions`,
+      payload: { permissionId: secondPermission.id, reply: "reject", message: "不要删除构建产物，改用安全清理命令" }
+    });
+
+    expect(always.statusCode).toBe(200);
+    expect(rejected.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([
+      { permissionId: "perm_always_backend", reply: "always" },
+      { permissionId: "perm_reject_backend", reply: "reject", message: "不要删除构建产物，改用安全清理命令" }
+    ]);
+    await app.close();
+  });
+
   it("normalizes OpenCode question events into frontend-ready clarification frames", async () => {
     let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
-    const runtimeCalls: Array<{ questionId: string; answers: string[][] }> = [];
+    const runtimeCalls: Array<{ questionId: string; answers?: string[][]; rejected?: true }> = [];
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => {
@@ -782,6 +867,9 @@ describe("Vela API", () => {
         respondPermission: async () => undefined,
         respondQuestion: async (_binding, questionId, answers) => {
           runtimeCalls.push({ questionId, answers });
+        },
+        rejectQuestion: async (_binding, questionId) => {
+          runtimeCalls.push({ questionId, rejected: true });
         }
       }
     });
@@ -859,6 +947,68 @@ describe("Vela API", () => {
     expect(stream.body).toContain("event: question_answered");
     expect(stream.body).toContain("哪些页面需要改？");
     expect(stream.body).not.toContain("ses_primary_secret");
+    expect(stream.body).not.toContain("que_backend_secret");
+    await app.close();
+  });
+
+  it("rejects native OpenCode question requests through the runtime adapter", async () => {
+    const runtimeCalls: Array<{ questionId: string; rejected?: true }> = [];
+    let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => {
+        binding = runtimeBindingForTask(task.id, now);
+        return binding;
+      },
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined,
+        respondQuestion: async () => undefined,
+        rejectQuestion: async (_binding, questionId) => {
+          runtimeCalls.push({ questionId, rejected: true });
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: binding?.worktree.path,
+        payload: {
+          type: "question.asked",
+          properties: {
+            id: "que_backend_secret",
+            sessionID: "ses_primary_secret",
+            questions: [{ header: "Scope", question: "哪些页面需要改？", options: [{ label: "Article", description: "文章详情页" }] }]
+          }
+        }
+      }
+    });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const questionEvent = events
+      .json()
+      .events.find((event: { type: string; payload: Record<string, unknown> }) => event.type === "message_received" && event.payload.subtype === "question_requested");
+
+    const rejected = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions/${questionEvent.payload.questionId}/reject`
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+
+    expect(rejected.statusCode).toBe(200);
+    expect(runtimeCalls).toEqual([{ questionId: "que_backend_secret", rejected: true }]);
+    expect(JSON.stringify(snapshot.json().transcript)).not.toContain("data-question-id");
+    expect(stream.body).toContain("event: question_rejected");
+    expect(stream.body).toContain(String(questionEvent.payload.questionId));
     expect(stream.body).not.toContain("que_backend_secret");
     await app.close();
   });

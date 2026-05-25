@@ -50,6 +50,7 @@ export type TaskPageViewModel = {
     command?: string;
     risk?: string;
     patterns?: string[];
+    always?: string[];
   }>;
   controls: {
     canAcceptPlan: boolean;
@@ -165,7 +166,11 @@ export function velaApiEndpointsForTask(taskId: string): VelaApiEndpoints {
 export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPageViewModel {
   const answeredQuestionIds = new Set(
     snapshot.events
-      .filter((event) => event.type === "message_received" && event.payload.subtype === "question_answered")
+      .filter(
+        (event) =>
+          event.type === "message_received" &&
+          (event.payload.subtype === "question_answered" || event.payload.subtype === "question_rejected")
+      )
       .map((event) => firstString(event.payload.questionId))
       .filter((questionId): questionId is string => Boolean(questionId))
   );
@@ -312,7 +317,8 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
           title,
           command: firstString(event.command),
           risk: firstString(event.risk),
-          patterns: stringArray(event.patterns)
+          patterns: stringArray(event.patterns),
+          always: stringArray(event.always)
         }
       ]
     };
@@ -339,6 +345,14 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
       subtype: "question_answered",
       questionId: firstString(event.questionId),
       answers: Array.isArray(event.answers) ? event.answers : []
+    });
+    return appendTaskEvent(snapshot, taskEvent);
+  }
+
+  if (event.type === "question_rejected") {
+    const taskEvent = publicTaskEvent(snapshot, event.id, "message_received", snapshot.task.stage, {
+      subtype: "question_rejected",
+      questionId: firstString(event.questionId)
     });
     return appendTaskEvent(snapshot, taskEvent);
   }
@@ -424,6 +438,7 @@ export function renderTaskPage(model: TaskPageViewModel): string {
 
 export function renderTaskView(model: TaskPageViewModel): string {
   const endpoints = velaApiEndpointsForTask(model.task.id);
+  const activeQuestion = model.transcript.find((entry) => entry.question)?.question;
   return `
     <header class="task-topbar">
       <a href="/" aria-label="Back">Back</a>
@@ -451,25 +466,12 @@ export function renderTaskView(model: TaskPageViewModel): string {
             (entry) => `
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
                 ${escapeHtml(entry.text)}
-                ${entry.question ? renderQuestionRequest(entry.question, questionEndpoint(entry.question, endpoints)) : ""}
                 ${entry.tool ? renderToolEvent(entry.tool) : ""}
               </article>
             `
           )
           .join("")}
-        <form
-          data-vela-api="task-input"
-          method="post"
-          action="${endpoints.messages}"
-          data-api-endpoint="${endpoints.messages}"
-          data-api-clarifications="${endpoints.clarifications}"
-          data-task-stage="${model.task.stage}"
-        >
-          <textarea name="message" aria-label="请求更改或提出问题" placeholder="请求更改或提出问题"></textarea>
-          ${model.controls.canStop ? `<button type="button" data-action="stop" data-api-endpoint="${endpoints.stop}">Stop</button>` : ""}
-          <button type="submit" data-action="send">Send</button>
-        </form>
-        ${renderPermissionCards(model, endpoints)}
+        ${renderComposerSurface(model, endpoints, activeQuestion)}
         <nav class="artifact-chain" aria-label="Artifact chain">
           ${model.artifacts
             .map(
@@ -531,12 +533,15 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
         .map(
           (permission) => `
             <article data-ai-event-card="permission" data-permission-id="${escapeHtml(permission.id)}">
-              <h2>${escapeHtml(permission.title)}</h2>
+              <h2>确认操作权限</h2>
+              <p>${escapeHtml(permission.risk || permission.title)}</p>
               ${permission.command ? `<code>${escapeHtml(permission.command)}</code>` : ""}
               ${(permission.patterns ?? []).length > 0 ? `<ul>${(permission.patterns ?? []).map((pattern) => `<li><code>${escapeHtml(pattern)}</code></li>`).join("")}</ul>` : ""}
-              ${permission.risk ? `<p>${escapeHtml(permission.risk)}</p>` : ""}
-              <button data-action="allow-permission" data-api-endpoint="${endpoints.permissions}">Allow</button>
-              <button data-action="deny-permission" data-api-endpoint="${endpoints.permissions}">Deny</button>
+              ${(permission.always ?? []).length > 0 ? `<div class="permission-always"><p>始终允许会放行这些模式：</p><ul>${(permission.always ?? []).map((pattern) => `<li><code>${escapeHtml(pattern)}</code></li>`).join("")}</ul></div>` : ""}
+              <textarea name="permission-reject-message" placeholder="拒绝时可补充原因"></textarea>
+              <button data-action="allow-permission-once" data-api-endpoint="${endpoints.permissions}" data-permission-reply="once">允许一次</button>
+              <button data-action="allow-permission-always" data-api-endpoint="${endpoints.permissions}" data-permission-reply="always">始终允许</button>
+              <button data-action="reject-permission" data-api-endpoint="${endpoints.permissions}" data-permission-reply="reject">拒绝</button>
             </article>
           `
         )
@@ -545,14 +550,55 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
   `;
 }
 
+function renderComposerSurface(
+  model: TaskPageViewModel,
+  endpoints: VelaApiEndpoints,
+  activeQuestion: NonNullable<TaskPageViewModel["transcript"][number]["question"]> | undefined
+): string {
+  if (activeQuestion) {
+    return `
+      <section class="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="question">
+        ${renderQuestionRequest(activeQuestion, questionEndpoint(activeQuestion, endpoints))}
+      </section>
+    `;
+  }
+
+  if (model.permissions.length > 0) {
+    return `
+      <section class="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="permission">
+        ${renderPermissionCards(model, endpoints)}
+      </section>
+    `;
+  }
+
+  return `
+    <form
+      data-vela-api="task-input"
+      method="post"
+      action="${endpoints.messages}"
+      data-api-endpoint="${endpoints.messages}"
+      data-api-clarifications="${endpoints.clarifications}"
+      data-task-stage="${model.task.stage}"
+    >
+      <textarea name="message" aria-label="请求更改或提出问题" placeholder="请求更改或提出问题"></textarea>
+      ${model.controls.canStop ? `<button type="button" data-action="stop" data-api-endpoint="${endpoints.stop}">Stop</button>` : ""}
+      <button type="submit" data-action="send">Send</button>
+    </form>
+  `;
+}
+
 function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   if (event.type === "message_received" && event.payload.subtype === "question_requested") {
     const questions = questionArray(event.payload.questions);
-    return questions[0]?.question ?? "Clarification requested";
+    return questions[0]?.question ?? "请确认后继续";
   }
 
   if (event.type === "message_received" && event.payload.subtype === "question_answered") {
-    return "Question answered";
+    return "已确认";
+  }
+
+  if (event.type === "message_received" && event.payload.subtype === "question_rejected") {
+    return "已取消";
   }
 
   const message = event.payload.message ?? event.payload.requirement;
@@ -628,30 +674,38 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
 
 function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string): string {
   return `
-    <form class="question-request" data-ai-event-card="question" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
+    <form class="question-request question-dock" data-ai-event-card="question" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
       ${question.questions
         .map(
           (item, index) => `
-            <fieldset data-question-index="${index}" ${item.slot ? `data-slot="${escapeHtml(item.slot)}"` : ""} ${item.multiple ? "data-multiple=\"true\"" : ""}>
-              <legend>${escapeHtml(item.header || item.question)}</legend>
+            <section class="question-dock-item" data-question-index="${index}" ${item.slot ? `data-slot="${escapeHtml(item.slot)}"` : ""} ${item.multiple ? "data-multiple=\"true\"" : ""}>
+              <div class="question-dock-header">
+                <span>${escapeHtml(item.header || `问题 ${index + 1}`)}</span>
+                <small>${item.multiple ? "可多选" : "单选"}</small>
+              </div>
               <p>${escapeHtml(item.question)}</p>
+              <div class="question-option-list">
               ${item.options
                 .map(
                   (option) => `
-                    <label>
+                    <label class="question-option" data-question-option="${escapeHtml(option.label)}">
                       <input type="${item.multiple ? "checkbox" : "radio"}" name="${question.answerMode === "clarification" ? `clarification-${index}` : `question-${index}`}" value="${escapeHtml(option.label)}" />
-                      <span>${escapeHtml(option.label)}</span>
+                      <span class="question-option-label">${escapeHtml(option.label)}</span>
                       <small>${escapeHtml(option.description)}</small>
                     </label>
                   `
                 )
                 .join("")}
-              ${item.custom !== false ? `<input type="text" name="${question.answerMode === "clarification" ? `clarification-${index}-custom` : `question-${index}-custom`}" placeholder="自定义回答" />` : ""}
-            </fieldset>
+              </div>
+              ${item.custom !== false ? `<textarea name="${question.answerMode === "clarification" ? `clarification-${index}-custom` : `question-${index}-custom`}" placeholder="自定义回答"></textarea>` : ""}
+            </section>
           `
         )
         .join("")}
-      <button type="submit" data-action="answer-question">回答</button>
+      <div class="question-actions">
+        <button type="submit" data-action="answer-question">回答</button>
+        ${question.answerMode === "clarification" ? "" : `<button type="button" data-action="reject-question" data-api-endpoint="${escapeHtml(endpoint)}/${escapeHtml(question.questionId)}/reject">取消</button>`}
+      </div>
     </form>
   `;
 }

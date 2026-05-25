@@ -28,7 +28,7 @@ import { InlineWaveform } from "./components/InlineWaveform.js";
 import { DiffViewer } from "./components/DiffViewer.js";
 import { PRStatusBadge } from "./components/pr-status-badge.js";
 import { TaskStatusBadge } from "./components/task-status-badge.js";
-import { PermissionRequestCard, QuestionRequestCard, ToolEventCard } from "./components/ai-event-card.js";
+import { PermissionRequestCard, QuestionRequestCard, ToolEventCard, type PermissionReplyBody, type QuestionAnswerBody } from "./components/ai-event-card.js";
 import type { TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
@@ -516,7 +516,7 @@ function formatTaskDate(value: string): string {
 function stageLabel(stage: string): string {
   const labels: Record<string, string> = {
     created: "已创建",
-    clarifying: "澄清中",
+    clarifying: "确认中",
     requirement_ready: "需求就绪",
     dsl_ready: "DSL 就绪",
     skill_matched: "已匹配",
@@ -657,7 +657,6 @@ function TaskTranscript({
       <StageRail stage={model.task.stage} />
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
       <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
-      <PermissionCards model={model} endpoints={endpoints} onAction={onAction} />
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
       <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
     </section>
@@ -770,13 +769,6 @@ function TranscriptMessages({
         <article key={entry.id} className="transcript-message" data-role={entry.role}>
           <Badge variant={entry.role === "user" ? "default" : "secondary"}>{entry.role}</Badge>
           <p>{entry.text}</p>
-          {entry.question ? (
-            <QuestionRequestCard
-              question={entry.question}
-              endpoint={entry.question.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions}
-              onAnswer={(body) => onAction?.("answer-question", entry.question?.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions, body)}
-            />
-          ) : null}
           {entry.tool ? (
             <ToolEventCard tool={entry.tool} />
           ) : null}
@@ -806,12 +798,7 @@ function PermissionCards({
           key={permission.id}
           permission={permission}
           endpoint={endpoints.permissions}
-          onResolve={(decision) =>
-            onAction?.(decision === "allow" ? "allow-permission" : "deny-permission", endpoints.permissions, {
-              permissionId: permission.id,
-              decision
-            })
-          }
+          onResolve={(body) => onAction?.(`permission-${body.reply}`, endpoints.permissions, body)}
         />
       ))}
     </section>
@@ -885,6 +872,50 @@ function taskVoiceIsActive(status: VoiceStatus): boolean {
 }
 
 function TaskComposer({
+  model,
+  endpoints,
+  onAction,
+  onMessage
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+  onMessage?: TaskPageProps["onMessage"];
+}) {
+  const activeQuestionEntry = model.transcript.find((entry) => entry.question);
+  const activeQuestion = activeQuestionEntry?.question;
+  const activePermission = model.permissions[0];
+
+  if (activeQuestion) {
+    const endpoint = activeQuestion.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;
+    return (
+      <section className="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="question">
+        <QuestionRequestCard
+          question={activeQuestion}
+          endpoint={endpoint}
+          onAnswer={(body: QuestionAnswerBody) => onAction?.("answer-question", endpoint, body)}
+          onReject={() => onAction?.("reject-question", `${endpoints.questions}/${activeQuestion.questionId}/reject`)}
+        />
+      </section>
+    );
+  }
+
+  if (activePermission) {
+    return (
+      <section className="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="permission">
+        <PermissionRequestCard
+          permission={activePermission}
+          endpoint={endpoints.permissions}
+          onResolve={(body: PermissionReplyBody) => onAction?.(`permission-${body.reply}`, endpoints.permissions, body)}
+        />
+      </section>
+    );
+  }
+
+  return <TaskMessageComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />;
+}
+
+function TaskMessageComposer({
   model,
   endpoints,
   onAction,
