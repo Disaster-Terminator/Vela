@@ -962,17 +962,20 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
       `
     )
     .join("");
+  const reviewProgress = `
+        <button type="button" class="question-progress-segment" data-question-progress-segment="review" data-state="pending" data-active="false" data-answered="false" aria-label="确认答案"></button>
+      `;
   if (!item) {
     return `
       <form class="question-request question-dock question-wizard" data-ai-event-card="question" data-question-wizard="true" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-current-question-index="0" data-api-endpoint="${escapeHtml(endpoint)}">
-        <div class="question-progress">${progress}</div>
+        <div class="question-progress">${progress}${reviewProgress}</div>
       </form>
     `;
   }
 
   return `
     <form class="question-request question-dock question-wizard" data-ai-event-card="question" data-question-wizard="true" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-current-question-index="0" data-api-endpoint="${escapeHtml(endpoint)}">
-      <div class="question-progress">${progress}</div>
+      <div class="question-progress">${progress}${reviewProgress}</div>
             <section class="question-dock-item" data-question-index="0" ${item.slot ? `data-slot="${escapeHtml(item.slot)}"` : ""} ${item.multiple ? "data-multiple=\"true\"" : ""}>
               <div class="question-dock-header">
                 <span>${escapeHtml(item.header || "问题 1")}</span>

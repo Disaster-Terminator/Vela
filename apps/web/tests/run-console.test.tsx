@@ -356,6 +356,8 @@ describe("Vela React run console", () => {
     expect(html).toContain('data-current-question-index="0"');
     expect(html).toContain('data-question-progress-segment="0"');
     expect(html).toContain('data-question-progress-segment="1"');
+    expect(html).toContain('data-question-progress-segment="review"');
+    expect(html).toContain('aria-label="确认答案"');
     expect(html).toContain("派生信息展示在哪里？");
     expect(html).toContain("Article header");
     expect(html).toContain("放在标题和作者信息附近");

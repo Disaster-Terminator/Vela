@@ -59,7 +59,7 @@ export function QuestionRequestCard({
           {runtimeQuestion ? "请确认后继续" : "确认几个细节"}
         </CardTitle>
         <CardDescription>{runtimeQuestion ? "处理后任务会继续执行。" : "回答后我会继续整理方案。"}</CardDescription>
-        <div className="question-progress" aria-label={`${wizardState.currentIndex + 1}/${Math.max(1, question.questions.length)} 个问题`}>
+        <div className="question-progress" aria-label={`${wizardState.review ? question.questions.length + 1 : wizardState.currentIndex + 1}/${Math.max(1, question.questions.length + 1)} 个步骤`}>
           {question.questions.map((item, index) => {
             const active = !wizardState.review && index === wizardState.currentIndex;
             const answered = (wizardState.answers[index]?.length ?? 0) > 0;
@@ -78,6 +78,16 @@ export function QuestionRequestCard({
               />
             );
           })}
+          <button
+            type="button"
+            className="question-progress-segment"
+            data-question-progress-segment="review"
+            data-state={wizardState.review ? "review" : "pending"}
+            data-active={wizardState.review ? "true" : "false"}
+            data-answered={wizardState.review ? "true" : "false"}
+            aria-label="确认答案"
+            onClick={() => setWizardState((state) => ({ ...state, review: true }))}
+          />
         </div>
       </CardHeader>
       <CardContent>

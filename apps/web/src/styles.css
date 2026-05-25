@@ -1005,29 +1005,34 @@ textarea {
 }
 
 .task-input-blocked .question-request {
-  max-height: min(30vh, 260px);
+  max-height: min(24vh, 210px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .question-request > [data-slot="card-header"] {
-  gap: 3px;
-  padding: 7px 14px 3px;
+  gap: 2px;
+  padding: 6px 12px 2px;
 }
 
 .question-request > [data-slot="card-header"] > [data-slot="card-title"] {
-  gap: 6px;
-  font-size: 13px;
+  gap: 5px;
+  font-size: 12px;
 }
 
 .question-request > [data-slot="card-header"] > [data-slot="card-description"] {
-  font-size: 11px;
-  line-height: 1.25;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.question-request > [data-slot="card-header"] svg {
+  width: 13px;
+  height: 13px;
 }
 
 .question-request > [data-slot="card-content"] {
-  gap: 6px;
-  padding: 3px 14px 8px;
+  gap: 5px;
+  padding: 2px 12px 7px;
 }
 
 .question-request:focus-visible {
@@ -1037,11 +1042,11 @@ textarea {
 
 .question-dock-item {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: #0b0b0b;
-  padding: 6px 9px;
+  padding: 5px 8px;
 }
 
 .question-dock-header {
@@ -1052,27 +1057,31 @@ textarea {
 }
 
 .question-dock-header span {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
 }
 
 .question-dock-header small,
 .question-option small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .question-dock-item p {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: 12px;
+  line-height: 1.25;
 }
 
 .question-option-list,
 .permission-patterns,
 .permission-always {
   display: grid;
-  gap: 5px;
+  gap: 4px;
+}
+
+.question-dock-item .question-option-list {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
 .question-option {
@@ -1082,13 +1091,13 @@ textarea {
   align-items: center;
   width: 100%;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: #141414;
   color: inherit;
   font: inherit;
   text-align: left;
-  min-height: 32px;
-  padding: 5px 8px;
+  min-height: 28px;
+  padding: 4px 7px;
   cursor: pointer;
 }
 
@@ -1112,8 +1121,8 @@ textarea {
 
 .question-option-mark {
   grid-row: span 2;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border: 1px solid #a1a1aa;
   border-radius: 999px;
 }
@@ -1129,7 +1138,7 @@ textarea {
 }
 
 .question-option-label {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1138,7 +1147,7 @@ textarea {
   border-radius: 999px;
   background: #f4f4f5;
   color: #09090b;
-  padding: 1px 6px;
+  padding: 0 5px;
   font-size: 10px;
   font-weight: 650;
 }
@@ -1150,8 +1159,8 @@ textarea {
 
 .question-progress {
   display: flex;
-  gap: 5px;
-  margin-top: 2px;
+  gap: 4px;
+  margin-top: 1px;
 }
 
 .question-progress-segment {
@@ -1182,7 +1191,7 @@ textarea {
 
 .question-review {
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
 
 .question-review h3,
@@ -1192,7 +1201,9 @@ textarea {
 
 .question-review-list {
   display: grid;
-  gap: 4px;
+  gap: 3px;
+  max-height: 116px;
+  overflow-y: auto;
 }
 
 .question-review-item {
@@ -1201,11 +1212,11 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #0b0b0b;
-  padding: 5px 8px;
+  padding: 4px 7px;
 }
 
 .question-review-item span {
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -1216,13 +1227,14 @@ textarea {
 .question-request textarea,
 .permission-request textarea,
 .permissions textarea {
-  min-height: 34px;
+  min-height: 30px;
+  max-height: 72px;
   resize: vertical;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: #0c0c0c;
   color: var(--text);
-  padding: 6px 8px;
+  padding: 5px 7px;
 }
 
 .question-actions,
@@ -1230,17 +1242,17 @@ textarea {
 .task-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 5px;
+  margin-top: 1px;
 }
 
 .question-request .question-actions {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  padding-top: 4px;
+  padding-top: 3px;
   background: #101010;
-  box-shadow: 0 -6px 10px #101010;
+  box-shadow: 0 -4px 8px #101010;
 }
 
 .permission-request code,
