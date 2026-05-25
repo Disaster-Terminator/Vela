@@ -325,9 +325,11 @@ test("task question request uses one-question wizard and submits all answers tog
 
   const wizard = page.locator('[data-question-wizard="true"]');
   await expect(wizard).toHaveAttribute("data-current-question-index", "0");
+  await expect.poll(async () => Math.round((await wizard.boundingBox())?.height ?? 0)).toBeLessThanOrEqual(Math.round((page.viewportSize()?.height ?? 720) * 0.5));
   await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-state", "active");
   await expect(wizard.getByText("派生信息应该展示在页面的哪个位置？")).toBeVisible();
   await expect(wizard.getByText("推荐")).toBeVisible();
+  await expect(wizard.getByRole("button", { name: "继续" })).toBeVisible();
   await expect(wizard.getByText("正文为空时应该如何展示字数和预计阅读时间？")).toHaveCount(0);
 
   await page.locator('[data-question-option="标题下方"]').click();

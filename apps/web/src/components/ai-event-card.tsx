@@ -43,6 +43,9 @@ export function QuestionRequestCard({
   return (
     <Card
       className="ai-event-card question-request question-dock question-wizard"
+      role="region"
+      aria-label={runtimeQuestion ? "待确认问题" : "待澄清问题"}
+      tabIndex={0}
       data-ai-event-card="question"
       data-question-wizard="true"
       data-question-id={question.questionId}
