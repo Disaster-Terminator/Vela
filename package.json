@@ -9,6 +9,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "accept:p0": "pnpm --filter @vela/api accept:p0",
+    "track-task": "pnpm --filter @vela/api track-task",
     "dev": "pnpm -r --parallel --filter './apps/*' dev"
   },
   "devDependencies": {
