@@ -154,6 +154,7 @@ export type TaskPageViewModel = {
     id: string;
     kind: ArtifactKind;
     status: ArtifactStatus;
+    version?: number;
   }>;
   permissions: TaskPermissionViewModel[];
   blockingInteraction?: TaskBlockingInteractionViewModel;
@@ -171,10 +172,11 @@ export type TaskPageViewModel = {
   };
   sidePanel: {
     open: boolean;
-    activeTab: "diff" | "logs";
+    activeTab: "diff" | "logs" | "verify" | "artifact";
     filesChanged: string[];
     unifiedDiff: string;
     logLines: string[];
+    selectedArtifactId?: string | null;
   };
 };
 
@@ -190,6 +192,7 @@ export type TaskSnapshotDto = {
     id: string;
     kind: ArtifactKind;
     status: ArtifactStatus;
+    version?: number;
   }>;
   events: Array<{
     id: string;
@@ -303,7 +306,8 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     artifacts: snapshot.artifacts.map((artifact) => ({
       id: artifact.id,
       kind: artifact.kind,
-      status: artifact.status
+      status: artifact.status,
+      version: artifact.version
     })),
     permissions,
     blockingInteraction: blockingInteractionFromSnapshot(snapshot.blockingInteraction, transcript, permissions),
@@ -345,6 +349,19 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       logLines: snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)
     }
   };
+}
+
+export function artifactPanelTab(kind: ArtifactKind): "diff" | "logs" | "verify" | "artifact" {
+  switch (kind) {
+    case "change_artifact":
+      return "diff";
+    case "opencode_execution":
+      return "logs";
+    case "verify_report":
+      return "verify";
+    default:
+      return "artifact";
+  }
 }
 
 export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskStreamEventDto): TaskSnapshotDto {
@@ -647,6 +664,7 @@ function renderArtifactGateCards(model: TaskPageViewModel): string {
               data-artifact-id="${escapeHtml(artifact.id)}"
               data-artifact-kind="${artifact.kind}"
               data-status="${artifact.status}"
+              data-artifact-opens-panel="${artifactPanelTab(artifact.kind)}"
             >
               <h2>${escapeHtml(artifactKindLabel(artifact.kind))}</h2>
               <span>${escapeHtml(artifact.status)}</span>
@@ -668,6 +686,8 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
       <div class="side-panel-tabs">
         <button data-panel-tab="diff" data-api-endpoint="${endpoints.diff}">Diff</button>
         <button data-panel-tab="logs" data-api-endpoint="${endpoints.logs}">Logs</button>
+        <button data-panel-tab="verify">Verify</button>
+        <button data-panel-tab="artifact">Artifact</button>
       </div>
       <section data-panel-content="diff">
         ${model.sidePanel.filesChanged.map((file) => `<div data-file-path="${escapeHtml(file)}">${escapeHtml(file)}</div>`).join("")}
@@ -676,7 +696,32 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
       <section data-panel-content="logs">
         ${model.sidePanel.logLines.map((line) => `<div data-log-line>${escapeHtml(line)}</div>`).join("")}
       </section>
+      <section data-panel-content="verify">
+        ${model.sidePanel.logLines
+          .filter((line) => /verify|verification|test|build|passed|failed/i.test(line))
+          .map((line) => `<div data-verify-line>${escapeHtml(line)}</div>`)
+          .join("")}
+      </section>
+      <section data-panel-content="artifact">
+        ${renderSelectedArtifactDetails(model)}
+      </section>
     </aside>
+  `;
+}
+
+function renderSelectedArtifactDetails(model: TaskPageViewModel): string {
+  const artifact = model.artifacts.find((candidate) => candidate.id === model.sidePanel.selectedArtifactId) ?? model.artifacts[0];
+  if (!artifact) {
+    return `<p data-artifact-empty>No artifact selected</p>`;
+  }
+
+  return `
+    <dl data-artifact-detail data-artifact-id="${escapeHtml(artifact.id)}">
+      <dt>Kind</dt><dd>${escapeHtml(artifactKindLabel(artifact.kind))}</dd>
+      <dt>Status</dt><dd>${escapeHtml(artifact.status)}</dd>
+      ${artifact.version ? `<dt>Version</dt><dd>${artifact.version}</dd>` : ""}
+      <dt>Record</dt><dd>${escapeHtml(artifact.id)}</dd>
+    </dl>
   `;
 }
 

@@ -12,7 +12,36 @@ type RouteCounters = {
   getForbiddenRequests(): string[];
 };
 
-const appBaseUrl = "http://127.0.0.1:5173";
+type MockSpeechRecognitionInstance = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: { resultIndex: number; results: unknown[] }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  onend: (() => void) | null;
+  startCalls: number;
+  stopCalls: number;
+  abortCalls: number;
+  start(): void;
+  stop(): void;
+  abort(): void;
+};
+
+declare global {
+  interface Window {
+    __voiceRecognitionInstances?: MockSpeechRecognitionInstance[];
+    __voiceStoppedTracks?: number[];
+    __voiceAudioSamples?: number;
+    __voiceAudioContextCloseCount?: number;
+    __voiceAudioConnections?: Array<{ streamId: string; target: string }>;
+    webkitAudioContext?: typeof AudioContext;
+    webkitSpeechRecognition?: new () => MockSpeechRecognitionInstance;
+    SpeechRecognition?: new () => MockSpeechRecognitionInstance;
+  }
+}
+
+const appBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const unsupportedCopy = "当前浏览器不支持网页内语音识别，可继续手动输入或使用系统语音输入";
 const fixtureTaskId = "voice-fixture";
 const fixtureSnapshot = {
@@ -54,7 +83,18 @@ async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
     window.__voiceAudioContextCloseCount = 0;
     window.__voiceAudioConnections = [];
 
-    class MockSpeechRecognition {
+    class MockSpeechRecognition implements MockSpeechRecognitionInstance {
+      lang: string;
+      continuous: boolean;
+      interimResults: boolean;
+      onstart: (() => void) | null;
+      onresult: ((event: { resultIndex: number; results: unknown[] }) => void) | null;
+      onerror: ((event: unknown) => void) | null;
+      onend: (() => void) | null;
+      startCalls: number;
+      stopCalls: number;
+      abortCalls: number;
+
       constructor() {
         this.lang = "";
         this.continuous = false;
@@ -66,7 +106,7 @@ async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
         this.startCalls = 0;
         this.stopCalls = 0;
         this.abortCalls = 0;
-        window.__voiceRecognitionInstances.push(this);
+        window.__voiceRecognitionInstances!.push(this);
       }
 
       start() {
@@ -125,7 +165,7 @@ async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
             stop() {
               this.stopCalls += 1;
               this.readyState = "ended";
-              window.__voiceStoppedTracks.push(this.stopCalls);
+              window.__voiceStoppedTracks!.push(this.stopCalls);
             }
           };
 
@@ -144,15 +184,19 @@ async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
     });
 
     class MockAnalyserNode {
+      fftSize: number;
+      frequencyBinCount: number;
+      private sampleTick: number;
+
       constructor() {
         this.fftSize = 256;
         this.frequencyBinCount = 128;
         this.sampleTick = 0;
       }
 
-      getByteTimeDomainData(samples) {
+      getByteTimeDomainData(samples: Uint8Array) {
         this.sampleTick += 1;
-        window.__voiceAudioSamples += 1;
+        window.__voiceAudioSamples! += 1;
         for (let sampleIndex = 0; sampleIndex < samples.length; sampleIndex += 1) {
           const wave = Math.sin((sampleIndex + this.sampleTick * 9) / 6);
           samples[sampleIndex] = Math.max(0, Math.min(255, Math.round(128 + wave * 64)));
@@ -161,6 +205,8 @@ async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
     }
 
     class MockAudioContext {
+      state: "running" | "closed" | "suspended";
+
       constructor() {
         this.state = "running";
       }
@@ -169,17 +215,17 @@ async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
         return new MockAnalyserNode();
       }
 
-      createMediaStreamSource(stream) {
+      createMediaStreamSource(stream: { id: string }) {
         return {
-          connect(target) {
-            window.__voiceAudioConnections.push({ streamId: stream.id, target: target.constructor.name });
+          connect(target: { constructor: { name: string } }) {
+            window.__voiceAudioConnections!.push({ streamId: stream.id, target: target.constructor.name });
           }
         };
       }
 
       close() {
         this.state = "closed";
-        window.__voiceAudioContextCloseCount += 1;
+        window.__voiceAudioContextCloseCount! += 1;
         return Promise.resolve();
       }
 
@@ -292,11 +338,11 @@ async function startVoice(page: Page, micName: RegExp = /语音/) {
 
 async function emitFinalTranscript(page: Page, transcript: string) {
   await page.evaluate((finalTranscript) => {
-    const recognition = window.__voiceRecognitionInstances.at(-1);
+    const recognition = window.__voiceRecognitionInstances!.at(-1);
     if (!recognition?.onresult) {
       throw new Error("No active mock recognition result handler");
     }
-    const result = [{ transcript: finalTranscript }];
+    const result = [{ transcript: finalTranscript }] as Array<{ transcript: string }> & { isFinal: boolean };
     result.isFinal = true;
     recognition.onresult({ resultIndex: 0, results: [result] });
   }, transcript);
@@ -398,7 +444,7 @@ test.describe("browser native voice input", () => {
 
     await startVoice(page, /语音/);
     await page.evaluate((interim) => {
-      const recognition = window.__voiceRecognitionInstances.at(-1);
+      const recognition = window.__voiceRecognitionInstances!.at(-1);
       if (!recognition?.onresult) throw new Error("No handler");
       const result = [{ transcript: interim }] as any;
       result.isFinal = false;

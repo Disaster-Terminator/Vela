@@ -1,7 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const appBaseUrl = "http://127.0.0.1:5173";
+const appBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const taskId = "prompt-events-fixture";
+
+declare global {
+  interface Window {
+    __velaEventSourceUrls?: string[];
+  }
+}
 
 type CapturedRequests = {
   createdRequirements: string[];
@@ -179,8 +185,13 @@ test("home starter card fills the composer and shows submit feedback before navi
   });
   const capturedRequirements: string[] = [];
 
-  await page.route("**/api/tasks", async (route) => {
+  await page.route("**/api/tasks**", async (route) => {
     const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname !== "/api/tasks") {
+      await route.fallback();
+      return;
+    }
     if (request.method() === "GET") {
       await route.fulfill({ json: { tasks: [], total: 0 } });
       return;

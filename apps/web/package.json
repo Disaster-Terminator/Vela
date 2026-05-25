@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "dev": "vite --host 127.0.0.1 --port 5173",
+    "dev": "vite --host 127.0.0.1",
     "e2e": "sh -c 'if [ \"$1\" = \"--\" ]; then shift; fi; exec playwright test \"$@\"' --"
   },
   "dependencies": {

@@ -34,7 +34,7 @@ import { PermissionRequestCard, QuestionRequestCard, ToolEventCard, type Permiss
 import type { TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
-import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
+import { artifactPanelTab, velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -58,6 +58,7 @@ type ReviewPanelState = {
   open: boolean;
   activeTab: ReviewPanelTab;
   manualStage?: TaskPageViewModel["task"]["stage"];
+  selectedArtifactId?: string | null;
 };
 
 export type ComposerKeyLike = {
@@ -594,20 +595,40 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
   }, [defaultSidePanelOpen, defaultPanelTab, model.task.stage]);
 
   function openReviewPanel(activeTab: ReviewPanelTab) {
-    setPanel({ open: true, activeTab, manualStage: model.task.stage });
+    setPanel((current) => ({ ...current, open: true, activeTab, manualStage: model.task.stage }));
+  }
+
+  function openArtifactPanel(artifact: TaskPageViewModel["artifacts"][number]) {
+    setPanel({
+      open: true,
+      activeTab: artifactPanelTab(artifact.kind),
+      manualStage: model.task.stage,
+      selectedArtifactId: artifact.id
+    });
   }
 
   const terminalStage = completedStages.has(model.task.stage);
   const splitLayout = panel.open;
-  const transcriptPane = <TaskTranscript model={model} endpoints={endpoints} splitLayout={splitLayout} onAction={onAction} onOpenReviewPanel={openReviewPanel} onMessage={onMessage} />;
+  const transcriptPane = (
+    <TaskTranscript
+      model={model}
+      endpoints={endpoints}
+      splitLayout={splitLayout}
+      onAction={onAction}
+      onOpenReviewPanel={openReviewPanel}
+      onOpenArtifactPanel={openArtifactPanel}
+      onMessage={onMessage}
+    />
+  );
   const reviewPane = panel.open ? (
     <ReviewPanel
       model={model}
       endpoints={endpoints}
       activeTab={panel.activeTab}
       splitLayout={splitLayout}
-      onTabChange={(activeTab) => setPanel({ open: true, activeTab, manualStage: model.task.stage })}
+      onTabChange={(activeTab) => setPanel((current) => ({ ...current, open: true, activeTab, manualStage: model.task.stage }))}
       onClose={() => setPanel((current) => ({ ...current, open: false, manualStage: model.task.stage }))}
+      selectedArtifactId={panel.selectedArtifactId ?? model.sidePanel.selectedArtifactId ?? null}
     />
   ) : null;
 
@@ -677,6 +698,7 @@ function TaskTranscript({
   splitLayout,
   onAction,
   onOpenReviewPanel,
+  onOpenArtifactPanel,
   onMessage
 }: {
   model: TaskPageViewModel;
@@ -684,13 +706,14 @@ function TaskTranscript({
   splitLayout: boolean;
   onAction?: TaskPageProps["onAction"];
   onOpenReviewPanel: (activeTab: ReviewPanelTab) => void;
+  onOpenArtifactPanel: (artifact: TaskPageViewModel["artifacts"][number]) => void;
   onMessage?: TaskPageProps["onMessage"];
 }) {
   return (
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
       <StageRail stage={model.task.stage} />
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-      <ArtifactGateCards model={model} />
+      <ArtifactGateCards model={model} onOpenArtifact={onOpenArtifactPanel} />
       <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
       <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
@@ -737,7 +760,13 @@ function ChangedFiles({ model, onOpenDiff }: { model: TaskPageViewModel; onOpenD
   );
 }
 
-function ArtifactGateCards({ model }: { model: TaskPageViewModel }) {
+function ArtifactGateCards({
+  model,
+  onOpenArtifact
+}: {
+  model: TaskPageViewModel;
+  onOpenArtifact: (artifact: TaskPageViewModel["artifacts"][number]) => void;
+}) {
   if (model.artifacts.length === 0) {
     return null;
   }
@@ -745,17 +774,21 @@ function ArtifactGateCards({ model }: { model: TaskPageViewModel }) {
   return (
     <section className="artifact-gates" aria-label="Artifact gates">
       {model.artifacts.map((artifact) => (
-        <article
+        <button
+          type="button"
           key={artifact.id}
           className="artifact-gate-card"
           data-artifact-gate-card
           data-artifact-id={artifact.id}
           data-artifact-kind={artifact.kind}
           data-status={artifact.status}
+          data-artifact-opens-panel={artifactPanelTab(artifact.kind)}
+          data-artifact-open-panel
+          onClick={() => onOpenArtifact(artifact)}
         >
           <h2>{artifactKindLabel(artifact.kind)}</h2>
           <Badge variant="outline">{artifact.status}</Badge>
-        </article>
+        </button>
       ))}
     </section>
   );
@@ -1214,6 +1247,7 @@ function ReviewPanel({
   endpoints,
   activeTab,
   splitLayout,
+  selectedArtifactId,
   onTabChange,
   onClose
 }: {
@@ -1221,6 +1255,7 @@ function ReviewPanel({
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   activeTab: ReviewPanelTab;
   splitLayout: boolean;
+  selectedArtifactId: string | null;
   onTabChange: (activeTab: ReviewPanelTab) => void;
   onClose: () => void;
 }) {
@@ -1260,6 +1295,14 @@ function ReviewPanel({
         >
           Verify
         </button>
+        <button
+          type="button"
+          data-panel-tab="artifact"
+          aria-current={activeTab === "artifact" ? "page" : undefined}
+          onClick={() => onTabChange("artifact")}
+        >
+          Artifact
+        </button>
         <button type="button" className="review-close" aria-label="Close review panel" onClick={onClose}>
           <X aria-hidden="true" size={18} />
         </button>
@@ -1267,6 +1310,7 @@ function ReviewPanel({
       <DiffTab model={model} active={activeTab === "diff"} />
       <LogsTab lines={model.sidePanel.logLines} active={activeTab === "logs"} />
       <VerifyTab lines={model.sidePanel.logLines} active={activeTab === "verify"} />
+      <ArtifactTab model={model} selectedArtifactId={selectedArtifactId} active={activeTab === "artifact"} />
     </aside>
   );
 }
@@ -1302,6 +1346,41 @@ function VerifyTab({ lines, active }: { lines: string[]; active: boolean }) {
           {line}
         </div>
       ))}
+    </section>
+  );
+}
+
+function ArtifactTab({
+  model,
+  selectedArtifactId,
+  active
+}: {
+  model: TaskPageViewModel;
+  selectedArtifactId: string | null;
+  active: boolean;
+}) {
+  const artifact = model.artifacts.find((candidate) => candidate.id === selectedArtifactId) ?? model.artifacts[0];
+
+  return (
+    <section data-panel-content="artifact" hidden={!active}>
+      {artifact ? (
+        <dl data-artifact-detail data-artifact-id={artifact.id}>
+          <dt>Kind</dt>
+          <dd>{artifactKindLabel(artifact.kind)}</dd>
+          <dt>Status</dt>
+          <dd>{artifact.status}</dd>
+          {artifact.version ? (
+            <>
+              <dt>Version</dt>
+              <dd>{artifact.version}</dd>
+            </>
+          ) : null}
+          <dt>Record</dt>
+          <dd>{artifact.id}</dd>
+        </dl>
+      ) : (
+        <p data-artifact-empty>No artifact selected</p>
+      )}
     </section>
   );
 }

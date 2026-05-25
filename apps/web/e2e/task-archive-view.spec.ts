@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const appBaseUrl = "http://127.0.0.1:5173";
+const appBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const activeTask = {
   id: "active-task-fixture",
   title: "Active task fixture",

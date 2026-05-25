@@ -239,7 +239,11 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-panel-tab=\"diff\"");
     expect(html).toContain("data-panel-tab=\"logs\"");
     expect(html).toContain("data-panel-tab=\"verify\"");
+    expect(html).toContain("data-panel-tab=\"artifact\"");
     expect(html).toContain("data-panel-content=\"verify\"");
+    expect(html).toContain("data-panel-content=\"artifact\"");
+    expect(html).toContain("data-artifact-opens-panel=\"diff\"");
+    expect(html).toContain("data-artifact-opens-panel=\"verify\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");

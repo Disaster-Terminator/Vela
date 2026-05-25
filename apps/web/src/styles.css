@@ -897,8 +897,8 @@ textarea {
 .question-request [data-slot="card-header"],
 .permission-request [data-slot="card-header"] {
   display: grid;
-  gap: 6px;
-  padding: 16px 18px 8px;
+  gap: 4px;
+  padding: 12px 18px 6px;
 }
 
 .ai-event-card [data-slot="card-title"],
@@ -908,7 +908,7 @@ textarea {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 650;
   letter-spacing: 0;
 }
@@ -925,8 +925,8 @@ textarea {
 .question-request [data-slot="card-content"],
 .permission-request [data-slot="card-content"] {
   display: grid;
-  gap: 14px;
-  padding: 8px 18px 18px;
+  gap: 10px;
+  padding: 6px 18px 14px;
 }
 
 .task-input-blocked {
@@ -940,23 +940,23 @@ textarea {
 .question-dock form,
 .question-request form {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .question-dock-item {
   display: grid;
-  gap: 10px;
+  gap: 7px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: #0b0b0b;
-  padding: 14px;
+  padding: 10px 12px;
 }
 
 .question-dock-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .question-dock-header span {
@@ -972,14 +972,14 @@ textarea {
 
 .question-dock-item p {
   margin: 0;
-  line-height: 1.45;
+  line-height: 1.38;
 }
 
 .question-option-list,
 .permission-patterns,
 .permission-always {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .question-option {
@@ -994,7 +994,7 @@ textarea {
   color: inherit;
   font: inherit;
   text-align: left;
-  padding: 10px 12px;
+  padding: 8px 10px;
   cursor: pointer;
 }
 
@@ -1055,7 +1055,7 @@ textarea {
 .question-progress {
   display: flex;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .question-progress-segment {
@@ -1086,7 +1086,7 @@ textarea {
 
 .question-review {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .question-review h3,
@@ -1096,16 +1096,16 @@ textarea {
 
 .question-review-list {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .question-review-item {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #0b0b0b;
-  padding: 12px;
+  padding: 9px 10px;
 }
 
 .question-review-item span {
@@ -1120,13 +1120,13 @@ textarea {
 .question-request textarea,
 .permission-request textarea,
 .permissions textarea {
-  min-height: 62px;
+  min-height: 48px;
   resize: vertical;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #0c0c0c;
   color: var(--text);
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 
 .question-actions,
@@ -1135,7 +1135,7 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .permission-request code,
