@@ -66,7 +66,8 @@ describe("API server environment", () => {
   });
 
   it("creates a runtime binding when only the sandbox repo path is configured", () => {
-    const { repo } = createGitFixture();
+    const { root, repo } = createGitFixture();
+    const taskId = `task-default-root-${root.split("-").at(-1)}`;
 
     const bindRuntime = runtimeBinderFromEnv({
       VELA_SANDBOX_REPO_PATH: repo,
@@ -75,7 +76,7 @@ describe("API server environment", () => {
 
     const binding = bindRuntime?.({
       task: {
-        id: "task-default-root",
+        id: taskId,
         title: "Task default root",
         stage: "created",
         createdAt: "2026-05-22T00:00:00.000Z",
@@ -87,7 +88,7 @@ describe("API server environment", () => {
 
     expect(binding?.runtime.status).toBe("ready");
     expect(binding?.worktree.path).toContain(".vela/worktrees");
-    expect(binding?.worktree.branch).toBe("vela/task-default-root");
+    expect(binding?.worktree.branch).toBe(`vela/${taskId}`);
   });
 
   it("creates a default OpenCode runtime adapter from env for steering, abort, and permission replies", async () => {

@@ -6,6 +6,43 @@ export function describeWebApp(): string {
   return `${webAppName} renders Vela API DTOs`;
 }
 
+export type TaskQuestionViewModel = {
+  answerMode?: "runtime_question" | "clarification";
+  questionId: string;
+  questions: Array<{
+    slot?: string;
+    header: string;
+    question: string;
+    options: Array<{
+      label: string;
+      description: string;
+    }>;
+    multiple?: boolean;
+    custom?: boolean;
+  }>;
+};
+
+export type TaskPermissionViewModel = {
+  id: string;
+  title: string;
+  command?: string;
+  risk?: string;
+  patterns?: string[];
+  always?: string[];
+};
+
+export type TaskBlockingInteractionViewModel =
+  | {
+      kind: "question";
+      source: "vela_clarification" | "opencode_runtime";
+      question: TaskQuestionViewModel;
+    }
+  | {
+      kind: "permission";
+      source: "opencode_runtime";
+      permission: TaskPermissionViewModel;
+    };
+
 export type TaskPageViewModel = {
   task: {
     id: string;
@@ -16,21 +53,7 @@ export type TaskPageViewModel = {
     id: string;
     role: "user" | "assistant" | "system";
     text: string;
-    question?: {
-      answerMode?: "runtime_question" | "clarification";
-      questionId: string;
-      questions: Array<{
-        slot?: string;
-        header: string;
-        question: string;
-        options: Array<{
-          label: string;
-          description: string;
-        }>;
-        multiple?: boolean;
-        custom?: boolean;
-      }>;
-    };
+    question?: TaskQuestionViewModel;
     tool?: {
       subtype: string;
       tool?: string;
@@ -44,14 +67,8 @@ export type TaskPageViewModel = {
     kind: ArtifactKind;
     status: ArtifactStatus;
   }>;
-  permissions: Array<{
-    id: string;
-    title: string;
-    command?: string;
-    risk?: string;
-    patterns?: string[];
-    always?: string[];
-  }>;
+  permissions: TaskPermissionViewModel[];
+  blockingInteraction?: TaskBlockingInteractionViewModel;
   controls: {
     canAcceptPlan: boolean;
     canRun: boolean;
@@ -94,6 +111,7 @@ export type TaskSnapshotDto = {
   }>;
   transcript?: TaskPageViewModel["transcript"];
   permissions?: TaskPageViewModel["permissions"];
+  blockingInteraction?: TaskBlockingInteractionViewModel | null;
   diff?: {
     files: string[];
     unifiedDiff: string;
@@ -174,6 +192,18 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       .map((event) => firstString(event.payload.questionId))
       .filter((questionId): questionId is string => Boolean(questionId))
   );
+  const transcript =
+    snapshot.transcript ??
+    snapshot.events
+      .filter((event) => !isInternalDiagnosticEvent(event))
+      .map((event) => ({
+        id: event.id,
+        role: event.type === "message_received" && event.payload.subtype !== "question_requested" ? ("user" as const) : ("system" as const),
+        text: transcriptText(event),
+        question: questionPayload(event, answeredQuestionIds),
+        tool: toolPayload(event)
+      }));
+  const permissions = snapshot.permissions ?? [];
 
   return {
     task: {
@@ -181,23 +211,14 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       title: snapshot.task.title,
       stage: snapshot.task.stage
     },
-    transcript:
-      snapshot.transcript ??
-      snapshot.events
-        .filter((event) => !isInternalDiagnosticEvent(event))
-        .map((event) => ({
-          id: event.id,
-          role: event.type === "message_received" && event.payload.subtype !== "question_requested" ? "user" : "system",
-          text: transcriptText(event),
-          question: questionPayload(event, answeredQuestionIds),
-          tool: toolPayload(event)
-        })),
+    transcript,
     artifacts: snapshot.artifacts.map((artifact) => ({
       id: artifact.id,
       kind: artifact.kind,
       status: artifact.status
     })),
-    permissions: snapshot.permissions ?? [],
+    permissions,
+    blockingInteraction: blockingInteractionFromSnapshot(snapshot.blockingInteraction, transcript, permissions),
     controls: {
       canAcceptPlan: snapshot.task.stage === "waiting_user",
       canRun: snapshot.controls?.canRun ?? snapshot.task.stage === "executing",
@@ -308,36 +329,47 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
     }
 
     const title = firstString(event.title, event.command) ?? "Permission requested";
+    const permission = {
+      id: event.id,
+      title,
+      command: firstString(event.command),
+      risk: firstString(event.risk),
+      patterns: stringArray(event.patterns),
+      always: stringArray(event.always)
+    };
     return {
       ...snapshot,
-      permissions: [
-        ...(snapshot.permissions ?? []),
-        {
-          id: event.id,
-          title,
-          command: firstString(event.command),
-          risk: firstString(event.risk),
-          patterns: stringArray(event.patterns),
-          always: stringArray(event.always)
-        }
-      ]
+      permissions: [...(snapshot.permissions ?? []), permission],
+      blockingInteraction: { kind: "permission", source: "opencode_runtime", permission }
     };
   }
 
   if (event.type === "permission_resolved") {
+    const permissions = (snapshot.permissions ?? []).filter((permission) => permission.id !== event.id);
     return {
       ...snapshot,
-      permissions: (snapshot.permissions ?? []).filter((permission) => permission.id !== event.id)
+      permissions,
+      blockingInteraction:
+        snapshot.blockingInteraction?.kind === "permission" && snapshot.blockingInteraction.permission.id === event.id
+          ? permissions[0]
+            ? { kind: "permission", source: "opencode_runtime", permission: permissions[0] }
+            : undefined
+          : snapshot.blockingInteraction
     };
   }
 
   if (event.type === "question_requested") {
+    const question = {
+      answerMode: "runtime_question" as const,
+      questionId: firstString(event.questionId) ?? event.id,
+      questions: questionArray(event.questions)
+    };
     const taskEvent = publicTaskEvent(snapshot, event.id, "message_received", snapshot.task.stage, {
       subtype: "question_requested",
-      questionId: firstString(event.questionId),
-      questions: questionArray(event.questions)
+      questionId: question.questionId,
+      questions: question.questions
     });
-    return appendTaskEvent(snapshot, taskEvent);
+    return appendTaskEvent({ ...snapshot, blockingInteraction: { kind: "question", source: "opencode_runtime", question } }, taskEvent);
   }
 
   if (event.type === "question_answered") {
@@ -346,7 +378,12 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
       questionId: firstString(event.questionId),
       answers: Array.isArray(event.answers) ? event.answers : []
     });
-    return appendTaskEvent(snapshot, taskEvent);
+    return appendTaskEvent(
+      snapshot.blockingInteraction?.kind === "question" && snapshot.blockingInteraction.question.questionId === firstString(event.questionId)
+        ? { ...snapshot, blockingInteraction: undefined }
+        : snapshot,
+      taskEvent
+    );
   }
 
   if (event.type === "question_rejected") {
@@ -354,7 +391,12 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
       subtype: "question_rejected",
       questionId: firstString(event.questionId)
     });
-    return appendTaskEvent(snapshot, taskEvent);
+    return appendTaskEvent(
+      snapshot.blockingInteraction?.kind === "question" && snapshot.blockingInteraction.question.questionId === firstString(event.questionId)
+        ? { ...snapshot, blockingInteraction: undefined }
+        : snapshot,
+      taskEvent
+    );
   }
 
   if (event.type !== "runtime_event") {
@@ -438,7 +480,8 @@ export function renderTaskPage(model: TaskPageViewModel): string {
 
 export function renderTaskView(model: TaskPageViewModel): string {
   const endpoints = velaApiEndpointsForTask(model.task.id);
-  const activeQuestion = model.transcript.find((entry) => entry.question)?.question;
+  const activeQuestion =
+    model.blockingInteraction?.kind === "question" ? model.blockingInteraction.question : model.transcript.find((entry) => entry.question)?.question;
   return `
     <header class="task-topbar">
       <a href="/" aria-label="Back">Back</a>
@@ -563,10 +606,11 @@ function renderComposerSurface(
     `;
   }
 
-  if (model.permissions.length > 0) {
+  const activePermission = model.blockingInteraction?.kind === "permission" ? model.blockingInteraction.permission : model.permissions[0];
+  if (activePermission) {
     return `
       <section class="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="permission">
-        ${renderPermissionCards(model, endpoints)}
+        ${renderPermissionCards({ ...model, permissions: [activePermission] }, endpoints)}
       </section>
     `;
   }
@@ -636,6 +680,39 @@ function questionPayload(
     questionId,
     questions: questionArray(event.payload.questions)
   };
+}
+
+function blockingInteractionFromSnapshot(
+  blockingInteraction: TaskSnapshotDto["blockingInteraction"],
+  transcript: TaskPageViewModel["transcript"],
+  permissions: TaskPageViewModel["permissions"]
+): TaskBlockingInteractionViewModel | undefined {
+  if (blockingInteraction?.kind === "question") {
+    return blockingInteraction;
+  }
+  if (blockingInteraction?.kind === "permission") {
+    return blockingInteraction;
+  }
+
+  const activeQuestion = transcript.find((entry) => entry.question)?.question;
+  if (activeQuestion) {
+    return {
+      kind: "question",
+      source: activeQuestion.answerMode === "clarification" ? "vela_clarification" : "opencode_runtime",
+      question: activeQuestion
+    };
+  }
+
+  const activePermission = permissions[0];
+  if (activePermission) {
+    return {
+      kind: "permission",
+      source: "opencode_runtime",
+      permission: activePermission
+    };
+  }
+
+  return undefined;
 }
 
 function toolPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["tool"] | undefined {

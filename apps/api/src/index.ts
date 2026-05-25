@@ -1008,6 +1008,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const pr = latestArtifactPayload<{ url?: string; status?: string }>(storage, task.id, "pr_artifact");
+  const permissions = pendingPermissionsForTask(storage, task.id);
 
   return {
     task,
@@ -1016,7 +1017,8 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind)),
     events,
     transcript: transcriptForSnapshot(events, task, requirement),
-    permissions: pendingPermissionsForTask(storage, task.id),
+    blockingInteraction: blockingInteractionForSnapshot(events, task, requirement, permissions),
+    permissions,
     diff: change
       ? {
           files: change.filesChanged.map((file) => file.path),
@@ -1093,6 +1095,18 @@ type TaskTranscriptEntry = {
   };
 };
 
+type BlockingInteraction =
+  | {
+      kind: "question";
+      source: "vela_clarification" | "opencode_runtime";
+      question: Omit<NonNullable<TaskTranscriptEntry["question"]>, "answerMode"> & { answerMode: "clarification" | "runtime_question" };
+    }
+  | {
+      kind: "permission";
+      source: "opencode_runtime";
+      permission: ReturnType<typeof pendingPermissionsForTask>[number];
+    };
+
 function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: RequirementArtifact): TaskTranscriptEntry[] {
   const transcript = events
     .filter((event) => !isInternalDiagnosticEvent(event))
@@ -1117,6 +1131,67 @@ function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: Re
   }
 
   return transcript;
+}
+
+function blockingInteractionForSnapshot(
+  events: TaskEvent[],
+  task: Task,
+  requirement: RequirementArtifact | undefined,
+  permissions: ReturnType<typeof pendingPermissionsForTask>
+): BlockingInteraction | undefined {
+  if (task.stage === "clarifying" && requirement && requirement.clarificationQuestions.length > 0) {
+    return {
+      kind: "question",
+      source: "vela_clarification",
+      question: {
+        answerMode: "clarification",
+        questionId: `${requirement.schemaVersion}:clarification-questions`,
+        questions: normalizeClarificationQuestions(requirement.clarificationQuestions)
+      }
+    };
+  }
+
+  const resolvedQuestionIds = new Set(
+    events
+      .filter(
+        (event) =>
+          event.type === "message_received" &&
+          (event.payload.subtype === "question_answered" || event.payload.subtype === "question_rejected") &&
+          typeof event.payload.questionId === "string"
+      )
+      .map((event) => event.payload.questionId as string)
+  );
+  const pendingQuestion = events.find(
+    (event) =>
+      event.type === "message_received" &&
+      event.payload.subtype === "question_requested" &&
+      typeof event.payload.questionId === "string" &&
+      !resolvedQuestionIds.has(event.payload.questionId)
+  );
+  if (pendingQuestion) {
+    return {
+      kind: "question",
+      source: "opencode_runtime",
+      question: {
+        answerMode: "runtime_question",
+        questionId: pendingQuestion.payload.questionId as string,
+        questions: normalizeClarificationQuestions(
+          Array.isArray(pendingQuestion.payload.questions) ? (pendingQuestion.payload.questions as RequirementArtifact["clarificationQuestions"]) : []
+        )
+      }
+    };
+  }
+
+  const pendingPermission = permissions[0];
+  if (pendingPermission) {
+    return {
+      kind: "permission",
+      source: "opencode_runtime",
+      permission: pendingPermission
+    };
+  }
+
+  return undefined;
 }
 
 function normalizeClarificationQuestions(questions: RequirementArtifact["clarificationQuestions"]): ClarificationQuestion[] {

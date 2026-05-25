@@ -100,6 +100,19 @@ describe("Vela API", () => {
         })
       })
     );
+    expect(snapshot.json().blockingInteraction).toMatchObject({
+      kind: "question",
+      source: "vela_clarification",
+      question: {
+        answerMode: "clarification",
+        questions: expect.arrayContaining([
+          expect.objectContaining({
+            slot: expect.any(String),
+            question: expect.any(String)
+          })
+        ])
+      }
+    });
     expect(transcriptText).not.toContain("DSL fallback");
     expect(logsText).toContain("DSL fallback");
     await app.close();
@@ -729,6 +742,7 @@ describe("Vela API", () => {
     });
     const permissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
     const publicPermissionId = permissions.json().permissions[0].id;
+    const blocked = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
     const resolved = await app.inject({
       method: "POST",
@@ -754,6 +768,17 @@ describe("Vela API", () => {
         always: ["git push *"]
       }
     ]);
+    expect(blocked.json().blockingInteraction).toMatchObject({
+      kind: "permission",
+      source: "opencode_runtime",
+      permission: {
+        id: publicPermissionId,
+        title: "bash",
+        command: "git push origin main",
+        patterns: ["git push"],
+        always: ["git push *"]
+      }
+    });
     expect(resolved.statusCode).toBe(200);
     expect(afterResolved.json().task.stage).toBe("executing");
     expect(repeatedResolve.statusCode).toBe(409);
@@ -912,6 +937,7 @@ describe("Vela API", () => {
       .json()
       .events.find((event: { type: string; payload: Record<string, unknown> }) => event.type === "message_received" && event.payload.subtype === "question_requested");
     const publicQuestionId = questionEvent.payload.questionId;
+    const blocked = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const answered = await app.inject({
       method: "POST",
       url: `/api/tasks/${taskId}/questions`,
@@ -920,6 +946,26 @@ describe("Vela API", () => {
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
 
     expect(ingested.statusCode).toBe(202);
+    expect(blocked.json().blockingInteraction).toMatchObject({
+      kind: "question",
+      source: "opencode_runtime",
+      question: {
+        answerMode: "runtime_question",
+        questionId: publicQuestionId,
+        questions: [
+          {
+            header: "Scope",
+            question: "哪些页面需要改？",
+            options: [
+              { label: "Article", description: "文章详情页" },
+              { label: "Profile", description: "个人页" }
+            ],
+            multiple: true,
+            custom: true
+          }
+        ]
+      }
+    });
     expect(answered.statusCode).toBe(200);
     expect(runtimeCalls).toEqual([{ questionId: "que_backend_secret", answers: [["Article", "自定义范围"]] }]);
     expect(events.json().events).toContainEqual(

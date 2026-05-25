@@ -882,9 +882,9 @@ function TaskComposer({
   onAction?: TaskPageProps["onAction"];
   onMessage?: TaskPageProps["onMessage"];
 }) {
-  const activeQuestionEntry = model.transcript.find((entry) => entry.question);
-  const activeQuestion = activeQuestionEntry?.question;
-  const activePermission = model.permissions[0];
+  const activeQuestion =
+    model.blockingInteraction?.kind === "question" ? model.blockingInteraction.question : model.transcript.find((entry) => entry.question)?.question;
+  const activePermission = model.blockingInteraction?.kind === "permission" ? model.blockingInteraction.permission : model.permissions[0];
 
   if (activeQuestion) {
     const endpoint = activeQuestion.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;

@@ -439,6 +439,46 @@ describe("Codex-like Vela web shell", () => {
     expect(html).not.toContain("<fieldset");
   });
 
+  it("renders the active question from blockingInteraction instead of transcript inference", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null,
+      transcript: [{ id: "status", role: "system", text: "OpenCode is waiting for input." }],
+      blockingInteraction: {
+        kind: "question",
+        source: "opencode_runtime",
+        question: {
+          answerMode: "runtime_question",
+          questionId: "que-public-1",
+          questions: [
+            {
+              header: "Scope",
+              question: "哪些页面需要改？",
+              options: [{ label: "Article", description: "文章详情页" }],
+              multiple: false,
+              custom: true
+            }
+          ]
+        }
+      }
+    });
+    const html = renderTaskPage(model);
+
+    expect(model.blockingInteraction).toMatchObject({ kind: "question" });
+    expect(html).toContain("data-task-input-blocked=\"question\"");
+    expect(html).toContain("data-question-id=\"que-public-1\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions\"");
+  });
+
   it("renders native OpenCode permission actions instead of a binary allow-deny prompt", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {
