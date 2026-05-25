@@ -18,6 +18,7 @@ describe("SQLite storage", () => {
       [
         "artifacts",
         "execution_runs",
+        "delivery_memories",
         "model_calls",
         "permission_requests",
         "question_requests",
@@ -335,6 +336,80 @@ describe("SQLite storage", () => {
     expect(store.listPrArtifactRecords(task.id)).toEqual([pr]);
     expect(permission.status).toBe("pending");
     expect(question.status).toBe("pending");
+  });
+
+  it("records model call telemetry with latency, usage, response, and errors", () => {
+    const store = openStore();
+    const task = store.createTask(makeTask());
+
+    const created = store.createModelCall({
+      id: "model-call-1",
+      taskId: task.id,
+      provider: "volcengine-ark",
+      model: "doubao-seed-2.0-lite",
+      purpose: "dsl_resolution",
+      request: { messages: 2 },
+      status: "started",
+      createdAt: "2026-05-21T00:00:00.000Z"
+    });
+    const completed = store.updateModelCall("model-call-1", {
+      status: "succeeded",
+      response: { finishReason: "stop" },
+      latencyMs: 42,
+      promptTokens: 11,
+      completionTokens: 7,
+      totalTokens: 18,
+      completedAt: "2026-05-21T00:00:00.042Z"
+    });
+
+    const failed = store.createModelCall({
+      id: "model-call-2",
+      taskId: task.id,
+      provider: "volcengine-ark",
+      model: "bad-model",
+      purpose: "dsl_resolution",
+      request: { messages: 2 },
+      status: "failed",
+      error: "Invalid model",
+      createdAt: "2026-05-21T00:00:01.000Z",
+      completedAt: "2026-05-21T00:00:01.020Z",
+      latencyMs: 20
+    });
+
+    expect(created.status).toBe("started");
+    expect(store.listModelCalls(task.id)).toEqual([completed, failed]);
+  });
+
+  it("stores compact delivery memories and retrieves similar prior runs without raw transcript slicing", () => {
+    const store = openStore();
+    const task = store.createTask(makeTask());
+    const unrelated = store.createTask({ ...makeTask(), id: "task-2", title: "Update profile page" });
+
+    const memory = store.createDeliveryMemory({
+      id: "memory-1",
+      taskId: task.id,
+      requirementSummary: "文章详情页展示字数统计和预计阅读时间",
+      decisions: ["前端从 Article.body 派生，不新增后端字段"],
+      moduleMap: [{ path: "frontend/src/routes/Article/Article.jsx", role: "article_detail", reason: "渲染正文" }],
+      issues: ["正文为空时显示 0 字"],
+      verification: ["npm run test passed"],
+      tags: ["Article", "wordCount", "readingTime"],
+      createdAt: "2026-05-21T00:00:00.000Z"
+    });
+    store.createDeliveryMemory({
+      id: "memory-2",
+      taskId: unrelated.id,
+      requirementSummary: "个人资料页新增头像上传",
+      decisions: ["沿用 Profile 表单"],
+      moduleMap: [{ path: "frontend/src/routes/Profile.jsx", role: "profile_form", reason: "资料表单" }],
+      issues: [],
+      verification: ["npm run test passed"],
+      tags: ["Profile"],
+      createdAt: "2026-05-22T00:00:00.000Z"
+    });
+
+    expect(store.listDeliveryMemories()).toHaveLength(2);
+    expect(store.findSimilarDeliveryMemories("文章详情页增加阅读时间", 1)).toEqual([memory]);
   });
 });
 

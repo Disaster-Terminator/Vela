@@ -8,10 +8,14 @@ import { createSqliteStorage } from "@vela/storage";
 
 describe("Vela API", () => {
   it("uses the model adapter as the primary DSL draft source when it returns valid JSON", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-api-model-call-"));
+    const databasePath = join(root, "vela.db");
     const app = buildApiApp({
-      databasePath: ":memory:",
+      databasePath,
       dslModel: {
+        metadata: () => ({ provider: "volcengine-ark", model: "doubao-seed-2.0-lite", baseUrl: "http://model.test/v1" }),
         complete: async () => ({
+          model: "doubao-seed-2.0-lite",
           content: JSON.stringify({
             schemaVersion: "vela.dsl.v1",
             intent: "frontend.add_tab",
@@ -22,7 +26,9 @@ describe("Vela API", () => {
             constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
             acceptanceCriteria: ["Profile 页面出现 About Me Tab"],
             verify: { commands: [{ command: "npm run build -w frontend", required: true }] }
-          })
+          }),
+          finishReason: "stop",
+          usage: { promptTokens: 13, completionTokens: 17, totalTokens: 30 }
         })
       }
     });
@@ -36,6 +42,23 @@ describe("Vela API", () => {
 
     expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload.intent).toBe("frontend.add_tab");
     await app.close();
+
+    const store = createSqliteStorage({ databasePath });
+    store.migrate();
+    expect(store.listModelCalls(created.json().task.id)).toEqual([
+      expect.objectContaining({
+        taskId: created.json().task.id,
+        provider: "volcengine-ark",
+        model: "doubao-seed-2.0-lite",
+        purpose: "dsl_resolution",
+        status: "succeeded",
+        promptTokens: 13,
+        completionTokens: 17,
+        totalTokens: 30,
+        error: null
+      })
+    ]);
+    store.close();
   });
 
   it("falls back explicitly when the model adapter DSL draft is invalid", async () => {
@@ -2193,8 +2216,10 @@ describe("Vela API", () => {
 
   it("creates a PR artifact from a pr_ready task and returns the existing PR on retry", async () => {
     const createPrCalls: string[] = [];
+    const root = mkdtempSync(join(tmpdir(), "vela-api-delivery-memory-"));
+    const databasePath = join(root, "vela.db");
     const app = buildApiApp({
-      databasePath: ":memory:",
+      databasePath,
       clarificationGate: true,
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
       runTask: async ({ binding }) => ({
@@ -2252,6 +2277,32 @@ describe("Vela API", () => {
     expect(snapshot.json().pr).toEqual({ status: "created", url: first.json().pr.url });
     expect(JSON.stringify(first.json())).not.toContain("GITHUB_TOKEN");
     await app.close();
+
+    const store = createSqliteStorage({ databasePath });
+    store.migrate();
+    const [memory] = store.listDeliveryMemories();
+    expect(memory).toMatchObject({
+      taskId,
+      requirementSummary: expect.stringContaining("文章详情页"),
+      decisions: expect.arrayContaining([expect.stringContaining("frontend")]),
+      moduleMap: expect.arrayContaining([expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx" })]),
+      verification: expect.arrayContaining([expect.stringContaining("pnpm test")])
+    });
+    store.close();
+
+    const appWithMemory = buildApiApp({ databasePath, clarificationGate: true });
+    const similar = await appWithMemory.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页增加阅读时间提示" }
+    });
+    expect(similar.json().deliveryMemoryHints).toEqual([
+      expect.objectContaining({
+        taskId,
+        requirementSummary: expect.stringContaining("文章详情页")
+      })
+    ]);
+    await appWithMemory.close();
   });
 
   it("returns an explicit 501 when a pr_ready task has no PR provider configured", async () => {

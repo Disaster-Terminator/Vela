@@ -46,8 +46,25 @@ export const modelCalls = sqliteTable("model_calls", {
   requestJson: text("request_json").notNull(),
   responseJson: text("response_json"),
   status: text("status").notNull(),
+  latencyMs: integer("latency_ms"),
+  promptTokens: integer("prompt_tokens"),
+  completionTokens: integer("completion_tokens"),
+  totalTokens: integer("total_tokens"),
+  error: text("error"),
   createdAt: text("created_at").notNull(),
   completedAt: text("completed_at")
+});
+
+export const deliveryMemories = sqliteTable("delivery_memories", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull().unique().references(() => tasks.id, { onDelete: "cascade" }),
+  requirementSummary: text("requirement_summary").notNull(),
+  decisionsJson: text("decisions_json").notNull(),
+  moduleMapJson: text("module_map_json").notNull(),
+  issuesJson: text("issues_json").notNull(),
+  verificationJson: text("verification_json").notNull(),
+  tagsJson: text("tags_json").notNull(),
+  createdAt: text("created_at").notNull()
 });
 
 export const permissionRequests = sqliteTable("permission_requests", {

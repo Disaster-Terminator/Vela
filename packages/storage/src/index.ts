@@ -79,6 +79,63 @@ export type UpdateExecutionRunInput = {
   result?: JsonRecord | null;
 };
 
+export type ModelCallRecord = {
+  id: string;
+  taskId: string | null;
+  provider: string;
+  model: string;
+  purpose: string;
+  request: JsonRecord;
+  response: JsonRecord | null;
+  status: string;
+  latencyMs: number | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
+export type CreateModelCallInput = Omit<ModelCallRecord, "response" | "latencyMs" | "promptTokens" | "completionTokens" | "totalTokens" | "error" | "completedAt"> & {
+  response?: JsonRecord | null;
+  latencyMs?: number | null;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+  totalTokens?: number | null;
+  error?: string | null;
+  completedAt?: string | null;
+};
+
+export type UpdateModelCallInput = {
+  response?: JsonRecord | null;
+  status?: string;
+  latencyMs?: number | null;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+  totalTokens?: number | null;
+  error?: string | null;
+  completedAt?: string | null;
+};
+
+export type DeliveryMemoryModule = {
+  path: string;
+  role: string;
+  reason: string;
+};
+
+export type DeliveryMemoryRecord = {
+  id: string;
+  taskId: string;
+  requirementSummary: string;
+  decisions: string[];
+  moduleMap: DeliveryMemoryModule[];
+  issues: string[];
+  verification: string[];
+  tags: string[];
+  createdAt: string;
+};
+
 export type PermissionRequestRecord = {
   id: string;
   taskId: string;
@@ -182,6 +239,12 @@ export type SqliteStorage = {
   createExecutionRun(input: CreateExecutionRunInput): ExecutionRunRecord;
   updateExecutionRun(id: string, input: UpdateExecutionRunInput): ExecutionRunRecord;
   listExecutionRuns(taskId: string): ExecutionRunRecord[];
+  createModelCall(input: CreateModelCallInput): ModelCallRecord;
+  updateModelCall(id: string, input: UpdateModelCallInput): ModelCallRecord;
+  listModelCalls(taskId: string): ModelCallRecord[];
+  createDeliveryMemory(input: DeliveryMemoryRecord): DeliveryMemoryRecord;
+  listDeliveryMemories(limit?: number): DeliveryMemoryRecord[];
+  findSimilarDeliveryMemories(query: string, limit?: number): DeliveryMemoryRecord[];
   createPermissionRequest(input: CreatePermissionRequestInput): PermissionRequestRecord;
   resolvePermissionRequest(id: string, input: ResolvePermissionRequestInput): PermissionRequestRecord;
   listPermissionRequests(taskId: string): PermissionRequestRecord[];
@@ -204,6 +267,11 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
       sqlite.exec(p0MigrationSql);
       ensureColumn(sqlite, "tasks", "archived_at", "TEXT");
       ensureColumn(sqlite, "task_runtime_bindings", "runtime_ownership", "TEXT NOT NULL DEFAULT 'attached'");
+      ensureColumn(sqlite, "model_calls", "latency_ms", "INTEGER");
+      ensureColumn(sqlite, "model_calls", "prompt_tokens", "INTEGER");
+      ensureColumn(sqlite, "model_calls", "completion_tokens", "INTEGER");
+      ensureColumn(sqlite, "model_calls", "total_tokens", "INTEGER");
+      ensureColumn(sqlite, "model_calls", "error", "TEXT");
     },
     close(): void {
       sqlite.close();
@@ -505,6 +573,108 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         .all(taskId) as ExecutionRunRow[];
       return rows.map(mapExecutionRun);
     },
+    createModelCall(input: CreateModelCallInput): ModelCallRecord {
+      const record: ModelCallRecord = {
+        ...input,
+        response: input.response ?? null,
+        latencyMs: input.latencyMs ?? null,
+        promptTokens: input.promptTokens ?? null,
+        completionTokens: input.completionTokens ?? null,
+        totalTokens: input.totalTokens ?? null,
+        error: input.error ?? null,
+        completedAt: input.completedAt ?? null
+      };
+      sqlite
+        .prepare(
+          `INSERT INTO model_calls
+           (id, task_id, provider, model, purpose, request_json, response_json, status, latency_ms, prompt_tokens, completion_tokens, total_tokens, error, created_at, completed_at)
+           VALUES (@id, @taskId, @provider, @model, @purpose, @requestJson, @responseJson, @status, @latencyMs, @promptTokens, @completionTokens, @totalTokens, @error, @createdAt, @completedAt)`
+        )
+        .run({
+          ...record,
+          requestJson: JSON.stringify(record.request),
+          responseJson: record.response ? JSON.stringify(record.response) : null
+        });
+      return record;
+    },
+    updateModelCall(id: string, input: UpdateModelCallInput): ModelCallRecord {
+      const existing = sqlite.prepare("SELECT * FROM model_calls WHERE id = ?").get(id) as ModelCallRow | undefined;
+      if (!existing) {
+        throw new Error(`Model call not found: ${id}`);
+      }
+      const next = {
+        responseJson: input.response === undefined ? existing.response_json : input.response ? JSON.stringify(input.response) : null,
+        status: input.status ?? existing.status,
+        latencyMs: input.latencyMs === undefined ? existing.latency_ms : input.latencyMs,
+        promptTokens: input.promptTokens === undefined ? existing.prompt_tokens : input.promptTokens,
+        completionTokens: input.completionTokens === undefined ? existing.completion_tokens : input.completionTokens,
+        totalTokens: input.totalTokens === undefined ? existing.total_tokens : input.totalTokens,
+        error: input.error === undefined ? existing.error : input.error,
+        completedAt: input.completedAt === undefined ? existing.completed_at : input.completedAt
+      };
+      sqlite
+        .prepare(
+          `UPDATE model_calls
+           SET response_json = @responseJson, status = @status, latency_ms = @latencyMs, prompt_tokens = @promptTokens,
+               completion_tokens = @completionTokens, total_tokens = @totalTokens, error = @error, completed_at = @completedAt
+           WHERE id = @id`
+        )
+        .run({ id, ...next });
+      const row = sqlite.prepare("SELECT * FROM model_calls WHERE id = ?").get(id) as ModelCallRow | undefined;
+      if (!row) {
+        throw new Error(`Model call not found after update: ${id}`);
+      }
+      return mapModelCall(row);
+    },
+    listModelCalls(taskId: string): ModelCallRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM model_calls WHERE task_id = ? ORDER BY created_at ASC, id ASC")
+        .all(taskId) as ModelCallRow[];
+      return rows.map(mapModelCall);
+    },
+    createDeliveryMemory(input: DeliveryMemoryRecord): DeliveryMemoryRecord {
+      sqlite
+        .prepare(
+          `INSERT INTO delivery_memories
+           (id, task_id, requirement_summary, decisions_json, module_map_json, issues_json, verification_json, tags_json, created_at)
+           VALUES (@id, @taskId, @requirementSummary, @decisionsJson, @moduleMapJson, @issuesJson, @verificationJson, @tagsJson, @createdAt)
+           ON CONFLICT(task_id) DO UPDATE SET
+             requirement_summary = excluded.requirement_summary,
+             decisions_json = excluded.decisions_json,
+             module_map_json = excluded.module_map_json,
+             issues_json = excluded.issues_json,
+             verification_json = excluded.verification_json,
+             tags_json = excluded.tags_json,
+             created_at = excluded.created_at`
+        )
+        .run({
+          ...input,
+          decisionsJson: JSON.stringify(input.decisions),
+          moduleMapJson: JSON.stringify(input.moduleMap),
+          issuesJson: JSON.stringify(input.issues),
+          verificationJson: JSON.stringify(input.verification),
+          tagsJson: JSON.stringify(input.tags)
+        });
+      return input;
+    },
+    listDeliveryMemories(limit = 20): DeliveryMemoryRecord[] {
+      const rows = sqlite
+        .prepare("SELECT * FROM delivery_memories ORDER BY created_at DESC, id DESC LIMIT ?")
+        .all(limit) as DeliveryMemoryRow[];
+      return rows.map(mapDeliveryMemory);
+    },
+    findSimilarDeliveryMemories(query: string, limit = 3): DeliveryMemoryRecord[] {
+      const queryTokens = tokenizeForSimilarity(query);
+      if (queryTokens.size === 0) {
+        return [];
+      }
+      return this.listDeliveryMemories(50)
+        .map((memory) => ({ memory, score: scoreDeliveryMemory(queryTokens, memory) }))
+        .filter((entry) => entry.score > 0)
+        .sort((left, right) => right.score - left.score || right.memory.createdAt.localeCompare(left.memory.createdAt))
+        .slice(0, limit)
+        .map((entry) => entry.memory);
+    },
     createPermissionRequest(input: CreatePermissionRequestInput): PermissionRequestRecord {
       const record: PermissionRequestRecord = {
         ...input,
@@ -707,6 +877,36 @@ type ExecutionRunRow = {
   result_json: string | null;
 };
 
+type ModelCallRow = {
+  id: string;
+  task_id: string | null;
+  provider: string;
+  model: string;
+  purpose: string;
+  request_json: string;
+  response_json: string | null;
+  status: string;
+  latency_ms: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  total_tokens: number | null;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+
+type DeliveryMemoryRow = {
+  id: string;
+  task_id: string;
+  requirement_summary: string;
+  decisions_json: string;
+  module_map_json: string;
+  issues_json: string;
+  verification_json: string;
+  tags_json: string;
+  created_at: string;
+};
+
 type PermissionRequestRow = {
   id: string;
   task_id: string;
@@ -817,6 +1017,40 @@ function mapExecutionRun(row: ExecutionRunRow): ExecutionRunRecord {
   };
 }
 
+function mapModelCall(row: ModelCallRow): ModelCallRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    provider: row.provider,
+    model: row.model,
+    purpose: row.purpose,
+    request: parseJsonObject(row.request_json),
+    response: row.response_json ? parseJsonObject(row.response_json) : null,
+    status: row.status,
+    latencyMs: row.latency_ms,
+    promptTokens: row.prompt_tokens,
+    completionTokens: row.completion_tokens,
+    totalTokens: row.total_tokens,
+    error: row.error,
+    createdAt: row.created_at,
+    completedAt: row.completed_at
+  };
+}
+
+function mapDeliveryMemory(row: DeliveryMemoryRow): DeliveryMemoryRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    requirementSummary: row.requirement_summary,
+    decisions: parseStringArray(row.decisions_json),
+    moduleMap: parseDeliveryMemoryModules(row.module_map_json),
+    issues: parseStringArray(row.issues_json),
+    verification: parseStringArray(row.verification_json),
+    tags: parseStringArray(row.tags_json),
+    createdAt: row.created_at
+  };
+}
+
 function mapPermissionRequest(row: PermissionRequestRow): PermissionRequestRecord {
   return {
     id: row.id,
@@ -907,12 +1141,73 @@ function parseJsonArray(value: string): unknown[] {
   return parsed;
 }
 
+function parseStringArray(value: string): string[] {
+  const parsed = parseJsonArray(value);
+  if (parsed.some((entry) => typeof entry !== "string")) {
+    throw new Error("Expected JSON string array payload");
+  }
+  return parsed as string[];
+}
+
+function parseDeliveryMemoryModules(value: string): DeliveryMemoryModule[] {
+  const parsed = parseJsonArray(value);
+  if (
+    parsed.some(
+      (entry) =>
+        !entry ||
+        typeof entry !== "object" ||
+        Array.isArray(entry) ||
+        typeof (entry as Record<string, unknown>).path !== "string" ||
+        typeof (entry as Record<string, unknown>).role !== "string" ||
+        typeof (entry as Record<string, unknown>).reason !== "string"
+    )
+  ) {
+    throw new Error("Expected delivery memory module payload");
+  }
+  return parsed as DeliveryMemoryModule[];
+}
+
 function parseStringMatrix(value: string): string[][] {
   const parsed = parseJsonArray(value);
   if (parsed.some((entry) => !Array.isArray(entry) || entry.some((item) => typeof item !== "string"))) {
     throw new Error("Expected JSON string matrix payload");
   }
   return parsed as string[][];
+}
+
+function tokenizeForSimilarity(value: string): Set<string> {
+  const asciiTokens = value
+    .toLowerCase()
+    .split(/[^a-z0-9_\u4e00-\u9fff]+/u)
+    .filter((token) => token.length >= 2);
+  const cjkBigrams: string[] = [];
+  for (const match of value.matchAll(/[\u4e00-\u9fff]{2,}/gu)) {
+    const text = match[0];
+    for (let index = 0; index < text.length - 1; index += 1) {
+      cjkBigrams.push(text.slice(index, index + 2));
+    }
+  }
+  return new Set([...asciiTokens, ...cjkBigrams]);
+}
+
+function scoreDeliveryMemory(queryTokens: Set<string>, memory: DeliveryMemoryRecord): number {
+  const memoryTokens = tokenizeForSimilarity(
+    [
+      memory.requirementSummary,
+      ...memory.decisions,
+      ...memory.issues,
+      ...memory.verification,
+      ...memory.tags,
+      ...memory.moduleMap.flatMap((entry) => [entry.path, entry.role, entry.reason])
+    ].join(" ")
+  );
+  let score = 0;
+  for (const token of queryTokens) {
+    if (memoryTokens.has(token)) {
+      score += 1;
+    }
+  }
+  return score;
 }
 
 function parseVersionMap(value: string): Record<string, number> {

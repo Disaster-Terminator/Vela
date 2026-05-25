@@ -22,7 +22,7 @@ import {
 import { matchSkill, type SkillDefinition } from "@vela/skills";
 import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
 import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
-import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
+import { createSqliteStorage, type DeliveryMemoryRecord, type SqliteStorage } from "@vela/storage";
 import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
 import {
   buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff,
@@ -114,7 +114,7 @@ export type BuildApiAppOptions = {
   ghRun?: GhRunner;
   fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
-  dslModel?: Pick<ArkChatClient, "complete">;
+  dslModel?: Pick<ArkChatClient, "complete"> & Partial<Pick<ArkChatClient, "metadata">>;
 };
 
 export type CreatePrInput = {
@@ -198,7 +198,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     storage.createTask(task);
     appendEvent(storage, task.id, "message_received", "created", { requirement: rawRequirement });
 
-    const initialDslResolution = await resolveRequirementDsl(rawRequirement, options);
+    const deliveryMemoryHints = storage.findSimilarDeliveryMemories(rawRequirement, 3);
+    const initialDslResolution = await resolveRequirementDsl(rawRequirement, options, { storage, taskId: task.id });
     if (initialDslResolution.source !== "model") {
       appendEvent(storage, task.id, "message_received", "created", {
         message: `DSL fallback: ${initialDslResolution.reason}`
@@ -218,7 +219,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
       return reply.code(201).send({
         task: updatedTask,
-        artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact)
+        artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact),
+        deliveryMemoryHints: deliveryMemoryHints.map(publicDeliveryMemory)
       });
     }
 
@@ -256,7 +258,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     return reply.code(201).send({
       task: updatedTask,
-      artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact)
+      artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact),
+      deliveryMemoryHints: deliveryMemoryHints.map(publicDeliveryMemory)
     });
   });
 
@@ -971,6 +974,10 @@ async function createPrForTask(
     return reply.code(502).send({ error: kind });
   }
   const artifact = storage.saveArtifact({ taskId: task.id, kind: "pr_artifact", payload: pr });
+  const deliveryMemory = buildDeliveryMemory(storage, task.id);
+  if (deliveryMemory) {
+    storage.createDeliveryMemory(deliveryMemory);
+  }
   const updatedTask = storage.updateTaskStage(task.id, "pr_created", new Date().toISOString());
   appendEvent(storage, task.id, "pr_created", "pr_created", {
     artifactId: artifact.record.id,
@@ -1080,6 +1087,87 @@ function publicTaskListItem(task: Task) {
     updatedAt: task.updatedAt,
     archivedAt: task.archivedAt ?? null
   };
+}
+
+function publicDeliveryMemory(memory: DeliveryMemoryRecord) {
+  return {
+    id: memory.id,
+    taskId: memory.taskId,
+    requirementSummary: memory.requirementSummary,
+    decisions: memory.decisions,
+    moduleMap: memory.moduleMap,
+    issues: memory.issues,
+    verification: memory.verification,
+    tags: memory.tags,
+    createdAt: memory.createdAt
+  };
+}
+
+function buildDeliveryMemory(storage: SqliteStorage, taskId: string): DeliveryMemoryRecord | undefined {
+  const requirement = latestArtifactPayload<RequirementArtifact>(storage, taskId, "requirement");
+  const dsl = latestArtifactPayload<RequirementDsl>(storage, taskId, "dsl");
+  const context = latestArtifactPayload<ContextManifest>(storage, taskId, "context_manifest");
+  const plan = latestArtifactPayload<DeliveryPlan>(storage, taskId, "delivery_plan");
+  const change = latestArtifactPayload<ChangeArtifact>(storage, taskId, "change_artifact");
+  const verify = latestArtifactPayload<VerifyReport>(storage, taskId, "verify_report");
+  if (!requirement || !dsl || !change || !verify) {
+    return undefined;
+  }
+
+  const moduleMap = [
+    ...(context?.files.map((file) => ({ path: file.path, role: file.role, reason: file.reason })) ?? []),
+    ...change.filesChanged.map((file) => ({
+      path: file.path,
+      role: "changed_file",
+      reason: `${file.changeType} in accepted delivery`
+    }))
+  ];
+
+  return {
+    id: `memory-${taskId}`,
+    taskId,
+    requirementSummary: requirement.summary,
+    decisions: uniqueStrings([
+      `intent:${dsl.intent}`,
+      `entity:${dsl.entity}`,
+      `layers:${dsl.layers.join(",")}`,
+      `backendChange:${dsl.constraints.backendChange}`,
+      `persistence:${dsl.constraints.persistence}`,
+      ...(plan?.steps.slice(0, 5) ?? [])
+    ]),
+    moduleMap: uniqueModules(moduleMap),
+    issues: uniqueStrings([
+      ...requirement.outOfScope.map((item) => `out_of_scope:${item}`),
+      ...(plan?.risks.map((risk) => `risk:${risk}`) ?? []),
+      ...change.riskFlags.map((risk) => `change_risk:${risk}`),
+      ...verify.commands.flatMap((command) => (command.failedReason ? [`verify:${command.failedReason}`] : []))
+    ]),
+    verification: verify.commands.map((command) => `${command.command}: ${command.status}`),
+    tags: uniqueStrings([
+      dsl.intent,
+      dsl.entity,
+      ...dsl.layers,
+      ...dsl.fields.map((field) => field.name),
+      ...dsl.surfaces.map((surface) => surface.kind),
+      ...change.filesChanged.map((file) => file.path)
+    ]),
+    createdAt: new Date().toISOString()
+  };
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function uniqueModules(modules: DeliveryMemoryRecord["moduleMap"]): DeliveryMemoryRecord["moduleMap"] {
+  const seen = new Set<string>();
+  return modules.filter((entry) => {
+    if (seen.has(entry.path)) {
+      return false;
+    }
+    seen.add(entry.path);
+    return true;
+  });
 }
 
 function artifactsForTask(storage: SqliteStorage, taskId: string) {
@@ -2158,28 +2246,65 @@ type DslResolution = {
   reason?: string;
 };
 
-async function resolveRequirementDsl(rawRequirement: string, options: BuildApiAppOptions): Promise<DslResolution> {
+async function resolveRequirementDsl(
+  rawRequirement: string,
+  options: BuildApiAppOptions,
+  telemetry?: { storage: SqliteStorage; taskId: string }
+): Promise<DslResolution> {
   const model = options.dslModel ?? createDefaultDslModel(options.githubEnv, options.fetch);
   if (!model) {
     return { dsl: buildRequirementDsl(rawRequirement), source: "fallback", reason: "model adapter is not configured" };
   }
 
+  const messages = [
+    {
+      role: "system" as const,
+      content: [
+        "You are Vela's DSL drafting adapter.",
+        "Return only JSON for schemaVersion vela.dsl.v1.",
+        "Do not include markdown fences or explanations.",
+        "Use frontend-only constraints unless the user explicitly asks for backend/database changes."
+      ].join("\n")
+    },
+    { role: "user" as const, content: rawRequirement }
+  ];
+  const modelCallId = telemetry ? randomUUID() : undefined;
+  const startedAt = new Date();
+  const metadata = model.metadata?.();
+  if (telemetry && modelCallId) {
+    telemetry.storage.createModelCall({
+      id: modelCallId,
+      taskId: telemetry.taskId,
+      provider: metadata?.provider ?? "unknown",
+      model: metadata?.model ?? "unknown",
+      purpose: "dsl_resolution",
+      request: { messageCount: messages.length, rawRequirement },
+      status: "started",
+      createdAt: startedAt.toISOString()
+    });
+  }
+
   try {
     const result = await model.complete({
       temperature: 0,
-      messages: [
-        {
-          role: "system",
-          content: [
-            "You are Vela's DSL drafting adapter.",
-            "Return only JSON for schemaVersion vela.dsl.v1.",
-            "Do not include markdown fences or explanations.",
-            "Use frontend-only constraints unless the user explicitly asks for backend/database changes."
-          ].join("\n")
-        },
-        { role: "user", content: rawRequirement }
-      ]
+      messages
     });
+    if (telemetry && modelCallId) {
+      telemetry.storage.updateModelCall(modelCallId, {
+        status: "succeeded",
+        response: {
+          id: result.id,
+          model: result.model,
+          finishReason: result.finishReason,
+          hasReasoningContent: Boolean(result.reasoningContent)
+        },
+        latencyMs: Date.now() - startedAt.getTime(),
+        promptTokens: result.usage?.promptTokens,
+        completionTokens: result.usage?.completionTokens,
+        totalTokens: result.usage?.totalTokens,
+        completedAt: new Date().toISOString()
+      });
+    }
     const parsed = parseJsonObject(result.content);
     const validated = validateRequirementDsl(parsed);
     if (validated.valid) {
@@ -2187,6 +2312,14 @@ async function resolveRequirementDsl(rawRequirement: string, options: BuildApiAp
     }
     return { dsl: buildRequirementDsl(rawRequirement), source: "fallback", reason: `model DSL failed validation: ${validated.errors.join("; ")}` };
   } catch (error) {
+    if (telemetry && modelCallId) {
+      telemetry.storage.updateModelCall(modelCallId, {
+        status: "failed",
+        latencyMs: Date.now() - startedAt.getTime(),
+        error: error instanceof Error ? error.message : "unknown error",
+        completedAt: new Date().toISOString()
+      });
+    }
     return {
       dsl: buildRequirementDsl(rawRequirement),
       source: "fallback",
@@ -2202,7 +2335,7 @@ async function finalizeRequirementDsl(rawRequirement: string, options: BuildApiA
 function createDefaultDslModel(
   env: Record<string, string | undefined> = process.env,
   fetchImpl?: typeof fetch
-): Pick<ArkChatClient, "complete"> | undefined {
+): (Pick<ArkChatClient, "complete"> & Partial<Pick<ArkChatClient, "metadata">>) | undefined {
   const apiKey = env.VELA_DSL_MODEL_API_KEY ?? env.ARK_API_KEY;
   const model = env.VELA_DSL_MODEL ?? env.ARK_MODEL;
   const baseUrl = env.VELA_DSL_MODEL_BASE_URL ?? env.ARK_BASE_URL;
@@ -2243,6 +2376,9 @@ function createDefaultDslModel(
           );
         }
       }
+    },
+    metadata() {
+      return primary.metadata();
     }
   };
 }

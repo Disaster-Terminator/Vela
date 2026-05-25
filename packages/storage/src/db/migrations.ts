@@ -43,8 +43,25 @@ CREATE TABLE IF NOT EXISTS model_calls (
   request_json TEXT NOT NULL,
   response_json TEXT,
   status TEXT NOT NULL,
+  latency_ms INTEGER,
+  prompt_tokens INTEGER,
+  completion_tokens INTEGER,
+  total_tokens INTEGER,
+  error TEXT,
   created_at TEXT NOT NULL,
   completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS delivery_memories (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+  requirement_summary TEXT NOT NULL,
+  decisions_json TEXT NOT NULL,
+  module_map_json TEXT NOT NULL,
+  issues_json TEXT NOT NULL,
+  verification_json TEXT NOT NULL,
+  tags_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS permission_requests (
