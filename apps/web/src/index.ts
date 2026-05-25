@@ -166,6 +166,7 @@ export type TaskPageViewModel = {
     canRetry: boolean;
     canCreatePr: boolean;
   };
+  runtimeNotice?: string;
   pr: {
     status: string;
     url: string | null;
@@ -319,6 +320,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       canRetry: snapshot.controls?.canRetry ?? (snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"),
       canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
     },
+    runtimeNotice: runtimeNoticeForSnapshot(snapshot),
     pr: snapshot.pr ?? {
       status: snapshot.task.stage === "pr_ready" ? "ready" : "not_ready",
       url: null
@@ -349,6 +351,16 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       logLines: snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)
     }
   };
+}
+
+function runtimeNoticeForSnapshot(snapshot: TaskSnapshotDto): string | undefined {
+  if (snapshot.runtime) {
+    return undefined;
+  }
+  if (!["clarifying", "waiting_user", "executing", "waiting_permission"].includes(snapshot.task.stage)) {
+    return undefined;
+  }
+  return "这个任务缺少运行时绑定，无法继续执行。请用 runtime 模式创建新的联调任务。";
 }
 
 export function artifactPanelTab(kind: ArtifactKind): "diff" | "logs" | "verify" | "artifact" {

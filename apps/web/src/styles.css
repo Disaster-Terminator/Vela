@@ -1521,3 +1521,13 @@ textarea {
   font-size: 13px;
   line-height: 1.45;
 }
+
+.task-runtime-warning {
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 10px;
+  background: rgba(113, 63, 18, 0.18);
+  color: #fde68a;
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+}

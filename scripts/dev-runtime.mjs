@@ -13,6 +13,8 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  *   worktrees?: string;
  *   opencode?: string;
  *   port?: string;
+ *   web?: boolean;
+ *   webPort?: string;
  *   db?: string;
  *   prepare?: string;
  *   agent?: string;
@@ -35,6 +37,8 @@ export function parseDevRuntimeArgs(argv) {
     worktrees: valueAfter("--worktrees"),
     opencode: valueAfter("--opencode"),
     port: valueAfter("--port"),
+    web: tokens.includes("--web"),
+    webPort: valueAfter("--web-port"),
     db: valueAfter("--db"),
     prepare: valueAfter("--prepare"),
     agent: valueAfter("--agent")
@@ -75,6 +79,20 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
 }
 
 /**
+ * @param {DevRuntimeArgs} [args]
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function buildWebDevEnv(args, env = process.env) {
+  const runtimeArgs = args ?? {};
+  const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
+  return {
+    ...env,
+    VELA_API_PROXY_TARGET: env.VELA_API_PROXY_TARGET ?? `http://127.0.0.1:${apiPort}`,
+    ...(runtimeArgs.webPort || env.VELA_WEB_PORT ? { VELA_WEB_PORT: runtimeArgs.webPort ?? env.VELA_WEB_PORT } : {})
+  };
+}
+
+/**
  * @param {string | undefined} value
  * @param {string} root
  */
@@ -86,10 +104,11 @@ function resolvePath(value, root) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787]
+  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173]
 
 Examples:
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app
+  pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web
   pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --prepare "npm install --ignore-scripts"
 `);
 }
@@ -110,19 +129,52 @@ async function main(argv, env = process.env) {
   console.log(`Sandbox repo: ${runtimeEnv.VELA_SANDBOX_REPO_PATH}`);
   console.log(`OpenCode server: ${runtimeEnv.VELA_OPENCODE_SERVER_URL}`);
 
-  const child = spawn("pnpm", ["--filter", "@vela/api", "dev"], {
+  const children = [];
+  const apiChild = spawn("pnpm", ["--filter", "@vela/api", "dev"], {
     cwd: projectRoot,
     env: runtimeEnv,
     stdio: "inherit"
   });
+  children.push(apiChild);
 
-  child.on("exit", (code, signal) => {
+  if (args.web) {
+    const webEnv = buildWebDevEnv(args, runtimeEnv);
+    const webPort = webEnv.VELA_WEB_PORT ?? "5173";
+    console.log(`Starting Vela web on http://127.0.0.1:${webPort}`);
+    console.log(`Web API proxy: ${webEnv.VELA_API_PROXY_TARGET}`);
+    const webChild = spawn("pnpm", ["--filter", "@vela/web", "dev", "--", "--port", webPort], {
+      cwd: projectRoot,
+      env: webEnv,
+      stdio: "inherit"
+    });
+    children.push(webChild);
+  }
+
+  const stopChildren = (signal) => {
+    for (const child of children) {
+      if (!child.killed) {
+        child.kill(signal);
+      }
+    }
+  };
+
+  process.once("SIGINT", () => {
+    stopChildren("SIGINT");
+  });
+  process.once("SIGTERM", () => {
+    stopChildren("SIGTERM");
+  });
+
+  for (const child of children) {
+    child.on("exit", (code, signal) => {
+      stopChildren(signal ?? "SIGTERM");
     if (signal) {
-      process.kill(process.pid, signal);
+        process.kill(process.pid, signal);
       return;
     }
     process.exitCode = code ?? 0;
-  });
+    });
+  }
 }
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {

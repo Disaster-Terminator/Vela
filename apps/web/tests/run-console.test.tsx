@@ -396,6 +396,22 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-vela-api=\"task-input\"");
   });
 
+  it("warns when a task cannot continue because it has no runtime binding", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "clarifying",
+          runtimeNotice: "这个任务缺少运行时绑定，无法继续执行。请用 runtime 模式创建新的联调任务。",
+          sidePanel: { open: false }
+        })}
+      />
+    );
+
+    expect(html).toContain("data-runtime-binding-warning");
+    expect(html).toContain("这个任务缺少运行时绑定");
+    expect(html).toContain("data-vela-api=\"task-input\"");
+  });
+
   it("renders the task input voice control with accessible mic and stable waveform cluster", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true } })} />);
 
@@ -518,6 +534,7 @@ function taskModel(input: {
   stage: TaskPageViewModel["task"]["stage"];
   controls?: Partial<TaskPageViewModel["controls"]>;
   permissions?: TaskPageViewModel["permissions"];
+  runtimeNotice?: string;
   sidePanel?: Partial<TaskPageViewModel["sidePanel"]>;
   transcript?: TaskPageViewModel["transcript"];
 }): TaskPageViewModel {
@@ -547,6 +564,7 @@ function taskModel(input: {
       canCreatePr: false,
       ...input.controls
     },
+    runtimeNotice: input.runtimeNotice,
     pr: { status: "ready", url: null },
     sidePanel: {
       open: true,

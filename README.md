@@ -62,7 +62,14 @@ pnpm run test
 Local dev stack:
 
 ```bash
-# terminal 1
+# one terminal: runtime API + web, with the Vite proxy wired to the API port
+pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096 --web
+```
+
+Two-terminal mode is still supported:
+
+```bash
+# terminal 1: runtime-required API
 pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096
 
 # terminal 2
@@ -71,7 +78,9 @@ pnpm --filter @vela/web dev
 
 The web app listens on `http://127.0.0.1:5173` and proxies `/api/*` to
 `http://127.0.0.1:8787` by default. Override the proxy with
-`VELA_API_PROXY_TARGET`.
+`VELA_API_PROXY_TARGET`. When `dev:runtime --web` is used, the script sets the
+web proxy to the selected API port automatically. Use `--port` and `--web-port`
+when the defaults are occupied.
 
 `dev:runtime` starts the API in runtime-required mode. If the sandbox repo or
 OpenCode server is missing, task creation fails before a stuck task can be

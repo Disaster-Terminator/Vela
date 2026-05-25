@@ -740,6 +740,11 @@ function TaskTranscript({
       <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
       <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+      {model.runtimeNotice ? (
+        <div className="task-runtime-warning" role="status" data-runtime-binding-warning>
+          {model.runtimeNotice}
+        </div>
+      ) : null}
       {actionError ? (
         <div className="task-action-error" role="alert" data-task-action-error>
           {actionError}

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildRuntimeDevEnv, parseDevRuntimeArgs } from "../../../scripts/dev-runtime.mjs";
+import { buildRuntimeDevEnv, buildWebDevEnv, parseDevRuntimeArgs } from "../../../scripts/dev-runtime.mjs";
 
 describe("runtime dev launcher", () => {
   it("parses explicit runtime dev arguments", () => {
@@ -14,6 +14,9 @@ describe("runtime dev launcher", () => {
         "http://127.0.0.1:4096",
         "--port",
         "8788",
+        "--web",
+        "--web-port",
+        "5174",
         "--prepare",
         "npm install --ignore-scripts"
       ])
@@ -21,6 +24,8 @@ describe("runtime dev launcher", () => {
       repo: "../conduit",
       opencode: "http://127.0.0.1:4096",
       port: "8788",
+      web: true,
+      webPort: "5174",
       prepare: "npm install --ignore-scripts"
     });
   });
@@ -53,5 +58,14 @@ describe("runtime dev launcher", () => {
 
   it("requires an explicit or environment-provided sandbox repo", () => {
     expect(() => buildRuntimeDevEnv({}, {}, tmpdir())).toThrow(/Missing sandbox repo/);
+  });
+
+  it("builds a web dev env that points the Vite proxy at the runtime API", () => {
+    const webEnv = buildWebDevEnv({ port: "8788", webPort: "5174" }, {});
+
+    expect(webEnv).toMatchObject({
+      VELA_API_PROXY_TARGET: "http://127.0.0.1:8788",
+      VELA_WEB_PORT: "5174"
+    });
   });
 });

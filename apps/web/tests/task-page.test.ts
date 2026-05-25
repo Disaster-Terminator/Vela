@@ -161,6 +161,24 @@ describe("Codex-like Vela web shell", () => {
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 
+  it("projects missing runtime binding as a visible task warning", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "clarifying",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      controls: { canAcceptPlan: false, canRun: false, canStop: false, canVerify: false, canRetry: false, canCreatePr: false },
+      runtime: null
+    });
+
+    expect(model.runtimeNotice).toContain("缺少运行时绑定");
+  });
+
   it("does not render internal DSL fallback diagnostics as task transcript messages", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {
