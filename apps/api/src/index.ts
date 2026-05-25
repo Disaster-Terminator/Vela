@@ -639,8 +639,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    if (!isExecutionStage(task.stage)) {
-      return reply.code(409).send({ error: "no active execution to abort" });
+    try {
+      executeTaskCommand(taskStateFromTask(task), { type: "abort_execution" });
+    } catch (error) {
+      if (error instanceof IllegalTaskCommandError) {
+        return reply.code(409).send({ error: "no active execution to abort" });
+      }
+      throw error;
     }
 
     const activeExecution = activeExecutions.get(task.id);
@@ -657,8 +662,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
     activeExecutions.delete(task.id);
     updateRuntimeStatus(storage, task.id, "cancelled");
-    const updatedTask = storage.updateTaskStage(latestTask.id, "cancelled", new Date().toISOString());
-    appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_abort" });
+    const nextState = executeTaskCommand(taskStateFromTask(latestTask), { type: "abort_execution" });
+    const updatedTask = storage.updateTaskStage(latestTask.id, nextState.stage, new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "user_abort" });
     return { task: updatedTask };
   });
 
@@ -668,8 +674,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    if (!isExecutionStage(task.stage)) {
-      return reply.code(409).send({ error: "no active execution to abort" });
+    try {
+      executeTaskCommand(taskStateFromTask(task), { type: "abort_execution" });
+    } catch (error) {
+      if (error instanceof IllegalTaskCommandError) {
+        return reply.code(409).send({ error: "no active execution to abort" });
+      }
+      throw error;
     }
 
     const activeExecution = activeExecutions.get(task.id);
@@ -686,8 +697,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
     activeExecutions.delete(task.id);
     updateRuntimeStatus(storage, task.id, "cancelled");
-    const updatedTask = storage.updateTaskStage(latestTask.id, "cancelled", new Date().toISOString());
-    appendEvent(storage, task.id, "stage_transitioned", "cancelled", { reason: "user_cancel" });
+    const nextState = executeTaskCommand(taskStateFromTask(latestTask), { type: "abort_execution" });
+    const updatedTask = storage.updateTaskStage(latestTask.id, nextState.stage, new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "user_cancel" });
     return { task: updatedTask };
   });
 
@@ -724,7 +736,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         return taskNotFound(reply);
       }
 
-      if (task.stage !== "waiting_permission") {
+      let nextState;
+      try {
+        nextState = executeTaskCommand(taskStateFromTask(task), { type: "resolve_permission" });
+      } catch (error) {
+        if (!(error instanceof IllegalTaskCommandError)) {
+          throw error;
+        }
         const resolvedPermission = storage
           .listPermissionRequests(task.id)
           .find((record) => record.id === request.body.permissionId && record.status === "resolved");
@@ -762,8 +780,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         decision: runtimeReply.reply,
         ...(runtimeReply.message ? { message: runtimeReply.message } : {})
       });
-      const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "permission_resolved" });
+      const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "permission_resolved" });
       return { accepted: true, task: updatedTask };
     }
   );

@@ -63,6 +63,13 @@ const commandTargets: Readonly<Record<TaskCommand["type"], TaskStage>> = {
   resolve_permission: "executing"
 };
 
+const commandSources: Readonly<Record<TaskCommand["type"], readonly TaskStage[]>> = {
+  accept_plan: ["waiting_user"],
+  abort_execution: ["executing", "waiting_permission"],
+  retry_from_failed: ["failed"],
+  resolve_permission: ["waiting_permission"]
+};
+
 export class IllegalTaskCommandError extends Error {
   readonly code = "precondition_failed";
 
@@ -76,6 +83,10 @@ export class IllegalTaskCommandError extends Error {
 }
 
 export function executeTaskCommand(state: TaskState, command: TaskCommand): TaskState {
+  if (!commandSources[command.type].includes(state.stage)) {
+    throw new IllegalTaskCommandError(command.type, state.stage);
+  }
+
   const target = commandTargets[command.type];
   try {
     return transitionTaskStage(state, target);

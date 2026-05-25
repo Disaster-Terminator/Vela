@@ -117,6 +117,7 @@ describe("Vela stage reducer", () => {
       [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "accept_plan" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "executing" as const }, { type: "accept_plan" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "cancelled" as const }, { type: "accept_plan" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "waiting_user" as const }, { type: "abort_execution" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "pr_created" as const }, { type: "abort_execution" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "retry_from_failed" as const }],
       [{ ...createInitialTaskState("task-1"), stage: "pr_created" as const }, { type: "retry_from_failed" as const }],
