@@ -37,16 +37,8 @@ describe("API server environment", () => {
   });
 
   it("creates a ready runtime binding from repo/worktree/OpenCode env without exposing fake acceptance adapters", () => {
-    const root = mkdtempSync(join(tmpdir(), "vela-api-server-"));
-    const repo = join(root, "repo");
+    const { root, repo } = createGitFixture();
     const worktrees = join(root, "worktrees");
-    mkdirSync(repo);
-    git(repo, "init");
-    git(repo, "config", "user.email", "vela@example.test");
-    git(repo, "config", "user.name", "Vela Test");
-    writeFileSync(join(repo, "README.md"), "# fixture\n");
-    git(repo, "add", "README.md");
-    git(repo, "commit", "-m", "fixture");
 
     const bindRuntime = runtimeBinderFromEnv({
       VELA_SANDBOX_REPO_PATH: repo,
@@ -71,6 +63,31 @@ describe("API server environment", () => {
     expect(binding?.runtime.primarySessionRef.serverUrl).toBe("http://127.0.0.1:4097");
     expect(binding?.worktree.branch).toBe("vela/task-1");
     expect(binding?.worktree.path).toContain(worktrees);
+  });
+
+  it("creates a runtime binding when only the sandbox repo path is configured", () => {
+    const { repo } = createGitFixture();
+
+    const bindRuntime = runtimeBinderFromEnv({
+      VELA_SANDBOX_REPO_PATH: repo,
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097"
+    });
+
+    const binding = bindRuntime?.({
+      task: {
+        id: "task-default-root",
+        title: "Task default root",
+        stage: "created",
+        createdAt: "2026-05-22T00:00:00.000Z",
+        updatedAt: "2026-05-22T00:00:00.000Z"
+      },
+      requirement: "change article page",
+      now: "2026-05-22T00:00:01.000Z"
+    });
+
+    expect(binding?.runtime.status).toBe("ready");
+    expect(binding?.worktree.path).toContain(".vela/worktrees");
+    expect(binding?.worktree.branch).toBe("vela/task-default-root");
   });
 
   it("creates a default OpenCode runtime adapter from env for steering, abort, and permission replies", async () => {
@@ -188,6 +205,19 @@ function runtimeBindingForControl(taskId: string, serverUrl: string) {
     createdAt: "2026-05-24T00:00:00.000Z",
     updatedAt: "2026-05-24T00:00:00.000Z"
   };
+}
+
+function createGitFixture() {
+  const root = mkdtempSync(join(tmpdir(), "vela-api-server-"));
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  git(repo, "init");
+  git(repo, "config", "user.email", "vela@example.test");
+  git(repo, "config", "user.name", "Vela Test");
+  writeFileSync(join(repo, "README.md"), "# fixture\n");
+  git(repo, "add", "README.md");
+  git(repo, "commit", "-m", "fixture");
+  return { root, repo };
 }
 
 function git(cwd: string, ...args: string[]): string {

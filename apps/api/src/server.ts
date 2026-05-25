@@ -55,7 +55,7 @@ export async function startApiServer(input: StartApiServerInput = {}) {
 }
 
 export function runtimeBinderFromEnv(env: ApiServerEnv): BuildApiAppOptions["bindRuntime"] | undefined {
-  if (!env.VELA_SANDBOX_REPO_PATH || !env.VELA_WORKTREE_ROOT) {
+  if (!env.VELA_SANDBOX_REPO_PATH) {
     return undefined;
   }
 
