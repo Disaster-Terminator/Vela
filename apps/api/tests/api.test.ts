@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApiApp } from "../src/index.js";
+import { createSqliteStorage } from "@vela/storage";
 
 describe("Vela API", () => {
   it("uses the model adapter as the primary DSL draft source when it returns valid JSON", async () => {
@@ -701,8 +702,9 @@ describe("Vela API", () => {
   it("normalizes OpenCode permission events and streams only Vela-safe frames", async () => {
     const runtimeCalls: Array<{ permissionId: string; reply: string; message?: string }> = [];
     let binding: ReturnType<typeof runtimeBindingForTask> | undefined;
+    const databasePath = join(mkdtempSync(join(tmpdir(), "vela-api-")), "vela.sqlite");
     const app = buildApiApp({
-      databasePath: ":memory:",
+      databasePath,
       bindRuntime: ({ task, now }) => {
         binding = runtimeBindingForTask(task.id, now);
         return binding;
@@ -750,6 +752,7 @@ describe("Vela API", () => {
       payload: { permissionId: publicPermissionId, decision: "allow" }
     });
     const afterResolved = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const afterResolvedPermissions = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/permissions` });
     const repeatedResolve = await app.inject({
       method: "POST",
       url: `/api/tasks/${taskId}/permissions`,
@@ -781,7 +784,9 @@ describe("Vela API", () => {
     });
     expect(resolved.statusCode).toBe(200);
     expect(afterResolved.json().task.stage).toBe("executing");
-    expect(repeatedResolve.statusCode).toBe(409);
+    expect(afterResolvedPermissions.json().permissions).toEqual([]);
+    expect(repeatedResolve.statusCode).toBe(200);
+    expect(repeatedResolve.json()).toMatchObject({ accepted: false, alreadyResolved: true });
     expect(runtimeCalls).toEqual([{ permissionId: "perm_backend_secret", reply: "once" }]);
     expect(stream.headers["content-type"]).toContain("text/event-stream");
     expect(stream.body).toContain("event: permission_requested");
@@ -792,6 +797,22 @@ describe("Vela API", () => {
     expect(stream.body).not.toContain("perm_backend_secret");
     expect(stream.body).not.toContain("ses_primary_secret");
     await app.close();
+
+    const storage = createSqliteStorage({ databasePath });
+    storage.migrate();
+    expect(storage.listPermissionRequests(taskId)).toEqual([
+      expect.objectContaining({
+        id: publicPermissionId,
+        taskId,
+        backendPermissionId: "perm_backend_secret",
+        tool: "bash",
+        inputSummary: "git push origin main",
+        riskLevel: "git push",
+        status: "resolved",
+        response: "once"
+      })
+    ]);
+    storage.close();
   });
 
   it("forwards native OpenCode permission always and reject feedback replies", async () => {
@@ -943,6 +964,11 @@ describe("Vela API", () => {
       url: `/api/tasks/${taskId}/questions`,
       payload: { questionId: publicQuestionId, answers: [["Article", "自定义范围"]] }
     });
+    const repeatedAnswer = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions`,
+      payload: { questionId: publicQuestionId, answers: [["Profile"]] }
+    });
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
 
     expect(ingested.statusCode).toBe(202);
@@ -967,6 +993,8 @@ describe("Vela API", () => {
       }
     });
     expect(answered.statusCode).toBe(200);
+    expect(repeatedAnswer.statusCode).toBe(200);
+    expect(repeatedAnswer.json()).toMatchObject({ accepted: false, alreadyResolved: true });
     expect(runtimeCalls).toEqual([{ questionId: "que_backend_secret", answers: [["Article", "自定义范围"]] }]);
     expect(events.json().events).toContainEqual(
       expect.objectContaining({
@@ -1047,10 +1075,16 @@ describe("Vela API", () => {
       method: "POST",
       url: `/api/tasks/${taskId}/questions/${questionEvent.payload.questionId}/reject`
     });
+    const repeatedReject = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions/${questionEvent.payload.questionId}/reject`
+    });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
 
     expect(rejected.statusCode).toBe(200);
+    expect(repeatedReject.statusCode).toBe(200);
+    expect(repeatedReject.json()).toMatchObject({ accepted: false, alreadyResolved: true });
     expect(runtimeCalls).toEqual([{ questionId: "que_backend_secret", rejected: true }]);
     expect(JSON.stringify(snapshot.json().transcript)).not.toContain("data-question-id");
     expect(stream.body).toContain("event: question_rejected");

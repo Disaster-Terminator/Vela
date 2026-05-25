@@ -682,6 +682,12 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       }
 
       if (task.stage !== "waiting_permission") {
+        const resolvedPermission = storage
+          .listPermissionRequests(task.id)
+          .find((record) => record.id === request.body.permissionId && record.status === "resolved");
+        if (resolvedPermission) {
+          return { accepted: false, alreadyResolved: true, task };
+        }
         return reply.code(409).send({ error: "task is not waiting for permission" });
       }
 
@@ -697,6 +703,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       }
       if (runtimeBinding) {
         await options.runtimeAdapter?.respondPermission(runtimeBinding, permission.backendPermissionId, runtimeReply);
+      }
+      const existingPermissionRecord = storage
+        .listPermissionRequests(task.id)
+        .find((record) => record.id === permission.publicPermissionId && record.status === "pending");
+      if (existingPermissionRecord) {
+        storage.resolvePermissionRequest(permission.publicPermissionId, {
+          status: "resolved",
+          response: runtimeReply.reply,
+          resolvedAt: new Date().toISOString()
+        });
       }
       appendEvent(storage, task.id, "permission_resolved", task.stage, {
         permissionId: permission.publicPermissionId,
@@ -741,6 +757,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
       const question = findPendingQuestion(storage, task.id, request.body.questionId);
       if (!question) {
+        if (isClosedQuestion(storage, task.id, request.body.questionId)) {
+          return { accepted: false, alreadyResolved: true };
+        }
         return reply.code(404).send({ error: "question not found" });
       }
 
@@ -767,6 +786,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const question = findPendingQuestion(storage, task.id, request.params.questionId);
     if (!question) {
+      if (isClosedQuestion(storage, task.id, request.params.questionId)) {
+        return { accepted: false, alreadyResolved: true };
+      }
       return reply.code(404).send({ error: "question not found" });
     }
 
@@ -1242,6 +1264,24 @@ function isInternalDiagnosticEvent(event: TaskEvent): boolean {
 }
 
 function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resolvedIds?: Set<string>) {
+  const permissionEventPayloads = permissionEventPayloadsByPublicId(storage, taskId);
+  const records = storage.listPermissionRequests(taskId);
+  if (records.length > 0) {
+    return records
+      .filter((record) => record.status === "pending")
+      .map((record) => {
+        const eventPayload = permissionEventPayloads.get(record.id);
+        return {
+          id: record.id,
+          title: eventPayload?.title ?? record.tool,
+          command: eventPayload?.command ?? record.inputSummary,
+          risk: eventPayload?.risk ?? record.riskLevel,
+          patterns: stringArrayPayload(eventPayload?.patterns),
+          always: stringArrayPayload(eventPayload?.always)
+        };
+      });
+  }
+
   const resolved =
     resolvedIds ??
     new Set(
@@ -1263,6 +1303,15 @@ function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resol
       patterns: stringArrayPayload(event.payload.patterns),
       always: stringArrayPayload(event.payload.always)
     }));
+}
+
+function permissionEventPayloadsByPublicId(storage: SqliteStorage, taskId: string): Map<string, Record<string, unknown>> {
+  return new Map(
+    storage
+      .listEvents(taskId)
+      .filter((event) => event.type === "permission_requested" && typeof event.payload.publicPermissionId === "string")
+      .map((event) => [event.payload.publicPermissionId as string, event.payload])
+  );
 }
 
 function bindRuntimeForTask(
@@ -1506,6 +1555,16 @@ function findPendingPermission(
   taskId: string,
   publicPermissionId: string | undefined
 ): { publicPermissionId: string; backendPermissionId: string } | undefined {
+  const record = storage
+    .listPermissionRequests(taskId)
+    .find((candidate) => candidate.id === publicPermissionId && candidate.status === "pending");
+  if (record) {
+    return {
+      publicPermissionId: record.id,
+      backendPermissionId: record.backendPermissionId ?? "unknown"
+    };
+  }
+
   const resolvedIds = new Set(
     storage
       .listEvents(taskId)
@@ -1537,6 +1596,7 @@ function findPendingQuestion(
   taskId: string,
   publicQuestionId: string | undefined
 ): { publicQuestionId: string; backendQuestionId: string } | undefined {
+  const closedQuestionIds = closedQuestionIdsForTask(storage, taskId);
   const event = storage
     .listEvents(taskId)
     .find(
@@ -1545,6 +1605,7 @@ function findPendingQuestion(
         candidate.payload.subtype === "question_requested" &&
         typeof candidate.payload.questionId === "string" &&
         candidate.payload.questionId === publicQuestionId &&
+        !closedQuestionIds.has(candidate.payload.questionId) &&
         typeof candidate.payload.backendQuestionId === "string"
     );
 
@@ -1556,6 +1617,24 @@ function findPendingQuestion(
     publicQuestionId: event.payload.questionId as string,
     backendQuestionId: event.payload.backendQuestionId as string
   };
+}
+
+function isClosedQuestion(storage: SqliteStorage, taskId: string, publicQuestionId: string | undefined): boolean {
+  return typeof publicQuestionId === "string" && closedQuestionIdsForTask(storage, taskId).has(publicQuestionId);
+}
+
+function closedQuestionIdsForTask(storage: SqliteStorage, taskId: string): Set<string> {
+  return new Set(
+    storage
+      .listEvents(taskId)
+      .filter(
+        (event) =>
+          event.type === "message_received" &&
+          (event.payload.subtype === "question_answered" || event.payload.subtype === "question_rejected") &&
+          typeof event.payload.questionId === "string"
+      )
+      .map((event) => event.payload.questionId as string)
+  );
 }
 
 function appendTranslatedOpenCodeEvent(
@@ -1592,13 +1671,27 @@ function appendTranslatedOpenCodeEvent(
 
   const updatedTask = storage.updateTaskStage(task.id, "waiting_permission", new Date().toISOString());
   appendEvent(storage, task.id, "stage_transitioned", "waiting_permission", { reason: "permission_requested" });
-    const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
-    publicPermissionId: randomUUID(),
+  const publicPermissionId = randomUUID();
+  const command = typeof translated.metadata.command === "string" ? translated.metadata.command : translated.patterns.join(", ") || translated.permission;
+  const risk = translated.patterns.join(", ") || "requested";
+  storage.createPermissionRequest({
+    id: publicPermissionId,
+    taskId: task.id,
+    executionRunId: null,
+    backendPermissionId: translated.permissionId,
+    tool: translated.permission,
+    inputSummary: command,
+    riskLevel: risk,
+    status: "pending",
+    createdAt: new Date().toISOString()
+  });
+  const permissionEvent = appendEvent(storage, task.id, "permission_requested", updatedTask.stage, {
+    publicPermissionId,
     backendPermissionId: translated.permissionId,
     backendSessionId: translated.sessionId,
     title: translated.permission,
-    command: typeof translated.metadata.command === "string" ? translated.metadata.command : undefined,
-    risk: translated.patterns.join(", "),
+    command,
+    risk,
     patterns: translated.patterns,
     always: translated.always
   });
