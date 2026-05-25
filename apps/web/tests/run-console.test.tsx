@@ -83,6 +83,17 @@ describe("Vela React run console", () => {
     expect(textareaBlock).not.toContain("max-height:");
   });
 
+  it("keeps blocking question cards compact enough to avoid covering the transcript", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const blockedQuestionBlock = css.match(/\.task-input-blocked \.question-request\s*\{[^}]+\}/s)?.[0] ?? "";
+    const questionHeaderBlock = css.match(/\.question-request > \[data-slot="card-header"\]\s*\{[^}]+\}/s)?.[0] ?? "";
+    const questionContentBlock = css.match(/\.question-request > \[data-slot="card-content"\]\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(blockedQuestionBlock).toContain("max-height: min(18vh, 156px);");
+    expect(questionHeaderBlock).toContain("padding: 4px 10px 1px;");
+    expect(questionContentBlock).toContain("padding: 1px 10px 6px;");
+  });
+
   it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {
     const archiveCalls: string[] = [];
     const html = renderToStaticMarkup(

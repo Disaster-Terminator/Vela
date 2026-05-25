@@ -1005,34 +1005,35 @@ textarea {
 }
 
 .task-input-blocked .question-request {
-  max-height: min(24vh, 210px);
+  max-height: min(18vh, 156px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .question-request > [data-slot="card-header"] {
   gap: 2px;
-  padding: 6px 12px 2px;
+  padding: 4px 10px 1px;
 }
 
 .question-request > [data-slot="card-header"] > [data-slot="card-title"] {
-  gap: 5px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
 }
 
 .question-request > [data-slot="card-header"] > [data-slot="card-description"] {
+  display: none;
   font-size: 10px;
   line-height: 1.2;
 }
 
 .question-request > [data-slot="card-header"] svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
 .question-request > [data-slot="card-content"] {
-  gap: 5px;
-  padding: 2px 12px 7px;
+  gap: 4px;
+  padding: 1px 10px 6px;
 }
 
 .question-request:focus-visible {
@@ -1042,11 +1043,11 @@ textarea {
 
 .question-dock-item {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #0b0b0b;
-  padding: 5px 8px;
+  padding: 4px 7px;
 }
 
 .question-dock-header {
@@ -1070,14 +1071,14 @@ textarea {
 .question-dock-item p {
   margin: 0;
   font-size: 12px;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .question-option-list,
 .permission-patterns,
 .permission-always {
   display: grid;
-  gap: 4px;
+  gap: 3px;
 }
 
 .question-dock-item .question-option-list {
@@ -1096,8 +1097,8 @@ textarea {
   color: inherit;
   font: inherit;
   text-align: left;
-  min-height: 28px;
-  padding: 4px 7px;
+  min-height: 24px;
+  padding: 3px 6px;
   cursor: pointer;
 }
 
@@ -1227,14 +1228,14 @@ textarea {
 .question-request textarea,
 .permission-request textarea,
 .permissions textarea {
-  min-height: 30px;
-  max-height: 72px;
+  min-height: 26px;
+  max-height: 48px;
   resize: vertical;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #0c0c0c;
   color: var(--text);
-  padding: 5px 7px;
+  padding: 4px 7px;
 }
 
 .question-actions,
