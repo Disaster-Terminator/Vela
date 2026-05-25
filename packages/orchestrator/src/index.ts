@@ -50,6 +50,40 @@ export function transitionTaskStage(state: TaskState, nextStage: TaskStage): Tas
   };
 }
 
+export type TaskCommand =
+  | { type: "accept_plan" }
+  | { type: "abort_execution" }
+  | { type: "retry_from_failed" }
+  | { type: "resolve_permission" };
+
+const commandTargets: Readonly<Record<TaskCommand["type"], TaskStage>> = {
+  accept_plan: "executing",
+  abort_execution: "cancelled",
+  retry_from_failed: "executing",
+  resolve_permission: "executing"
+};
+
+export class IllegalTaskCommandError extends Error {
+  readonly code = "precondition_failed";
+
+  constructor(
+    readonly command: TaskCommand["type"],
+    readonly stage: TaskStage
+  ) {
+    super(`Illegal task command: ${command} from ${stage}`);
+    this.name = "IllegalTaskCommandError";
+  }
+}
+
+export function executeTaskCommand(state: TaskState, command: TaskCommand): TaskState {
+  const target = commandTargets[command.type];
+  try {
+    return transitionTaskStage(state, target);
+  } catch {
+    throw new IllegalTaskCommandError(command.type, state.stage);
+  }
+}
+
 const artifactOrder: readonly ArtifactKind[] = [
   "requirement",
   "dsl",

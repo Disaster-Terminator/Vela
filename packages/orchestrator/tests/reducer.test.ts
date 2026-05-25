@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createInitialTaskState,
+  executeTaskCommand,
+  IllegalTaskCommandError,
   recordArtifact,
   transitionTaskStage
 } from "../src/index.js";
@@ -93,5 +95,37 @@ describe("Vela stage reducer", () => {
     expect(updated.artifacts.requirement?.status).toBe("current");
     expect(updated.artifacts.dsl?.status).toBe("stale");
     expect(updated.artifacts.pr_artifact?.status).toBe("stale");
+  });
+
+  it("applies user and runtime commands through the reducer", () => {
+    expect(executeTaskCommand({ ...createInitialTaskState("task-1"), stage: "waiting_user" }, { type: "accept_plan" }).stage).toBe(
+      "executing"
+    );
+    expect(
+      executeTaskCommand({ ...createInitialTaskState("task-1"), stage: "executing" }, { type: "abort_execution" }).stage
+    ).toBe("cancelled");
+    expect(
+      executeTaskCommand({ ...createInitialTaskState("task-1"), stage: "failed" }, { type: "retry_from_failed" }).stage
+    ).toBe("executing");
+    expect(
+      executeTaskCommand({ ...createInitialTaskState("task-1"), stage: "waiting_permission" }, { type: "resolve_permission" }).stage
+    ).toBe("executing");
+  });
+
+  it("rejects commands that do not match the current stage", () => {
+    const rejected = [
+      [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "accept_plan" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "executing" as const }, { type: "accept_plan" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "cancelled" as const }, { type: "accept_plan" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "pr_created" as const }, { type: "abort_execution" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "retry_from_failed" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "pr_created" as const }, { type: "retry_from_failed" as const }],
+      [{ ...createInitialTaskState("task-1"), stage: "clarifying" as const }, { type: "resolve_permission" as const }]
+    ] as const;
+
+    for (const [state, command] of rejected) {
+      expect(() => executeTaskCommand(state, command)).toThrow(IllegalTaskCommandError);
+      expect(() => executeTaskCommand(state, command)).toThrow(/Illegal task command/);
+    }
   });
 });

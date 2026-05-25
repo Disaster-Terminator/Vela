@@ -23,7 +23,13 @@ import { matchSkill, type SkillDefinition } from "@vela/skills";
 import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
 import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type DeliveryMemoryRecord, type SqliteStorage } from "@vela/storage";
-import { createInitialTaskState, recordArtifact, transitionTaskStage } from "@vela/orchestrator";
+import {
+  createInitialTaskState,
+  executeTaskCommand,
+  IllegalTaskCommandError,
+  recordArtifact,
+  transitionTaskStage
+} from "@vela/orchestrator";
 import {
   buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff,
   buildSkillContextManifestFromWorktree,
@@ -91,6 +97,13 @@ function taskNotFound(reply: FastifyReply) {
     code: "TASK_NOT_FOUND",
     redirectTo: "/"
   });
+}
+
+function taskStateFromTask(task: Task) {
+  return {
+    ...createInitialTaskState(task.id),
+    stage: task.stage
+  };
 }
 
 export function describeApiApp(): string {
@@ -466,16 +479,22 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    if (task.stage !== "waiting_user") {
-      return reply.code(409).send({ error: "task is not waiting for plan acceptance" });
+    let nextState;
+    try {
+      nextState = executeTaskCommand(taskStateFromTask(task), { type: "accept_plan" });
+    } catch (error) {
+      if (error instanceof IllegalTaskCommandError) {
+        return reply.code(409).send({ error: "task is not waiting for plan acceptance" });
+      }
+      throw error;
     }
 
     if (!latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan")) {
       return reply.code(409).send({ error: "task has no delivery plan" });
     }
 
-    const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
-    appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "plan_accepted" });
+    const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "plan_accepted" });
     return { task: updatedTask };
   });
 
