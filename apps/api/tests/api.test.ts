@@ -1883,6 +1883,77 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("blocks steering while the default OpenCode prompt_async dispatch is in flight", async () => {
+    const worktree = createGitWorktreeFixture();
+    let releasePrompt: (() => void) | undefined;
+    let promptEntered = false;
+    let statusPolls = 0;
+    const promptReleased = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        if (requestPath === "/session") {
+          return new Response(JSON.stringify({ id: "ses_gate", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/event?")) {
+          return opencodeEventStream([]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          promptEntered = true;
+          await promptReleased;
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'gated'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          statusPolls += 1;
+          return new Response(JSON.stringify(statusPolls === 1 ? { ses_gate: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const run = app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForCondition(() => promptEntered, "prompt_async dispatch was not entered");
+    const steer = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/steer`, payload: { message: "先别改导航" } });
+    releasePrompt?.();
+    await run;
+    await waitForTaskStage(app, taskId, "pr_ready");
+
+    expect(steer.statusCode).toBe(409);
+    expect(steer.json()).toEqual({ error: "prompt dispatch already in progress" });
+    await app.close();
+  });
+
   it("reconciles an active OpenCode execution after an API restart instead of leaving it running forever", async () => {
     const databasePath = join(mkdtempSync(join(tmpdir(), "vela-api-restart-")), "vela.db");
     const appBeforeRestart = buildApiApp({

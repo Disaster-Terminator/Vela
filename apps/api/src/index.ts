@@ -155,7 +155,8 @@ const artifactOrder: ArtifactKind[] = [
 export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
   const storage = createSqliteStorage({ databasePath: options.databasePath });
-  const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options, storage);
+  const promptDispatchGate = createPromptDispatchGate();
+  const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options, storage, promptDispatchGate);
   const eventBus = createTaskEventBus();
   const activeExecutions = new Map<string, ActiveExecution>();
   storage.migrate();
@@ -538,14 +539,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(400).send({ error: "message is required" });
     }
 
-    appendEvent(storage, task.id, "message_received", task.stage, { message });
-    const runtimeBinding = storage.getRuntimeBinding(task.id);
-    if (runtimeBinding && isExecutionStage(task.stage)) {
-      await options.runtimeAdapter?.steer(runtimeBinding, message);
+    const forwarded = await appendAndMaybeForwardRuntimeMessage(storage, options, promptDispatchGate, task, message);
+    if (forwarded.status === "conflict") {
+      return reply.code(409).send({ error: "prompt dispatch already in progress" });
     }
     return reply.code(202).send({
       accepted: true,
-      forwardedToExecution: Boolean(runtimeBinding && isExecutionStage(task.stage))
+      forwardedToExecution: forwarded.forwardedToExecution
     });
   });
 
@@ -589,14 +589,13 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(400).send({ error: "message is required" });
     }
 
-    appendEvent(storage, task.id, "message_received", task.stage, { message });
-    const runtimeBinding = storage.getRuntimeBinding(task.id);
-    if (runtimeBinding && isExecutionStage(task.stage)) {
-      await options.runtimeAdapter?.steer(runtimeBinding, message);
+    const forwarded = await appendAndMaybeForwardRuntimeMessage(storage, options, promptDispatchGate, task, message);
+    if (forwarded.status === "conflict") {
+      return reply.code(409).send({ error: "prompt dispatch already in progress" });
     }
     return reply.code(202).send({
       accepted: true,
-      forwardedToExecution: Boolean(runtimeBinding && isExecutionStage(task.stage))
+      forwardedToExecution: forwarded.forwardedToExecution
     });
   });
 
@@ -1476,6 +1475,65 @@ function appendEvent(
   });
 }
 
+type PromptDispatchReservation = {
+  release(): void;
+};
+
+type PromptDispatchGate = {
+  reserve(input: { taskId: string; sessionId: string; operation: string }): PromptDispatchReservation | undefined;
+};
+
+function createPromptDispatchGate(): PromptDispatchGate {
+  const active = new Map<string, symbol>();
+  return {
+    reserve(input) {
+      const key = `${input.taskId}:${input.sessionId}`;
+      if (active.has(key)) {
+        return undefined;
+      }
+      const token = Symbol(input.operation);
+      active.set(key, token);
+      return {
+        release() {
+          if (active.get(key) === token) {
+            active.delete(key);
+          }
+        }
+      };
+    }
+  };
+}
+
+async function appendAndMaybeForwardRuntimeMessage(
+  storage: SqliteStorage,
+  options: BuildApiAppOptions,
+  promptDispatchGate: PromptDispatchGate,
+  task: Task,
+  message: string
+): Promise<{ status: "ok"; forwardedToExecution: boolean } | { status: "conflict"; forwardedToExecution: false }> {
+  const runtimeBinding = storage.getRuntimeBinding(task.id);
+  if (runtimeBinding && isExecutionStage(task.stage)) {
+    const reservation = promptDispatchGate.reserve({
+      taskId: task.id,
+      sessionId: runtimeBinding.runtime.primarySessionRef.rawId,
+      operation: "steer"
+    });
+    if (!reservation) {
+      return { status: "conflict", forwardedToExecution: false };
+    }
+    try {
+      appendEvent(storage, task.id, "message_received", task.stage, { message });
+      await options.runtimeAdapter?.steer(runtimeBinding, message);
+      return { status: "ok", forwardedToExecution: true };
+    } finally {
+      reservation.release();
+    }
+  }
+
+  appendEvent(storage, task.id, "message_received", task.stage, { message });
+  return { status: "ok", forwardedToExecution: false };
+}
+
 function publicEvent(event: TaskEvent): TaskEvent {
   return {
     ...event,
@@ -2300,7 +2358,11 @@ function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: Art
     .sort((left, right) => right.version - left.version)[0];
 }
 
-function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: SqliteStorage): BuildApiAppOptions["runTask"] | undefined {
+function createDefaultOpenCodeRunTask(
+  options: BuildApiAppOptions,
+  storage: SqliteStorage,
+  promptDispatchGate: PromptDispatchGate
+): BuildApiAppOptions["runTask"] | undefined {
   const env = options.githubEnv ?? process.env;
   const serverUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
   if (!serverUrl) {
@@ -2366,27 +2428,35 @@ function createDefaultOpenCodeRunTask(options: BuildApiAppOptions, storage: Sqli
 
     let pollResult: { status: OpenCodeSessionStatus; polls: number };
     try {
-      await runWithRetry("prompt_async", () =>
-        client.promptAsync(sessionId, {
-          agent: "build",
-          parts: [
-            {
-              type: "text",
-              text: [
-                "You are executing a Vela PM-to-PR task in the configured git worktree.",
-                "Apply only the accepted delivery plan. Do not create commits or PRs.",
-                `Task: ${task.id}`,
-                `Execution contract: ${JSON.stringify(executionContract)}`,
-                `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
-                `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
-                `DSL: ${JSON.stringify(dsl)}`,
-                executionContract.instructions
-              ].join("\n\n")
-            }
-          ],
-          system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
-        })
-      );
+      await runWithRetry("prompt_async", async () => {
+        const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "prompt_async" });
+        if (!reservation) {
+          throw new Error("prompt dispatch already in progress");
+        }
+        try {
+          await client.promptAsync(sessionId, {
+            agent: "build",
+            parts: [
+              {
+                type: "text",
+                text: [
+                  "You are executing a Vela PM-to-PR task in the configured git worktree.",
+                  "Apply only the accepted delivery plan. Do not create commits or PRs.",
+                  `Task: ${task.id}`,
+                  `Execution contract: ${JSON.stringify(executionContract)}`,
+                  `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
+                  `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
+                  `DSL: ${JSON.stringify(dsl)}`,
+                  executionContract.instructions
+                ].join("\n\n")
+              }
+            ],
+            system: "Vela owns verification, audit, and PR handoff. You only edit the worktree."
+          });
+        } finally {
+          reservation.release();
+        }
+      });
 
       pollResult = await waitForOpenCodeSessionIdle(
         {
