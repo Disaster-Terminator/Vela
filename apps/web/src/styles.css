@@ -817,6 +817,67 @@ textarea {
   gap: 10px;
 }
 
+.artifact-gates {
+  display: grid;
+  gap: 8px;
+}
+
+.artifact-gate-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #101010;
+  padding: 10px 12px;
+}
+
+.artifact-gate-open {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+.artifact-gate-open:focus-visible {
+  outline: 2px solid #e4e4e7;
+  outline-offset: 3px;
+}
+
+.artifact-gate-open h2 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.artifact-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.artifact-gate-actions a {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 6px 10px;
+  text-decoration: none;
+  font-size: 12px;
+}
+
 .stage-rail {
   display: flex;
   align-items: center;

@@ -244,6 +244,10 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-panel-content=\"artifact\"");
     expect(html).toContain("data-artifact-opens-panel=\"diff\"");
     expect(html).toContain("data-artifact-opens-panel=\"verify\"");
+    expect(html).toContain("data-artifact-actions=\"delivery_plan\"");
+    expect(html).toContain("data-action=\"revise-plan\"");
+    expect(html).toContain("data-artifact-actions=\"verify_report\"");
+    expect(html).toContain("data-artifact-actions=\"pr_artifact\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
@@ -520,7 +524,8 @@ function taskModel(input: {
       { id: "artifact-4", kind: "context_manifest", status: "current" },
       { id: "artifact-5", kind: "delivery_plan", status: "current" },
       { id: "artifact-6", kind: "change_artifact", status: "current" },
-      { id: "artifact-7", kind: "verify_report", status: "current" }
+      { id: "artifact-7", kind: "verify_report", status: "current" },
+      { id: "artifact-8", kind: "pr_artifact", status: "ready" }
     ],
     permissions: input.permissions ?? [],
     controls: {

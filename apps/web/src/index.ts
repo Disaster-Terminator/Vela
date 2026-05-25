@@ -619,7 +619,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
             `
           )
           .join("")}
-        ${renderArtifactGateCards(model)}
+      ${renderArtifactGateCards(model, endpoints)}
         ${renderComposerSurface(model, endpoints, activeQuestion)}
         <nav class="artifact-chain" aria-label="Artifact chain">
           ${model.artifacts
@@ -649,7 +649,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
   `;
 }
 
-function renderArtifactGateCards(model: TaskPageViewModel): string {
+function renderArtifactGateCards(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {
   if (model.artifacts.length === 0) {
     return "";
   }
@@ -668,12 +668,48 @@ function renderArtifactGateCards(model: TaskPageViewModel): string {
             >
               <h2>${escapeHtml(artifactKindLabel(artifact.kind))}</h2>
               <span>${escapeHtml(artifact.status)}</span>
+              ${renderArtifactGateActions(model, endpoints, artifact)}
             </article>
           `
         )
         .join("")}
     </section>
   `;
+}
+
+function renderArtifactGateActions(model: TaskPageViewModel, endpoints: VelaApiEndpoints, artifact: TaskPageViewModel["artifacts"][number]): string {
+  if (artifact.kind === "delivery_plan") {
+    return `
+      <div data-artifact-actions="delivery_plan">
+        ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">Accept</button>` : ""}
+        <button data-action="revise-plan">Revise</button>
+      </div>
+    `;
+  }
+
+  if (artifact.kind === "verify_report" && model.controls.canVerify) {
+    return `
+      <div data-artifact-actions="verify_report">
+        <button data-action="verify" data-api-endpoint="${endpoints.verify}">Verify</button>
+      </div>
+    `;
+  }
+
+  if (artifact.kind === "pr_artifact") {
+    return `
+      <div data-artifact-actions="pr_artifact">
+        ${
+          model.pr.url
+            ? `<a href="${escapeHtml(model.pr.url)}" data-action="view-pr">View PR</a>`
+            : model.controls.canCreatePr
+              ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">Create PR</button>`
+              : ""
+        }
+      </div>
+    `;
+  }
+
+  return "";
 }
 
 function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {

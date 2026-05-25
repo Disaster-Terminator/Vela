@@ -61,6 +61,11 @@ type ReviewPanelState = {
   selectedArtifactId?: string | null;
 };
 
+type TaskComposerPrefill = {
+  id: string;
+  text: string;
+};
+
 export type ComposerKeyLike = {
   key: string;
   shiftKey: boolean;
@@ -607,6 +612,15 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
     });
   }
 
+  const [composerPrefill, setComposerPrefill] = useState<TaskComposerPrefill | null>(null);
+
+  function requestPlanRevision() {
+    setComposerPrefill({
+      id: `revise-plan-${Date.now()}`,
+      text: "请根据以下反馈修改计划："
+    });
+  }
+
   const terminalStage = completedStages.has(model.task.stage);
   const splitLayout = panel.open;
   const transcriptPane = (
@@ -617,7 +631,9 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
       onAction={onAction}
       onOpenReviewPanel={openReviewPanel}
       onOpenArtifactPanel={openArtifactPanel}
+      onRequestPlanRevision={requestPlanRevision}
       onMessage={onMessage}
+      composerPrefill={composerPrefill}
     />
   );
   const reviewPane = panel.open ? (
@@ -699,6 +715,8 @@ function TaskTranscript({
   onAction,
   onOpenReviewPanel,
   onOpenArtifactPanel,
+  onRequestPlanRevision,
+  composerPrefill,
   onMessage
 }: {
   model: TaskPageViewModel;
@@ -707,16 +725,18 @@ function TaskTranscript({
   onAction?: TaskPageProps["onAction"];
   onOpenReviewPanel: (activeTab: ReviewPanelTab) => void;
   onOpenArtifactPanel: (artifact: TaskPageViewModel["artifacts"][number]) => void;
+  onRequestPlanRevision: () => void;
+  composerPrefill: TaskComposerPrefill | null;
   onMessage?: TaskPageProps["onMessage"];
 }) {
   return (
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
       <StageRail stage={model.task.stage} />
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-      <ArtifactGateCards model={model} onOpenArtifact={onOpenArtifactPanel} />
+      <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
       <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
-      <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />
+      <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={composerPrefill} />
     </section>
   );
 }
@@ -762,10 +782,16 @@ function ChangedFiles({ model, onOpenDiff }: { model: TaskPageViewModel; onOpenD
 
 function ArtifactGateCards({
   model,
-  onOpenArtifact
+  endpoints,
+  onAction,
+  onOpenArtifact,
+  onRequestPlanRevision
 }: {
   model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
   onOpenArtifact: (artifact: TaskPageViewModel["artifacts"][number]) => void;
+  onRequestPlanRevision: () => void;
 }) {
   if (model.artifacts.length === 0) {
     return null;
@@ -774,8 +800,7 @@ function ArtifactGateCards({
   return (
     <section className="artifact-gates" aria-label="Artifact gates">
       {model.artifacts.map((artifact) => (
-        <button
-          type="button"
+        <article
           key={artifact.id}
           className="artifact-gate-card"
           data-artifact-gate-card
@@ -783,15 +808,73 @@ function ArtifactGateCards({
           data-artifact-kind={artifact.kind}
           data-status={artifact.status}
           data-artifact-opens-panel={artifactPanelTab(artifact.kind)}
-          data-artifact-open-panel
-          onClick={() => onOpenArtifact(artifact)}
         >
-          <h2>{artifactKindLabel(artifact.kind)}</h2>
-          <Badge variant="outline">{artifact.status}</Badge>
-        </button>
+          <button type="button" className="artifact-gate-open" data-artifact-open-panel onClick={() => onOpenArtifact(artifact)}>
+            <h2>{artifactKindLabel(artifact.kind)}</h2>
+            <Badge variant="outline">{artifact.status}</Badge>
+          </button>
+          <ArtifactGateActions artifact={artifact} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
+        </article>
       ))}
     </section>
   );
+}
+
+function ArtifactGateActions({
+  artifact,
+  model,
+  endpoints,
+  onAction,
+  onRequestPlanRevision
+}: {
+  artifact: TaskPageViewModel["artifacts"][number];
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+  onRequestPlanRevision: () => void;
+}) {
+  if (artifact.kind === "delivery_plan") {
+    return (
+      <div className="artifact-gate-actions" data-artifact-actions="delivery_plan">
+        {model.controls.canAcceptPlan ? (
+          <Button type="button" size="sm" data-action="accept-plan" data-api-endpoint={endpoints.acceptPlan} onClick={() => void onAction?.("accept-plan", endpoints.acceptPlan)}>
+            Accept
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" variant="outline" data-action="revise-plan" onClick={onRequestPlanRevision}>
+          Revise
+        </Button>
+      </div>
+    );
+  }
+
+  if (artifact.kind === "verify_report" && model.controls.canVerify) {
+    return (
+      <div className="artifact-gate-actions" data-artifact-actions="verify_report">
+        <Button type="button" size="sm" variant="outline" data-action="verify" data-api-endpoint={endpoints.verify} onClick={() => void onAction?.("verify", endpoints.verify)}>
+          Verify
+        </Button>
+      </div>
+    );
+  }
+
+  if (artifact.kind === "pr_artifact") {
+    return (
+      <div className="artifact-gate-actions" data-artifact-actions="pr_artifact">
+        {model.pr.url ? (
+          <a href={model.pr.url} target="_blank" rel="noreferrer" data-action="view-pr">
+            View PR
+          </a>
+        ) : model.controls.canCreatePr ? (
+          <Button type="button" size="sm" data-action="create-pr" data-api-endpoint={endpoints.createPr} onClick={() => void onAction?.("create-pr", endpoints.createPr)}>
+            Create PR
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return null;
 }
 
 function artifactKindLabel(kind: TaskPageViewModel["artifacts"][number]["kind"]): string {
@@ -992,12 +1075,14 @@ function TaskComposer({
   model,
   endpoints,
   onAction,
-  onMessage
+  onMessage,
+  prefill
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
   onMessage?: TaskPageProps["onMessage"];
+  prefill?: TaskComposerPrefill | null;
 }) {
   const activeQuestion =
     model.blockingInteraction?.kind === "question" ? model.blockingInteraction.question : model.transcript.find((entry) => entry.question)?.question;
@@ -1029,19 +1114,21 @@ function TaskComposer({
     );
   }
 
-  return <TaskMessageComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} />;
+  return <TaskMessageComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={prefill} />;
 }
 
 function TaskMessageComposer({
   model,
   endpoints,
   onAction,
-  onMessage
+  onMessage,
+  prefill
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
   onMessage?: TaskPageProps["onMessage"];
+  prefill?: TaskComposerPrefill | null;
 }) {
   const [draftText, setDraftText] = useState("");
   const [pendingSteeringText, setPendingSteeringText] = useState<string | null>(null);
@@ -1050,11 +1137,39 @@ function TaskMessageComposer({
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const messageRef = useRef<HTMLTextAreaElement | null>(null);
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
+  const appliedPrefillIdRef = useRef<string | null>(null);
+  const prefillFocusFrameRef = useRef<number | null>(null);
 
   const updateSelection = useCallback((nextSelection: ComposerSelection) => {
     selectionRef.current = nextSelection;
     setSelection(nextSelection);
   }, []);
+
+  useEffect(() => {
+    if (!prefill || appliedPrefillIdRef.current === prefill.id) {
+      return;
+    }
+
+    appliedPrefillIdRef.current = prefill.id;
+    setDraftText(prefill.text);
+    const cursor = prefill.text.length;
+    updateSelection({ start: cursor, end: cursor });
+    if (prefillFocusFrameRef.current !== null) {
+      cancelAnimationFrame(prefillFocusFrameRef.current);
+    }
+    prefillFocusFrameRef.current = requestAnimationFrame(() => {
+      prefillFocusFrameRef.current = null;
+      messageRef.current?.focus();
+      messageRef.current?.setSelectionRange(cursor, cursor);
+    });
+
+    return () => {
+      if (prefillFocusFrameRef.current !== null) {
+        cancelAnimationFrame(prefillFocusFrameRef.current);
+        prefillFocusFrameRef.current = null;
+      }
+    };
+  }, [prefill, updateSelection]);
 
   const readMessageSelection = useCallback(() => {
     const input = messageRef.current;
