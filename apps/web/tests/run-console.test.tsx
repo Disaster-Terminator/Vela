@@ -386,6 +386,14 @@ describe("Vela React run console", () => {
     expect(executing).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
   });
 
+  it("renders task action failures inline instead of replacing the task page", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "clarifying", sidePanel: { open: false } })} actionError="操作失败：task has no runtime binding" />);
+
+    expect(html).toContain("data-task-action-error");
+    expect(html).toContain("操作失败：task has no runtime binding");
+    expect(html).toContain("data-vela-api=\"task-input\"");
+  });
+
   it("renders the task input voice control with accessible mic and stable waveform cluster", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true } })} />);
 

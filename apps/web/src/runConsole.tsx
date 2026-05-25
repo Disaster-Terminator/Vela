@@ -49,6 +49,7 @@ export type HomePageProps = {
 
 export type TaskPageProps = {
   model: TaskPageViewModel;
+  actionError?: string | null;
   onAction?: (action: string, endpoint: string, body?: Record<string, unknown>) => void | Promise<void>;
   onMessage?: (message: string, stage: TaskPageViewModel["task"]["stage"]) => void | Promise<void>;
 };
@@ -574,7 +575,7 @@ function stageLabel(stage: string): string {
   return labels[stage] ?? stage;
 }
 
-export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
+export function TaskPage({ model, actionError, onAction, onMessage }: TaskPageProps) {
   const endpoints = velaApiEndpointsForTask(model.task.id);
   const defaultSidePanelOpen = model.sidePanel.open || completedStages.has(model.task.stage);
   const defaultPanelTab: ReviewPanelTab =
@@ -633,6 +634,7 @@ export function TaskPage({ model, onAction, onMessage }: TaskPageProps) {
       onOpenArtifactPanel={openArtifactPanel}
       onRequestPlanRevision={requestPlanRevision}
       onMessage={onMessage}
+      actionError={actionError ?? null}
       composerPrefill={composerPrefill}
     />
   );
@@ -717,6 +719,7 @@ function TaskTranscript({
   onOpenArtifactPanel,
   onRequestPlanRevision,
   composerPrefill,
+  actionError,
   onMessage
 }: {
   model: TaskPageViewModel;
@@ -727,6 +730,7 @@ function TaskTranscript({
   onOpenArtifactPanel: (artifact: TaskPageViewModel["artifacts"][number]) => void;
   onRequestPlanRevision: () => void;
   composerPrefill: TaskComposerPrefill | null;
+  actionError?: string | null;
   onMessage?: TaskPageProps["onMessage"];
 }) {
   return (
@@ -736,6 +740,11 @@ function TaskTranscript({
       <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
       <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+      {actionError ? (
+        <div className="task-action-error" role="alert" data-task-action-error>
+          {actionError}
+        </div>
+      ) : null}
       <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={composerPrefill} />
     </section>
   );

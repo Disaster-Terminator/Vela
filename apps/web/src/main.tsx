@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { createVelaApiClient, isTaskNotFoundError, type TaskListItemDto } from "./apiClient.js";
+import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type TaskListItemDto } from "./apiClient.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import {
   applyTaskEventToSnapshot,
@@ -108,6 +108,7 @@ function TaskRoute() {
   const taskId = params.taskId ? decodeURIComponent(params.taskId) : "";
   const [snapshot, setSnapshot] = useState<TaskSnapshotDto | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!taskId) {
@@ -210,19 +211,43 @@ function TaskRoute() {
     <TaskPage
       model={model}
       onAction={async (_action, endpoint, body) => {
-        await api.postAction(endpoint, body);
-        await refresh();
+        try {
+          setActionError(null);
+          await api.postAction(endpoint, body);
+          await refresh();
+        } catch (cause) {
+          setActionError(formatTaskActionError(cause));
+        }
       }}
       onMessage={async (message, stage) => {
-        if (stage === "clarifying") {
-          await api.submitClarification(taskId, message);
-        } else {
-          await api.sendMessage(taskId, message);
+        try {
+          setActionError(null);
+          if (stage === "clarifying") {
+            await api.submitClarification(taskId, message);
+          } else {
+            await api.sendMessage(taskId, message);
+          }
+          await refresh();
+        } catch (cause) {
+          setActionError(formatTaskActionError(cause));
         }
-        await refresh();
       }}
+      actionError={actionError}
     />
   );
+}
+
+function formatTaskActionError(error: unknown): string {
+  if (error instanceof VelaApiError) {
+    try {
+      const body = JSON.parse(error.body) as { error?: unknown; message?: unknown };
+      const message = typeof body.error === "string" ? body.error : typeof body.message === "string" ? body.message : error.body;
+      return `操作失败：${message}`;
+    } catch {
+      return `操作失败：${error.body}`;
+    }
+  }
+  return error instanceof Error ? `操作失败：${error.message}` : `操作失败：${String(error)}`;
 }
 
 function shouldPoll(stage: TaskPageViewModel["task"]["stage"]): boolean {

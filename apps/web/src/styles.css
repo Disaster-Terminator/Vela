@@ -1497,3 +1497,13 @@ textarea {
   grid-column: 1 / -1;
   margin: 0;
 }
+
+.task-action-error {
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: 10px;
+  background: rgba(127, 29, 29, 0.22);
+  color: #fecaca;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
