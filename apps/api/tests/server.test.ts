@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiOptionsFromEnv, databasePathFromEnv, runtimeBinderFromEnv, startApiServer } from "../src/server.js";
+import {
+  apiOptionsFromEnv,
+  databasePathFromEnv,
+  renderRuntimeStatusReport,
+  runtimeBinderFromEnv,
+  runtimeStatusFromEnv,
+  startApiServer
+} from "../src/server.js";
 
 describe("API server environment", () => {
   afterEach(() => {
@@ -28,6 +35,53 @@ describe("API server environment", () => {
     });
 
     expect(options.requireRuntime).toBe(true);
+  });
+
+  it("summarizes runtime readiness from server environment", () => {
+    expect(runtimeStatusFromEnv({ VELA_DATABASE_PATH: ":memory:" })).toMatchObject({
+      mode: "chat_only",
+      requireRuntime: false,
+      sandboxRepoConfigured: false,
+      opencodeServerConfigured: false,
+      runtimeAdapterConfigured: false,
+      missing: []
+    });
+
+    expect(
+      runtimeStatusFromEnv({
+        VELA_DATABASE_PATH: ":memory:",
+        VELA_REQUIRE_RUNTIME: "1"
+      })
+    ).toMatchObject({
+      mode: "misconfigured",
+      requireRuntime: true,
+      sandboxRepoConfigured: false,
+      opencodeServerConfigured: false,
+      runtimeAdapterConfigured: false,
+      missing: ["VELA_SANDBOX_REPO_PATH", "VELA_OPENCODE_SERVER_URL"]
+    });
+
+    const ready = runtimeStatusFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_REQUIRE_RUNTIME: "1",
+      VELA_SANDBOX_REPO_PATH: "/repo/conduit",
+      VELA_WORKTREE_ROOT: ".vela/worktrees",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096"
+    });
+
+    expect(ready).toMatchObject({
+      mode: "full_runtime",
+      requireRuntime: true,
+      sandboxRepoConfigured: true,
+      opencodeServerConfigured: true,
+      runtimeAdapterConfigured: true,
+      sandboxRepoPath: "/repo/conduit",
+      opencodeServerUrl: "http://127.0.0.1:4096",
+      missing: []
+    });
+    expect(renderRuntimeStatusReport(ready)).toContain("Runtime mode: FULL END-TO-END");
+    expect(renderRuntimeStatusReport(ready)).toContain("Sandbox repo: /repo/conduit");
+    expect(renderRuntimeStatusReport(ready)).toContain("OpenCode server: http://127.0.0.1:4096");
   });
 
   it("accepts either VELA_DATABASE_PATH or file-style VELA_DATABASE_URL", () => {

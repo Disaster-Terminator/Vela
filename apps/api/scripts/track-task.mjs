@@ -43,6 +43,7 @@ export function buildTaskReport(input) {
     `title: ${task.title ?? "(untitled)"}`,
     `stage: ${task.stage ?? "(unknown)"}`,
     `runtime: ${runtime?.status ?? "none"}`,
+    `runtime binding: ${runtime ? "ready" : "missing"}`,
     `updated: ${task.updatedAt ?? "(unknown)"}`,
     `worktree branch: ${runtime?.worktree?.branch ?? "none"}`,
     `controls: ${compactJson(controls)}`,
@@ -53,6 +54,9 @@ export function buildTaskReport(input) {
 
   for (const error of errors) {
     lines.push(`- ${error.name}: ${error.message}`);
+  }
+  if (!runtime) {
+    lines.push("- This task cannot continue through OpenCode runtime controls until it is created with runtime binding.");
   }
 
   for (const question of pendingQuestions) {

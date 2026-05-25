@@ -13,6 +13,20 @@ export type StartApiServerInput = {
   env?: ApiServerEnv;
 };
 
+export type RuntimeStatusMode = "chat_only" | "misconfigured" | "full_runtime";
+
+export type RuntimeStatusReport = {
+  mode: RuntimeStatusMode;
+  requireRuntime: boolean;
+  sandboxRepoConfigured: boolean;
+  opencodeServerConfigured: boolean;
+  runtimeAdapterConfigured: boolean;
+  sandboxRepoPath?: string;
+  worktreeRoot?: string;
+  opencodeServerUrl?: string;
+  missing: string[];
+};
+
 const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", ".vela/vela.db");
 
 export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppOptions {
@@ -53,6 +67,50 @@ export async function startApiServer(input: StartApiServerInput = {}) {
   const address = app.server.address();
   const actualPort = address && typeof address !== "string" ? address.port : port;
   return { app, host, port: actualPort };
+}
+
+export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeStatusReport {
+  const requireRuntime = env.VELA_REQUIRE_RUNTIME === "1";
+  const sandboxRepoPath = env.VELA_SANDBOX_REPO_PATH?.trim();
+  const opencodeServerUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
+  const sandboxRepoConfigured = Boolean(sandboxRepoPath);
+  const opencodeServerConfigured = Boolean(opencodeServerUrl);
+  const runtimeAdapterConfigured = opencodeServerConfigured;
+  const missing = [
+    ...(requireRuntime && !sandboxRepoConfigured ? ["VELA_SANDBOX_REPO_PATH"] : []),
+    ...(requireRuntime && !opencodeServerConfigured ? ["VELA_OPENCODE_SERVER_URL"] : [])
+  ];
+  const mode: RuntimeStatusMode = missing.length > 0 ? "misconfigured" : requireRuntime && sandboxRepoConfigured && runtimeAdapterConfigured ? "full_runtime" : "chat_only";
+
+  return {
+    mode,
+    requireRuntime,
+    sandboxRepoConfigured,
+    opencodeServerConfigured,
+    runtimeAdapterConfigured,
+    ...(sandboxRepoPath ? { sandboxRepoPath } : {}),
+    ...(env.VELA_WORKTREE_ROOT?.trim() ? { worktreeRoot: env.VELA_WORKTREE_ROOT.trim() } : {}),
+    ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
+    missing
+  };
+}
+
+export function renderRuntimeStatusReport(report: RuntimeStatusReport): string {
+  const modeLabel =
+    report.mode === "full_runtime" ? "FULL END-TO-END" : report.mode === "misconfigured" ? "MISCONFIGURED" : "CHAT / DRY-RUN";
+  const lines = [
+    "Vela runtime status",
+    `Runtime mode: ${modeLabel}`,
+    `Runtime required: ${report.requireRuntime ? "yes" : "no"}`,
+    `Sandbox repo: ${report.sandboxRepoPath ?? "(not configured)"}`,
+    `Worktree root: ${report.worktreeRoot ?? "(default)"}`,
+    `OpenCode server: ${report.opencodeServerUrl ?? "(not configured)"}`,
+    `Runtime adapter: ${report.runtimeAdapterConfigured ? "configured" : "not configured"}`
+  ];
+  if (report.missing.length > 0) {
+    lines.push(`Missing: ${report.missing.join(", ")}`);
+  }
+  return lines.join("\n");
 }
 
 export function runtimeBinderFromEnv(env: ApiServerEnv): BuildApiAppOptions["bindRuntime"] | undefined {
@@ -176,6 +234,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   startApiServer()
     .then(({ app, host, port }) => {
       console.log(`Vela API listening on http://${host}:${port}`);
+      console.log(renderRuntimeStatusReport(runtimeStatusFromEnv(process.env)));
       let closing = false;
       const close = (signal: NodeJS.Signals) => {
         if (closing) {

@@ -81,12 +81,44 @@ describe("track-task operator helper", () => {
     expect(report).toContain("task-1");
     expect(report).toContain("stage: waiting_permission");
     expect(report).toContain("runtime: running");
+    expect(report).toContain("runtime binding: ready");
+    expect(report).toContain("worktree branch: vela/task-1");
     expect(report).toContain("question-public-1");
     expect(report).toContain("Which area should change?");
     expect(report).toContain("permission-1");
     expect(report).toContain("src/app.ts");
     expect(report).toContain("two");
     expect(report).toContain("three");
+  });
+
+  it("calls out tasks that have no runtime binding", () => {
+    const report = buildTaskReport({
+      task: {
+        id: "task-1",
+        title: "Fix bug",
+        stage: "clarifying",
+        updatedAt: "2026-05-25T08:00:00.000Z"
+      },
+      snapshot: {
+        task: {
+          id: "task-1",
+          title: "Fix bug",
+          stage: "clarifying",
+          updatedAt: "2026-05-25T08:00:00.000Z"
+        },
+        runtime: null,
+        controls: { canStop: false, canRun: false },
+        transcript: [],
+        artifacts: [],
+        permissions: [],
+        diff: { files: [], unifiedDiff: "" },
+        logs: { lines: [] }
+      }
+    });
+
+    expect(report).toContain("runtime: none");
+    expect(report).toContain("runtime binding: missing");
+    expect(report).toContain("This task cannot continue through OpenCode runtime controls");
   });
 
   it("loads the latest task inspection from real API-shaped responses including questions", async () => {
