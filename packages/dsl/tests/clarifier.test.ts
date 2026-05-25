@@ -49,6 +49,8 @@ describe("DSL validator and slot-driven clarifier", () => {
 
     expect(questions.map((question) => question.slot)).toEqual(["emptyBodyBehavior"]);
     expect(questions[0]?.question).toContain("正文为空");
+    expect(questions[0]?.options).toEqual([{ label: "显示 0 字，预计 0 分钟", description: "推荐默认值" }]);
+    expect(questions[0]?.custom).toBe(true);
   });
 
   it("does not ask for slots already answered", () => {

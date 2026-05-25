@@ -1,4 +1,4 @@
-import { RequirementDslSchema, type RequirementDsl } from "@vela/core";
+import { RequirementDslSchema, type ClarificationQuestion, type RequirementDsl } from "@vela/core";
 import { z } from "zod";
 
 export const dslPackageName = "@vela/dsl";
@@ -21,21 +21,26 @@ export function validateRequirementDsl(input: unknown): DslValidationResult {
 
 export const ClarificationSlotSchema = z.object({
   name: z.string().min(1),
+  header: z.string().min(1).optional(),
   question: z.string().min(1),
   required: z.boolean(),
-  defaultValue: z.unknown().optional()
+  defaultValue: z.unknown().optional(),
+  options: z
+    .array(
+      z.object({
+        label: z.string().min(1),
+        description: z.string().optional()
+      })
+    )
+    .optional(),
+  multiple: z.boolean().optional(),
+  custom: z.boolean().optional()
 });
 
 export type ClarificationSlot = z.infer<typeof ClarificationSlotSchema>;
 
 export type ClarifiableSkill = {
   clarificationSlots: ClarificationSlot[];
-};
-
-export type ClarificationQuestion = {
-  slot: string;
-  question: string;
-  defaultValue?: unknown;
 };
 
 export function generateClarificationQuestions(
@@ -47,8 +52,11 @@ export function generateClarificationQuestions(
     .filter((slot) => !hasAnswer(answers, slot.name))
     .map((slot) => ({
       slot: slot.name,
+      header: slot.header ?? "",
       question: slot.question,
-      ...(slot.defaultValue === undefined ? {} : { defaultValue: slot.defaultValue })
+      options: slot.options ? normalizeOptions(slot.options) : defaultValueOptions(slot.defaultValue),
+      ...(slot.multiple === undefined ? {} : { multiple: slot.multiple }),
+      custom: slot.custom ?? true
     }));
 }
 
@@ -79,4 +87,15 @@ function hasAnswer(answers: Record<string, unknown>, slotName: string): boolean 
 
   const value = answers[slotName];
   return value !== undefined && value !== null && value !== "";
+}
+
+function defaultValueOptions(defaultValue: unknown): ClarificationQuestion["options"] {
+  if (defaultValue === undefined || defaultValue === null || defaultValue === "") {
+    return [];
+  }
+  return [{ label: String(defaultValue), description: "推荐默认值" }];
+}
+
+function normalizeOptions(options: Array<{ label: string; description?: string }>): ClarificationQuestion["options"] {
+  return options.map((option) => ({ label: option.label, description: option.description ?? "" }));
 }

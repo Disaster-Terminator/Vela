@@ -402,6 +402,48 @@ describe("Codex-like Vela web shell", () => {
     expect(JSON.stringify(updated)).not.toContain("ses_secret");
   });
 
+  it("renders Vela clarification questions against the clarification endpoint", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "clarifying" as const,
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      permissions: [],
+      runtime: null,
+      transcript: [
+        {
+          id: "clarification",
+          role: "system",
+          text: "需要澄清：展示位置",
+          question: {
+            answerMode: "clarification",
+            questionId: "vela:clarification",
+            questions: [
+              {
+                slot: "placement",
+                header: "展示位置",
+                question: "派生信息应该展示在页面的哪个位置？",
+                options: [{ label: "正文下方", description: "推荐默认值" }],
+                custom: true
+              }
+            ]
+          }
+        }
+      ]
+    });
+    const html = renderTaskPage(model);
+
+    expect(html).toContain("data-question-id=\"vela:clarification\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/clarifications\"");
+    expect(html).toContain("name=\"clarification-0\"");
+    expect(html).toContain("正文下方");
+  });
+
   it("removes answered OpenCode question prompts from interactive transcript cards", () => {
     const snapshot = {
       task: {

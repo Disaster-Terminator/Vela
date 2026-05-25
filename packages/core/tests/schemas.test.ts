@@ -50,6 +50,33 @@ describe("P0 core schemas", () => {
     ).toContain("文章详情页");
   });
 
+  it("accepts structured clarification questions with options", () => {
+    const parsed = RequirementArtifactSchema.parse({
+      schemaVersion: "vela.requirement.v1",
+      rawRequirement: "文章详情页展示字数统计和预计阅读时间",
+      clarificationQuestions: [
+        {
+          slot: "placement",
+          header: "展示位置",
+          question: "派生信息应该展示在页面的哪个位置？",
+          options: [{ label: "正文下方", description: "推荐默认值" }],
+          multiple: false,
+          custom: true
+        }
+      ],
+      clarificationAnswers: [],
+      summary: "在文章详情页正文下方展示字数和预计阅读时间。",
+      inScope: ["计算 Article.body 的字数"],
+      outOfScope: ["不修改后端"],
+      acceptanceCriteria: ["正文为空时不破版"]
+    });
+
+    expect(parsed.clarificationQuestions[0]).toMatchObject({
+      slot: "placement",
+      options: [{ label: "正文下方", description: "推荐默认值" }]
+    });
+  });
+
   it("requires semi-strong DSL fields for policy and verification", () => {
     const validDsl = {
       schemaVersion: "vela.dsl.v1",

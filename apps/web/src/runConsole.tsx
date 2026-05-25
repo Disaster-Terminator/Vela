@@ -773,8 +773,8 @@ function TranscriptMessages({
           {entry.question ? (
             <QuestionRequestCard
               question={entry.question}
-              endpoint={endpoints.questions}
-              onAnswer={(body) => onAction?.("answer-question", endpoints.questions, body)}
+              endpoint={entry.question.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions}
+              onAnswer={(body) => onAction?.("answer-question", entry.question?.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions, body)}
             />
           ) : null}
           {entry.tool ? (

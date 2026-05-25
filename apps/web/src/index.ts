@@ -17,8 +17,10 @@ export type TaskPageViewModel = {
     role: "user" | "assistant" | "system";
     text: string;
     question?: {
+      answerMode?: "runtime_question" | "clarification";
       questionId: string;
       questions: Array<{
+        slot?: string;
         header: string;
         question: string;
         options: Array<{
@@ -449,7 +451,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
             (entry) => `
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
                 ${escapeHtml(entry.text)}
-                ${entry.question ? renderQuestionRequest(entry.question, endpoints.questions) : ""}
+                ${entry.question ? renderQuestionRequest(entry.question, questionEndpoint(entry.question, endpoints)) : ""}
                 ${entry.tool ? renderToolEvent(entry.tool) : ""}
               </article>
             `
@@ -610,6 +612,7 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
   return value
     .filter(isRecord)
     .map((item) => ({
+      slot: firstString(item.slot),
       header: firstString(item.header) ?? "",
       question: firstString(item.question) ?? "",
       options: Array.isArray(item.options)
@@ -625,25 +628,25 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
 
 function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string): string {
   return `
-    <form class="question-request" data-ai-event-card="question" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
+    <form class="question-request" data-ai-event-card="question" data-answer-mode="${escapeHtml(question.answerMode ?? "runtime_question")}" data-question-id="${escapeHtml(question.questionId)}" data-api-endpoint="${escapeHtml(endpoint)}">
       ${question.questions
         .map(
           (item, index) => `
-            <fieldset data-question-index="${index}" ${item.multiple ? "data-multiple=\"true\"" : ""}>
+            <fieldset data-question-index="${index}" ${item.slot ? `data-slot="${escapeHtml(item.slot)}"` : ""} ${item.multiple ? "data-multiple=\"true\"" : ""}>
               <legend>${escapeHtml(item.header || item.question)}</legend>
               <p>${escapeHtml(item.question)}</p>
               ${item.options
                 .map(
                   (option) => `
                     <label>
-                      <input type="${item.multiple ? "checkbox" : "radio"}" name="question-${index}" value="${escapeHtml(option.label)}" />
+                      <input type="${item.multiple ? "checkbox" : "radio"}" name="${question.answerMode === "clarification" ? `clarification-${index}` : `question-${index}`}" value="${escapeHtml(option.label)}" />
                       <span>${escapeHtml(option.label)}</span>
                       <small>${escapeHtml(option.description)}</small>
                     </label>
                   `
                 )
                 .join("")}
-              ${item.custom !== false ? `<input type="text" name="question-${index}-custom" placeholder="自定义回答" />` : ""}
+              ${item.custom !== false ? `<input type="text" name="${question.answerMode === "clarification" ? `clarification-${index}-custom` : `question-${index}-custom`}" placeholder="自定义回答" />` : ""}
             </fieldset>
           `
         )
@@ -651,6 +654,10 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
       <button type="submit" data-action="answer-question">回答</button>
     </form>
   `;
+}
+
+function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoints: VelaApiEndpoints): string {
+  return question.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;
 }
 
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {

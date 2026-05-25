@@ -150,10 +150,26 @@ export const TaskRuntimeBindingSchema = z
 
 export type TaskRuntimeBinding = z.infer<typeof TaskRuntimeBindingSchema>;
 
+export const ClarificationQuestionOptionSchema = z.object({
+  label: z.string().min(1),
+  description: z.string().optional().default("")
+});
+
+export const ClarificationQuestionSchema = z.object({
+  slot: z.string().min(1),
+  header: z.string().optional().default(""),
+  question: z.string().min(1),
+  options: z.array(ClarificationQuestionOptionSchema).default([]),
+  multiple: z.boolean().optional(),
+  custom: z.boolean().optional().default(true)
+});
+
+export type ClarificationQuestion = z.infer<typeof ClarificationQuestionSchema>;
+
 export const RequirementArtifactSchema = z.object({
   schemaVersion: z.literal("vela.requirement.v1"),
   rawRequirement: z.string().min(1),
-  clarificationQuestions: z.array(z.string()),
+  clarificationQuestions: z.array(z.union([z.string(), ClarificationQuestionSchema])),
   clarificationAnswers: z.array(
     z.object({
       slot: z.string().min(1),

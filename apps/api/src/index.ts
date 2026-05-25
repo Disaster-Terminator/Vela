@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type ArtifactKind,
   type ChangeArtifact,
+  type ClarificationQuestion,
   type ContextManifest,
   type DeliveryPlan,
   type ExecutionContract,
@@ -1050,28 +1051,63 @@ function reconcileInterruptedOpenCodeExecutions(storage: SqliteStorage): void {
   }
 }
 
-function transcriptForSnapshot(
-  events: TaskEvent[],
-  task: Task,
-  requirement?: RequirementArtifact
-): Array<{ id: string; role: "user" | "system"; text: unknown }> {
+type TaskTranscriptEntry = {
+  id: string;
+  role: "user" | "system";
+  text: unknown;
+  question?: {
+    answerMode: "clarification";
+    questionId: string;
+    questions: ClarificationQuestion[];
+  };
+};
+
+function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: RequirementArtifact): TaskTranscriptEntry[] {
   const transcript = events
     .filter((event) => !isInternalDiagnosticEvent(event))
-    .map((event) => ({
+    .map((event): TaskTranscriptEntry => ({
       id: event.id,
       role: event.type === "message_received" ? ("user" as const) : ("system" as const),
       text: event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
     }));
 
   if (task.stage === "clarifying" && requirement && requirement.clarificationQuestions.length > 0) {
+    const questions = normalizeClarificationQuestions(requirement.clarificationQuestions);
     transcript.push({
       id: `${requirement.schemaVersion}:clarification-questions`,
       role: "system",
-      text: `需要澄清：${requirement.clarificationQuestions.join("；")}`
+      text: `需要澄清：${questions.map((question) => question.question).join("；")}`,
+      question: {
+        answerMode: "clarification",
+        questionId: `${requirement.schemaVersion}:clarification-questions`,
+        questions
+      }
     });
   }
 
   return transcript;
+}
+
+function normalizeClarificationQuestions(questions: RequirementArtifact["clarificationQuestions"]): ClarificationQuestion[] {
+  return questions.map((question, index) => {
+    if (typeof question === "string") {
+      return {
+        slot: `clarification-${index + 1}`,
+        header: "",
+        question,
+        options: [],
+        custom: true
+      };
+    }
+    return {
+      slot: question.slot,
+      header: question.header ?? "",
+      question: question.question,
+      options: question.options ?? [],
+      ...(question.multiple === undefined ? {} : { multiple: question.multiple }),
+      custom: question.custom ?? true
+    };
+  });
 }
 
 function isInternalDiagnosticEvent(event: TaskEvent): boolean {
@@ -1477,7 +1513,27 @@ function buildRequirementArtifact(rawRequirement: string, dsl?: RequirementDsl):
   return {
     schemaVersion: "vela.requirement.v1",
     rawRequirement,
-    clarificationQuestions: dsl ? clarificationQuestionsForDsl(dsl) : ["统计信息展示在正文上方还是下方？", "正文为空时展示什么兜底文案？"],
+    clarificationQuestions: dsl
+      ? clarificationQuestionsForDsl(dsl)
+      : [
+          {
+            slot: "placement",
+            header: "展示位置",
+            question: "统计信息展示在正文上方还是下方？",
+            options: [
+              { label: "正文下方", description: "推荐默认值" },
+              { label: "正文上方", description: "" }
+            ],
+            custom: true
+          },
+          {
+            slot: "emptyBodyBehavior",
+            header: "空正文",
+            question: "正文为空时展示什么兜底文案？",
+            options: [{ label: "显示 0 字，预计 0 分钟", description: "推荐默认值" }],
+            custom: true
+          }
+        ],
     clarificationAnswers: [],
     summary: rawRequirement,
     inScope: [rawRequirement],
@@ -1486,8 +1542,8 @@ function buildRequirementArtifact(rawRequirement: string, dsl?: RequirementDsl):
   };
 }
 
-function clarificationQuestionsForDsl(dsl: RequirementDsl): string[] {
-  return generateClarificationQuestions(matchSkill(dsl).skill).map((question) => question.question);
+function clarificationQuestionsForDsl(dsl: RequirementDsl): RequirementArtifact["clarificationQuestions"] {
+  return generateClarificationQuestions(matchSkill(dsl).skill);
 }
 
 function buildClarifiedRequirementArtifact(

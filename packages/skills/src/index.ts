@@ -8,9 +8,20 @@ const LayerSchema = z.enum(["frontend", "backend", "db", "test"]);
 const PlanLayerSchema = z.enum(["frontend", "backend", "db", "test", "repo"]);
 const ClarificationSlotSchema = z.object({
   name: z.string().min(1),
+  header: z.string().min(1).optional(),
   question: z.string().min(1),
   required: z.boolean(),
-  defaultValue: z.unknown().optional()
+  defaultValue: z.unknown().optional(),
+  options: z
+    .array(
+      z.object({
+        label: z.string().min(1),
+        description: z.string().optional()
+      })
+    )
+    .optional(),
+  multiple: z.boolean().optional(),
+  custom: z.boolean().optional()
 });
 
 export const SkillDefinitionSchema = z.object({

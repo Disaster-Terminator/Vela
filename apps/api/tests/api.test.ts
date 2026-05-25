@@ -84,6 +84,22 @@ describe("Vela API", () => {
     expect(transcriptText).toContain("文章详情页新增字数统计");
     expect(transcriptText).toContain("需要澄清");
     expect(transcriptText).toContain("页面的哪个位置");
+    expect(snapshot.json().transcript).toContainEqual(
+      expect.objectContaining({
+        role: "system",
+        question: expect.objectContaining({
+          answerMode: "clarification",
+          questions: expect.arrayContaining([
+            expect.objectContaining({
+              slot: expect.any(String),
+              question: expect.any(String),
+              options: expect.any(Array),
+              custom: true
+            })
+          ])
+        })
+      })
+    );
     expect(transcriptText).not.toContain("DSL fallback");
     expect(logsText).toContain("DSL fallback");
     await app.close();
@@ -263,9 +279,15 @@ describe("Vela API", () => {
     });
     const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
     const requirement = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "requirement").payload;
+    const questionText = requirement.clarificationQuestions.map((question: string | { question: string }) => (typeof question === "string" ? question : question.question)).join("\n");
 
-    expect(requirement.clarificationQuestions.join("\n")).toContain("新增 Tab");
-    expect(requirement.clarificationQuestions.join("\n")).toContain("用户简介为空");
+    expect(questionText).toContain("新增 Tab");
+    expect(questionText).toContain("用户简介为空");
+    expect(requirement.clarificationQuestions[0]).toMatchObject({
+      slot: "tabLabel",
+      options: [{ label: "About Me", description: "推荐默认值" }],
+      custom: true
+    });
     await app.close();
   });
 

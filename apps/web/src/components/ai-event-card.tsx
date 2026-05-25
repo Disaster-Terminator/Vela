@@ -8,6 +8,7 @@ import { Input } from "./ui/input.js";
 export type QuestionTranscriptEntry = NonNullable<TaskPageViewModel["transcript"][number]["question"]>;
 export type ToolTranscriptEntry = NonNullable<TaskPageViewModel["transcript"][number]["tool"]>;
 export type PermissionViewModel = TaskPageViewModel["permissions"][number];
+export type QuestionAnswerBody = { questionId: string; answers: string[][] } | { answers: Array<{ slot: string; value: unknown }> };
 
 export function QuestionRequestCard({
   question,
@@ -16,7 +17,7 @@ export function QuestionRequestCard({
 }: {
   question: QuestionTranscriptEntry;
   endpoint: string;
-  onAnswer?: (body: { questionId: string; answers: string[][] }) => void | Promise<void>;
+  onAnswer?: (body: QuestionAnswerBody) => void | Promise<void>;
 }) {
   return (
     <Card className="ai-event-card question-request" data-ai-event-card="question" data-question-id={question.questionId} data-api-endpoint={endpoint}>
@@ -25,17 +26,28 @@ export function QuestionRequestCard({
           <HelpCircle aria-hidden="true" size={16} />
           Clarification requested
         </CardTitle>
-        <CardDescription>OpenCode is waiting for user input before continuing.</CardDescription>
+        <CardDescription>{question.answerMode === "clarification" ? "Vela is waiting for requirement clarification before continuing." : "OpenCode is waiting for user input before continuing."}</CardDescription>
       </CardHeader>
       <CardContent>
         <form
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            const answers = question.questions.map((_, index) => [
+            const answers = question.questions.map((item, index) => [
               ...form.getAll(`question-${index}`).map(String),
-              ...form.getAll(`question-${index}-custom`).map(String).filter((value) => value.trim().length > 0)
+              ...form.getAll(`clarification-${index}`).map(String),
+              ...form.getAll(`question-${index}-custom`).map(String).filter((value) => value.trim().length > 0),
+              ...form.getAll(`clarification-${index}-custom`).map(String).filter((value) => value.trim().length > 0)
             ]);
+            if (question.answerMode === "clarification") {
+              void onAnswer?.({
+                answers: question.questions.map((item, index) => ({
+                  slot: item.slot ?? `clarification-${index + 1}`,
+                  value: answers[index] && answers[index].length > 1 ? answers[index] : (answers[index]?.[0] ?? "")
+                }))
+              });
+              return;
+            }
             void onAnswer?.({ questionId: question.questionId, answers });
           }}
         >
@@ -45,12 +57,12 @@ export function QuestionRequestCard({
               <p>{item.question}</p>
               {item.options.map((option) => (
                 <label key={option.label}>
-                  <input type={item.multiple ? "checkbox" : "radio"} name={`question-${index}`} value={option.label} />
+                  <input type={item.multiple ? "checkbox" : "radio"} name={question.answerMode === "clarification" ? `clarification-${index}` : `question-${index}`} value={option.label} />
                   <span>{option.label}</span>
                   <small>{option.description}</small>
                 </label>
               ))}
-              {item.custom !== false ? <Input name={`question-${index}-custom`} placeholder="自定义回答" /> : null}
+              {item.custom !== false ? <Input name={question.answerMode === "clarification" ? `clarification-${index}-custom` : `question-${index}-custom`} placeholder="自定义回答" /> : null}
             </fieldset>
           ))}
           <Button type="submit" size="sm" data-action="answer-question">

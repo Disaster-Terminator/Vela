@@ -13,7 +13,7 @@ export const artifactsPackageName = "@vela/artifacts";
 
 export type BuildRequirementArtifactInput = {
   rawRequirement: string;
-  clarificationQuestions?: string[];
+  clarificationQuestions?: RequirementArtifact["clarificationQuestions"];
   clarificationAnswers?: RequirementArtifact["clarificationAnswers"];
 };
 
@@ -22,9 +22,30 @@ export function buildRequirementArtifact(input: BuildRequirementArtifactInput): 
     schemaVersion: "vela.requirement.v1",
     rawRequirement: input.rawRequirement,
     clarificationQuestions: input.clarificationQuestions ?? [
-      "统计信息展示在正文上方还是下方？",
-      "预计阅读时间按多少字/分钟计算？",
-      "正文为空时展示什么兜底文案？"
+      {
+        slot: "placement",
+        header: "展示位置",
+        question: "统计信息展示在正文上方还是下方？",
+        options: [
+          { label: "正文下方", description: "推荐默认值" },
+          { label: "正文上方", description: "" }
+        ],
+        custom: true
+      },
+      {
+        slot: "readingSpeedWpm",
+        header: "阅读速度",
+        question: "预计阅读时间按多少字/分钟计算？",
+        options: [{ label: "200", description: "推荐默认值" }],
+        custom: true
+      },
+      {
+        slot: "emptyBodyBehavior",
+        header: "空正文",
+        question: "正文为空时展示什么兜底文案？",
+        options: [{ label: "显示 0 字，预计 0 分钟", description: "推荐默认值" }],
+        custom: true
+      }
     ],
     clarificationAnswers: input.clarificationAnswers ?? [],
     summary: "在文章详情页正文下方展示字数统计和预计阅读时间，基于 Article.body 前端派生计算。",
