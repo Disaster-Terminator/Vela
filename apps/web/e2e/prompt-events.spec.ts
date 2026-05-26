@@ -228,6 +228,95 @@ test("home starter card fills the composer and shows submit feedback before navi
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
 });
 
+test("create PR shows pending feedback and updates to the created PR state", async ({ page }) => {
+  const now = "2026-05-24T00:00:00.000Z";
+  const prTaskId = "create-pr-feedback-fixture";
+  let prCreated = false;
+  let releaseCreatePr: (() => void) | undefined;
+  const createPrMayResolve = new Promise<void>((resolve) => {
+    releaseCreatePr = resolve;
+  });
+
+  await page.addInitScript(() => {
+    class EmptyEventSource {
+      constructor(public url: string) {}
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+
+    Object.defineProperty(window, "EventSource", {
+      configurable: true,
+      writable: true,
+      value: EmptyEventSource
+    });
+  });
+
+  await page.route(`**/api/tasks/${prTaskId}/snapshot`, async (route) => {
+    await route.fulfill({
+      json: {
+        task: {
+          id: prTaskId,
+          title: "Create PR feedback",
+          stage: prCreated ? "pr_created" : "pr_ready",
+          createdAt: now,
+          updatedAt: prCreated ? "2026-05-24T00:02:00.000Z" : now
+        },
+        artifacts: [],
+        events: [{ id: "event-1", type: "message_received", stage: "created", payload: { requirement: "创建 PR 反馈" } }],
+        permissions: [],
+        controls: {
+          canAcceptPlan: false,
+          canRun: false,
+          canStop: false,
+          canVerify: false,
+          canRetry: false,
+          canCreatePr: !prCreated
+        },
+        pr: {
+          status: prCreated ? "created" : "ready",
+          url: prCreated ? "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/42" : null
+        },
+        diff: {
+          files: ["frontend/src/routes/Article/Article.jsx"],
+          unifiedDiff: "+wordCount",
+          source: "change_artifact"
+        },
+        logs: { lines: ["2026-05-24T00:00:01.000Z pr_ready stage_transitioned"] },
+        runtime: {
+          status: "completed",
+          worktree: { branch: "task/create-pr-feedback-fixture" },
+          controls: { canSteer: true, canStop: false, canCreatePr: !prCreated }
+        }
+      }
+    });
+  });
+
+  await page.route(`**/api/tasks/${prTaskId}/stream?live=1`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": create pr fixture\n\n" });
+  });
+
+  await page.route(`**/api/tasks/${prTaskId}/pr`, async (route) => {
+    await createPrMayResolve;
+    prCreated = true;
+    await route.fulfill({
+      json: {
+        task: { id: prTaskId, title: "Create PR feedback", stage: "pr_created", createdAt: now, updatedAt: "2026-05-24T00:02:00.000Z" },
+        pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/42" }
+      }
+    });
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${prTaskId}`);
+  const createButton = page.getByRole("button", { name: "创建 PR" });
+  await createButton.click();
+
+  await expect(page.getByRole("button", { name: "创建中" })).toBeDisabled();
+  releaseCreatePr?.();
+  await expect(page.getByRole("link", { name: /查看 PR/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /#42/ })).toBeVisible();
+});
+
 test("task question request uses one-question wizard and submits all answers together", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const questionTaskId = "question-wizard-fixture";

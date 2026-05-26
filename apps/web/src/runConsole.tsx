@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock3,
   FileCode2,
   GitBranch,
   GitPullRequest,
@@ -653,7 +654,7 @@ export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTa
 
   return (
     <TaskShell model={model} terminalStage={terminalStage} splitLayout={splitLayout}>
-      <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} />
+      <TaskTopbar model={model} endpoints={endpoints} onAction={onAction} actionError={actionError ?? null} />
       <main
         className={cn(
           "task-console-layout",
@@ -754,6 +755,7 @@ function TaskTranscript({
             endpoints={endpoints}
             onAction={onAction}
             onOpenDiff={() => onOpenReviewPanel("diff")}
+            onOpenLogs={() => onOpenReviewPanel("logs")}
             onRequestPlanRevision={onRequestPlanRevision}
           />
         ) : (
@@ -822,12 +824,14 @@ function CompletedDeliveryReport({
   endpoints,
   onAction,
   onOpenDiff,
+  onOpenLogs,
   onRequestPlanRevision
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
   onOpenDiff: () => void;
+  onOpenLogs: () => void;
   onRequestPlanRevision: () => void;
 }) {
   const userPrompt = model.transcript.find((entry) => entry.role === "user")?.text ?? model.task.title;
@@ -839,21 +843,17 @@ function CompletedDeliveryReport({
   const summaryItems = transcriptSummaryItems.length > 0 ? transcriptSummaryItems : generatedDeliverySummaryItems(model, userPrompt);
   const reportLogLines = model.sidePanel.logLines.filter((line) => !isInternalReportDiagnostic(line));
   const visibleTestingLines = deliveryTestingLines(reportLogLines);
-  const artifactVersions = model.artifacts.filter((artifact) => artifact.version).map((artifact) => artifact.version as number);
-  const versions = artifactVersions.length > 0 ? Array.from(new Set(artifactVersions)).sort((left, right) => left - right) : [1];
 
   return (
     <article className="delivery-report" data-delivery-report>
       <div className="delivery-requirement-bubble" data-delivery-requirement>
         {userPrompt}
       </div>
-      <nav className="delivery-version-tabs" aria-label="Delivery versions">
-        {versions.map((version) => (
-          <button key={version} type="button" data-delivery-version={version} aria-current={version === versions[versions.length - 1] ? "page" : undefined}>
-            版本 {version}
-          </button>
-        ))}
-      </nav>
+      <button type="button" className="delivery-elapsed-link" data-delivery-elapsed-link="true" data-action="open-logs" onClick={onOpenLogs}>
+        <Clock3 aria-hidden="true" size={16} />
+        <span>已工作 {formatElapsedTime(model.task.createdAt, model.task.updatedAt)}</span>
+        <ChevronRight aria-hidden="true" size={18} />
+      </button>
       <section className="delivery-section" data-delivery-section="summary">
         <h2>Summary</h2>
         {summaryItems.length > 0 ? (
@@ -1087,6 +1087,45 @@ function deliveryTestingText(line: string): string | null {
   return normalized.length > 160 ? `${normalized.slice(0, 157)}...` : normalized;
 }
 
+function formatElapsedTime(start?: string, end?: string): string {
+  const elapsed = taskElapsedMs(start, end);
+  if (elapsed <= 0) {
+    return "刚刚";
+  }
+
+  const totalSeconds = Math.max(1, Math.round(elapsed / 1000));
+  if (totalSeconds < 60) {
+    return `${totalSeconds} 秒`;
+  }
+
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (totalMinutes < 60) {
+    return seconds > 0 ? `${totalMinutes} 分 ${seconds} 秒` : `${totalMinutes} 分`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `${hours} 小时 ${minutes} 分` : `${hours} 小时`;
+}
+
+function taskElapsedMs(start?: string, end?: string): number {
+  const startedAt = parseTaskTime(start);
+  const endedAt = parseTaskTime(end);
+  if (startedAt === null || endedAt === null) {
+    return 0;
+  }
+  return Math.max(0, endedAt - startedAt);
+}
+
+function parseTaskTime(value?: string): number | null {
+  if (!value) {
+    return null;
+  }
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
 function deliverySummaryText(text: string): string | null {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!normalized || isInternalReportDiagnostic(normalized) || /^Stage:/i.test(normalized)) {
@@ -1102,13 +1141,34 @@ function isInternalReportDiagnostic(text: string): boolean {
 function TaskTopbar({
   model,
   endpoints,
-  onAction
+  onAction,
+  actionError
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
+  actionError?: string | null;
 }) {
   const diffStats = model.sidePanel.unifiedDiff ? parseDiffStats(model.sidePanel.unifiedDiff) : null;
+  const [creatingPr, setCreatingPr] = useState(false);
+
+  useEffect(() => {
+    if (model.pr.url || model.task.stage === "pr_created") {
+      setCreatingPr(false);
+    }
+  }, [model.pr.url, model.task.stage]);
+
+  async function createPr() {
+    if (!onAction || creatingPr) {
+      return;
+    }
+    setCreatingPr(true);
+    try {
+      await onAction("create-pr", endpoints.createPr);
+    } finally {
+      setCreatingPr(false);
+    }
+  }
 
   return (
     <header className="task-topbar">
@@ -1131,6 +1191,11 @@ function TaskTopbar({
         </div>
       </div>
       <div className="topbar-actions">
+        {actionError ? (
+          <span className="topbar-action-error" role="alert">
+            {actionError}
+          </span>
+        ) : null}
         <Button type="button" variant="ghost" size="sm">
           <Archive aria-hidden="true" size={16} />
           归档
@@ -1146,10 +1211,12 @@ function TaskTopbar({
           type="button"
           data-action="create-pr"
           data-api-endpoint={endpoints.createPr}
-          onClick={() => void onAction?.("create-pr", endpoints.createPr)}
+          aria-busy={creatingPr ? "true" : undefined}
+          disabled={creatingPr}
+          onClick={() => void createPr()}
         >
-          <GitPullRequest aria-hidden="true" size={16} />
-          创建 PR
+          {creatingPr ? <LoaderCircle aria-hidden="true" size={16} /> : <GitPullRequest aria-hidden="true" size={16} />}
+          {creatingPr ? "创建中" : "创建 PR"}
         </Button>
       ) : null}
       </div>
@@ -1538,7 +1605,7 @@ function ReviewPanel({
   onTabChange: (activeTab: ReviewPanelTab) => void;
   onClose: () => void;
 }) {
-  const visibleLogLines = model.sidePanel.logLines.filter((line) => !isInternalReportDiagnostic(line));
+  const visibleLogLines = model.sidePanel.logLines.filter((line) => !isLogPanelNoise(line));
 
   return (
     <aside
@@ -1587,13 +1654,95 @@ function DiffTab({ model, active }: { model: TaskPageViewModel; active: boolean 
 }
 
 function LogsTab({ lines, active }: { lines: string[]; active: boolean }) {
+  const groups = groupedLogLines(lines);
+
   return (
-    <section data-panel-content="logs" hidden={!active}>
-      {lines.map((line, index) => (
-        <div key={`${index}:${line}`} data-log-line>
-          {line}
-        </div>
-      ))}
+    <section className="logs-panel" data-panel-content="logs" hidden={!active}>
+      {groups.length > 0 ? (
+        groups.map((group) => (
+          <section key={group.key} className="log-group" data-log-group={group.key}>
+            <header>
+              <strong>{group.label}</strong>
+              <span>{group.lines.length}</span>
+            </header>
+            <div className="log-group-lines">
+              {group.lines.map((line, index) => (
+                <code key={`${group.key}:${index}:${line}`} data-log-entry>
+                  {compactLogLine(line)}
+                </code>
+              ))}
+            </div>
+          </section>
+        ))
+      ) : (
+        <p className="log-empty">还没有运行日志。</p>
+      )}
     </section>
   );
+}
+
+type LogGroupKey = "shell" | "interaction" | "verification" | "lifecycle" | "error" | "other";
+
+type LogGroup = {
+  key: LogGroupKey;
+  label: string;
+  lines: string[];
+};
+
+const logGroupOrder: LogGroupKey[] = ["shell", "interaction", "verification", "error", "lifecycle", "other"];
+const logGroupLabels: Record<LogGroupKey, string> = {
+  shell: "Shell",
+  interaction: "Decisions",
+  verification: "Verification",
+  lifecycle: "Lifecycle",
+  error: "Errors",
+  other: "Other"
+};
+
+function groupedLogLines(lines: string[]): LogGroup[] {
+  const groups = new Map<LogGroupKey, string[]>();
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text) {
+      continue;
+    }
+    const key = logGroupKey(text);
+    groups.set(key, [...(groups.get(key) ?? []), text]);
+  }
+
+  return logGroupOrder
+    .map((key) => ({
+      key,
+      label: logGroupLabels[key],
+      lines: groups.get(key) ?? []
+    }))
+    .filter((group) => group.lines.length > 0);
+}
+
+function logGroupKey(line: string): LogGroupKey {
+  const normalized = line.toLowerCase();
+  if (/error|failed|exception|traceback|abort/.test(normalized)) {
+    return "error";
+  }
+  if (/permission|question|waiting_user|waiting_permission|approval|confirm/.test(normalized)) {
+    return "interaction";
+  }
+  if (/runtime\.tool|session\.next\.tool|shell|bash|zsh|powershell|cmd\.exe|pnpm|npm|uv|git\s/.test(normalized)) {
+    return "shell";
+  }
+  if (/verify|verification|passed|pytest|vitest|playwright|test|typecheck|build|lint/.test(normalized)) {
+    return "verification";
+  }
+  if (/stage_transitioned|created|planning|executing|diff_ready|pr_ready|pr_created|runtime_event|audit/.test(normalized)) {
+    return "lifecycle";
+  }
+  return "other";
+}
+
+function compactLogLine(line: string): string {
+  return line.replace(/\s+/g, " ").trim();
+}
+
+function isLogPanelNoise(text: string): boolean {
+  return /DSL fallback:/i.test(text);
 }

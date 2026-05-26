@@ -149,7 +149,13 @@ describe("Codex-like Vela web shell", () => {
       }
     });
 
-    expect(model.task).toEqual({ id: "task-1", title: "Add word count", stage: "executing" });
+    expect(model.task).toMatchObject({
+      id: "task-1",
+      title: "Add word count",
+      stage: "executing",
+      createdAt: "2026-05-21T00:00:00.000Z",
+      updatedAt: "2026-05-21T00:00:01.000Z"
+    });
     expect(model.controls).toEqual({ canAcceptPlan: false, canRun: true, canStop: true, canVerify: false, canRetry: false, canCreatePr: true });
     expect(model.pr).toEqual({ status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/9" });
     expect(model.permissions[0]?.id).toBe("perm-1");

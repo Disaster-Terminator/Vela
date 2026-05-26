@@ -67,14 +67,16 @@ export function PRStatusBadge({
     if (variant === "button") {
         return (
             <Button 
-                onClick={handleClick}
+                asChild
                 variant="outline" 
                 size={size}
                 className={cn("gap-2 transition-colors", config.className, className)}
             >
-                {config.icon}
-                <span>查看 PR{displayNumber ? ` #${displayNumber}` : ""}</span>
-                <ExternalLink className={cn(size === "sm" ? "w-3 h-3" : "w-4 h-4")} />
+                <a href={prUrl} target="_blank" rel="noreferrer" data-action="view-pr">
+                    {config.icon}
+                    <span>查看 PR{displayNumber ? ` #${displayNumber}` : ""}</span>
+                    <ExternalLink className={cn(size === "sm" ? "w-3 h-3" : "w-4 h-4")} />
+                </a>
             </Button>
         );
     }

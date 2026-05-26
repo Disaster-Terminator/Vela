@@ -144,6 +144,8 @@ export type TaskPageViewModel = {
     id: string;
     title: string;
     stage: TaskStage;
+    createdAt?: string;
+    updatedAt?: string;
   };
   transcript: Array<{
     id: string;
@@ -311,7 +313,9 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     task: {
       id: snapshot.task.id,
       title: snapshot.task.title,
-      stage: snapshot.task.stage
+      stage: snapshot.task.stage,
+      createdAt: snapshot.task.createdAt,
+      updatedAt: snapshot.task.updatedAt
     },
     transcript,
     artifacts: snapshot.artifacts.map((artifact) => ({
@@ -656,7 +660,7 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
   if (!model.sidePanel.open) {
     return "";
   }
-  const visibleLogLines = model.sidePanel.logLines.filter((line) => !isInternalUiDiagnosticLine(line));
+  const logGroups = groupedStaticLogLines(model.sidePanel.logLines.filter((line) => !isStaticLogPanelNoise(line)));
 
   return `
     <aside class="side-panel" data-active-tab="${model.sidePanel.activeTab}">
@@ -669,7 +673,20 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
         <pre>${escapeHtml(model.sidePanel.unifiedDiff)}</pre>
       </section>
       <section data-panel-content="logs">
-        ${visibleLogLines.map((line) => `<div data-log-line>${escapeHtml(line)}</div>`).join("")}
+        ${
+          logGroups.length > 0
+            ? logGroups
+                .map(
+                  (group) => `
+                    <section data-log-group="${group.key}">
+                      <h3>${group.label}</h3>
+                      ${group.lines.map((line) => `<code data-log-entry>${escapeHtml(line)}</code>`).join("")}
+                    </section>
+                  `
+                )
+                .join("")
+            : "<p>还没有运行日志。</p>"
+        }
       </section>
     </aside>
   `;
@@ -677,6 +694,67 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
 
 function isInternalUiDiagnosticLine(line: string): boolean {
   return /DSL fallback:|stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(line);
+}
+
+type StaticLogGroupKey = "shell" | "interaction" | "verification" | "lifecycle" | "error" | "other";
+
+type StaticLogGroup = {
+  key: StaticLogGroupKey;
+  label: string;
+  lines: string[];
+};
+
+const staticLogGroupOrder: StaticLogGroupKey[] = ["shell", "interaction", "verification", "error", "lifecycle", "other"];
+const staticLogGroupLabels: Record<StaticLogGroupKey, string> = {
+  shell: "Shell",
+  interaction: "Decisions",
+  verification: "Verification",
+  lifecycle: "Lifecycle",
+  error: "Errors",
+  other: "Other"
+};
+
+function groupedStaticLogLines(lines: string[]): StaticLogGroup[] {
+  const groups = new Map<StaticLogGroupKey, string[]>();
+  for (const line of lines) {
+    const text = line.replace(/\s+/g, " ").trim();
+    if (!text) {
+      continue;
+    }
+    const key = staticLogGroupKey(text);
+    groups.set(key, [...(groups.get(key) ?? []), text]);
+  }
+  return staticLogGroupOrder
+    .map((key) => ({
+      key,
+      label: staticLogGroupLabels[key],
+      lines: groups.get(key) ?? []
+    }))
+    .filter((group) => group.lines.length > 0);
+}
+
+function staticLogGroupKey(line: string): StaticLogGroupKey {
+  const normalized = line.toLowerCase();
+  if (/error|failed|exception|traceback|abort/.test(normalized)) {
+    return "error";
+  }
+  if (/permission|question|waiting_user|waiting_permission|approval|confirm/.test(normalized)) {
+    return "interaction";
+  }
+  if (/runtime\.tool|session\.next\.tool|shell|bash|zsh|powershell|cmd\.exe|pnpm|npm|uv|git\s/.test(normalized)) {
+    return "shell";
+  }
+  if (/verify|verification|passed|pytest|vitest|playwright|test|typecheck|build|lint/.test(normalized)) {
+    return "verification";
+  }
+  if (/stage_transitioned|created|planning|executing|diff_ready|pr_ready|pr_created|runtime_event|audit/.test(normalized)) {
+    return "lifecycle";
+  }
+  return "other";
+}
+
+function isStaticLogPanelNoise(text: string): boolean {
+  return /DSL fallback:/i.test(text);
 }
 
 function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {

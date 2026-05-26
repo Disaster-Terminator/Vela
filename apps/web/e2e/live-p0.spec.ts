@@ -30,13 +30,14 @@ test("live completed PM-to-PR task exposes diff, logs, and PR entry", async ({ p
 
   await page.locator('[data-panel-tab="logs"]').click();
   await expect(reviewPanel).toHaveAttribute("data-active-tab", "logs");
-  await expect(reviewPanel.locator('[data-log-line="true"]').first()).toBeVisible();
+  await expect(reviewPanel.locator("[data-log-group]").first()).toBeVisible();
+  await expect(reviewPanel.locator("[data-log-entry]").first()).toBeVisible();
 
   if (expectedPrUrl) {
     await expect(page.locator(`[data-action="view-pr"][href="${expectedPrUrl}"]`)).toBeVisible();
     const prNumber = expectedPrUrl.match(/\/pull\/(\d+)(?:[/?#]|$)/)?.[1];
     if (prNumber) {
-      await expect(page.getByRole("button", { name: new RegExp(`查看 PR\\s+#${prNumber}`) })).toBeVisible();
+      await expect(page.getByRole("link", { name: new RegExp(`查看 PR\\s+#${prNumber}`) })).toBeVisible();
     }
   } else {
     await expect(page.locator('[data-action="view-pr"]')).toBeVisible();

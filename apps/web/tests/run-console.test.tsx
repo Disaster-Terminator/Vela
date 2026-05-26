@@ -276,6 +276,16 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("evidence-chain");
   });
 
+  it("replaces mock delivery versions with an elapsed-time logs shortcut", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "verified" })} />);
+
+    expect(html).toContain('data-delivery-elapsed-link="true"');
+    expect(html).toContain('data-action="open-logs"');
+    expect(html).toContain("已工作");
+    expect(html).not.toContain("data-delivery-version=");
+    expect(html).not.toContain("版本 1");
+  });
+
   it("keeps the delivery report out of running task transcripts", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true }, sidePanel: { activeTab: "logs" } })} />);
 
@@ -420,6 +430,33 @@ describe("Vela React run console", () => {
     expect(html).toContain("verification_completed passed");
     expect(html).not.toContain("DSL fallback");
     expect(html).not.toContain("Stage: verified");
+  });
+
+  it("groups review logs into structured runtime sections instead of a flat raw dump", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "failed",
+          sidePanel: {
+            open: true,
+            activeTab: "logs",
+            logLines: [
+              "2026-05-26 executing runtime.tool.completed bash pnpm test completed",
+              "2026-05-26 waiting_permission permission_requested bash rm -rf dist",
+              "2026-05-26 failed error execution_failed"
+            ]
+          }
+        })}
+      />
+    );
+
+    expect(html).toContain('data-log-group="shell"');
+    expect(html).toContain('data-log-group="interaction"');
+    expect(html).toContain('data-log-group="error"');
+    expect(html).toContain("Shell");
+    expect(html).toContain("Decisions");
+    expect(html).toContain("Errors");
+    expect(html).not.toContain('data-log-line="true"');
   });
 
   it("keeps completed report testing lines compact while leaving raw logs auditable", () => {
@@ -898,7 +935,13 @@ function taskModel(input: {
   plan?: TaskPageViewModel["plan"];
 }): TaskPageViewModel {
   return {
-    task: { id: "task-1", title: "Add word count", stage: input.stage },
+    task: {
+      id: "task-1",
+      title: "Add word count",
+      stage: input.stage,
+      createdAt: "2026-05-26T00:00:00.000Z",
+      updatedAt: "2026-05-26T00:03:18.000Z"
+    },
     transcript: input.transcript ?? [
       { id: "event-1", role: "user", text: "文章详情页新增字数统计" },
       { id: "event-2", role: "system", text: "Skill matched: frontend-display-derived-field" }
