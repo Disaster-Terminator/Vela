@@ -24,7 +24,17 @@ export type ListTasksResponse = {
 
 export type TaskActionResponse = Record<string, unknown>;
 
+export type RuntimeStatusResponse = {
+  mode: "chat_only" | "misconfigured" | "full_runtime";
+  requireRuntime?: boolean;
+  sandboxRepoConfigured?: boolean;
+  opencodeServerConfigured?: boolean;
+  runtimeAdapterConfigured?: boolean;
+  missing?: string[];
+};
+
 export type VelaApiClient = {
+  getRuntimeStatus(): Promise<RuntimeStatusResponse>;
   listTasks(view?: "active" | "archived"): Promise<ListTasksResponse>;
   createTask(requirement: string): Promise<CreateTaskResponse>;
   getSnapshot(taskId: string): Promise<TaskSnapshotDto>;
@@ -60,13 +70,16 @@ export function isTaskNotFoundError(error: unknown): boolean {
 
 export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient {
   return {
+    getRuntimeStatus() {
+      return requestJson(fetchImpl, "/api/runtime/status", { method: "GET" });
+    },
     listTasks(view = "active") {
       return requestJson(fetchImpl, `/api/tasks?view=${encodeURIComponent(view)}`, { method: "GET" });
     },
     createTask(requirement: string) {
       return requestJson(fetchImpl, "/api/tasks", {
         method: "POST",
-        body: { requirement }
+        body: { requirement, requireRuntime: true }
       });
     },
     getSnapshot(taskId: string) {

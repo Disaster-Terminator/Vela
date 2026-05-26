@@ -462,7 +462,7 @@ describe("Vela React run console", () => {
       <TaskPage
         model={taskModel({
           stage: "clarifying",
-          runtimeNotice: "这个历史任务缺少运行时绑定，正在用同一需求创建新的 runtime 任务。",
+          runtimeNotice: "这个历史任务缺少运行时绑定，需要用同一需求创建新的 runtime 任务。",
           sidePanel: { open: false }
         })}
       />
@@ -473,6 +473,14 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-runtime-relaunch=\"true\"");
     expect(html).toContain("重新创建 runtime 任务");
     expect(html).not.toContain("data-vela-api=\"task-input\"");
+  });
+
+  it("blocks task creation when the connected API is not runtime-capable", () => {
+    const html = renderToStaticMarkup(<HomePage runtimeStatus={{ mode: "chat_only", missing: [] }} />);
+
+    expect(html).toContain("data-runtime-mode=\"chat_only\"");
+    expect(html).toContain("当前连接的 Vela API 不是 runtime 模式");
+    expect(html).toContain("disabled=\"\"");
   });
 
   it("renders the task input voice control with accessible mic and stable waveform cluster", () => {

@@ -33,7 +33,7 @@ import { DiffViewer } from "./components/DiffViewer.js";
 import { PRStatusBadge } from "./components/pr-status-badge.js";
 import { TaskStatusBadge } from "./components/task-status-badge.js";
 import { PermissionRequestCard, QuestionRequestCard, ToolEventCard, type PermissionReplyBody, type QuestionAnswerBody } from "./components/ai-event-card.js";
-import type { TaskListItemDto } from "./apiClient.js";
+import type { RuntimeStatusResponse, TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
 import { artifactPanelTab, velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
@@ -43,6 +43,7 @@ export type HomePageProps = {
   taskTotal?: number;
   tasksLoaded?: boolean;
   taskView?: "active" | "archived";
+  runtimeStatus?: RuntimeStatusResponse | { mode: "checking" | "unreachable"; missing?: string[] };
   onTaskViewChange?: (view: "active" | "archived") => void;
   onCreateTask?: (requirement: string) => void | Promise<void>;
   onArchiveTask?: (taskId: string) => void | Promise<void>;
@@ -84,6 +85,20 @@ export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: str
   return isSubmitting
     ? { ariaLabel: "Creating task", label: "发送中", icon: "loading", disabled: true }
     : { ariaLabel: "Start task", label: "发送", icon: "arrow", disabled: false };
+}
+
+function homeRuntimeMessage(runtimeStatus: NonNullable<HomePageProps["runtimeStatus"]>): string {
+  if (runtimeStatus.mode === "checking") {
+    return "正在确认 Vela runtime 连接，暂时不能创建任务。";
+  }
+  if (runtimeStatus.mode === "unreachable") {
+    return "无法连接 Vela API，暂时不能创建任务。";
+  }
+  if (runtimeStatus.mode === "misconfigured") {
+    const missing = runtimeStatus.missing?.length ? `缺少 ${runtimeStatus.missing.join(", ")}。` : "";
+    return `当前连接的 Vela API 不是完整 runtime 模式，不能创建可执行任务。${missing}`;
+  }
+  return "当前连接的 Vela API 不是 runtime 模式，不能创建可执行任务。";
 }
 
 export function stopComposerDraftState(pendingSteeringText: string | null): {
@@ -200,6 +215,7 @@ export function HomePage({
   taskTotal,
   tasksLoaded = true,
   taskView = "active",
+  runtimeStatus,
   onTaskViewChange,
   onCreateTask,
   onArchiveTask,
@@ -217,6 +233,8 @@ export function HomePage({
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const archivePendingRef = useRef<Set<string>>(new Set());
   const submitState = homeComposerSubmitState(isSubmitting);
+  const runtimeMessage = runtimeStatus && runtimeStatus.mode !== "full_runtime" ? homeRuntimeMessage(runtimeStatus) : null;
+  const runtimeBlocked = Boolean(runtimeMessage);
   const visibleTaskTotal = taskTotal ?? tasks.length;
   const visibleTasks = tasks.filter((task) => (taskView === "archived" ? task.archivedAt != null : task.archivedAt == null));
 
@@ -273,7 +291,7 @@ export function HomePage({
   }
 
   async function createTaskFromComposer(requirement: string) {
-    if (isSubmitting) {
+    if (isSubmitting || runtimeBlocked) {
       return;
     }
     if (requirement) {
@@ -418,6 +436,7 @@ export function HomePage({
             data-vela-api="create-task"
             data-home-composer="vela-task-composer"
             data-composer-expanded={composerExpanded ? "true" : "false"}
+            data-runtime-mode={runtimeStatus?.mode}
             onSubmit={submit}
             onFocus={() => setComposerExpanded(true)}
             onBlur={collapseIfLeavingComposer}
@@ -455,9 +474,9 @@ export function HomePage({
               <Button
                 type="submit"
                 size="icon"
-                aria-label={submitState.ariaLabel}
+                aria-label={runtimeBlocked ? "Runtime unavailable" : submitState.ariaLabel}
                 className="composer-submit"
-                disabled={submitState.disabled}
+                disabled={submitState.disabled || runtimeBlocked}
                 data-submitting={isSubmitting ? "true" : "false"}
               >
                 {submitState.icon === "loading" ? <LoaderCircle aria-hidden="true" size={18} /> : <ArrowUp aria-hidden="true" size={20} strokeWidth={2.5} />}
@@ -482,6 +501,7 @@ export function HomePage({
               </span>
             </div>
             {voiceMessage ? <p className="home-submit-error voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
+            {runtimeMessage ? <p className="home-submit-error" data-runtime-mode-warning>{runtimeMessage}</p> : null}
             {submitError ? <p className="home-submit-error">{submitError}</p> : null}
           </form>
         </div>

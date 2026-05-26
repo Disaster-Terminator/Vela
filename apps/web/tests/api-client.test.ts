@@ -11,7 +11,18 @@ describe("Vela API client", () => {
     expect(response.task.id).toBe("task-1");
     expect(calls[0].input).toBe("/api/tasks");
     expect(calls[0].init?.method).toBe("POST");
-    expect(calls[0].init?.body).toBe(JSON.stringify({ requirement: "文章详情页新增字数统计" }));
+    expect(calls[0].init?.body).toBe(JSON.stringify({ requirement: "文章详情页新增字数统计", requireRuntime: true }));
+  });
+
+  it("loads runtime status so the web shell can avoid creating dead runtime-less tasks", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(jsonFetch(calls, { mode: "full_runtime", missing: [] }));
+
+    const response = await client.getRuntimeStatus();
+
+    expect(response.mode).toBe("full_runtime");
+    expect(calls[0].input).toBe("/api/runtime/status");
+    expect(calls[0].init?.method).toBe("GET");
   });
 
   it("loads recent tasks from Vela API", async () => {

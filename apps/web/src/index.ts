@@ -361,7 +361,7 @@ function runtimeNoticeForSnapshot(snapshot: TaskSnapshotDto): string | undefined
   if (!["clarifying", "waiting_user", "executing", "waiting_permission"].includes(snapshot.task.stage)) {
     return undefined;
   }
-  return "这个历史任务缺少运行时绑定，正在用同一需求创建新的 runtime 任务。";
+  return "这个历史任务缺少运行时绑定，需要用同一需求创建新的 runtime 任务。";
 }
 
 export function artifactPanelTab(kind: ArtifactKind): "diff" | "logs" | "verify" | "artifact" {

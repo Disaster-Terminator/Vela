@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type TaskListItemDto } from "./apiClient.js";
+import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type RuntimeStatusResponse, type TaskListItemDto } from "./apiClient.js";
 import { rememberTaskView, taskViewFromSearchParams, type TaskViewStorage } from "./homeViewPreference.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import {
@@ -15,6 +15,7 @@ import {
 import "./styles.css";
 
 const api = createVelaApiClient();
+type RuntimeStatusView = RuntimeStatusResponse | { mode: "checking" | "unreachable"; missing?: string[] };
 
 function App() {
   return (
@@ -33,6 +34,7 @@ function HomeRoute() {
   const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
   const [taskTotal, setTaskTotal] = useState(0);
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatusView>({ mode: "checking" });
   const taskView: "active" | "archived" = taskViewFromSearchParams(searchParams, browserTaskViewStorage());
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
@@ -79,14 +81,35 @@ function HomeRoute() {
     };
   }, [loadTasks, taskView]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getRuntimeStatus()
+      .then((status) => {
+        if (!cancelled) {
+          setRuntimeStatus(status);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRuntimeStatus({ mode: "unreachable" });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <HomePage
       tasks={tasks}
       taskTotal={taskTotal}
       tasksLoaded={tasksLoaded}
       taskView={taskView}
+      runtimeStatus={runtimeStatus}
       onTaskViewChange={setTaskView}
       onCreateTask={async (requirement) => {
+        await assertRuntimeReadyForTaskCreation();
         const response = await api.createTask(requirement);
         navigate(`/tasks/${encodeURIComponent(response.task.id)}`);
       }}
@@ -142,6 +165,7 @@ function TaskRoute() {
   const recreateRuntimeTask = useCallback(
     async (requirement: string) => {
       setActionError(null);
+      await assertRuntimeReadyForTaskCreation();
       const response = await api.createTask(requirement);
       navigate(`/tasks/${encodeURIComponent(response.task.id)}`, { replace: true });
     },
@@ -286,6 +310,21 @@ function TaskRoute() {
 
 function requirementForRuntimeRecovery(model: TaskPageViewModel): string {
   return model.transcript.find((entry) => entry.role === "user")?.text.trim() || model.task.title.trim();
+}
+
+async function assertRuntimeReadyForTaskCreation(): Promise<void> {
+  const status = await api.getRuntimeStatus();
+  if (status.mode !== "full_runtime") {
+    throw new Error(runtimeUnavailableMessage(status));
+  }
+}
+
+function runtimeUnavailableMessage(status: RuntimeStatusResponse): string {
+  if (status.mode === "misconfigured") {
+    const missing = status.missing?.length ? ` 缺少 ${status.missing.join(", ")}。` : "";
+    return `当前连接的 Vela API 不是完整 runtime 模式，不能创建可执行任务。${missing}`;
+  }
+  return "当前连接的 Vela API 不是 runtime 模式，不能创建可执行任务。";
 }
 
 function formatTaskActionError(error: unknown): string {

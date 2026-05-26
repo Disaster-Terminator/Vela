@@ -7,6 +7,29 @@ import { buildApiApp } from "../src/index.js";
 import { createSqliteStorage } from "@vela/storage";
 
 describe("Vela API", () => {
+  it("reports whether the current API can create runtime-backed tasks", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      runtimeStatus: {
+        mode: "chat_only",
+        requireRuntime: false,
+        sandboxRepoConfigured: false,
+        opencodeServerConfigured: false,
+        runtimeAdapterConfigured: false,
+        missing: []
+      }
+    });
+
+    const response = await app.inject({ method: "GET", url: "/api/runtime/status" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      mode: "chat_only",
+      missing: []
+    });
+    await app.close();
+  });
+
   it("uses the model adapter as the primary DSL draft source when it returns valid JSON", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-api-model-call-"));
     const databasePath = join(root, "vela.db");
@@ -160,6 +183,23 @@ describe("Vela API", () => {
       code: "RUNTIME_NOT_CONFIGURED",
       error: expect.stringContaining("VELA_SANDBOX_REPO_PATH")
     });
+    await app.close();
+  });
+
+  it("rejects frontend runtime task creation on a chat-only API before creating a dead task", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计", requireRuntime: true }
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: "RUNTIME_NOT_CONFIGURED" });
+
+    const tasks = await app.inject({ method: "GET", url: "/api/tasks" });
+    expect(tasks.json().total).toBe(0);
     await app.close();
   });
 

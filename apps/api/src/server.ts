@@ -5,26 +5,12 @@ import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
 import { createOpenCodeHttpClient } from "@vela/opencode-runner";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
-import { buildApiApp, type BuildApiAppOptions } from "./index.js";
+import { buildApiApp, type BuildApiAppOptions, type RuntimeStatusMode, type RuntimeStatusReport } from "./index.js";
 
 export type ApiServerEnv = Record<string, string | undefined>;
 
 export type StartApiServerInput = {
   env?: ApiServerEnv;
-};
-
-export type RuntimeStatusMode = "chat_only" | "misconfigured" | "full_runtime";
-
-export type RuntimeStatusReport = {
-  mode: RuntimeStatusMode;
-  requireRuntime: boolean;
-  sandboxRepoConfigured: boolean;
-  opencodeServerConfigured: boolean;
-  runtimeAdapterConfigured: boolean;
-  sandboxRepoPath?: string;
-  worktreeRoot?: string;
-  opencodeServerUrl?: string;
-  missing: string[];
 };
 
 const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", ".vela/vela.db");
@@ -39,7 +25,8 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
     requireRuntime: env.VELA_REQUIRE_RUNTIME === "1",
     githubEnv: env,
     bindRuntime: runtimeBinderFromEnv(env),
-    runtimeAdapter: runtimeAdapterFromEnv(env)
+    runtimeAdapter: runtimeAdapterFromEnv(env),
+    runtimeStatus: runtimeStatusFromEnv(env)
   };
 }
 

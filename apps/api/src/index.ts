@@ -99,8 +99,8 @@ function taskNotFound(reply: FastifyReply) {
   });
 }
 
-function runtimeRequiredError(options: BuildApiAppOptions, runTask: BuildApiAppOptions["runTask"]): string | null {
-  if (!options.requireRuntime) {
+function runtimeRequiredError(options: BuildApiAppOptions, runTask: BuildApiAppOptions["runTask"], requireRuntime = options.requireRuntime === true): string | null {
+  if (!requireRuntime) {
     return null;
   }
   if (!options.bindRuntime) {
@@ -145,6 +145,21 @@ export type BuildApiAppOptions = {
   fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
   dslModel?: Pick<ArkChatClient, "complete"> & Partial<Pick<ArkChatClient, "metadata">>;
+  runtimeStatus?: RuntimeStatusReport;
+};
+
+export type RuntimeStatusMode = "chat_only" | "misconfigured" | "full_runtime";
+
+export type RuntimeStatusReport = {
+  mode: RuntimeStatusMode;
+  requireRuntime: boolean;
+  sandboxRepoConfigured: boolean;
+  opencodeServerConfigured: boolean;
+  runtimeAdapterConfigured: boolean;
+  sandboxRepoPath?: string;
+  worktreeRoot?: string;
+  opencodeServerUrl?: string;
+  missing: string[];
 };
 
 export type CreatePrInput = {
@@ -211,13 +226,15 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     storage.close();
   });
 
-  app.post<{ Body: { requirement?: string } }>("/api/tasks", async (request, reply) => {
+  app.get("/api/runtime/status", async () => runtimeStatusForOptions(options));
+
+  app.post<{ Body: { requirement?: string; requireRuntime?: boolean } }>("/api/tasks", async (request, reply) => {
     const rawRequirement = request.body.requirement?.trim();
     if (!rawRequirement) {
       return reply.code(400).send({ error: "requirement is required" });
     }
 
-    const runtimeError = runtimeRequiredError(options, configuredRunTask);
+    const runtimeError = runtimeRequiredError(options, configuredRunTask, request.body.requireRuntime === true || options.requireRuntime === true);
     if (runtimeError) {
       return reply.code(503).send({ error: runtimeError, code: "RUNTIME_NOT_CONFIGURED" });
     }
@@ -987,6 +1004,30 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   });
 
   return app;
+}
+
+function runtimeStatusForOptions(options: BuildApiAppOptions): RuntimeStatusReport {
+  if (options.runtimeStatus) {
+    return options.runtimeStatus;
+  }
+
+  const requireRuntime = options.requireRuntime === true;
+  const runtimeAdapterConfigured = Boolean(options.runtimeAdapter);
+  const sandboxRepoConfigured = Boolean(options.bindRuntime);
+  const missing = [
+    ...(requireRuntime && !sandboxRepoConfigured ? ["VELA_SANDBOX_REPO_PATH"] : []),
+    ...(requireRuntime && !runtimeAdapterConfigured ? ["VELA_OPENCODE_SERVER_URL"] : [])
+  ];
+  const mode: RuntimeStatusMode = missing.length > 0 ? "misconfigured" : requireRuntime && sandboxRepoConfigured && runtimeAdapterConfigured ? "full_runtime" : "chat_only";
+
+  return {
+    mode,
+    requireRuntime,
+    sandboxRepoConfigured,
+    opencodeServerConfigured: runtimeAdapterConfigured,
+    runtimeAdapterConfigured,
+    missing
+  };
 }
 
 async function createPrForTask(
