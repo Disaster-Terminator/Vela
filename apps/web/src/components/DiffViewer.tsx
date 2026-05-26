@@ -4,10 +4,11 @@ import React, { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { EditorView, basicSetup } from "codemirror";
 import { unifiedMergeView, updateOriginalDoc } from "@codemirror/merge";
-import type { Extension } from "@codemirror/state";
+import { RangeSetBuilder, type Extension } from "@codemirror/state";
+import { Decoration, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
-import { githubLight } from "@uiw/codemirror-theme-github";
+import { githubDark } from "@uiw/codemirror-theme-github";
 import { Copy, FileText, ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { Button } from "./ui/button.js";
 import type { FileChange } from "../types.js";
@@ -42,6 +43,82 @@ const getLanguageExtension = (filename: string): Extension | null => {
     }
 };
 
+const diffLineHighlightPlugin = ViewPlugin.fromClass(
+    class {
+        decorations: DecorationSet;
+
+        constructor(view: EditorView) {
+            this.decorations = buildDiffLineDecorations(view);
+        }
+
+        update(update: ViewUpdate) {
+            if (update.docChanged) {
+                this.decorations = buildDiffLineDecorations(update.view);
+            }
+        }
+    },
+    {
+        decorations: (plugin) => plugin.decorations
+    }
+);
+
+function buildDiffLineDecorations(view: EditorView): DecorationSet {
+    const builder = new RangeSetBuilder<Decoration>();
+    for (let lineNumber = 1; lineNumber <= view.state.doc.lines; lineNumber += 1) {
+        const line = view.state.doc.line(lineNumber);
+        const text = line.text;
+        if (text.startsWith("+") && !text.startsWith("+++")) {
+            builder.add(line.from, line.from, Decoration.line({ class: "cm-diff-line-addition" }));
+        } else if (text.startsWith("-") && !text.startsWith("---")) {
+            builder.add(line.from, line.from, Decoration.line({ class: "cm-diff-line-deletion" }));
+        } else if (text.startsWith("@@")) {
+            builder.add(line.from, line.from, Decoration.line({ class: "cm-diff-line-hunk" }));
+        } else if (text.startsWith("diff --git")) {
+            builder.add(line.from, line.from, Decoration.line({ class: "cm-diff-line-file" }));
+        }
+    }
+    return builder.finish();
+}
+
+const diffEditorTheme = EditorView.theme({
+    '.cm-editor': {
+        fontSize: '13px',
+        fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+        backgroundColor: '#09090b',
+        color: '#e4e4e7'
+    },
+    '.cm-scroller': {
+        fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace'
+    },
+    '.cm-gutters': {
+        backgroundColor: '#111113',
+        color: '#71717a',
+        borderRightColor: '#27272a'
+    },
+    '.cm-diff-line-addition': {
+        backgroundColor: 'rgba(34, 197, 94, 0.16)'
+    },
+    '.cm-diff-line-deletion': {
+        backgroundColor: 'rgba(239, 68, 68, 0.16)'
+    },
+    '.cm-diff-line-hunk': {
+        backgroundColor: 'rgba(59, 130, 246, 0.14)',
+        color: '#93c5fd'
+    },
+    '.cm-diff-line-file': {
+        backgroundColor: 'rgba(161, 161, 170, 0.12)',
+        color: '#f4f4f5'
+    },
+    '.cm-merge-revert': {
+        backgroundColor: 'rgba(239, 68, 68, 0.16)',
+        borderLeft: '3px solid rgba(239, 68, 68, 0.7)'
+    },
+    '.cm-merge-accept': {
+        backgroundColor: 'rgba(34, 197, 94, 0.16)',
+        borderLeft: '3px solid rgba(34, 197, 94, 0.7)'
+    }
+});
+
 // Unified merge view component for a single file
 function FileMergeView({ fileChange }: { fileChange: FileChange }) {
     const [isExpanded, setIsExpanded] = useState(true);
@@ -73,25 +150,12 @@ function FileMergeView({ fileChange }: { fileChange: FileChange }) {
             unifiedMergeView({
                 original: beforeContent,
                 mergeControls: false, // Show accept/reject buttons
-                highlightChanges: false,
+                highlightChanges: true,
                 gutter: true
             }),
-            githubLight, // Apply GitHub light theme
+            githubDark,
             EditorView.editable.of(false), // Read-only for viewing
-            EditorView.theme({
-                '.cm-editor': {
-                    fontSize: '13px',
-                    fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-                },
-                '.cm-merge-revert': {
-                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                    borderLeft: '3px solid rgba(239, 68, 68, 0.6)',
-                },
-                '.cm-merge-accept': {
-                    backgroundColor: 'rgba(34, 197, 94, 0.1)',
-                    borderLeft: '3px solid rgba(34, 197, 94, 0.6)',
-                }
-            })
+            diffEditorTheme
         ];
 
         // Add language extension if available
@@ -138,7 +202,7 @@ function FileMergeView({ fileChange }: { fileChange: FileChange }) {
 
     if (!isExpanded) {
         return (
-            <div className="border rounded-lg bg-white shadow-sm">
+            <div className="diff-file-shell">
                 <div className="px-6 py-4 pb-3">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 cursor-pointer" onClick={() => setIsExpanded(true)}>
@@ -163,8 +227,8 @@ function FileMergeView({ fileChange }: { fileChange: FileChange }) {
     }
 
     return (
-        <div className="border rounded-lg bg-white shadow-sm">
-            <div className="px-6 py-4 pb-1 border-b">
+        <div className="diff-file-shell">
+            <div className="diff-file-header">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 cursor-pointer" onClick={() => setIsExpanded(false)}>
                         <ChevronDown className="w-4 h-4" />
@@ -183,7 +247,7 @@ function FileMergeView({ fileChange }: { fileChange: FileChange }) {
                     </div>
                 </div>
             </div>
-            <div className="px-6 pb-6 max-h-[500px] overflow-auto">
+            <div className="diff-file-body">
                 <div className="overflow-hidden">
                     <div 
                         ref={containerRef}
@@ -216,13 +280,9 @@ function LegacyDiffViewer({ diff, stats }: { diff: string; stats?: DiffViewerPro
 
         const extensions = [
             basicSetup,
-            githubLight,
-            EditorView.theme({
-                '.cm-editor': {
-                    fontSize: '13px',
-                    fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-                },
-            }),
+            githubDark,
+            diffEditorTheme,
+            diffLineHighlightPlugin,
             EditorView.lineWrapping,
             EditorView.editable.of(false),
         ];
@@ -242,20 +302,19 @@ function LegacyDiffViewer({ diff, stats }: { diff: string; stats?: DiffViewerPro
     }, [diff]);
 
             return (
-            <div className="border rounded-lg overflow-hidden">
-                {/* Header */}
-                <div className="bg-slate-50 border-b px-4 py-3 flex items-center justify-between">
+            <div className="diff-viewer-shell" data-diff-theme="dark" data-diff-line-highlighting="true">
+                <div className="diff-viewer-toolbar">
                     <div className="flex items-center gap-4">
-                        <span className="text-slate-700 text-sm font-medium">Git Diff</span>
+                        <span className="diff-viewer-title">Git Diff</span>
                         {stats && (
                             <div className="flex items-center gap-4 text-sm">
                                 <div className="flex items-center gap-1">
-                                    <FileText className="w-3 h-3 text-slate-500" />
-                                    <span className="text-slate-600">{stats.files} files</span>
+                                    <FileText className="w-3 h-3" />
+                                    <span>{stats.files} files</span>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-green-600 font-mono">+{stats.additions}</span>
-                                    <span className="text-red-600 font-mono">-{stats.deletions}</span>
+                                    <span className="diff-additions">+{stats.additions}</span>
+                                    <span className="diff-deletions">-{stats.deletions}</span>
                                 </div>
                             </div>
                         )}
@@ -264,14 +323,13 @@ function LegacyDiffViewer({ diff, stats }: { diff: string; stats?: DiffViewerPro
                         variant="ghost"
                         size="sm"
                         onClick={handleCopy}
-                        className="text-slate-600 hover:text-slate-900 hover:bg-slate-200"
+                        className="diff-copy-button"
                     >
                         <Copy className="w-3 h-3" />
                     </Button>
                 </div>
                 
-                {/* Diff Content */}
-                <div className="max-h-[500px] overflow-auto bg-white">
+                <div className="diff-editor-frame">
                     <div 
                         ref={containerRef}
                         style={{ width: '100%', minHeight: '200px' }}
@@ -306,7 +364,7 @@ export function DiffViewer({ diff, unifiedDiff, files = [], fileChanges, stats, 
     // Use unified merge view if file changes are available, otherwise fall back to legacy diff
     if (fileChanges && fileChanges.length > 0) {
         return (
-            <div className={className} data-diff-viewer="codemirror-merge">
+            <div className={className} data-diff-viewer="codemirror-merge" data-diff-theme="dark" data-diff-line-highlighting="true">
                 {/* Header */}
                 <div className="mb-4 flex items-center justify-between">
                     <div className="flex items-center gap-4">
@@ -355,7 +413,7 @@ export function DiffViewer({ diff, unifiedDiff, files = [], fileChanges, stats, 
     // Fall back to legacy diff viewer
     if (legacyDiff) {
         return (
-            <div className={className} data-diff-viewer="codemirror-legacy" data-files={files.join(",")}>
+            <div className={className} data-diff-viewer="codemirror-legacy" data-diff-theme="dark" data-diff-line-highlighting="true" data-files={files.join(",")}>
                 {files.length > 0 ? (
                     <div className="diff-file-list">
                         {files.map((file) => (

@@ -87,20 +87,6 @@ export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: str
     : { ariaLabel: "Start task", label: "发送", icon: "arrow", disabled: false };
 }
 
-function homeRuntimeMessage(runtimeStatus: NonNullable<HomePageProps["runtimeStatus"]>): string {
-  if (runtimeStatus.mode === "checking") {
-    return "正在确认 Vela runtime 连接，暂时不能创建任务。";
-  }
-  if (runtimeStatus.mode === "unreachable") {
-    return "无法连接 Vela API，暂时不能创建任务。";
-  }
-  if (runtimeStatus.mode === "misconfigured") {
-    const missing = runtimeStatus.missing?.length ? `缺少 ${runtimeStatus.missing.join(", ")}。` : "";
-    return `当前连接的 Vela API 不是完整 runtime 模式，不能创建可执行任务。${missing}`;
-  }
-  return "当前连接的 Vela API 不是 runtime 模式，不能创建可执行任务。";
-}
-
 export function stopComposerDraftState(pendingSteeringText: string | null): {
   draftText: string | null;
   pendingSteeringText: string | null;
@@ -237,8 +223,7 @@ export function HomePage({
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const archivePendingRef = useRef<Set<string>>(new Set());
   const submitState = homeComposerSubmitState(isSubmitting);
-  const runtimeMessage = runtimeStatus && runtimeStatus.mode !== "full_runtime" ? homeRuntimeMessage(runtimeStatus) : null;
-  const runtimeBlocked = Boolean(runtimeMessage);
+  const runtimeBlocked = Boolean(runtimeStatus && runtimeStatus.mode !== "full_runtime" && runtimeStatus.mode !== "checking");
   const visibleTaskTotal = taskTotal ?? tasks.length;
   const visibleTasks = tasks.filter((task) => (taskView === "archived" ? task.archivedAt != null : task.archivedAt == null));
 
@@ -505,7 +490,6 @@ export function HomePage({
               </span>
             </div>
             {voiceMessage ? <p className="home-submit-error voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
-            {runtimeMessage ? <p className="home-submit-error" data-runtime-mode-warning>{runtimeMessage}</p> : null}
             {submitError ? <p className="home-submit-error">{submitError}</p> : null}
           </form>
         </div>
@@ -751,10 +735,19 @@ function TaskTranscript({
   onRecreateTask?: TaskPageProps["onRecreateTask"];
 }) {
   const terminalStage = completedStages.has(model.task.stage);
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const scrollRegion = transcriptScrollRef.current;
+    if (!scrollRegion) {
+      return;
+    }
+    scrollRegion.scrollTop = scrollRegion.scrollHeight;
+  }, [model.task.id, model.task.stage, model.transcript.length, model.permissions.length, model.plan?.steps.length]);
 
   return (
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
-      <div className="task-transcript-scroll" data-task-transcript-scroll="true">
+      <div ref={transcriptScrollRef} className="task-transcript-scroll" data-task-transcript-scroll="true">
         {terminalStage ? (
           <CompletedDeliveryReport
             model={model}

@@ -657,8 +657,28 @@ describe("Vela React run console", () => {
     const html = renderToStaticMarkup(<HomePage runtimeStatus={{ mode: "chat_only", missing: [] }} />);
 
     expect(html).toContain("data-runtime-mode=\"chat_only\"");
-    expect(html).toContain("当前连接的 Vela API 不是 runtime 模式");
+    expect(html).not.toContain("data-runtime-mode-warning");
+    expect(html).not.toContain("当前连接的 Vela API 不是 runtime 模式");
     expect(html).toContain("disabled=\"\"");
+  });
+
+  it("does not flash a runtime warning while the home runtime check is still loading", () => {
+    const html = renderToStaticMarkup(<HomePage runtimeStatus={{ mode: "checking", missing: [] }} />);
+
+    expect(html).toContain("data-runtime-mode=\"checking\"");
+    expect(html).not.toContain("data-runtime-mode-warning");
+    expect(html).not.toContain("正在确认 Vela runtime 连接");
+  });
+
+  it("shows the accepted plan run action without a conflicting stop composer", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage model={taskModel({ stage: "executing", controls: { canRun: true, canStop: false }, sidePanel: { open: false } })} />
+    );
+
+    expect(html).toContain('data-action="run"');
+    expect(html).toContain('data-api-endpoint="/api/tasks/task-1/run"');
+    expect(html).not.toContain('data-action="stop"');
+    expect(html).not.toContain('data-api-endpoint="/api/tasks/task-1/abort"');
   });
 
   it("renders the task input voice control with accessible mic and stable waveform cluster", () => {
@@ -810,6 +830,16 @@ describe("Vela React run console", () => {
     expect(html).toContain("<span class=\"diff-deletions\">-1</span>");
     expect(html).not.toContain("+45");
     expect(html).not.toContain("-17");
+  });
+
+  it("renders the review diff with a dark CodeMirror diff viewer contract", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "pr_ready" })} />);
+
+    expect(html).toContain('data-diff-viewer="codemirror-legacy"');
+    expect(html).toContain('data-diff-theme="dark"');
+    expect(html).toContain('data-diff-line-highlighting="true"');
+    expect(html).not.toContain("bg-white");
+    expect(html).not.toContain("bg-slate-50");
   });
 
   it("opens logs by default when a task failed", () => {

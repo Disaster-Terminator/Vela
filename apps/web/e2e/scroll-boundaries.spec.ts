@@ -129,6 +129,56 @@ test("running single-pane task keeps the topbar and composer fixed while transcr
   expect(Math.round(composerAfter?.y ?? -1)).toBe(Math.round(composerBefore?.y ?? -2));
 });
 
+test("running task transcript starts pinned to the newest event", async ({ page }) => {
+  const taskId = "scroll-newest-fixture";
+  await installTaskSnapshotRoutes(page, taskId, {
+    task: {
+      id: taskId,
+      title: "Newest event scroll check",
+      stage: "executing",
+      createdAt: now,
+      updatedAt: now
+    },
+    artifacts: [],
+    events: transcriptEvents(64),
+    permissions: [],
+    controls: {
+      canAcceptPlan: false,
+      canRun: false,
+      canStop: true,
+      canVerify: false,
+      canRetry: false,
+      canCreatePr: false
+    },
+    pr: { status: "not_ready", url: null },
+    runtime: {
+      status: "running",
+      worktree: { branch: "task/scroll-newest-fixture" },
+      controls: { canSteer: true, canStop: true, canCreatePr: false }
+    }
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${taskId}`);
+  await page.setViewportSize({ width: 1440, height: 820 });
+
+  const transcriptScroll = page.locator('[data-task-transcript-scroll="true"]');
+  await expect(page.getByText("Implementation note 63")).toBeVisible();
+  await expect
+    .poll(() =>
+      transcriptScroll.evaluate((element) => ({
+        scrollTop: element.scrollTop,
+        distanceFromBottom: element.scrollHeight - element.clientHeight - element.scrollTop
+      }))
+    )
+    .toMatchObject({ scrollTop: expect.any(Number), distanceFromBottom: expect.any(Number) });
+  const position = await transcriptScroll.evaluate((element) => ({
+    scrollTop: element.scrollTop,
+    distanceFromBottom: element.scrollHeight - element.clientHeight - element.scrollTop
+  }));
+  expect(position.scrollTop).toBeGreaterThan(200);
+  expect(position.distanceFromBottom).toBeLessThan(8);
+});
+
 test("split task page gives the transcript and review panel independent scroll regions", async ({ page }) => {
   const taskId = "scroll-split-fixture";
   const diffLines = Array.from({ length: 90 }, (_, index) => `+export const line${index} = ${index};`).join("\n");

@@ -145,6 +145,79 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("accepts clarification answers immediately while plan generation continues in the task view", async () => {
+    let resolveFinalDsl!: (value: string) => void;
+    const finalDslReady = new Promise<string>((resolve) => {
+      resolveFinalDsl = resolve;
+    });
+    let modelCalls = 0;
+    const articleDsl = JSON.stringify({
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.add_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_page", route: "/article/:slug", componentHint: "Article" }],
+      fields: [{ name: "wordCount", source: "Article.body" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["Article 页面出现字数统计"],
+      verify: { commands: [{ command: "npm run build -w frontend", required: true }] }
+    });
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      dslModel: {
+        metadata: () => ({ provider: "slow-model", model: "dsl", baseUrl: "http://model.test/v1" }),
+        complete: async () => {
+          modelCalls += 1;
+          return {
+            model: "dsl",
+            content: modelCalls === 1 ? articleDsl : await finalDslReady,
+            finishReason: "stop",
+            usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }
+          };
+        }
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+
+    const clarifiedPromise = app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/clarifications`,
+      payload: {
+        answers: [
+          { slot: "placement", value: "正文下方" },
+          { slot: "emptyBodyBehavior", value: "正文为空时显示 0 字" }
+        ]
+      }
+    });
+    const firstResult = await Promise.race([
+      clarifiedPromise,
+      new Promise<"still_waiting">((resolve) => setTimeout(() => resolve("still_waiting"), 25))
+    ]);
+
+    expect(firstResult).not.toBe("still_waiting");
+    if (firstResult === "still_waiting") {
+      throw new Error("clarification submission did not return before final DSL resolution");
+    }
+    expect(firstResult.statusCode).toBe(202);
+    expect(firstResult.json().task.stage).toBe("requirement_ready");
+    const acceptedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(acceptedSnapshot.json().blockingInteraction).toBeUndefined();
+
+    resolveFinalDsl(articleDsl);
+    await waitForTaskStage(app, taskId, "waiting_user");
+    const plannedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(plannedSnapshot.json().plan).toMatchObject({ goal: expect.stringContaining("文章详情页新增字数统计") });
+    await app.close();
+  });
+
   it("falls back explicitly when the model adapter DSL draft is invalid", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -856,7 +929,7 @@ describe("Vela API", () => {
       worktree: { branch: `vela/${taskId}` },
       currentAttemptId: null,
       attempts: [],
-      controls: { canSteer: true, canStop: true, canCreatePr: false }
+      controls: { canSteer: true, canStop: false, canCreatePr: false }
     });
     expect(JSON.stringify(snapshot.json())).not.toContain("ses_primary_secret");
     expect(JSON.stringify(snapshot.json())).not.toContain("127.0.0.1:4096");
@@ -1632,7 +1705,9 @@ describe("Vela API", () => {
       }
     });
     const blockedAbort = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/abort` });
+    await waitForTaskStage(app, taskId, "waiting_user");
     const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
     const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
     const executionSteer = await app.inject({
       method: "POST",
@@ -1644,10 +1719,10 @@ describe("Vela API", () => {
     expect(created.json().task.stage).toBe("created");
     expect(created.json().artifacts).toEqual([]);
     expect(earlySteer.json()).toEqual({ accepted: true, forwardedToExecution: false });
-    expect(clarified.statusCode).toBe(200);
-    expect(clarified.json().task.stage).toBe("waiting_user");
+    expect(clarified.statusCode).toBe(202);
+    expect(clarified.json().task.stage).toBe("requirement_ready");
     expect(JSON.stringify(events.json())).toContain("frontend/src/routes/Article/Article.jsx");
-    expect(clarified.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual([
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual([
       "requirement",
       "requirement",
       "dsl",
@@ -1669,6 +1744,22 @@ describe("Vela API", () => {
     expect(accepted.json().task.stage).toBe("executing");
     expect(executionSteer.json()).toEqual({ accepted: true, forwardedToExecution: true });
     expect(runtimeCalls).toEqual(["steer"]);
+    await app.close();
+  });
+
+  it("exposes run without stop after plan acceptance before execution starts", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().controls).toMatchObject({ canRun: true, canStop: false });
+    expect(snapshot.json().runtime.controls).toMatchObject({ canStop: false });
     await app.close();
   });
 

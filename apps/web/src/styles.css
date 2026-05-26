@@ -1657,6 +1657,56 @@ textarea {
   font-size: 12px;
 }
 
+.diff-viewer-shell,
+.diff-file-shell {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #09090b;
+}
+
+.diff-viewer-toolbar,
+.diff-file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  background: #18181b;
+  padding: 12px 14px;
+  color: #d4d4d8;
+}
+
+.diff-viewer-toolbar {
+  font-size: 12px;
+}
+
+.diff-viewer-title {
+  color: #f4f4f5;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.diff-file-body {
+  max-height: 500px;
+  overflow: auto;
+  padding: 0 0 12px;
+  background: #09090b;
+}
+
+.diff-editor-frame {
+  background: #09090b;
+}
+
+.diff-copy-button {
+  color: #d4d4d8;
+}
+
+.diff-copy-button:hover {
+  background: #27272a;
+  color: #fafafa;
+}
+
 .diff-pre {
   overflow: auto;
   margin: 0;

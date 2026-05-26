@@ -458,6 +458,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
           }
         : clarifiedRequirement;
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+    appendEvent(storage, task.id, "message_received", task.stage, {
+      subtype: "question_answered",
+      questionId: `${requirement.schemaVersion}:clarification-questions`,
+      answers: acceptedAnswers.map((answer) => [String(answer.value ?? "")])
+    });
     if (missingQuestions.length > 0) {
       const updatedTask = storage.updateTaskStage(task.id, "clarifying", new Date().toISOString());
       appendEvent(storage, task.id, "artifact_recorded", updatedTask.stage, {
@@ -466,6 +471,41 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         status: requirementArtifact.record.status
       });
       return { task: updatedTask, artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact) };
+    }
+
+    const updatedTask = storage.updateTaskStage(task.id, "requirement_ready", new Date().toISOString());
+    appendEvent(storage, task.id, "artifact_recorded", updatedTask.stage, {
+      artifactId: requirementArtifact.record.id,
+      kind: "requirement",
+      status: requirementArtifact.record.status
+    });
+    void continuePlanningAfterClarification(task.id, requirement, requirementArtifact.record).catch((error) => {
+      const latestTask = storage.getTask(task.id);
+      const message = error instanceof Error ? error.message : String(error);
+      if (latestTask && latestTask.stage !== "failed" && latestTask.stage !== "cancelled" && latestTask.stage !== "pr_created") {
+        storage.updateTaskStage(task.id, "failed", new Date().toISOString());
+      }
+      appendEvent(storage, task.id, "error", "failed", { code: "clarification_planning_failed", message });
+    });
+
+    return reply.code(202).send({
+      task: updatedTask,
+      artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact)
+    });
+  });
+
+  async function continuePlanningAfterClarification(
+    taskId: string,
+    requirement: RequirementArtifact,
+    requirementRecord: ReturnType<SqliteStorage["saveArtifact"]>["record"]
+  ): Promise<void> {
+    const task = storage.getTask(taskId);
+    if (!task) {
+      return;
+    }
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (!runtimeBinding) {
+      throw new Error("task has no runtime binding");
     }
 
     const dsl = await finalizeRequirementDsl(requirement.summary, options);
@@ -499,9 +539,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     });
 
     let taskState = createInitialTaskState(task.id);
-    taskState = { ...taskState, stage: "clarifying" };
-    taskState = transitionTaskStage(taskState, "requirement_ready");
-    taskState = recordArtifact(taskState, requirementArtifact.record);
+    taskState = { ...taskState, stage: "requirement_ready" };
+    taskState = recordArtifact(taskState, requirementRecord);
     taskState = transitionTaskStage(taskState, "dsl_ready");
     taskState = recordArtifact(taskState, dslArtifact.record);
     taskState = transitionTaskStage(taskState, "skill_matched");
@@ -514,9 +553,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason: "clarification_completed" });
-
-    return { task: updatedTask, artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact) };
-  });
+  }
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
     const task = storage.getTask(request.params.id);
@@ -1399,7 +1436,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       url: pr?.url ?? null
     },
     controls: {
-      canStop: executionActive || canUseExecutionControls,
+      canStop: executionActive,
       canVerify: task.stage === "diff_ready" || task.stage === "audit_passed",
       canRetry: task.stage === "failed" || task.stage === "cancelled",
       canCreatePr: task.stage === "pr_ready",
@@ -1418,7 +1455,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
           })),
           controls: {
             canSteer: canUseExecutionControls,
-            canStop: executionActive || canUseExecutionControls,
+            canStop: executionActive,
             canCreatePr: task.stage === "pr_ready"
           }
         }
