@@ -238,6 +238,9 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-delivery-report");
     expect(html).toContain("data-delivery-section=\"summary\"");
     expect(html).toContain("data-delivery-section=\"testing\"");
+    expect(html).toContain("完成请求：文章详情页新增字数统计");
+    expect(html).toContain("更新 1 个文件：frontend/src/routes/Article/Article.jsx（+1 -0）。");
+    expect(html).not.toContain("任务已完成，变更摘要等待运行时产物补全。");
     expect(html).toContain("data-delivery-files-card");
     expect(html).not.toContain("data-artifact-gate-card");
     expect(html).toContain("Requirement");
@@ -362,6 +365,33 @@ describe("Vela React run console", () => {
     expect(html).toContain("verification_completed passed");
     expect(html).not.toContain("DSL fallback");
     expect(html).not.toContain("Stage: verified");
+  });
+
+  it("summarizes completed runtime output from the accepted requirement and diff when no assistant final text exists", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "pr_created",
+          transcript: [{ id: "event-1", role: "user", text: "文章详情页新增字数统计，并展示预计阅读时间。" }],
+          sidePanel: {
+            filesChanged: ["frontend/src/routes/Article/Article.jsx"],
+            unifiedDiff: [
+              "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx",
+              "+++ b/frontend/src/routes/Article/Article.jsx",
+              "+  const wordCount = 0;",
+              "+  const readingTimeMinutes = 0;"
+            ].join("\n"),
+            logLines: ["2026-05-26 verifying verification_completed"]
+          },
+          pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/6" }
+        })}
+      />
+    );
+
+    expect(html).toContain("完成请求：文章详情页新增字数统计，并展示预计阅读时间。");
+    expect(html).toContain("更新 1 个文件：frontend/src/routes/Article/Article.jsx（+2 -0）。");
+    expect(html).toContain("PR 已创建，可在页面右上角查看。");
+    expect(html).not.toContain("任务已完成，变更摘要等待运行时产物补全。");
   });
 
   it("uses Chinese labels for PR creation and viewing controls", () => {

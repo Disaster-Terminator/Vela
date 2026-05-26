@@ -857,11 +857,12 @@ function CompletedDeliveryReport({
   onRequestPlanRevision: () => void;
 }) {
   const userPrompt = model.transcript.find((entry) => entry.role === "user")?.text ?? model.task.title;
-  const summaryItems = model.transcript
+  const transcriptSummaryItems = model.transcript
     .filter((entry) => entry.role === "assistant" && !entry.tool && !entry.question)
     .map((entry) => deliverySummaryText(entry.text))
     .filter((text): text is string => Boolean(text))
     .slice(-6);
+  const summaryItems = transcriptSummaryItems.length > 0 ? transcriptSummaryItems : generatedDeliverySummaryItems(model, userPrompt);
   const reportLogLines = model.sidePanel.logLines.filter((line) => !isInternalReportDiagnostic(line));
   const testingLines = reportLogLines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
   const visibleTestingLines = testingLines.length > 0 ? testingLines : reportLogLines.slice(-3);
@@ -937,6 +938,28 @@ function CompletedDeliveryReport({
       <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
     </article>
   );
+}
+
+function generatedDeliverySummaryItems(model: TaskPageViewModel, userPrompt: string): string[] {
+  const items: string[] = [];
+  const prompt = userPrompt.trim();
+  if (prompt) {
+    items.push(`完成请求：${prompt}`);
+  }
+
+  const files = model.sidePanel.filesChanged.filter(Boolean);
+  if (files.length > 0) {
+    const diffStats = parseDiffStats(model.sidePanel.unifiedDiff);
+    const fileList = files.length <= 2 ? files.join("、") : `${files.slice(0, 2).join("、")} 等`;
+    const statText = diffStats.additions > 0 || diffStats.deletions > 0 ? `（+${diffStats.additions} -${diffStats.deletions}）` : "";
+    items.push(`更新 ${files.length} 个文件：${fileList}${statText}。`);
+  }
+
+  if (model.pr.status === "created" && model.pr.url) {
+    items.push("PR 已创建，可在页面右上角查看。");
+  }
+
+  return items;
 }
 
 function deliverySummaryText(text: string): string | null {
