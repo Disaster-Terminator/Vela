@@ -344,6 +344,7 @@ test("task question request uses one-question wizard and submits all answers tog
 
   await wizard.locator('[data-action="open-custom-answer"]').click();
   await expect(wizard.locator('[data-custom-answer-input="true"]')).toBeVisible();
+  await wizard.locator('[data-custom-answer-input="true"]').fill("放在作者信息后面");
 
   await page.locator('[data-question-option="标题下方"]').click();
   await expect(wizard).toHaveAttribute("data-current-question-index", "1");
@@ -352,6 +353,14 @@ test("task question request uses one-question wizard and submits all answers tog
   await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-state", "answered");
   await expect(wizard.locator('[data-question-progress-segment="1"]')).toHaveAttribute("data-state", "active");
 
+  await wizard.getByRole("button", { name: "上一步" }).click();
+  await expect(wizard.locator('[data-custom-answer-input="true"]')).toHaveCount(0);
+  await expect(wizard.locator('[data-action="open-custom-answer"]')).toHaveAttribute("data-has-draft", "true");
+  await wizard.locator('[data-action="open-custom-answer"]').click();
+  await expect(wizard.locator('[data-custom-answer-input="true"]')).toHaveValue("放在作者信息后面");
+  await page.locator('[data-question-option="标题下方"]').click();
+  await expect(wizard).toHaveAttribute("data-current-question-index", "1");
+
   await page.locator('[data-question-option="显示 0 字 / 0 分钟"]').click();
   await expect(page.locator('[data-question-confirmation="true"]')).toBeVisible();
   await expect(page.getByText("标题下方")).toBeVisible();
@@ -359,4 +368,85 @@ test("task question request uses one-question wizard and submits all answers tog
 
   await page.getByRole("button", { name: "确认并继续" }).click();
   await expect.poll(() => capturedAnswers).toEqual([{ questionId: "que_public_1", answers: [["标题下方"], ["显示 0 字 / 0 分钟"]] }]);
+});
+
+test("task permission prompt uses explicit web stages instead of exposing reject input by default", async ({ page }) => {
+  const now = "2026-05-24T00:00:00.000Z";
+  const permissionTaskId = "permission-stage-fixture";
+
+  await page.addInitScript(() => {
+    class EmptyEventSource {
+      url: string;
+      constructor(url: string) {
+        this.url = url;
+      }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+
+    Object.defineProperty(window, "EventSource", {
+      configurable: true,
+      writable: true,
+      value: EmptyEventSource
+    });
+  });
+
+  await page.route(`**/api/tasks/${permissionTaskId}/snapshot`, async (route) => {
+    await route.fulfill({
+      json: {
+        task: {
+          id: permissionTaskId,
+          title: "Permission prompt visual check",
+          stage: "waiting_permission",
+          createdAt: now,
+          updatedAt: now
+        },
+        artifacts: [],
+        events: [],
+        permissions: [
+          {
+            id: "perm-stage-1",
+            title: "Run tests",
+            command: "pnpm test",
+            risk: "Runs in isolated task worktree",
+            patterns: ["pnpm test"],
+            always: ["pnpm test"]
+          }
+        ],
+        controls: {
+          canAcceptPlan: false,
+          canRun: false,
+          canStop: true,
+          canVerify: false,
+          canRetry: false,
+          canCreatePr: false
+        },
+        pr: { status: "not_ready", url: null },
+        runtime: {
+          status: "waiting_for_permission",
+          worktree: { branch: "task/permission-stage-fixture" },
+          controls: { canSteer: false, canStop: true, canCreatePr: false }
+        }
+      }
+    });
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${permissionTaskId}`);
+
+  const prompt = page.locator('[data-ai-event-card="permission"]');
+  await expect(prompt).toHaveAttribute("data-permission-stage", "overview");
+  await expect(prompt.locator('textarea[name="permission-reject-message"]')).toHaveCount(0);
+
+  await prompt.getByRole("button", { name: "拒绝" }).click();
+  await expect(prompt).toHaveAttribute("data-permission-stage", "reject");
+  await expect(prompt.locator('textarea[name="permission-reject-message"]')).toBeVisible();
+  await prompt.locator('textarea[name="permission-reject-message"]').fill("命令范围太宽");
+  await prompt.getByRole("button", { name: "返回" }).click();
+
+  await expect(prompt).toHaveAttribute("data-permission-stage", "overview");
+  await expect(prompt.locator('textarea[name="permission-reject-message"]')).toHaveCount(0);
+  await prompt.getByRole("button", { name: "始终允许" }).click();
+  await expect(prompt).toHaveAttribute("data-permission-stage", "always");
+  await expect(prompt.getByRole("button", { name: "确认始终允许" })).toBeVisible();
 });

@@ -34,10 +34,13 @@ export function QuestionRequestCard({
   const runtimeQuestion = question.answerMode !== "clarification";
   const [wizardState, setWizardState] = useState(() => questionWizardInitialState(question));
   const [customAnswerOpen, setCustomAnswerOpen] = useState<Record<number, boolean>>({});
+  const [customDrafts, setCustomDrafts] = useState<Record<number, string>>({});
   const currentQuestion = question.questions[wizardState.currentIndex] ?? question.questions[0];
   const currentAnswers = wizardState.answers[wizardState.currentIndex] ?? [];
-  const currentCustomAnswer = currentAnswers.length === 1 && !currentQuestion?.options.some((option) => option.label === currentAnswers[0]) ? (currentAnswers[0] ?? "") : "";
-  const currentCustomAnswerOpen = Boolean(customAnswerOpen[wizardState.currentIndex]) || currentCustomAnswer.length > 0;
+  const currentAnswerIsCustom = currentAnswers.length === 1 && !currentQuestion?.options.some((option) => option.label === currentAnswers[0]);
+  const currentCustomAnswer = currentAnswerIsCustom ? (currentAnswers[0] ?? "") : "";
+  const currentCustomDraft = customDrafts[wizardState.currentIndex] ?? currentCustomAnswer;
+  const currentCustomAnswerOpen = Boolean(customAnswerOpen[wizardState.currentIndex]) || currentAnswerIsCustom;
   const submitAnswer = () => {
     void onAnswer?.(questionWizardSubmitBody(question, wizardState));
   };
@@ -157,14 +160,20 @@ export function QuestionRequestCard({
                     type="button"
                     className="question-option question-custom-option"
                     data-action="open-custom-answer"
-                    data-picked={currentCustomAnswer ? "true" : "false"}
+                    data-picked={currentAnswerIsCustom ? "true" : "false"}
+                    data-has-draft={currentCustomDraft.trim() ? "true" : "false"}
                     role={currentQuestion.multiple ? "checkbox" : "radio"}
-                    aria-checked={currentCustomAnswer ? "true" : "false"}
-                    onClick={() => setCustomAnswerOpen((state) => ({ ...state, [wizardState.currentIndex]: true }))}
+                    aria-checked={currentAnswerIsCustom ? "true" : "false"}
+                    onClick={() => {
+                      setCustomAnswerOpen((state) => ({ ...state, [wizardState.currentIndex]: true }));
+                      if (currentCustomDraft.trim()) {
+                        setWizardState((state) => questionWizardManualAnswerState(question, state, currentCustomDraft));
+                      }
+                    }}
                   >
                     <span className="question-option-mark" aria-hidden="true" />
                     <span className="question-option-label">手动输入答案</span>
-                    <small>输入不在以上选项里的约束或偏好。</small>
+                    <small>{currentCustomDraft.trim() && !currentAnswerIsCustom ? "已保留手动答案，点开可恢复。" : "输入不在以上选项里的约束或偏好。"}</small>
                   </button>
                 ) : null}
               </div>
@@ -173,8 +182,12 @@ export function QuestionRequestCard({
                   name={question.answerMode === "clarification" ? `clarification-${wizardState.currentIndex}-custom` : `question-${wizardState.currentIndex}-custom`}
                   placeholder="手动输入答案"
                   data-custom-answer-input="true"
-                  value={currentCustomAnswer}
-                  onChange={(event) => setWizardState((state) => questionWizardManualAnswerState(question, state, event.currentTarget.value))}
+                  value={currentCustomDraft}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setCustomDrafts((state) => ({ ...state, [wizardState.currentIndex]: value }));
+                    setWizardState((state) => questionWizardManualAnswerState(question, state, value));
+                  }}
                 />
               ) : null}
             </section>
@@ -217,59 +230,98 @@ export function PermissionRequestCard({
   endpoint: string;
   onResolve?: (reply: PermissionReplyBody) => void | Promise<void>;
 }) {
+  const [stage, setStage] = useState<"overview" | "always" | "reject">("overview");
   const [rejectMessage, setRejectMessage] = useState("");
   return (
-    <Card className="ai-event-card permission-request" data-ai-event-card="permission" data-permission-id={permission.id}>
+    <Card className="ai-event-card permission-request" data-ai-event-card="permission" data-permission-id={permission.id} data-permission-stage={stage}>
       <CardHeader>
         <CardTitle>
           <ChevronRight aria-hidden="true" size={16} />
-          确认操作权限
+          {stage === "always" ? "确认始终允许" : stage === "reject" ? "拒绝这次操作" : "确认操作权限"}
         </CardTitle>
-        <CardDescription>{permission.risk || permission.title}</CardDescription>
+        <CardDescription>
+          {stage === "always"
+            ? "这些规则会在当前运行期间被记住。"
+            : stage === "reject"
+              ? "可以补充原因，agent 会据此调整。"
+              : permission.risk || permission.title}
+        </CardDescription>
       </CardHeader>
       <CardContent>
-        {permission.command ? <code>{permission.command}</code> : null}
-        {permission.patterns && permission.patterns.length > 0 ? (
-          <div className="permission-patterns">
-            {permission.patterns.map((pattern) => (
-              <code key={pattern}>{pattern}</code>
-            ))}
-          </div>
-        ) : null}
-        {permission.always && permission.always.length > 0 ? (
-          <div className="permission-always">
-            <p>始终允许会放行这些模式：</p>
-            {permission.always.map((pattern) => (
-              <code key={pattern}>{pattern}</code>
-            ))}
-          </div>
-        ) : null}
-        <Textarea
-          name="permission-reject-message"
-          placeholder="拒绝时可补充原因"
-          value={rejectMessage}
-          onChange={(event) => setRejectMessage(event.currentTarget.value)}
-        />
-        <div className="permission-actions">
-          <Button type="button" data-action="allow-permission-once" data-api-endpoint={endpoint} onClick={() => void onResolve?.({ permissionId: permission.id, reply: "once" })}>
-            <Check aria-hidden="true" size={14} />
-            允许一次
-          </Button>
-          <Button type="button" variant="outline" data-action="allow-permission-always" data-api-endpoint={endpoint} onClick={() => void onResolve?.({ permissionId: permission.id, reply: "always" })}>
-            <Infinity aria-hidden="true" size={14} />
-            始终允许
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            data-action="reject-permission"
-            data-api-endpoint={endpoint}
-            onClick={() => void onResolve?.({ permissionId: permission.id, reply: "reject", message: rejectMessage.trim() || undefined })}
-          >
-            <X aria-hidden="true" size={14} />
-            拒绝
-          </Button>
-        </div>
+        {stage === "always" ? (
+          <>
+            <div className="permission-always">
+              <p>始终允许会放行这些模式：</p>
+              {(permission.always && permission.always.length > 0 ? permission.always : permission.patterns ?? []).map((pattern) => (
+                <code key={pattern}>{pattern}</code>
+              ))}
+            </div>
+            <div className="permission-actions">
+              <Button type="button" variant="outline" onClick={() => setStage("overview")}>
+                返回
+              </Button>
+              <Button type="button" data-action="allow-permission-always" data-api-endpoint={endpoint} onClick={() => void onResolve?.({ permissionId: permission.id, reply: "always" })}>
+                <Infinity aria-hidden="true" size={14} />
+                确认始终允许
+              </Button>
+            </div>
+          </>
+        ) : stage === "reject" ? (
+          <>
+            {permission.command ? <code>{permission.command}</code> : null}
+            <Textarea
+              name="permission-reject-message"
+              placeholder="告诉 agent 为什么拒绝，或留下空白直接拒绝。"
+              value={rejectMessage}
+              onChange={(event) => setRejectMessage(event.currentTarget.value)}
+            />
+            <div className="permission-actions">
+              <Button type="button" variant="outline" onClick={() => setStage("overview")}>
+                返回
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                data-action="reject-permission"
+                data-api-endpoint={endpoint}
+                onClick={() => void onResolve?.({ permissionId: permission.id, reply: "reject", message: rejectMessage.trim() || undefined })}
+              >
+                <X aria-hidden="true" size={14} />
+                确认拒绝
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            {permission.command ? <code>{permission.command}</code> : null}
+            {permission.patterns && permission.patterns.length > 0 ? (
+              <div className="permission-patterns">
+                {permission.patterns.map((pattern) => (
+                  <code key={pattern}>{pattern}</code>
+                ))}
+              </div>
+            ) : null}
+            {permission.always && permission.always.length > 0 ? (
+              <div className="permission-always">
+                <p>始终允许会放行这些模式。</p>
+              </div>
+            ) : null}
+            <div className="permission-actions">
+              <Button type="button" data-action="allow-permission-once" data-api-endpoint={endpoint} onClick={() => void onResolve?.({ permissionId: permission.id, reply: "once" })}>
+                <Check aria-hidden="true" size={14} />
+                允许一次
+              </Button>
+              <Button type="button" variant="outline" data-action="open-permission-always" data-api-endpoint={endpoint} onClick={() => setStage("always")}>
+                <Infinity aria-hidden="true" size={14} />
+                始终允许
+              </Button>
+              <Button type="button" variant="outline" data-action="open-permission-reject" data-api-endpoint={endpoint} onClick={() => setStage("reject")}>
+                <X aria-hidden="true" size={14} />
+                拒绝
+              </Button>
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );

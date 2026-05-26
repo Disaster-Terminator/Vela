@@ -89,10 +89,10 @@ describe("Vela React run console", () => {
     const questionHeaderBlock = css.match(/\.question-request > \[data-slot="card-header"\]\s*\{[^}]+\}/s)?.[0] ?? "";
     const questionContentBlock = css.match(/\.question-request > \[data-slot="card-content"\]\s*\{[^}]+\}/s)?.[0] ?? "";
 
-    expect(blockedQuestionBlock).toContain("width: min(100%, 820px);");
+    expect(blockedQuestionBlock).toContain("width: min(100%, 860px);");
     expect(blockedQuestionBlock).not.toContain("overflow-y:");
-    expect(questionHeaderBlock).toContain("padding: 4px 10px 1px;");
-    expect(questionContentBlock).toContain("padding: 1px 10px 6px;");
+    expect(questionHeaderBlock).toContain("padding: 12px 16px 6px;");
+    expect(questionContentBlock).toContain("padding: 6px 16px 14px;");
   });
 
   it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {
@@ -459,9 +459,9 @@ describe("Vela React run console", () => {
 
     expect(html).toContain('data-task-input-blocked="permission"');
     expect(html).toContain('data-action="allow-permission-once"');
-    expect(html).toContain('data-action="allow-permission-always"');
-    expect(html).toContain('data-action="reject-permission"');
-    expect(html).toContain('name="permission-reject-message"');
+    expect(html).toContain('data-action="open-permission-always"');
+    expect(html).toContain('data-action="open-permission-reject"');
+    expect(html).not.toContain('name="permission-reject-message"');
     expect(html).not.toContain('name="message"');
     expect(html).not.toContain('data-action="stop"');
   });
@@ -491,14 +491,19 @@ describe("Vela React run console", () => {
     const transcriptBlock = css.match(/\.task-transcript\s*\{[^}]+\}/s)?.[0] ?? "";
     const scrollBlock = css.match(/\.task-transcript-scroll\s*\{[^}]+\}/s)?.[0] ?? "";
     const dockBlock = css.match(/\.task-composer-dock\s*\{[^}]+\}/s)?.[0] ?? "";
+    const dockInnerBlock = css.match(/\.task-composer-dock > \.task-input\s*\{[^}]+\}/s)?.[0] ?? "";
+    const transcriptChildBlock = css.match(/\.task-transcript-scroll > \*\s*\{[^}]+\}/s)?.[0] ?? "";
     const blockedQuestionBlock = css.match(/\.task-input-blocked \.question-request\s*\{[^}]+\}/s)?.[0] ?? "";
     const optionListBlock = css.match(/\.question-dock-item \.question-option-list\s*\{[^}]+\}/s)?.[0] ?? "";
     const reviewListBlock = css.match(/\.question-review-list\s*\{[^}]+\}/s)?.[0] ?? "";
     const blockingTextareaBlock = css.match(/\.question-request textarea,[\s\S]*?\.permissions textarea\s*\{[^}]+\}/s)?.[0] ?? "";
 
     expect(transcriptBlock).toContain("height: calc(100vh - 68px);");
+    expect(transcriptBlock).toContain("max-width: none;");
     expect(scrollBlock).toContain("overflow-y: auto;");
     expect(dockBlock).toContain("flex: 0 0 auto;");
+    expect(dockInnerBlock).toContain("width: min(860px, calc(100% - 48px));");
+    expect(transcriptChildBlock).toContain("width: min(860px, calc(100% - 48px));");
     expect(blockedQuestionBlock).not.toContain("overflow-y:");
     expect(blockedQuestionBlock).not.toContain("max-height:");
     expect(optionListBlock).toContain("grid-template-columns: 1fr;");
