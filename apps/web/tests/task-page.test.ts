@@ -341,6 +341,38 @@ describe("Codex-like Vela web shell", () => {
     expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
   });
 
+  it("projects the delivery plan into the task view model without exposing raw artifact payloads", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Review plan",
+        stage: "waiting_user",
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:01.000Z"
+      },
+      artifacts: [{ id: "plan-1", kind: "delivery_plan", status: "current" }],
+      events: [],
+      plan: {
+        goal: "文章详情页新增字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["计算正文中文章字数", "展示预计阅读时间"],
+        verifyCommands: ["pnpm test"],
+        risks: ["Markdown body may be empty"]
+      },
+      runtime: null
+    });
+
+    expect(model.plan).toEqual({
+      goal: "文章详情页新增字数统计",
+      files: ["frontend/src/routes/Article/Article.jsx"],
+      steps: ["计算正文中文章字数", "展示预计阅读时间"],
+      verifyCommands: ["pnpm test"],
+      risks: ["Markdown body may be empty"]
+    });
+    expect(renderTaskPage(model)).toContain("data-delivery-plan-card");
+    expect(JSON.stringify(model.artifacts)).not.toContain("payload");
+  });
+
   it("keeps waiting permission focused on the blocking composer instead of auto-opening logs", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {

@@ -1354,6 +1354,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   const executionActive = options.executionActive ?? false;
   const events = storage.listEvents(task.id).map(publicEvent);
   const requirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
+  const plan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const pr = latestArtifactPayload<{ url?: string; status?: string }>(storage, task.id, "pr_artifact");
@@ -1367,6 +1368,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       .listArtifactRecords(task.id)
       .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind)),
     events,
+    plan: plan ? publicDeliveryPlan(plan) : null,
     transcript: transcriptForSnapshot(events, task, requirement),
     blockingInteraction: blockingInteractionForSnapshot(events, task, requirement, permissions, questions),
     permissions,
@@ -1415,6 +1417,16 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
           }
         }
       : null
+  };
+}
+
+function publicDeliveryPlan(plan: DeliveryPlan) {
+  return {
+    goal: plan.goal,
+    files: plan.files,
+    steps: plan.steps,
+    verifyCommands: plan.verifyCommands.map((command) => (typeof command === "string" ? command : command.command)),
+    risks: plan.risks
   };
 }
 

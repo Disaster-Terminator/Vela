@@ -905,6 +905,63 @@ textarea {
   font-size: 12px;
 }
 
+.delivery-plan-card {
+  display: grid;
+  gap: 12px;
+  width: min(760px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #101010;
+  padding: 16px 18px;
+}
+
+.delivery-plan-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.delivery-plan-header strong {
+  font-size: 15px;
+}
+
+.delivery-plan-header span,
+.delivery-plan-card p,
+.delivery-plan-risks {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.delivery-plan-card ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.delivery-plan-card li {
+  line-height: 1.45;
+}
+
+.delivery-plan-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.delivery-plan-meta code {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #080808;
+  padding: 4px 7px;
+  color: #e5e5e5;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+}
+
 .inline-task-actions {
   display: grid;
   gap: 12px;
@@ -1459,11 +1516,29 @@ textarea {
 
 .task-input {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
-  align-items: end;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
+  align-items: center;
+  border-radius: 18px;
+  background: var(--composer-bg);
+  padding: 10px 12px 10px 16px;
+}
+
+.task-input [data-slot="textarea"] {
+  min-height: 46px;
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  box-shadow: none;
+  resize: none;
+  overflow: hidden;
+}
+
+.task-input [data-slot="textarea"]:focus,
+.task-input [data-slot="textarea"]:focus-visible {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
 }
 
 .runtime-relaunch {

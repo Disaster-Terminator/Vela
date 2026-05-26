@@ -1589,6 +1589,15 @@ describe("Vela API", () => {
       "context_manifest",
       "delivery_plan"
     ]);
+    const waitingSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(waitingSnapshot.json().plan).toMatchObject({
+      goal: expect.stringContaining("文章详情页新增字数统计"),
+      files: expect.arrayContaining(["frontend/src/routes/Article/Article.jsx"]),
+      steps: expect.arrayContaining([expect.any(String)]),
+      verifyCommands: expect.arrayContaining([expect.any(String)]),
+      risks: expect.any(Array)
+    });
+    expect(JSON.stringify(waitingSnapshot.json().artifacts)).not.toContain("payload");
     expect(blockedAbort.statusCode).toBe(409);
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json().task.stage).toBe("executing");

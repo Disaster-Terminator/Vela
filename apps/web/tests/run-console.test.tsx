@@ -313,6 +313,35 @@ describe("Vela React run console", () => {
     expect(html).not.toContain('data-testid="task-review"');
   });
 
+  it("shows the accepted delivery plan inline before execution starts", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "waiting_user",
+          controls: { canAcceptPlan: true },
+          plan: {
+            goal: "文章详情页新增字数统计",
+            files: ["frontend/src/routes/Article/Article.jsx"],
+            steps: ["计算正文中文章字数", "展示预计阅读时间"],
+            verifyCommands: ["pnpm test"],
+            risks: ["Markdown body may be empty"]
+          },
+          sidePanel: { open: false, activeTab: "logs" }
+        })}
+      />
+    );
+
+    expect(html).toContain('data-delivery-plan-card="true"');
+    expect(html).toContain("文章详情页新增字数统计");
+    expect(html).toContain("计算正文中文章字数");
+    expect(html).toContain("展示预计阅读时间");
+    expect(html).toContain("frontend/src/routes/Article/Article.jsx");
+    expect(html).toContain("pnpm test");
+    expect(html).toContain("Markdown body may be empty");
+    expect(html).toContain('data-action="accept-plan"');
+    expect(html).toContain('data-action="revise-plan"');
+  });
+
   it("keeps internal stage and diagnostic messages out of running task transcripts", () => {
     const html = renderToStaticMarkup(
       <TaskPage
@@ -640,8 +669,11 @@ describe("Vela React run console", () => {
     expect(html).toContain('class="inline-waveform"');
     expect(html).toContain('aria-label="任务语音输入波形"');
     expect(html).toContain('name="message"');
+    expect(html).toContain('data-primary-action-empty="stop"');
+    expect(html).toContain('data-primary-action-draft="send"');
     expect(html).toContain('data-action="stop"');
-    expect(html).toContain('>Send</button>');
+    expect(html).not.toContain('>Send</button>');
+    expect(html.match(/data-action="stop"/g)).toHaveLength(1);
   });
 
   it("blocks the task input while native OpenCode permission is pending", () => {
@@ -833,6 +865,7 @@ function taskModel(input: {
   sidePanel?: Partial<TaskPageViewModel["sidePanel"]>;
   transcript?: TaskPageViewModel["transcript"];
   pr?: TaskPageViewModel["pr"];
+  plan?: TaskPageViewModel["plan"];
 }): TaskPageViewModel {
   return {
     task: { id: "task-1", title: "Add word count", stage: input.stage },
@@ -850,6 +883,7 @@ function taskModel(input: {
       { id: "artifact-7", kind: "verify_report", status: "current" },
       { id: "artifact-8", kind: "pr_artifact", status: "ready" }
     ],
+    plan: input.plan,
     permissions: input.permissions ?? [],
     controls: {
       canAcceptPlan: false,

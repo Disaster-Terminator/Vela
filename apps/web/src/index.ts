@@ -131,6 +131,14 @@ export type TaskBlockingInteractionViewModel =
       permission: TaskPermissionViewModel;
     };
 
+export type TaskPlanViewModel = {
+  goal: string;
+  files: string[];
+  steps: string[];
+  verifyCommands: string[];
+  risks: string[];
+};
+
 export type TaskPageViewModel = {
   task: {
     id: string;
@@ -156,6 +164,7 @@ export type TaskPageViewModel = {
     status: ArtifactStatus;
     version?: number;
   }>;
+  plan?: TaskPlanViewModel;
   permissions: TaskPermissionViewModel[];
   blockingInteraction?: TaskBlockingInteractionViewModel;
   controls: {
@@ -195,6 +204,7 @@ export type TaskSnapshotDto = {
     status: ArtifactStatus;
     version?: number;
   }>;
+  plan?: TaskPlanViewModel | null;
   events: Array<{
     id: string;
     type: string;
@@ -310,6 +320,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       status: artifact.status,
       version: artifact.version
     })),
+    plan: snapshot.plan ?? undefined,
     permissions,
     blockingInteraction: blockingInteractionFromSnapshot(snapshot.blockingInteraction, transcript, permissions),
     controls: {
@@ -603,6 +614,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
       data-api-logs="${endpoints.logs}"
     >
       <section class="transcript" aria-label="Task transcript"${terminalStage ? "" : ' data-runtime-live-log="true"'}>
+        ${model.plan ? renderDeliveryPlan(model.plan) : ""}
         ${model.transcript
           .filter((entry) => !isInternalUiDiagnosticLine(entry.text) && !/^Stage:/i.test(entry.text.trim()))
           .map(
@@ -624,6 +636,19 @@ export function renderTaskView(model: TaskPageViewModel): string {
       </section>
       ${renderSidePanel(model, endpoints)}
     </main>
+  `;
+}
+
+function renderDeliveryPlan(plan: TaskPlanViewModel): string {
+  return `
+    <section class="delivery-plan-card" data-delivery-plan-card="true" aria-label="Delivery plan">
+      <h2>计划已准备好</h2>
+      <p>${escapeHtml(plan.goal)}</p>
+      <ol>${plan.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+      <div data-delivery-plan-files>${plan.files.map((file) => `<code>${escapeHtml(file)}</code>`).join("")}</div>
+      <div data-delivery-plan-verify>${plan.verifyCommands.map((command) => `<code>${escapeHtml(command)}</code>`).join("")}</div>
+      ${plan.risks.length > 0 ? `<ul data-delivery-plan-risks>${plan.risks.map((risk) => `<li>${escapeHtml(risk)}</li>`).join("")}</ul>` : ""}
+    </section>
   `;
 }
 

@@ -922,7 +922,68 @@ function RunningDeliveryThread({
   return (
     <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="Live delivery thread">
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-      <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
+      <DeliveryPlanCard plan={model.plan} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
+      <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} suppressPlanActions={Boolean(model.plan)} />
+    </section>
+  );
+}
+
+function DeliveryPlanCard({
+  plan,
+  model,
+  endpoints,
+  onAction,
+  onRequestPlanRevision
+}: {
+  plan?: TaskPageViewModel["plan"];
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+  onRequestPlanRevision: () => void;
+}) {
+  if (!plan) {
+    return null;
+  }
+
+  return (
+    <section className="delivery-plan-card" data-delivery-plan-card="true" aria-label="Delivery plan">
+      <div className="delivery-plan-header">
+        <strong>计划已准备好</strong>
+        <span>{plan.files.length} files</span>
+      </div>
+      <p>{plan.goal}</p>
+      <ol>
+        {plan.steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <div className="delivery-plan-meta" data-delivery-plan-files>
+        {plan.files.map((file) => (
+          <code key={file}>{file}</code>
+        ))}
+      </div>
+      <div className="delivery-plan-meta" data-delivery-plan-verify>
+        {plan.verifyCommands.map((command) => (
+          <code key={command}>{command}</code>
+        ))}
+      </div>
+      {plan.risks.length > 0 ? (
+        <ul className="delivery-plan-risks" data-delivery-plan-risks>
+          {plan.risks.map((risk) => (
+            <li key={risk}>{risk}</li>
+          ))}
+        </ul>
+      ) : null}
+      {model.controls.canAcceptPlan ? (
+        <div className="inline-task-actions-row">
+          <Button type="button" data-action="accept-plan" data-api-endpoint={endpoints.acceptPlan} onClick={() => void onAction?.("accept-plan", endpoints.acceptPlan)}>
+            继续
+          </Button>
+          <Button type="button" variant="outline" data-action="revise-plan" onClick={onRequestPlanRevision}>
+            调整计划
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -931,20 +992,23 @@ function InlinePlanControls({
   model,
   endpoints,
   onAction,
-  onRequestPlanRevision
+  onRequestPlanRevision,
+  suppressPlanActions = false
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
   onRequestPlanRevision: () => void;
+  suppressPlanActions?: boolean;
 }) {
-  if (!model.controls.canAcceptPlan && !model.controls.canRun && !model.controls.canVerify && !model.controls.canRetry) {
+  const canShowPlanActions = model.controls.canAcceptPlan && !suppressPlanActions;
+  if (!canShowPlanActions && !model.controls.canRun && !model.controls.canVerify && !model.controls.canRetry) {
     return null;
   }
 
   return (
     <section className="inline-task-actions" aria-label="Next task action">
-      {model.controls.canAcceptPlan ? (
+      {canShowPlanActions ? (
         <>
           <div>
             <strong>计划已准备好</strong>
@@ -1311,6 +1375,8 @@ function TaskMessageComposer({
   });
   const voiceText = voiceDisplayText(voiceState.insertion) ?? draftText;
   const voiceMessage = voiceState.message ?? voiceNotice;
+  const hasDraftMessage = draftText.trim().length > 0;
+  const primaryAction = hasDraftMessage || !model.controls.canStop ? "send" : "stop";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1420,19 +1486,6 @@ function TaskMessageComposer({
         onBlur={() => setMessageFocused(false)}
         onKeyDown={handleTaskKeyDown}
       />
-      {model.controls.canStop ? (
-        <Button
-          type="button"
-          variant="outline"
-          data-action="stop"
-          data-api-endpoint={endpoints.stop}
-          data-recovers-steering={pendingSteeringText ? "true" : "false"}
-          onClick={() => void stopTask()}
-        >
-          <Square aria-hidden="true" size={14} />
-          Stop
-        </Button>
-      ) : null}
       <div className="task-input-voice-actions">
         <button
           type="button"
@@ -1444,9 +1497,19 @@ function TaskMessageComposer({
           <Mic aria-hidden="true" size={18} />
         </button>
         <InlineWaveform levels={voiceState.levels} active={taskVoiceShowsWaveform(voiceState.status)} label="任务语音输入波形" />
-        <Button type="submit">
-          <MessageSquare aria-hidden="true" size={16} />
-          Send
+        <Button
+          type={primaryAction === "send" ? "submit" : "button"}
+          variant={primaryAction === "send" ? "default" : "outline"}
+          data-composer-primary-action="true"
+          data-primary-action-empty={model.controls.canStop ? "stop" : "send"}
+          data-primary-action-draft="send"
+          data-action={primaryAction}
+          data-api-endpoint={primaryAction === "stop" ? endpoints.stop : endpoints.messages}
+          data-recovers-steering={primaryAction === "stop" && pendingSteeringText ? "true" : "false"}
+          onClick={primaryAction === "stop" ? () => void stopTask() : undefined}
+        >
+          {primaryAction === "stop" ? <Square aria-hidden="true" size={14} /> : <MessageSquare aria-hidden="true" size={16} />}
+          {primaryAction === "stop" ? "Stop" : "Send"}
         </Button>
       </div>
       {voiceMessage ? <p className="voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
