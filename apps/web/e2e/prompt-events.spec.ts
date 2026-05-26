@@ -460,7 +460,7 @@ test("task permission prompt uses explicit web stages instead of exposing reject
   expect(Math.abs(Math.round((alwaysBox?.height ?? 0) - (overviewBox?.height ?? 0)))).toBeLessThanOrEqual(2);
 });
 
-test("historical task without runtime binding offers a one-click runtime relaunch", async ({ page }) => {
+test("historical task without runtime binding automatically relaunches as a runtime task", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const historicalTaskId = "historical-without-runtime";
   const relaunchedTaskId = "runtime-relaunch-fixture";
@@ -518,6 +518,46 @@ test("historical task without runtime binding offers a one-click runtime relaunc
     });
   });
 
+  await page.route(`**/api/tasks/${relaunchedTaskId}/snapshot`, async (route) => {
+    await route.fulfill({
+      json: {
+        task: {
+          id: relaunchedTaskId,
+          title: "Runtime relaunch fixture",
+          stage: "clarifying",
+          createdAt: now,
+          updatedAt: now
+        },
+        artifacts: [],
+        events: [
+          {
+            id: "event-user-relaunched",
+            type: "message_received",
+            stage: "created",
+            payload: { requirement: "文章详情页新增字数统计，并展示预计阅读时间。" }
+          }
+        ],
+        permissions: [],
+        controls: {
+          canAcceptPlan: false,
+          canRun: false,
+          canStop: false,
+          canVerify: false,
+          canRetry: false,
+          canCreatePr: false
+        },
+        pr: { status: "not_ready", url: null },
+        runtime: {
+          status: "ready",
+          worktree: { branch: "vela/runtime-relaunch-fixture" },
+          currentAttemptId: null,
+          attempts: [],
+          controls: { canSteer: false, canStop: false }
+        }
+      }
+    });
+  });
+
   await page.route("**/api/tasks", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -542,10 +582,10 @@ test("historical task without runtime binding offers a one-click runtime relaunc
 
   await page.goto(`${appBaseUrl}/tasks/${historicalTaskId}`);
 
-  await expect(page.locator("[data-runtime-binding-warning]")).toContainText("缺少运行时绑定");
   await expect(page.getByRole("textbox", { name: "请求更改或提出问题" })).toHaveCount(0);
-
-  await page.getByRole("button", { name: "用同一需求重新创建 runtime 任务" }).click();
   await expect.poll(() => capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
   await expect(page).toHaveURL(new RegExp(`/tasks/${relaunchedTaskId}$`));
+  await expect(page.locator("[data-runtime-binding-warning]")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "请求更改或提出问题" })).toBeVisible();
+  expect(capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
 });

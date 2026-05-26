@@ -462,16 +462,16 @@ describe("Vela React run console", () => {
       <TaskPage
         model={taskModel({
           stage: "clarifying",
-          runtimeNotice: "这个任务缺少运行时绑定，无法继续执行。请用 runtime 模式创建新的联调任务。",
+          runtimeNotice: "这个历史任务缺少运行时绑定，正在用同一需求创建新的 runtime 任务。",
           sidePanel: { open: false }
         })}
       />
     );
 
     expect(html).toContain("data-runtime-binding-warning");
-    expect(html).toContain("这个任务缺少运行时绑定");
+    expect(html).toContain("这个历史任务缺少运行时绑定");
     expect(html).toContain("data-runtime-relaunch=\"true\"");
-    expect(html).toContain("用同一需求重新创建 runtime 任务");
+    expect(html).toContain("重新创建 runtime 任务");
     expect(html).not.toContain("data-vela-api=\"task-input\"");
   });
 

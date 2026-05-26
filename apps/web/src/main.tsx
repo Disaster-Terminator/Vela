@@ -119,6 +119,7 @@ function TaskRoute() {
   const [snapshot, setSnapshot] = useState<TaskSnapshotDto | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const runtimeRecoveryAttempted = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(async () => {
     if (!taskId) {
@@ -137,6 +138,35 @@ function TaskRoute() {
   }, [refresh]);
 
   const model = useMemo<TaskPageViewModel | null>(() => (snapshot ? taskPageViewModelFromSnapshot(snapshot) : null), [snapshot]);
+
+  const recreateRuntimeTask = useCallback(
+    async (requirement: string) => {
+      setActionError(null);
+      const response = await api.createTask(requirement);
+      navigate(`/tasks/${encodeURIComponent(response.task.id)}`, { replace: true });
+    },
+    [navigate]
+  );
+
+  useEffect(() => {
+    if (!taskId || !model?.runtimeNotice || model.task.id !== taskId) {
+      return;
+    }
+    if (runtimeRecoveryAttempted.current.has(taskId)) {
+      return;
+    }
+
+    const requirement = requirementForRuntimeRecovery(model);
+    if (!requirement) {
+      return;
+    }
+
+    runtimeRecoveryAttempted.current.add(taskId);
+    void recreateRuntimeTask(requirement).catch((cause) => {
+      runtimeRecoveryAttempted.current.delete(taskId);
+      setActionError(formatTaskActionError(cause));
+    });
+  }, [model, recreateRuntimeTask, taskId]);
 
   useEffect(() => {
     if (!model || !shouldPoll(model.task.stage)) {
@@ -244,9 +274,7 @@ function TaskRoute() {
       }}
       onRecreateTask={async (requirement) => {
         try {
-          setActionError(null);
-          const response = await api.createTask(requirement);
-          navigate(`/tasks/${encodeURIComponent(response.task.id)}`);
+          await recreateRuntimeTask(requirement);
         } catch (cause) {
           setActionError(formatTaskActionError(cause));
         }
@@ -254,6 +282,10 @@ function TaskRoute() {
       actionError={actionError}
     />
   );
+}
+
+function requirementForRuntimeRecovery(model: TaskPageViewModel): string {
+  return model.transcript.find((entry) => entry.role === "user")?.text.trim() || model.task.title.trim();
 }
 
 function formatTaskActionError(error: unknown): string {

@@ -809,12 +809,12 @@ function RuntimeBindingRecovery({
   return (
     <div className="task-input task-input-blocked runtime-relaunch" data-runtime-relaunch="true" data-task-input-blocked="runtime">
       <div>
-        <strong>历史任务只能查看记录</strong>
-        <p>使用同一需求创建新的 runtime 任务后，可以继续澄清、执行和接收 OpenCode 事件。</p>
+        <strong>正在创建可执行任务</strong>
+        <p>我会用同一需求创建新的 runtime 任务，并跳转到可继续澄清、执行和接收 OpenCode 事件的页面。</p>
       </div>
       <Button type="button" onClick={() => void recreateTask()} disabled={!onRecreateTask || isSubmitting}>
         {isSubmitting ? <LoaderCircle aria-hidden="true" size={16} /> : <Play aria-hidden="true" size={16} />}
-        用同一需求重新创建 runtime 任务
+        重新创建 runtime 任务
       </Button>
     </div>
   );
