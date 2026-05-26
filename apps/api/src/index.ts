@@ -1374,11 +1374,14 @@ type BlockingInteraction =
 
 function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: RequirementArtifact): TaskTranscriptEntry[] {
   const transcript = events
-    .filter((event) => !isInternalDiagnosticEvent(event))
+    .filter(isTranscriptEvent)
     .map((event): TaskTranscriptEntry => ({
       id: event.id,
       role: event.type === "message_received" ? ("user" as const) : ("system" as const),
-      text: event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
+      text:
+        event.type === "runtime_event"
+          ? logLineForEvent(event)
+          : event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
     }));
 
   if (task.stage === "clarifying" && requirement && requirement.clarificationQuestions.length > 0) {
@@ -1466,6 +1469,20 @@ function normalizeClarificationQuestions(questions: RequirementArtifact["clarifi
 
 function isInternalDiagnosticEvent(event: TaskEvent): boolean {
   return event.type === "message_received" && typeof event.payload.message === "string" && event.payload.message.startsWith("DSL fallback:");
+}
+
+function isTranscriptEvent(event: TaskEvent): boolean {
+  if (isInternalDiagnosticEvent(event)) {
+    return false;
+  }
+  if (event.type === "message_received") {
+    return typeof event.payload.runtimeEvent !== "string";
+  }
+  if (event.type !== "runtime_event") {
+    return true;
+  }
+
+  return typeof event.payload.subtype === "string" && event.payload.subtype.startsWith("runtime.tool.");
 }
 
 function pendingPermissionsForTask(storage: SqliteStorage, taskId: string, resolvedIds?: Set<string>) {

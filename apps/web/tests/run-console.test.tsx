@@ -501,8 +501,11 @@ describe("Vela React run console", () => {
     expect(transcriptBlock).toContain("height: calc(100vh - 68px);");
     expect(transcriptBlock).toContain("max-width: none;");
     expect(scrollBlock).toContain("overflow-y: auto;");
+    expect(scrollBlock).toContain("scrollbar-gutter: stable;");
     expect(dockBlock).toContain("flex: 0 0 auto;");
     expect(dockBlock).toContain("right: var(--task-scrollbar-reserve);");
+    expect(dockBlock).toContain("background: var(--background);");
+    expect(dockBlock).not.toContain("linear-gradient");
     expect(dockInnerBlock).toContain("width: min(860px, calc(100% - 48px));");
     expect(transcriptChildBlock).toContain("width: min(860px, calc(100% - 48px));");
     expect(blockedQuestionBlock).not.toContain("overflow-y:");

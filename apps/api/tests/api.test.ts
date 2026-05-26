@@ -560,10 +560,26 @@ describe("Vela API", () => {
         }
       }
     });
+    const noise = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: "/tmp/vela-worktree",
+        payload: {
+          type: "session.status",
+          properties: {
+            sessionID: "ses_1",
+            status: { type: "idle" }
+          }
+        }
+      }
+    });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
+    const transcriptText = JSON.stringify(snapshot.json().transcript);
 
     expect(response.statusCode).toBe(202);
+    expect(noise.statusCode).toBe(202);
     expect(snapshot.json().events).toContainEqual(
       expect.objectContaining({
         type: "runtime_event",
@@ -580,6 +596,9 @@ describe("Vela API", () => {
       })
     );
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
+    expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.session.status")]));
+    expect(transcriptText).toContain("message.part.updated bash pnpm test");
+    expect(transcriptText).not.toContain("runtime.session.status");
     expect(stream.body).toContain("event: runtime_event");
     expect(stream.body).toContain("runtime.tool.completed");
     await app.close();

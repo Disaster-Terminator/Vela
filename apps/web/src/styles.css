@@ -812,6 +812,7 @@ textarea {
   gap: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 24px 0 132px;
 }
 
@@ -833,7 +834,7 @@ textarea {
   left: 0;
   flex: 0 0 auto;
   padding: 12px 0 8px;
-  background: linear-gradient(180deg, transparent, var(--background) 20%);
+  background: var(--background);
 }
 
 .task-composer-dock > .task-input {

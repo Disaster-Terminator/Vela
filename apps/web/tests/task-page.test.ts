@@ -245,6 +245,61 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("session.next.tool.success bash pnpm test")]));
   });
 
+  it("keeps raw OpenCode bridge events in logs instead of the main transcript", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Run tests",
+        stage: "executing",
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:01.000Z"
+      },
+      artifacts: [],
+      transcript: [
+        { id: "server-requirement", role: "user", text: "文章详情页新增字数统计" },
+        { id: "server-raw", role: "user", text: "executing message_received" }
+      ],
+      events: [
+        {
+          id: "event-requirement",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-05-23T00:00:00.000Z",
+          payload: { requirement: "文章详情页新增字数统计" }
+        },
+        {
+          id: "event-raw",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.100Z",
+          payload: { runtimeEvent: "session.idle" }
+        },
+        {
+          id: "event-tool",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.200Z",
+          payload: {
+            subtype: "runtime.tool.completed",
+            opencodeEventType: "session.next.tool.success",
+            tool: "bash",
+            command: "pnpm test",
+            status: "completed"
+          }
+        }
+      ],
+      runtime: null
+    });
+
+    expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
+    expect(model.transcript.map((entry) => entry.text)).toContain("session.next.tool.success bash pnpm test completed");
+    expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.idle");
+    expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("executing message_received session.idle")]));
+  });
+
   it("applies live transcript, artifact, permission, and stage stream frames without raw OpenCode ids", () => {
     const snapshot = {
       task: {

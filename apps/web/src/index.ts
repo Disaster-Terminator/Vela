@@ -285,16 +285,15 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       .filter((questionId): questionId is string => Boolean(questionId))
   );
   const transcript =
-    snapshot.transcript ??
-    snapshot.events
-      .filter((event) => !isInternalDiagnosticEvent(event))
-      .map((event) => ({
-        id: event.id,
-        role: event.type === "message_received" && event.payload.subtype !== "question_requested" ? ("user" as const) : ("system" as const),
-        text: transcriptText(event),
-        question: questionPayload(event, answeredQuestionIds),
-        tool: toolPayload(event)
-      }));
+    snapshot.events.length > 0
+      ? snapshot.events.filter(isTranscriptEvent).map((event) => ({
+          id: event.id,
+          role: transcriptRole(event),
+          text: transcriptText(event),
+          question: questionPayload(event, answeredQuestionIds),
+          tool: toolPayload(event)
+        }))
+      : (snapshot.transcript ?? []);
   const permissions = snapshot.permissions ?? [];
 
   return {
@@ -1060,6 +1059,31 @@ function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][numbe
 
 function isInternalDiagnosticEvent(event: TaskSnapshotDto["events"][number]): boolean {
   return event.type === "message_received" && typeof event.payload.message === "string" && event.payload.message.startsWith("DSL fallback:");
+}
+
+function isTranscriptEvent(event: TaskSnapshotDto["events"][number]): boolean {
+  if (isInternalDiagnosticEvent(event)) {
+    return false;
+  }
+  if (event.type === "message_received") {
+    return typeof event.payload.runtimeEvent !== "string";
+  }
+  if (event.type !== "runtime_event") {
+    return true;
+  }
+
+  const subtype = firstString(event.payload.subtype);
+  return subtype === "transcript.assistant" || Boolean(subtype?.startsWith("runtime.tool."));
+}
+
+function transcriptRole(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["role"] {
+  if (event.type === "runtime_event" && event.payload.subtype === "transcript.assistant") {
+    return "assistant";
+  }
+  if (event.type === "message_received" && event.payload.subtype !== "question_requested") {
+    return "user";
+  }
+  return "system";
 }
 
 function logLineForTaskEvent(event: TaskSnapshotDto["events"][number]): string {
