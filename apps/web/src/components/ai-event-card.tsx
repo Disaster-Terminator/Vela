@@ -1,5 +1,5 @@
 import { Ban, Check, ChevronRight, HelpCircle, Infinity, Terminal, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   advanceQuestionWizard,
   backQuestionWizard,
@@ -35,14 +35,31 @@ export function QuestionRequestCard({
   const [wizardState, setWizardState] = useState(() => questionWizardInitialState(question));
   const [customAnswerOpen, setCustomAnswerOpen] = useState<Record<number, boolean>>({});
   const [customDrafts, setCustomDrafts] = useState<Record<number, string>>({});
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const submittingAnswerRef = useRef(false);
   const currentQuestion = question.questions[wizardState.currentIndex] ?? question.questions[0];
   const currentAnswers = wizardState.answers[wizardState.currentIndex] ?? [];
   const currentAnswerIsCustom = currentAnswers.length === 1 && !currentQuestion?.options.some((option) => option.label === currentAnswers[0]);
   const currentCustomAnswer = currentAnswerIsCustom ? (currentAnswers[0] ?? "") : "";
   const currentCustomDraft = customDrafts[wizardState.currentIndex] ?? currentCustomAnswer;
   const currentCustomAnswerOpen = Boolean(customAnswerOpen[wizardState.currentIndex]) || currentAnswerIsCustom;
-  const submitAnswer = () => {
-    void onAnswer?.(questionWizardSubmitBody(question, wizardState));
+  const submitAnswer = async () => {
+    if (submittingAnswerRef.current) {
+      return;
+    }
+    if (!onAnswer) {
+      return;
+    }
+
+    submittingAnswerRef.current = true;
+    setSubmittingAnswer(true);
+    try {
+      await onAnswer(questionWizardSubmitBody(question, wizardState));
+    } catch (error) {
+      submittingAnswerRef.current = false;
+      setSubmittingAnswer(false);
+      throw error;
+    }
   };
 
   return (
@@ -109,11 +126,19 @@ export function QuestionRequestCard({
               ))}
             </div>
             <div className="question-actions">
-              <Button type="button" size="sm" variant="outline" onClick={() => setWizardState((state) => backQuestionWizard(question, state))}>
+              <Button type="button" size="sm" variant="outline" disabled={submittingAnswer} onClick={() => setWizardState((state) => backQuestionWizard(question, state))}>
                 返回修改
               </Button>
-              <Button type="button" size="sm" data-action="answer-question" onClick={submitAnswer}>
-                确认并继续
+              <Button
+                type="button"
+                size="sm"
+                data-action="answer-question"
+                data-submitting={submittingAnswer ? "true" : "false"}
+                aria-busy={submittingAnswer ? "true" : undefined}
+                disabled={submittingAnswer}
+                onClick={() => void submitAnswer()}
+              >
+                {submittingAnswer ? "提交中" : "确认并继续"}
               </Button>
             </div>
           </div>

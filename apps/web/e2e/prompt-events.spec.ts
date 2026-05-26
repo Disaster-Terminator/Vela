@@ -232,6 +232,10 @@ test("task question request uses one-question wizard and submits all answers tog
   const now = "2026-05-24T00:00:00.000Z";
   const questionTaskId = "question-wizard-fixture";
   const capturedAnswers: unknown[] = [];
+  let releaseQuestionAnswer: (() => void) | undefined;
+  const questionAnswerMayResolve = new Promise<void>((resolve) => {
+    releaseQuestionAnswer = resolve;
+  });
 
   await page.addInitScript(() => {
     class EmptyEventSource {
@@ -318,6 +322,7 @@ test("task question request uses one-question wizard and submits all answers tog
 
   await page.route(`**/api/tasks/${questionTaskId}/questions`, async (route) => {
     capturedAnswers.push(await route.request().postDataJSON());
+    await questionAnswerMayResolve;
     await route.fulfill({ status: 202, json: { accepted: true } });
   });
 
@@ -366,8 +371,15 @@ test("task question request uses one-question wizard and submits all answers tog
   await expect(page.getByText("标题下方")).toBeVisible();
   await expect(page.getByText("显示 0 字 / 0 分钟")).toBeVisible();
 
-  await page.getByRole("button", { name: "确认并继续" }).click();
+  const confirmButton = page.locator('[data-action="answer-question"]');
+  await confirmButton.dblclick();
+  await expect(confirmButton).toHaveText("提交中");
+  await expect(confirmButton).toBeDisabled();
+  await expect.poll(() => capturedAnswers.length).toBe(1);
+  releaseQuestionAnswer?.();
   await expect.poll(() => capturedAnswers).toEqual([{ questionId: "que_public_1", answers: [["标题下方"], ["显示 0 字 / 0 分钟"]] }]);
+  await expect(confirmButton).toHaveText("提交中");
+  await expect(confirmButton).toBeDisabled();
 });
 
 test("task permission prompt uses explicit web stages instead of exposing reject input by default", async ({ page }) => {
