@@ -731,6 +731,7 @@ function renderComposerSurface(
 
   return `
     <form
+      class="task-input"
       data-vela-api="task-input"
       method="post"
       action="${endpoints.messages}"
@@ -739,8 +740,14 @@ function renderComposerSurface(
       data-task-stage="${model.task.stage}"
     >
       <textarea name="message" aria-label="请求更改或提出问题" placeholder="请求更改或提出问题"></textarea>
-      ${model.controls.canStop ? `<button type="button" data-action="stop" data-api-endpoint="${endpoints.stop}">Stop</button>` : ""}
-      <button type="submit" data-action="send">Send</button>
+      <button
+        type="${model.controls.canStop ? "button" : "submit"}"
+        data-composer-primary-action="true"
+        data-primary-action-empty="${model.controls.canStop ? "stop" : "send"}"
+        data-primary-action-draft="send"
+        data-action="${model.controls.canStop ? "stop" : "send"}"
+        data-api-endpoint="${model.controls.canStop ? endpoints.stop : endpoints.messages}"
+      >${model.controls.canStop ? "Stop" : "Send"}</button>
     </form>
   `;
 }
@@ -773,6 +780,11 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   }
 
   if (event.type === "runtime_event") {
+    const message = firstString(event.payload.message);
+    const subtype = firstString(event.payload.subtype);
+    if (message && (subtype === "transcript.assistant" || subtype === "transcript.thinking")) {
+      return message;
+    }
     return logLineForTaskEvent(event);
   }
 
@@ -955,7 +967,7 @@ function isTranscriptEvent(event: TaskSnapshotDto["events"][number]): boolean {
   }
 
   const subtype = firstString(event.payload.subtype);
-  return subtype === "transcript.assistant" || Boolean(subtype?.startsWith("runtime.tool."));
+  return subtype === "transcript.assistant" || subtype === "transcript.thinking" || Boolean(subtype?.startsWith("runtime.tool."));
 }
 
 function transcriptRole(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["role"] {

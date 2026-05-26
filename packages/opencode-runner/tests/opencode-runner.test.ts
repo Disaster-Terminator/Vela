@@ -401,6 +401,60 @@ describe("OpenCode runner adapter", () => {
       translateOpenCodeEvent({
         directory: "/tmp/worktree",
         payload: {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: "prt_text_1",
+              sessionID: "ses_1",
+              messageID: "msg_1",
+              type: "text",
+              text: "I am going to inspect the Article route."
+            }
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "transcript.assistant",
+      sessionId: "ses_1",
+      payload: {
+        opencodeEventType: "message.part.updated",
+        message: "I am going to inspect the Article route.",
+        partType: "text"
+      }
+    });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: "prt_thinking_1",
+              sessionID: "ses_1",
+              messageID: "msg_1",
+              type: "thinking",
+              text: "Need to find the source component first."
+            }
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "transcript.thinking",
+      sessionId: "ses_1",
+      payload: {
+        opencodeEventType: "message.part.updated",
+        message: "Need to find the source component first.",
+        partType: "thinking"
+      }
+    });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
           type: "session.status",
           properties: {
             sessionID: "ses_1",

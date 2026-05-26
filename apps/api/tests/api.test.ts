@@ -61,6 +61,7 @@ describe("Vela API", () => {
       url: "/api/tasks",
       payload: { requirement: "文章详情页新增字数统计" }
     });
+    await waitForTaskStage(app, created.json().task.id, "skill_matched");
     const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
 
     expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload.intent).toBe("frontend.add_tab");
@@ -82,6 +83,66 @@ describe("Vela API", () => {
       })
     ]);
     store.close();
+  });
+
+  it("returns a task immediately while requirement analysis continues in the task view", async () => {
+    let resolveDsl!: (value: string) => void;
+    const dslReady = new Promise<string>((resolve) => {
+      resolveDsl = resolve;
+    });
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      dslModel: {
+        metadata: () => ({ provider: "slow-model", model: "dsl", baseUrl: "http://model.test/v1" }),
+        complete: async () => ({
+          model: "dsl",
+          content: await dslReady,
+          finishReason: "stop",
+          usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }
+        })
+      }
+    });
+
+    const createdPromise = app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const firstResult = await Promise.race([
+      createdPromise,
+      new Promise<"still_waiting">((resolve) => setTimeout(() => resolve("still_waiting"), 25))
+    ]);
+
+    expect(firstResult).not.toBe("still_waiting");
+    const created = firstResult === "still_waiting" ? undefined : firstResult;
+    if (!created) {
+      throw new Error("task creation did not return before DSL resolution");
+    }
+    const taskId = created.json().task.id;
+    expect(created.statusCode).toBe(201);
+    expect(created.json().task.stage).toBe("created");
+    expect(created.json().artifacts).toEqual([]);
+
+    resolveDsl(
+      JSON.stringify({
+        schemaVersion: "vela.dsl.v1",
+        intent: "frontend.add_field",
+        entity: "Article",
+        layers: ["frontend"],
+        surfaces: [{ kind: "article_page", route: "/article/:slug", componentHint: "Article" }],
+        fields: [{ name: "wordCount", source: "Article.body" }],
+        constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+        acceptanceCriteria: ["Article 页面出现字数统计"],
+        verify: { commands: [{ command: "npm run build -w frontend", required: true }] }
+      })
+    );
+    await waitForTaskStage(app, taskId, "clarifying");
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(snapshot.json().blockingInteraction).toMatchObject({ kind: "question" });
+    expect(snapshot.json().task.stage).toBe("clarifying");
+    await app.close();
   });
 
   it("falls back explicitly when the model adapter DSL draft is invalid", async () => {
@@ -269,6 +330,7 @@ describe("Vela API", () => {
       url: "/api/tasks",
       payload: { requirement: "文章详情页新增字数统计" }
     });
+    await waitForTaskStage(app, created.json().task.id, "skill_matched");
     const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
     const events = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/events` });
 
@@ -334,6 +396,7 @@ describe("Vela API", () => {
       url: "/api/tasks",
       payload: { requirement: "文章详情页新增字数统计" }
     });
+    await waitForTaskStage(app, created.json().task.id, "skill_matched");
     const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/artifacts` });
     const events = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/events` });
 
@@ -389,7 +452,7 @@ describe("Vela API", () => {
     await app.close();
   });
 
-  it("creates a task from a raw requirement and returns Vela artifacts", async () => {
+  it("creates a task from a raw requirement and exposes Vela artifacts through the task view", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
 
     const response = await app.inject({
@@ -400,8 +463,11 @@ describe("Vela API", () => {
 
     expect(response.statusCode).toBe(201);
     const body = response.json();
-    expect(body.task.stage).toBe("skill_matched");
-    expect(body.artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement", "dsl", "skill_match"]);
+    expect(body.task.stage).toBe("created");
+    expect(body.artifacts).toEqual([]);
+    await waitForTaskStage(app, body.task.id, "skill_matched");
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${body.task.id}/artifacts` });
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement", "dsl", "skill_match"]);
     expect(JSON.stringify(body)).not.toContain("opencode");
     await app.close();
   });
@@ -444,7 +510,7 @@ describe("Vela API", () => {
     const restoredList = await app.inject({ method: "GET", url: "/api/tasks" });
 
     expect(archived.statusCode).toBe(200);
-    expect(archived.json().task.stage).toBe(created.json().task.stage);
+    expect(archived.json().task.stage).toEqual(expect.any(String));
     expect(archived.json().task.archivedAt).toEqual(expect.any(String));
     expect(archivedAgain.statusCode).toBe(200);
     expect(archivedAgain.json().task.archivedAt).toBe(archived.json().task.archivedAt);
@@ -1575,8 +1641,8 @@ describe("Vela API", () => {
     });
 
     expect(created.statusCode).toBe(201);
-    expect(created.json().task.stage).toBe("clarifying");
-    expect(created.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement"]);
+    expect(created.json().task.stage).toBe("created");
+    expect(created.json().artifacts).toEqual([]);
     expect(earlySteer.json()).toEqual({ accepted: true, forwardedToExecution: false });
     expect(clarified.statusCode).toBe(200);
     expect(clarified.json().task.stage).toBe("waiting_user");
@@ -2907,6 +2973,7 @@ async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Prom
     payload: { requirement: "文章详情页新增字数统计" }
   });
   const taskId = created.json().task.id;
+  await waitForTaskStage(app, taskId, "clarifying");
   await app.inject({
     method: "POST",
     url: `/api/tasks/${taskId}/clarifications`,

@@ -50,6 +50,10 @@ describe("Codex-like Vela web shell", () => {
 
     expect(html).toContain("请求更改或提出问题");
     expect(html).toContain("data-action=\"stop\"");
+    expect(html).toContain("data-composer-primary-action=\"true\"");
+    expect(html).toContain("data-primary-action-empty=\"stop\"");
+    expect(html).toContain("data-primary-action-draft=\"send\"");
+    expect(html.match(/data-action=\"stop\"/g)).toHaveLength(1);
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/run\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/messages\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
@@ -339,6 +343,51 @@ describe("Codex-like Vela web shell", () => {
     expect(renderTaskPage(model)).toContain("session.next.tool.success bash pnpm test completed");
     expect(renderTaskPage(model)).toContain("data-runtime-live-log");
     expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
+  });
+
+  it("keeps assistant replies and thinking runtime events in the running transcript", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Run tests",
+        stage: "executing",
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:01.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-assistant",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.100Z",
+          payload: {
+            subtype: "transcript.assistant",
+            message: "I am inspecting the Article route."
+          }
+        },
+        {
+          id: "event-thinking",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.200Z",
+          payload: {
+            subtype: "transcript.thinking",
+            message: "Need to inspect the rendered component before editing."
+          }
+        }
+      ],
+      runtime: null
+    });
+
+    expect(model.transcript).toEqual([
+      expect.objectContaining({ id: "event-assistant", role: "assistant", text: "I am inspecting the Article route." }),
+      expect.objectContaining({ id: "event-thinking", role: "system", text: "Need to inspect the rendered component before editing." })
+    ]);
+    expect(renderTaskPage(model)).toContain("I am inspecting the Article route.");
+    expect(renderTaskPage(model)).toContain("Need to inspect the rendered component before editing.");
   });
 
   it("projects the delivery plan into the task view model without exposing raw artifact payloads", () => {

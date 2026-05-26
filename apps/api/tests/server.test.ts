@@ -233,7 +233,7 @@ describe("API server environment", () => {
       });
 
       expect(response.status).toBe(201);
-      expect((await response.json()).task.stage).toBe("skill_matched");
+      expect((await response.json()).task.stage).toBe("created");
     } finally {
       await app.close();
     }

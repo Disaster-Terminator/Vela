@@ -228,29 +228,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
   app.get("/api/runtime/status", async () => runtimeStatusForOptions(options));
 
-  app.post<{ Body: { requirement?: string; requireRuntime?: boolean } }>("/api/tasks", async (request, reply) => {
-    const rawRequirement = request.body.requirement?.trim();
-    if (!rawRequirement) {
-      return reply.code(400).send({ error: "requirement is required" });
-    }
-
-    const runtimeError = runtimeRequiredError(options, configuredRunTask, request.body.requireRuntime === true || options.requireRuntime === true);
-    if (runtimeError) {
-      return reply.code(503).send({ error: runtimeError, code: "RUNTIME_NOT_CONFIGURED" });
-    }
-
-    const now = new Date().toISOString();
-    const task: Task = {
-      id: randomUUID(),
-      title: titleFromRequirement(rawRequirement),
-      stage: "created",
-      createdAt: now,
-      updatedAt: now
-    };
-    storage.createTask(task);
-    appendEvent(storage, task.id, "message_received", "created", { requirement: rawRequirement });
-
-    const deliveryMemoryHints = storage.findSimilarDeliveryMemories(rawRequirement, 3);
+  async function bootstrapCreatedTask(task: Task, rawRequirement: string): Promise<void> {
     const initialDslResolution = await resolveRequirementDsl(rawRequirement, options, { storage, taskId: task.id });
     if (initialDslResolution.source !== "model") {
       appendEvent(storage, task.id, "message_received", "created", {
@@ -268,12 +246,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
       appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
       bindRuntimeForTask(storage, options, updatedTask, rawRequirement);
-
-      return reply.code(201).send({
-        task: updatedTask,
-        artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact),
-        deliveryMemoryHints: deliveryMemoryHints.map(publicDeliveryMemory)
-      });
+      return;
     }
 
     const dsl = initialDslResolution.dsl;
@@ -307,10 +280,43 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
       appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "runtime_bound" });
     }
+  }
+
+  app.post<{ Body: { requirement?: string; requireRuntime?: boolean } }>("/api/tasks", async (request, reply) => {
+    const rawRequirement = request.body.requirement?.trim();
+    if (!rawRequirement) {
+      return reply.code(400).send({ error: "requirement is required" });
+    }
+
+    const runtimeError = runtimeRequiredError(options, configuredRunTask, request.body.requireRuntime === true || options.requireRuntime === true);
+    if (runtimeError) {
+      return reply.code(503).send({ error: runtimeError, code: "RUNTIME_NOT_CONFIGURED" });
+    }
+
+    const now = new Date().toISOString();
+    const task: Task = {
+      id: randomUUID(),
+      title: titleFromRequirement(rawRequirement),
+      stage: "created",
+      createdAt: now,
+      updatedAt: now
+    };
+    storage.createTask(task);
+    appendEvent(storage, task.id, "message_received", "created", { requirement: rawRequirement });
+
+    const deliveryMemoryHints = storage.findSimilarDeliveryMemories(rawRequirement, 3);
+    void bootstrapCreatedTask(task, rawRequirement).catch((error) => {
+      const latestTask = storage.getTask(task.id);
+      const message = error instanceof Error ? error.message : String(error);
+      if (latestTask && latestTask.stage !== "failed" && latestTask.stage !== "cancelled" && latestTask.stage !== "pr_created") {
+        storage.updateTaskStage(task.id, "failed", new Date().toISOString());
+      }
+      appendEvent(storage, task.id, "error", "failed", { code: "task_bootstrap_failed", message });
+    });
 
     return reply.code(201).send({
-      task: updatedTask,
-      artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact),
+      task,
+      artifacts: [],
       deliveryMemoryHints: deliveryMemoryHints.map(publicDeliveryMemory)
     });
   });

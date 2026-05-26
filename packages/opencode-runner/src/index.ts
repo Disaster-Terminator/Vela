@@ -450,6 +450,34 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
         })
       };
     }
+    if (isRecord(part)) {
+      const partType = typeof part.type === "string" ? part.type : "unknown";
+      const message = textFromMessagePart(part);
+      if (message && (partType === "text" || partType === "assistant")) {
+        return {
+          type: "runtime_event",
+          eventType: "transcript.assistant",
+          sessionId: requireString(part.sessionID, "part.sessionID"),
+          payload: {
+            opencodeEventType: eventType,
+            message,
+            partType
+          }
+        };
+      }
+      if (message && (partType === "thinking" || partType === "reasoning")) {
+        return {
+          type: "runtime_event",
+          eventType: "transcript.thinking",
+          sessionId: requireString(part.sessionID, "part.sessionID"),
+          payload: {
+            opencodeEventType: eventType,
+            message,
+            partType
+          }
+        };
+      }
+    }
   }
 
   const nextToolEvent = translateSessionNextToolEvent(eventType, properties);
@@ -581,6 +609,16 @@ function titleFromToolInput(input: Record<string, unknown> | undefined): string 
   }
   const entries = Object.entries(input);
   return entries.length > 0 ? JSON.stringify(Object.fromEntries(entries.slice(0, 3))) : undefined;
+}
+
+function textFromMessagePart(part: Record<string, unknown>): string | undefined {
+  for (const key of ["text", "message", "content", "delta"]) {
+    const value = part[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 export function buildStagePermissionRules(stage: OpenCodeStage): PermissionRule[] {

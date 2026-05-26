@@ -341,7 +341,7 @@ function formatTaskActionError(error: unknown): string {
 }
 
 function shouldPoll(stage: TaskPageViewModel["task"]["stage"]): boolean {
-  return stage === "executing" || stage === "verifying" || stage === "auditing" || stage === "waiting_permission";
+  return !["waiting_user", "diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(stage);
 }
 
 const root = document.querySelector<HTMLDivElement>("#app");
