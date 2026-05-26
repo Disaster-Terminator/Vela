@@ -2,7 +2,9 @@ import {
   ArrowLeft,
   ArrowUp,
   Archive,
+  Check,
   ChevronDown,
+  ChevronRight,
   FileCode2,
   GitBranch,
   GitPullRequest,
@@ -733,14 +735,29 @@ function TaskTranscript({
   actionError?: string | null;
   onMessage?: TaskPageProps["onMessage"];
 }) {
+  const terminalStage = completedStages.has(model.task.stage);
+
   return (
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
       <div className="task-transcript-scroll" data-task-transcript-scroll="true">
         <StageRail stage={model.task.stage} />
-        <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-        <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
-        <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
-        <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+        {terminalStage ? (
+          <CompletedDeliveryReport
+            model={model}
+            endpoints={endpoints}
+            onAction={onAction}
+            onOpenArtifact={onOpenArtifactPanel}
+            onOpenDiff={() => onOpenReviewPanel("diff")}
+            onRequestPlanRevision={onRequestPlanRevision}
+          />
+        ) : (
+          <>
+            <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+            <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
+            <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
+            <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+          </>
+        )}
         {model.runtimeNotice ? (
           <div className="task-runtime-warning" role="status" data-runtime-binding-warning>
             {model.runtimeNotice}
@@ -757,6 +774,111 @@ function TaskTranscript({
       </div>
     </section>
   );
+}
+
+function CompletedDeliveryReport({
+  model,
+  endpoints,
+  onAction,
+  onOpenArtifact,
+  onOpenDiff,
+  onRequestPlanRevision
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+  onOpenArtifact: (artifact: TaskPageViewModel["artifacts"][number]) => void;
+  onOpenDiff: () => void;
+  onRequestPlanRevision: () => void;
+}) {
+  const userPrompt = model.transcript.find((entry) => entry.role === "user")?.text ?? model.task.title;
+  const summaryItems = model.transcript
+    .filter((entry) => entry.role !== "user" && !entry.tool && !entry.question)
+    .map((entry) => deliverySummaryText(entry.text))
+    .filter((text): text is string => Boolean(text))
+    .slice(-6);
+  const testingLines = model.sidePanel.logLines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
+  const visibleTestingLines = testingLines.length > 0 ? testingLines : model.sidePanel.logLines.slice(-3);
+  const artifactVersions = model.artifacts.filter((artifact) => artifact.version).map((artifact) => artifact.version as number);
+  const versions = artifactVersions.length > 0 ? Array.from(new Set(artifactVersions)).sort((left, right) => left - right) : [1];
+
+  return (
+    <article className="delivery-report" data-delivery-report>
+      <div className="delivery-requirement-bubble" data-delivery-requirement>
+        {userPrompt}
+      </div>
+      <nav className="delivery-version-tabs" aria-label="Delivery versions">
+        {versions.map((version) => (
+          <button key={version} type="button" data-delivery-version={version} aria-current={version === versions[versions.length - 1] ? "page" : undefined}>
+            版本 {version}
+          </button>
+        ))}
+      </nav>
+      <section className="delivery-section" data-delivery-section="summary">
+        <h2>Summary</h2>
+        {summaryItems.length > 0 ? (
+          <ul>
+            {summaryItems.map((item, index) => (
+              <li key={`${index}:${item}`}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>任务已完成，变更摘要等待运行时产物补全。</p>
+        )}
+      </section>
+      <section className="delivery-section" data-delivery-section="testing">
+        <h2>Testing</h2>
+        {visibleTestingLines.length > 0 ? (
+          <ul className="delivery-test-list">
+            {visibleTestingLines.map((line, index) => (
+              <li key={`${index}:${line}`}>
+                <Check aria-hidden="true" size={16} />
+                <code>{line}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>还没有验证日志。</p>
+        )}
+      </section>
+      <section className="delivery-files-card" data-delivery-files-card data-open-diff-trigger>
+        <button type="button" onClick={onOpenDiff}>
+          <span>文件 ({model.sidePanel.filesChanged.length})</span>
+          <ChevronRight aria-hidden="true" size={18} />
+        </button>
+        {model.sidePanel.filesChanged.length > 0 ? (
+          <div className="delivery-file-list">
+            {model.sidePanel.filesChanged.map((file) => (
+              <button key={file} type="button" data-file-path={file} onClick={onOpenDiff}>
+                <span>{file.split("/").pop() ?? file}</span>
+                <small>{file}</small>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </section>
+      <section className="delivery-artifacts" aria-label="Delivery artifacts">
+        {model.artifacts.map((artifact) => (
+          <article key={artifact.id} className="delivery-artifact-row" data-artifact-id={artifact.id} data-artifact-kind={artifact.kind} data-status={artifact.status} data-artifact-opens-panel={artifactPanelTab(artifact.kind)}>
+            <button type="button" className="delivery-artifact-open" data-artifact-open-panel onClick={() => onOpenArtifact(artifact)}>
+              <span>{artifactKindLabel(artifact.kind)}</span>
+              <Badge variant="outline">{artifact.status}</Badge>
+            </button>
+            <ArtifactGateActions artifact={artifact} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
+          </article>
+        ))}
+      </section>
+      <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+    </article>
+  );
+}
+
+function deliverySummaryText(text: string): string | null {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized || /stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(normalized)) {
+    return null;
+  }
+  return normalized.length > 220 ? `${normalized.slice(0, 217)}...` : normalized;
 }
 
 function StageRail({ stage }: { stage: TaskPageViewModel["task"]["stage"] }) {

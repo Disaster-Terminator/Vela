@@ -217,7 +217,7 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-recent-tasks-loading=\"true\"");
   });
 
-  it("renders a Codex Web-shaped task transcript and review panel from a Vela snapshot view model", () => {
+  it("renders a Codex Web-shaped completed delivery report and review panel from a Vela snapshot view model", () => {
     const model = taskModel({
       stage: "verified",
       controls: { canAcceptPlan: true, canRun: true, canStop: true, canVerify: true, canRetry: true, canCreatePr: true }
@@ -230,7 +230,11 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-task-shell=\"true\"");
     expect(html).toContain("data-task-mode=\"completed\"");
     expect(html).toContain("data-task-transcript");
-    expect(html).toContain("data-artifact-gate-card");
+    expect(html).toContain("data-delivery-report");
+    expect(html).toContain("data-delivery-section=\"summary\"");
+    expect(html).toContain("data-delivery-section=\"testing\"");
+    expect(html).toContain("data-delivery-files-card");
+    expect(html).not.toContain("data-artifact-gate-card");
     expect(html).toContain("Requirement");
     expect(html).toContain("Delivery Plan");
     expect(html).toContain("data-stage-rail=\"true\"");
@@ -265,6 +269,44 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("GITHUB_TOKEN");
     expect(html).not.toContain("data-run-progress-notice");
     expect(html).not.toContain("evidence-chain");
+  });
+
+  it("keeps the delivery report out of running task transcripts", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true }, sidePanel: { activeTab: "logs" } })} />);
+
+    expect(html).not.toContain("data-delivery-report");
+    expect(html).toContain("data-artifact-gate-card");
+    expect(html).toContain("data-role=\"user\"");
+  });
+
+  it("keeps failed and cancelled tasks in the completed delivery layout with logs open", () => {
+    const failed = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "failed" })} />);
+    const cancelled = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "cancelled" })} />);
+
+    expect(failed).toContain("data-task-mode=\"completed\"");
+    expect(failed).toContain("data-delivery-report");
+    expect(failed).toContain("data-active-tab=\"logs\"");
+    expect(cancelled).toContain("data-task-mode=\"completed\"");
+    expect(cancelled).toContain("data-delivery-report");
+    expect(cancelled).toContain("data-active-tab=\"logs\"");
+  });
+
+  it("does not promote raw runtime stage markers into the completed delivery summary", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "verified",
+          transcript: [
+            { id: "event-1", role: "user", text: "文章详情页新增字数统计" },
+            { id: "event-2", role: "system", text: "clarifying stage_transitioned" },
+            { id: "event-3", role: "assistant", text: "新增了字数统计和预计阅读时间。" }
+          ]
+        })}
+      />
+    );
+
+    expect(html).toContain("新增了字数统计和预计阅读时间。");
+    expect(html).not.toContain("stage_transitioned");
   });
 
   it("renders OpenCode event surfaces through reusable AI event cards", () => {
