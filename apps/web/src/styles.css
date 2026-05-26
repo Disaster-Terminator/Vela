@@ -17,6 +17,7 @@
   --amber: #f59e0b;
   --composer-bg: #212121;
   --composer-submit-bg: #3d3d3d;
+  --task-scrollbar-reserve: 16px;
 }
 
 :root[data-tone="graphite"] {
@@ -827,7 +828,7 @@ textarea {
 
 .task-composer-dock {
   position: absolute;
-  right: 0;
+  right: var(--task-scrollbar-reserve);
   bottom: 0;
   left: 0;
   flex: 0 0 auto;
