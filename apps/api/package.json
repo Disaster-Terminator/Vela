@@ -9,6 +9,7 @@
     "test": "pnpm --filter @vela/core build && pnpm --filter @vela/dsl build && pnpm --filter @vela/skills build && pnpm --filter @vela/opencode-runner build && pnpm --filter @vela/orchestrator build && pnpm --filter @vela/pr build && pnpm --filter @vela/storage build && vitest run --passWithNoTests --exclude '**/.vela/**'",
     "accept:p0": "pnpm run build && node scripts/p0-acceptance.mjs",
     "smoke:p0-live": "node scripts/live-p0-smoke.mjs",
+    "smoke:blocking-live": "node scripts/live-blocking-smoke.mjs",
     "smoke:dev": "pnpm run build && node scripts/dev-smoke.mjs",
     "track-task": "node scripts/track-task.mjs",
     "start": "node dist/server.js",

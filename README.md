@@ -150,6 +150,20 @@ By default it creates a fresh smoke task and waits up to 15 minutes. To advance
 an existing task, pass `--task <id> --force-existing-task`; without the force
 flag it will refuse to mutate an existing task after inspection.
 
+如果只想验证前端是否能消费真实 runtime 阻塞事件，而不是跑完整
+PM-to-PR，可以用 live blocking smoke。它会通过当前 API 创建两个
+runtime task，并注入 OpenCode 形态的 `question.asked` 和
+`permission.asked` 事件，然后打印可直接在 5173 打开的任务 URL：
+
+```bash
+pnpm run smoke:blocking-live -- --api http://127.0.0.1:8787 --web http://127.0.0.1:5173
+```
+
+命令成功后，用输出里的 `question.url` 和 `permission.url` 检查：
+提问/提权卡片应该阻塞底部聊天框，且页面不能退回历史任务或 mock
+占位事件。这个 smoke 只验证事件映射和前端阻塞态，不代表完整执行已到
+PR。
+
 OpenCode shared-server live probe:
 
 ```bash
