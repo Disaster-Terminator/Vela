@@ -607,9 +607,9 @@ export function renderTaskView(model: TaskPageViewModel): string {
       <span data-stage="${model.task.stage}">${model.task.stage}</span>
       ${
         model.pr.url
-          ? `<a data-pr-link href="${escapeHtml(model.pr.url)}">View PR</a>`
+          ? `<a data-pr-link href="${escapeHtml(model.pr.url)}">查看 PR</a>`
           : model.controls.canCreatePr
-            ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">Create PR</button>`
+            ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">创建 PR</button>`
             : ""
       }
     </header>
@@ -623,6 +623,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
     >
       <section class="transcript" aria-label="Task transcript">
         ${model.transcript
+          .filter((entry) => !isInternalUiDiagnosticLine(entry.text) && !/^Stage:/i.test(entry.text.trim()))
           .map(
             (entry) => `
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
@@ -713,9 +714,9 @@ function renderArtifactGateActions(model: TaskPageViewModel, endpoints: VelaApiE
       <div data-artifact-actions="pr_artifact">
         ${
           model.pr.url
-            ? `<a href="${escapeHtml(model.pr.url)}" data-action="view-pr">View PR</a>`
+            ? `<a href="${escapeHtml(model.pr.url)}" data-action="view-pr">查看 PR</a>`
             : model.controls.canCreatePr
-              ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">Create PR</button>`
+              ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">创建 PR</button>`
               : ""
         }
       </div>
@@ -729,6 +730,7 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
   if (!model.sidePanel.open) {
     return "";
   }
+  const visibleLogLines = model.sidePanel.logLines.filter((line) => !isInternalUiDiagnosticLine(line));
 
   return `
     <aside class="side-panel" data-active-tab="${model.sidePanel.activeTab}">
@@ -743,10 +745,10 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
         <pre>${escapeHtml(model.sidePanel.unifiedDiff)}</pre>
       </section>
       <section data-panel-content="logs">
-        ${model.sidePanel.logLines.map((line) => `<div data-log-line>${escapeHtml(line)}</div>`).join("")}
+        ${visibleLogLines.map((line) => `<div data-log-line>${escapeHtml(line)}</div>`).join("")}
       </section>
       <section data-panel-content="verify">
-        ${model.sidePanel.logLines
+        ${visibleLogLines
           .filter((line) => /verify|verification|test|build|passed|failed/i.test(line))
           .map((line) => `<div data-verify-line>${escapeHtml(line)}</div>`)
           .join("")}
@@ -756,6 +758,10 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
       </section>
     </aside>
   `;
+}
+
+function isInternalUiDiagnosticLine(line: string): boolean {
+  return /DSL fallback:|stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(line);
 }
 
 function renderSelectedArtifactDetails(model: TaskPageViewModel): string {

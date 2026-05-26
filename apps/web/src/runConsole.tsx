@@ -858,12 +858,13 @@ function CompletedDeliveryReport({
 }) {
   const userPrompt = model.transcript.find((entry) => entry.role === "user")?.text ?? model.task.title;
   const summaryItems = model.transcript
-    .filter((entry) => entry.role !== "user" && !entry.tool && !entry.question)
+    .filter((entry) => entry.role === "assistant" && !entry.tool && !entry.question)
     .map((entry) => deliverySummaryText(entry.text))
     .filter((text): text is string => Boolean(text))
     .slice(-6);
-  const testingLines = model.sidePanel.logLines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
-  const visibleTestingLines = testingLines.length > 0 ? testingLines : model.sidePanel.logLines.slice(-3);
+  const reportLogLines = model.sidePanel.logLines.filter((line) => !isInternalReportDiagnostic(line));
+  const testingLines = reportLogLines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
+  const visibleTestingLines = testingLines.length > 0 ? testingLines : reportLogLines.slice(-3);
   const artifactVersions = model.artifacts.filter((artifact) => artifact.version).map((artifact) => artifact.version as number);
   const versions = artifactVersions.length > 0 ? Array.from(new Set(artifactVersions)).sort((left, right) => left - right) : [1];
 
@@ -940,10 +941,14 @@ function CompletedDeliveryReport({
 
 function deliverySummaryText(text: string): string | null {
   const normalized = text.replace(/\s+/g, " ").trim();
-  if (!normalized || /stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(normalized)) {
+  if (!normalized || isInternalReportDiagnostic(normalized) || /^Stage:/i.test(normalized)) {
     return null;
   }
   return normalized.length > 220 ? `${normalized.slice(0, 217)}...` : normalized;
+}
+
+function isInternalReportDiagnostic(text: string): boolean {
+  return /DSL fallback:|stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(text);
 }
 
 function StageRail({ stage }: { stage: TaskPageViewModel["task"]["stage"] }) {
@@ -1068,11 +1073,11 @@ function ArtifactGateActions({
       <div className="artifact-gate-actions" data-artifact-actions="pr_artifact">
         {model.pr.url ? (
           <a href={model.pr.url} target="_blank" rel="noreferrer" data-action="view-pr">
-            View PR
+            查看 PR
           </a>
         ) : model.controls.canCreatePr ? (
           <Button type="button" size="sm" data-action="create-pr" data-api-endpoint={endpoints.createPr} onClick={() => void onAction?.("create-pr", endpoints.createPr)}>
-            Create PR
+            创建 PR
           </Button>
         ) : null}
       </div>
@@ -1157,7 +1162,7 @@ function TaskTopbar({
           onClick={() => void onAction?.("create-pr", endpoints.createPr)}
         >
           <GitPullRequest aria-hidden="true" size={16} />
-          Create PR
+          创建 PR
         </Button>
       ) : null}
       </div>
@@ -1174,9 +1179,11 @@ function TranscriptMessages({
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
 }) {
+  const visibleTranscript = model.transcript.filter((entry) => !isInternalReportDiagnostic(entry.text) && !/^Stage:/i.test(entry.text.trim()));
+
   return (
     <section className="transcript-messages" aria-label="Transcript messages">
-      {model.transcript.map((entry) => (
+      {visibleTranscript.map((entry) => (
         <article key={entry.id} className="transcript-message" data-role={entry.role}>
           <Badge variant={entry.role === "user" ? "default" : "secondary"}>{entry.role}</Badge>
           <p>{entry.text}</p>
@@ -1585,6 +1592,8 @@ function ReviewPanel({
   onTabChange: (activeTab: ReviewPanelTab) => void;
   onClose: () => void;
 }) {
+  const visibleLogLines = model.sidePanel.logLines.filter((line) => !isInternalReportDiagnostic(line));
+
   return (
     <aside
       className="review-panel"
@@ -1634,8 +1643,8 @@ function ReviewPanel({
         </button>
       </div>
       <DiffTab model={model} active={activeTab === "diff"} />
-      <LogsTab lines={model.sidePanel.logLines} active={activeTab === "logs"} />
-      <VerifyTab lines={model.sidePanel.logLines} active={activeTab === "verify"} />
+      <LogsTab lines={visibleLogLines} active={activeTab === "logs"} />
+      <VerifyTab lines={visibleLogLines} active={activeTab === "verify"} />
       <ArtifactTab model={model} selectedArtifactId={selectedArtifactId} active={activeTab === "artifact"} />
     </aside>
   );

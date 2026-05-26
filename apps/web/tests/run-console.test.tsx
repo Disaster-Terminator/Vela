@@ -230,7 +230,7 @@ describe("Vela React run console", () => {
 
     const html = renderToStaticMarkup(<TaskPage model={model} />);
 
-    expect(html).toContain("Create PR");
+    expect(html).toContain("创建 PR");
     expect(html).toContain("data-vela-task-shell=\"true\"");
     expect(html).toContain("data-task-shell=\"true\"");
     expect(html).toContain("data-task-mode=\"completed\"");
@@ -284,6 +284,27 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-role=\"user\"");
   });
 
+  it("keeps internal stage and diagnostic messages out of running task transcripts", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "waiting_user",
+          transcript: [
+            { id: "event-1", role: "user", text: "文章详情页新增字数统计" },
+            { id: "event-2", role: "system", text: "Stage: clarifying" },
+            { id: "event-3", role: "system", text: "DSL fallback: model DSL failed validation: intent: Required" },
+            { id: "event-4", role: "system", text: "Context evidence: frontend/src/routes/Article/Article.jsx" }
+          ]
+        })}
+      />
+    );
+
+    expect(html).toContain("文章详情页新增字数统计");
+    expect(html).toContain("Context evidence");
+    expect(html).not.toContain("Stage: clarifying");
+    expect(html).not.toContain("DSL fallback");
+  });
+
   it("keeps failed and cancelled tasks in the completed delivery layout with logs open", () => {
     const failed = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "failed" })} />);
     const cancelled = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "cancelled" })} />);
@@ -312,6 +333,52 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("新增了字数统计和预计阅读时间。");
     expect(html).not.toContain("stage_transitioned");
+  });
+
+  it("keeps internal diagnostics and stage labels out of the completed delivery report", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "pr_created",
+          transcript: [
+            { id: "event-1", role: "user", text: "文章详情页新增字数统计" },
+            { id: "event-2", role: "system", text: "Stage: verified" },
+            { id: "event-3", role: "system", text: "DSL fallback: model DSL failed validation: intent: Required" },
+            { id: "event-4", role: "assistant", text: "新增了字数统计和预计阅读时间。" }
+          ],
+          sidePanel: {
+            logLines: [
+              "2026-05-26 created message_received DSL fallback: model DSL failed validation: intent: Required",
+              "2026-05-26 executing runtime.tool.completed bash npm run build",
+              "2026-05-26 verifying verification_completed passed"
+            ]
+          }
+        })}
+      />
+    );
+
+    expect(html).toContain("新增了字数统计和预计阅读时间。");
+    expect(html).toContain("npm run build");
+    expect(html).toContain("verification_completed passed");
+    expect(html).not.toContain("DSL fallback");
+    expect(html).not.toContain("Stage: verified");
+  });
+
+  it("uses Chinese labels for PR creation and viewing controls", () => {
+    const createHtml = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "pr_ready", controls: { canCreatePr: true } })} />);
+    const viewHtml = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "pr_created",
+          pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/1" }
+        })}
+      />
+    );
+
+    expect(createHtml).toContain("创建 PR");
+    expect(createHtml).not.toContain("Create PR");
+    expect(viewHtml).toContain("查看 PR");
+    expect(viewHtml).not.toContain("View PR");
   });
 
   it("renders OpenCode event surfaces through reusable AI event cards", () => {
@@ -683,6 +750,7 @@ function taskModel(input: {
   runtimeNotice?: string;
   sidePanel?: Partial<TaskPageViewModel["sidePanel"]>;
   transcript?: TaskPageViewModel["transcript"];
+  pr?: TaskPageViewModel["pr"];
 }): TaskPageViewModel {
   return {
     task: { id: "task-1", title: "Add word count", stage: input.stage },
@@ -711,7 +779,7 @@ function taskModel(input: {
       ...input.controls
     },
     runtimeNotice: input.runtimeNotice,
-    pr: { status: "ready", url: null },
+    pr: input.pr ?? { status: "ready", url: null },
     sidePanel: {
       open: true,
       activeTab: "diff",
