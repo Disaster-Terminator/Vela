@@ -735,22 +735,26 @@ function TaskTranscript({
 }) {
   return (
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
-      <StageRail stage={model.task.stage} />
-      <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-      <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
-      <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
-      <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
-      {model.runtimeNotice ? (
-        <div className="task-runtime-warning" role="status" data-runtime-binding-warning>
-          {model.runtimeNotice}
-        </div>
-      ) : null}
-      {actionError ? (
-        <div className="task-action-error" role="alert" data-task-action-error>
-          {actionError}
-        </div>
-      ) : null}
-      <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={composerPrefill} />
+      <div className="task-transcript-scroll" data-task-transcript-scroll="true">
+        <StageRail stage={model.task.stage} />
+        <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+        <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
+        <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
+        <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
+        {model.runtimeNotice ? (
+          <div className="task-runtime-warning" role="status" data-runtime-binding-warning>
+            {model.runtimeNotice}
+          </div>
+        ) : null}
+        {actionError ? (
+          <div className="task-action-error" role="alert" data-task-action-error>
+            {actionError}
+          </div>
+        ) : null}
+      </div>
+      <div className="task-composer-dock" data-task-composer-dock="true">
+        <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={composerPrefill} />
+      </div>
     </section>
   );
 }

@@ -326,11 +326,24 @@ test("task question request uses one-question wizard and submits all answers tog
   const wizard = page.locator('[data-question-wizard="true"]');
   await expect(wizard).toHaveAttribute("data-current-question-index", "0");
   await expect.poll(async () => Math.round((await wizard.boundingBox())?.height ?? 0)).toBeLessThanOrEqual(Math.round((page.viewportSize()?.height ?? 720) * 0.5));
+  await expect.poll(async () => wizard.evaluate((element) => getComputedStyle(element).overflowY)).not.toBe("auto");
   await expect(wizard.locator('[data-question-progress-segment="0"]')).toHaveAttribute("data-state", "active");
   await expect(wizard.getByText("派生信息应该展示在页面的哪个位置？")).toBeVisible();
   await expect(wizard.getByText("推荐")).toBeVisible();
+  await expect(wizard.locator('[data-action="open-custom-answer"]')).toBeVisible();
+  await expect(wizard.locator('[data-custom-answer-input="true"]')).toHaveCount(0);
   await expect(wizard.getByRole("button", { name: "继续" })).toBeVisible();
   await expect(wizard.getByText("正文为空时应该如何展示字数和预计阅读时间？")).toHaveCount(0);
+
+  const firstOptionBox = await wizard.locator('[data-question-option="标题下方"]').boundingBox();
+  const secondOptionBox = await wizard.locator('[data-question-option="正文末尾"]').boundingBox();
+  expect(firstOptionBox).toBeTruthy();
+  expect(secondOptionBox).toBeTruthy();
+  expect(Math.abs((firstOptionBox?.x ?? 0) - (secondOptionBox?.x ?? 0))).toBeLessThanOrEqual(2);
+  expect((secondOptionBox?.y ?? 0) - (firstOptionBox?.y ?? 0)).toBeGreaterThan(8);
+
+  await wizard.locator('[data-action="open-custom-answer"]').click();
+  await expect(wizard.locator('[data-custom-answer-input="true"]')).toBeVisible();
 
   await page.locator('[data-question-option="标题下方"]').click();
   await expect(wizard).toHaveAttribute("data-current-question-index", "1");

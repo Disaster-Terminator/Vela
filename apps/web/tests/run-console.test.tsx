@@ -83,13 +83,14 @@ describe("Vela React run console", () => {
     expect(textareaBlock).not.toContain("max-height:");
   });
 
-  it("keeps blocking question cards compact enough to avoid covering the transcript", () => {
+  it("keeps blocking question cards compact enough to live in the bottom composer dock", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const blockedQuestionBlock = css.match(/\.task-input-blocked \.question-request\s*\{[^}]+\}/s)?.[0] ?? "";
     const questionHeaderBlock = css.match(/\.question-request > \[data-slot="card-header"\]\s*\{[^}]+\}/s)?.[0] ?? "";
     const questionContentBlock = css.match(/\.question-request > \[data-slot="card-content"\]\s*\{[^}]+\}/s)?.[0] ?? "";
 
-    expect(blockedQuestionBlock).toContain("max-height: min(18vh, 156px);");
+    expect(blockedQuestionBlock).toContain("width: min(100%, 820px);");
+    expect(blockedQuestionBlock).not.toContain("overflow-y:");
     expect(questionHeaderBlock).toContain("padding: 4px 10px 1px;");
     expect(questionContentBlock).toContain("padding: 1px 10px 6px;");
   });
@@ -372,7 +373,9 @@ describe("Vela React run console", () => {
     expect(html).toContain("派生信息展示在哪里？");
     expect(html).toContain("Article header");
     expect(html).toContain("放在标题和作者信息附近");
+    expect(html).toContain('data-action="open-custom-answer"');
     expect(html).toContain("手动输入答案");
+    expect(html).not.toContain('name="question-0-custom"');
     expect(html).not.toContain("正文为空时如何展示？");
     expect(html).not.toContain("Hide metadata");
   });
@@ -471,6 +474,38 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("run-summary-grid");
     expect(html).not.toContain("Artifacts");
     expect(html).not.toContain("Permissions");
+  });
+
+  it("keeps the task transcript scroll region separate from the bottom composer dock", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "waiting_question" })} />);
+
+    expect(html).toContain('class="task-transcript-scroll"');
+    expect(html).toContain('data-task-transcript-scroll="true"');
+    expect(html).toContain('class="task-composer-dock"');
+    expect(html).toContain('data-task-composer-dock="true"');
+    expect(html.indexOf('data-task-transcript-scroll="true"')).toBeLessThan(html.indexOf('data-task-composer-dock="true"'));
+  });
+
+  it("keeps blocking question cards in the composer dock without inner scrollbars or horizontal options", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const transcriptBlock = css.match(/\.task-transcript\s*\{[^}]+\}/s)?.[0] ?? "";
+    const scrollBlock = css.match(/\.task-transcript-scroll\s*\{[^}]+\}/s)?.[0] ?? "";
+    const dockBlock = css.match(/\.task-composer-dock\s*\{[^}]+\}/s)?.[0] ?? "";
+    const blockedQuestionBlock = css.match(/\.task-input-blocked \.question-request\s*\{[^}]+\}/s)?.[0] ?? "";
+    const optionListBlock = css.match(/\.question-dock-item \.question-option-list\s*\{[^}]+\}/s)?.[0] ?? "";
+    const reviewListBlock = css.match(/\.question-review-list\s*\{[^}]+\}/s)?.[0] ?? "";
+    const blockingTextareaBlock = css.match(/\.question-request textarea,[\s\S]*?\.permissions textarea\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(transcriptBlock).toContain("height: calc(100vh - 68px);");
+    expect(scrollBlock).toContain("overflow-y: auto;");
+    expect(dockBlock).toContain("flex: 0 0 auto;");
+    expect(blockedQuestionBlock).not.toContain("overflow-y:");
+    expect(blockedQuestionBlock).not.toContain("max-height:");
+    expect(optionListBlock).toContain("grid-template-columns: 1fr;");
+    expect(reviewListBlock).not.toContain("overflow-y:");
+    expect(blockingTextareaBlock).toContain("field-sizing: content;");
+    expect(blockingTextareaBlock).toContain("overflow: hidden;");
+    expect(blockingTextareaBlock).not.toContain("max-height:");
   });
 
   it("recovers pending OpenCode steering into the task composer when stop is clicked", () => {

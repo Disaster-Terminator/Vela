@@ -33,9 +33,11 @@ export function QuestionRequestCard({
 }) {
   const runtimeQuestion = question.answerMode !== "clarification";
   const [wizardState, setWizardState] = useState(() => questionWizardInitialState(question));
+  const [customAnswerOpen, setCustomAnswerOpen] = useState<Record<number, boolean>>({});
   const currentQuestion = question.questions[wizardState.currentIndex] ?? question.questions[0];
   const currentAnswers = wizardState.answers[wizardState.currentIndex] ?? [];
-  const currentCustomAnswer = currentAnswers.length === 1 && !currentQuestion?.options.some((option) => option.label === currentAnswers[0]) ? currentAnswers[0] : "";
+  const currentCustomAnswer = currentAnswers.length === 1 && !currentQuestion?.options.some((option) => option.label === currentAnswers[0]) ? (currentAnswers[0] ?? "") : "";
+  const currentCustomAnswerOpen = Boolean(customAnswerOpen[wizardState.currentIndex]) || currentCustomAnswer.length > 0;
   const submitAnswer = () => {
     void onAnswer?.(questionWizardSubmitBody(question, wizardState));
   };
@@ -138,7 +140,10 @@ export function QuestionRequestCard({
                     data-recommended={option.recommended ? "true" : undefined}
                     role={currentQuestion.multiple ? "checkbox" : "radio"}
                       aria-checked={picked}
-                      onClick={() => setWizardState((state) => questionWizardNextState(question, state, option.label))}
+                      onClick={() => {
+                        setCustomAnswerOpen((state) => ({ ...state, [wizardState.currentIndex]: false }));
+                        setWizardState((state) => questionWizardNextState(question, state, option.label));
+                      }}
                     >
                       <span className="question-option-mark" aria-hidden="true" />
                       <span className="question-option-label">{option.label}</span>
@@ -147,11 +152,27 @@ export function QuestionRequestCard({
                     </button>
                   );
                 })}
+                {currentQuestion.custom !== false ? (
+                  <button
+                    type="button"
+                    className="question-option question-custom-option"
+                    data-action="open-custom-answer"
+                    data-picked={currentCustomAnswer ? "true" : "false"}
+                    role={currentQuestion.multiple ? "checkbox" : "radio"}
+                    aria-checked={currentCustomAnswer ? "true" : "false"}
+                    onClick={() => setCustomAnswerOpen((state) => ({ ...state, [wizardState.currentIndex]: true }))}
+                  >
+                    <span className="question-option-mark" aria-hidden="true" />
+                    <span className="question-option-label">手动输入答案</span>
+                    <small>输入不在以上选项里的约束或偏好。</small>
+                  </button>
+                ) : null}
               </div>
-              {currentQuestion.custom !== false ? (
+              {currentQuestion.custom !== false && currentCustomAnswerOpen ? (
                 <Textarea
                   name={question.answerMode === "clarification" ? `clarification-${wizardState.currentIndex}-custom` : `question-${wizardState.currentIndex}-custom`}
                   placeholder="手动输入答案"
+                  data-custom-answer-input="true"
                   value={currentCustomAnswer}
                   onChange={(event) => setWizardState((state) => questionWizardManualAnswerState(question, state, event.currentTarget.value))}
                 />
