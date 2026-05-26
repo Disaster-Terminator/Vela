@@ -39,6 +39,7 @@ import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type Vo
 import { cn } from "./lib/utils.js";
 import { parseDiffStats } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
+import { buildRuntimeLogBlocks } from "./runtimeLogBlocks.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -1084,6 +1085,9 @@ function deliveryTestingText(line: string): string | null {
   if (/verification_completed/i.test(normalized)) {
     return "verification_completed";
   }
+  if (isRuntimeOperationalChatter(normalized) || /\bmessage\.part\.updated\b/i.test(normalized)) {
+    return null;
+  }
   return normalized.length > 160 ? `${normalized.slice(0, 157)}...` : normalized;
 }
 
@@ -1128,10 +1132,22 @@ function parseTaskTime(value?: string): number | null {
 
 function deliverySummaryText(text: string): string | null {
   const normalized = text.replace(/\s+/g, " ").trim();
-  if (!normalized || isInternalReportDiagnostic(normalized) || /^Stage:/i.test(normalized)) {
+  if (!normalized || isInternalReportDiagnostic(normalized) || isRuntimeOperationalChatter(normalized) || /^Stage:/i.test(normalized)) {
     return null;
   }
   return normalized.length > 220 ? `${normalized.slice(0, 217)}...` : normalized;
+}
+
+function isRuntimeOperationalChatter(text: string): boolean {
+  return (
+    /\bYou are executing a Vela PM-to-PR task\b/i.test(text) ||
+    /\bExecution contract:\b/i.test(text) ||
+    /\bContext manifest:\b/i.test(text) ||
+    /\bDelivery plan:\b/i.test(text) ||
+    /\bDSL:\b/i.test(text) ||
+    /\b(Running|Installing|Missing|Fixing|To fix)\b/i.test(text) ||
+    /\bbash\s+(pending|rtk|npm|pnpm|uv|git)\b/i.test(text)
+  );
 }
 
 function isInternalReportDiagnostic(text: string): boolean {
@@ -1624,7 +1640,7 @@ function ReviewPanel({
           onClick={() => onTabChange("diff")}
         >
           <FileCode2 aria-hidden="true" size={16} />
-          Diff
+          差异
         </button>
         <button
           type="button"
@@ -1633,42 +1649,47 @@ function ReviewPanel({
           aria-current={activeTab === "logs" ? "page" : undefined}
           onClick={() => onTabChange("logs")}
         >
-          Logs
+          日志
         </button>
         <button type="button" className="review-close" aria-label="Close review panel" onClick={onClose}>
           <X aria-hidden="true" size={18} />
         </button>
       </div>
-      <DiffTab model={model} active={activeTab === "diff"} />
-      <LogsTab lines={visibleLogLines} active={activeTab === "logs"} />
+      {activeTab === "diff" ? <DiffTab model={model} /> : <LogsTab lines={visibleLogLines} />}
     </aside>
   );
 }
 
-function DiffTab({ model, active }: { model: TaskPageViewModel; active: boolean }) {
+function DiffTab({ model }: { model: TaskPageViewModel }) {
   return (
-    <section data-panel-content="diff" hidden={!active}>
+    <section data-panel-content="diff">
       <DiffViewer unifiedDiff={model.sidePanel.unifiedDiff} files={model.sidePanel.filesChanged} />
     </section>
   );
 }
 
-function LogsTab({ lines, active }: { lines: string[]; active: boolean }) {
-  const groups = groupedLogLines(lines);
+function LogsTab({ lines }: { lines: string[] }) {
+  const blocks = buildRuntimeLogBlocks(lines);
 
   return (
-    <section className="logs-panel" data-panel-content="logs" hidden={!active}>
-      {groups.length > 0 ? (
-        groups.map((group) => (
-          <section key={group.key} className="log-group" data-log-group={group.key}>
+    <section className="logs-panel" data-panel-content="logs">
+      {blocks.length > 0 ? (
+        blocks.map((block) => (
+          <section
+            key={block.id}
+            className="log-block"
+            data-log-block="true"
+            data-log-block-type={block.type}
+            data-log-block-wrap={block.wrap}
+          >
             <header>
-              <strong>{group.label}</strong>
-              <span>{group.lines.length}</span>
+              <strong>{block.label}</strong>
+              <span>{block.lines.length}</span>
             </header>
-            <div className="log-group-lines">
-              {group.lines.map((line, index) => (
-                <code key={`${group.key}:${index}:${line}`} data-log-entry>
-                  {compactLogLine(line)}
+            <div className="log-block-lines">
+              {block.lines.map((line, index) => (
+                <code key={`${block.id}:${index}:${line}`} data-log-entry>
+                  {line}
                 </code>
               ))}
             </div>
@@ -1679,68 +1700,6 @@ function LogsTab({ lines, active }: { lines: string[]; active: boolean }) {
       )}
     </section>
   );
-}
-
-type LogGroupKey = "shell" | "interaction" | "verification" | "lifecycle" | "error" | "other";
-
-type LogGroup = {
-  key: LogGroupKey;
-  label: string;
-  lines: string[];
-};
-
-const logGroupOrder: LogGroupKey[] = ["shell", "interaction", "verification", "error", "lifecycle", "other"];
-const logGroupLabels: Record<LogGroupKey, string> = {
-  shell: "Shell",
-  interaction: "Decisions",
-  verification: "Verification",
-  lifecycle: "Lifecycle",
-  error: "Errors",
-  other: "Other"
-};
-
-function groupedLogLines(lines: string[]): LogGroup[] {
-  const groups = new Map<LogGroupKey, string[]>();
-  for (const line of lines) {
-    const text = line.trim();
-    if (!text) {
-      continue;
-    }
-    const key = logGroupKey(text);
-    groups.set(key, [...(groups.get(key) ?? []), text]);
-  }
-
-  return logGroupOrder
-    .map((key) => ({
-      key,
-      label: logGroupLabels[key],
-      lines: groups.get(key) ?? []
-    }))
-    .filter((group) => group.lines.length > 0);
-}
-
-function logGroupKey(line: string): LogGroupKey {
-  const normalized = line.toLowerCase();
-  if (/error|failed|exception|traceback|abort/.test(normalized)) {
-    return "error";
-  }
-  if (/permission|question|waiting_user|waiting_permission|approval|confirm/.test(normalized)) {
-    return "interaction";
-  }
-  if (/runtime\.tool|session\.next\.tool|shell|bash|zsh|powershell|cmd\.exe|pnpm|npm|uv|git\s/.test(normalized)) {
-    return "shell";
-  }
-  if (/verify|verification|passed|pytest|vitest|playwright|test|typecheck|build|lint/.test(normalized)) {
-    return "verification";
-  }
-  if (/stage_transitioned|created|planning|executing|diff_ready|pr_ready|pr_created|runtime_event|audit/.test(normalized)) {
-    return "lifecycle";
-  }
-  return "other";
-}
-
-function compactLogLine(line: string): string {
-  return line.replace(/\s+/g, " ").trim();
 }
 
 function isLogPanelNoise(text: string): boolean {

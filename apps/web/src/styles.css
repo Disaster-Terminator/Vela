@@ -1589,6 +1589,7 @@ textarea {
   border-left: 1px solid var(--border);
   background: #15161a;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .task-console-layout-open .review-panel {
@@ -1725,7 +1726,7 @@ textarea {
   border-radius: 8px;
   background: #09090b;
   padding: 14px;
-  white-space: pre-wrap;
+  white-space: pre;
   font-family: "SFMono-Regular", Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -1736,7 +1737,7 @@ textarea {
   gap: 12px;
 }
 
-.log-group {
+.log-block {
   display: grid;
   gap: 0;
   overflow: hidden;
@@ -1746,7 +1747,7 @@ textarea {
   padding: 0;
 }
 
-.log-group header {
+.log-block header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1758,37 +1759,47 @@ textarea {
   font-size: 13px;
 }
 
-.log-group header span {
+.log-block header span {
   color: var(--muted);
   font-family: "SFMono-Regular", Consolas, monospace;
   font-size: 11px;
 }
 
-.log-group-lines {
+.log-block-lines {
   display: grid;
+  max-height: 360px;
+  max-width: 100%;
+  overflow: auto;
 }
 
-.log-group-lines code {
+.log-block-lines code {
   border-bottom: 1px solid rgba(63, 63, 70, 0.7);
   padding: 8px 12px;
   color: #d4d4d8;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
   font-family: "SFMono-Regular", Consolas, monospace;
   font-size: 12px;
   line-height: 1.45;
 }
 
-.log-group-lines code:last-child {
+.log-block[data-log-block-wrap="hard"] .log-block-lines code {
+  white-space: pre;
+}
+
+.log-block[data-log-block-wrap="soft"] .log-block-lines code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-block-lines code:last-child {
   border-bottom: 0;
 }
 
-[data-log-group="error"] .log-group-lines code {
+[data-log-block-type="error"] .log-block-lines code {
   color: #fecaca;
   background: rgba(127, 29, 29, 0.18);
 }
 
-[data-log-group="interaction"] .log-group-lines code {
+[data-log-block-type="permission"] .log-block-lines code {
   color: #fde68a;
   background: rgba(113, 63, 18, 0.18);
 }

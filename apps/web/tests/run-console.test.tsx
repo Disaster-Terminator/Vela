@@ -427,12 +427,13 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("新增了字数统计和预计阅读时间。");
     expect(html).toContain("npm run build");
-    expect(html).toContain("verification_completed passed");
+    expect(html).toContain("verification_completed");
+    expect(html).not.toContain("verification_completed passed");
     expect(html).not.toContain("DSL fallback");
     expect(html).not.toContain("Stage: verified");
   });
 
-  it("groups review logs into structured runtime sections instead of a flat raw dump", () => {
+  it("renders archived logs as chronological runtime blocks instead of dashboard groups", () => {
     const html = renderToStaticMarkup(
       <TaskPage
         model={taskModel({
@@ -450,24 +451,65 @@ describe("Vela React run console", () => {
       />
     );
 
-    expect(html).toContain('data-log-group="shell"');
-    expect(html).toContain('data-log-group="interaction"');
-    expect(html).toContain('data-log-group="error"');
-    expect(html).toContain("Shell");
-    expect(html).toContain("Decisions");
-    expect(html).toContain("Errors");
+    expect(html).toContain('data-log-block="true"');
+    expect(html).toContain('data-log-block-type="shell"');
+    expect(html).toContain('data-log-block-wrap="hard"');
+    expect(html).toContain('data-log-block-type="permission"');
+    expect(html).toContain('data-log-block-type="error"');
+    expect(html.indexOf('data-log-block-type="shell"')).toBeLessThan(html.indexOf('data-log-block-type="permission"'));
+    expect(html.indexOf('data-log-block-type="permission"')).toBeLessThan(html.indexOf('data-log-block-type="error"'));
+    expect(html).not.toContain('data-log-group=');
+    expect(html).not.toContain("Decisions");
+    expect(html).not.toContain("Lifecycle");
     expect(html).not.toContain('data-log-line="true"');
+  });
+
+  it("keeps OpenCode execution prompt and operational chatter out of completed delivery summaries", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "pr_created",
+          transcript: [
+            { id: "event-1", role: "user", text: "在 Profile 页面新增 About Me 标签页，展示用户简介。" },
+            {
+              id: "event-2",
+              role: "assistant",
+              text: "2026-05-26T13:38:56.437Z executing message.part.updated You are executing a Vela PM-to-PR task in the configured git worktree.\n\nExecution contract: {...}\n\nDelivery plan: {...}"
+            },
+            { id: "event-3", role: "assistant", text: "2026-05-26T13:39:36.044Z executing message.part.updated Running frontend build command for verification." },
+            { id: "event-4", role: "assistant", text: "2026-05-26T13:39:43.008Z executing message.part.updated Installing frontend dependencies first then running the build:" },
+            {
+              id: "event-5",
+              role: "assistant",
+              text: "Done. Modified `frontend/src/components/Profile/AboutMe.jsx` to add the About Me tab and verified the frontend build."
+            }
+          ]
+        })}
+      />
+    );
+
+    expect(html).toContain("Done. Modified");
+    expect(html).not.toContain("You are executing a Vela PM-to-PR task");
+    expect(html).not.toContain("Execution contract");
+    expect(html).not.toContain("Running frontend build command");
+    expect(html).not.toContain("Installing frontend dependencies");
   });
 
   it("keeps completed report testing lines compact while leaving raw logs auditable", () => {
     const html = renderToStaticMarkup(
       <TaskPage
         model={taskModel({
-          stage: "pr_created",
+          stage: "failed",
           sidePanel: {
+            open: true,
+            activeTab: "logs",
             logLines: [
+              "2026-05-26T13:38:56.437Z executing message.part.updated You are executing a Vela PM-to-PR task in the configured git worktree. Apply only the accepted delivery plan.",
+              "2026-05-26T13:39:36.044Z executing message.part.updated Running frontend build command for verification.",
+              "2026-05-26T13:39:43.008Z executing message.part.updated Installing frontend dependencies first then running the build:",
               "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
               "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && rtk npm run build -w frontend",
+              "2026-05-26T13:39:52.955Z executing message.part.updated Frontend build passed, the task is completed.",
               "2026-05-26 verifying verification_completed"
             ]
           }
@@ -480,6 +522,10 @@ describe("Vela React run console", () => {
     expect((testingHtml.match(/npm run build -w frontend/g) ?? []).length).toBe(1);
     expect(testingHtml).toContain("verification_completed");
     expect(testingHtml).not.toContain("/home/raystorm");
+    expect(testingHtml).not.toContain("You are executing a Vela PM-to-PR task");
+    expect(testingHtml).not.toContain("Running frontend build command");
+    expect(testingHtml).not.toContain("Installing frontend dependencies");
+    expect(testingHtml).not.toContain("Frontend build passed");
     expect(html).toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
   });
 
@@ -819,6 +865,29 @@ describe("Vela React run console", () => {
     expect(blockingTextareaBlock).not.toContain("max-height:");
   });
 
+  it("keeps review overflow local to each diff or log block instead of the whole panel", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const reviewPanelBlock = css.match(/\.review-panel\s*\{[^}]+\}/s)?.[0] ?? "";
+    const logBlockLineBlock = css.match(/\.log-block-lines\s*\{[^}]+\}/s)?.[0] ?? "";
+    const hardLogCodeBlock = css.match(/\.log-block\[data-log-block-wrap="hard"\] \.log-block-lines code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const softLogCodeBlock = css.match(/\.log-block\[data-log-block-wrap="soft"\] \.log-block-lines code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const diffFileBodyBlock = css.match(/\.diff-file-body\s*\{[^}]+\}/s)?.[0] ?? "";
+    const diffPreBlock = css.match(/\.diff-pre\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(reviewPanelBlock).toContain("overflow-y: auto;");
+    expect(reviewPanelBlock).toContain("overflow-x: hidden;");
+    expect(logBlockLineBlock).toContain("overflow: auto;");
+    expect(logBlockLineBlock).toContain("max-width: 100%;");
+    expect(logBlockLineBlock).toContain("max-height: 360px;");
+    expect(hardLogCodeBlock).toContain("white-space: pre;");
+    expect(hardLogCodeBlock).not.toContain("overflow-wrap: anywhere;");
+    expect(softLogCodeBlock).toContain("white-space: pre-wrap;");
+    expect(softLogCodeBlock).toContain("overflow-wrap: anywhere;");
+    expect(diffFileBodyBlock).toContain("overflow: auto;");
+    expect(diffPreBlock).toContain("overflow: auto;");
+    expect(diffPreBlock).toContain("white-space: pre;");
+  });
+
   it("recovers pending OpenCode steering into the task composer when stop is clicked", () => {
     expect(stopComposerDraftState("先别改导航")).toEqual({
       draftText: "先别改导航",
@@ -840,6 +909,20 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("data-review-panel=\"open\"");
     expect(html).toContain("data-active-tab=\"diff\"");
+    expect(html).toContain("data-panel-content=\"diff\"");
+    expect(html).not.toContain("data-panel-content=\"logs\"");
+  });
+
+  it("keeps diff and logs as mutually exclusive review panel contents", () => {
+    const diffHtml = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "pr_ready", sidePanel: { activeTab: "diff" } })} />);
+    const logsHtml = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "failed", sidePanel: { activeTab: "logs" } })} />);
+
+    expect(diffHtml).toContain('data-active-tab="diff"');
+    expect(diffHtml).toContain('data-panel-content="diff"');
+    expect(diffHtml).not.toContain('data-panel-content="logs"');
+    expect(logsHtml).toContain('data-active-tab="logs"');
+    expect(logsHtml).toContain('data-panel-content="logs"');
+    expect(logsHtml).not.toContain('data-panel-content="diff"');
   });
 
   it("renders task header diff stats from the actual unified diff", () => {

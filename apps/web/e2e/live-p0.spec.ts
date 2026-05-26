@@ -30,7 +30,7 @@ test("live completed PM-to-PR task exposes diff, logs, and PR entry", async ({ p
 
   await page.locator('[data-panel-tab="logs"]').click();
   await expect(reviewPanel).toHaveAttribute("data-active-tab", "logs");
-  await expect(reviewPanel.locator("[data-log-group]").first()).toBeVisible();
+  await expect(reviewPanel.locator('[data-log-block="true"]').first()).toBeVisible();
   await expect(reviewPanel.locator("[data-log-entry]").first()).toBeVisible();
 
   if (expectedPrUrl) {

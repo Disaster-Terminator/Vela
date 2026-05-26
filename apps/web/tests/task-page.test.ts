@@ -69,9 +69,36 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/logs\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain("+ &lt;span&gt;{wordCount}&lt;/span&gt;");
-    expect(html).toContain("verification_completed passed");
+    expect(html).toContain("data-panel-content=\"diff\"");
+    expect(html).not.toContain("data-panel-content=\"logs\"");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
+  });
+
+  it("renders static logs only when the logs review tab is active", () => {
+    const model: TaskPageViewModel = {
+      task: { id: "task-1", title: "Add word count", stage: "failed" },
+      transcript: [{ id: "event-1", role: "user", text: "文章详情页新增字数统计" }],
+      artifacts: [],
+      permissions: [],
+      controls: { canAcceptPlan: false, canRun: false, canStop: false, canVerify: false, canRetry: true, canCreatePr: false },
+      pr: { status: "not_ready", url: null },
+      sidePanel: {
+        open: true,
+        activeTab: "logs",
+        filesChanged: ["frontend/src/routes/Article/Article.jsx"],
+        unifiedDiff: "+ <span>{wordCount}</span>",
+        logLines: ["verification_completed passed"]
+      }
+    };
+
+    const html = renderTaskPage(model);
+
+    expect(html).toContain("data-panel-content=\"logs\"");
+    expect(html).toContain("data-log-block=\"true\"");
+    expect(html).toContain("data-log-block-type=\"verification\"");
+    expect(html).not.toContain("data-panel-content=\"diff\"");
+    expect(html).not.toContain("data-log-group=");
   });
 
   it("exposes only Vela API endpoints for the product run loop", () => {
