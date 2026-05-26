@@ -1058,14 +1058,14 @@ async function createPrForTask(
     throw error;
   }
 
-  const createPr = options.createPr ?? createGithubPrProvider(options);
-  if (!createPr) {
-    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
-  }
-
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) {
     return reply.code(409).send({ error: "task has no runtime binding" });
+  }
+
+  const createPr = options.createPr ?? createGithubPrProvider(options, binding);
+  if (!createPr) {
+    return reply.code(501).send({ error: "github PR creation is not wired through the API yet" });
   }
 
   const changeArtifact = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
@@ -1107,13 +1107,14 @@ async function createPrForTask(
   };
 }
 
-function createGithubPrProvider(options: BuildApiAppOptions): BuildApiAppOptions["createPr"] | undefined {
+function createGithubPrProvider(options: BuildApiAppOptions, binding?: TaskRuntimeBinding): BuildApiAppOptions["createPr"] | undefined {
   const env = options.githubEnv ?? process.env;
-  const provider = env.VELA_GITHUB_PR_PROVIDER?.trim() || (env.VELA_GITHUB_TOKEN || env.GITHUB_TOKEN ? "api" : "");
+  const explicitProvider = env.VELA_GITHUB_PR_PROVIDER?.trim();
   const token = env.VELA_GITHUB_TOKEN ?? env.GITHUB_TOKEN;
-  const repoConfig = parseGithubRepo(env.VELA_GITHUB_REPO ?? env.GITHUB_REPO);
+  const repoConfig = parseGithubRepo(env.VELA_GITHUB_REPO ?? env.GITHUB_REPO) ?? inferGithubRepoFromRuntime(binding, options.gitRun);
   const owner = env.VELA_GITHUB_OWNER ?? repoConfig?.owner;
   const repo = env.VELA_GITHUB_REPO_NAME ?? repoConfig?.repo;
+  const provider = explicitProvider || (token ? "api" : owner && repo ? "gh" : "");
   if (!owner || !repo || (provider !== "gh" && !token)) {
     return undefined;
   }
@@ -1189,6 +1190,57 @@ function parseGithubRepo(value: string | undefined): { owner: string; repo: stri
   }
 
   return { owner, repo };
+}
+
+function inferGithubRepoFromRuntime(binding: TaskRuntimeBinding | undefined, run?: GitRunner): { owner: string; repo: string } | undefined {
+  if (!binding) {
+    return undefined;
+  }
+
+  try {
+    const remoteUrl = (run ?? defaultGitRun)(binding.worktree.path, ["remote", "get-url", "origin"]).stdout.trim();
+    return parseGithubRemoteUrl(remoteUrl);
+  } catch {
+    return undefined;
+  }
+}
+
+function defaultGitRun(cwd: string, args: string[]): { stdout: string } {
+  return {
+    stdout: execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"]
+    })
+  };
+}
+
+function parseGithubRemoteUrl(value: string): { owner: string; repo: string } | undefined {
+  const normalized = value.trim();
+  const sshMatch = /^git@github\.com:([^/]+)\/(.+?)(?:\.git)?$/.exec(normalized);
+  if (sshMatch?.[1] && sshMatch[2]) {
+    return { owner: sshMatch[1], repo: stripGitSuffix(sshMatch[2]) };
+  }
+
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return undefined;
+  }
+
+  if (url.hostname !== "github.com") {
+    return undefined;
+  }
+  const [owner, repo] = url.pathname.replace(/^\/+/, "").split("/", 2);
+  if (!owner || !repo) {
+    return undefined;
+  }
+  return { owner, repo: stripGitSuffix(repo) };
+}
+
+function stripGitSuffix(repo: string): string {
+  return repo.endsWith(".git") ? repo.slice(0, -4) : repo;
 }
 
 function publicTaskListItem(task: Task) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -79,6 +79,47 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
 }
 
 /**
+ * @param {string} root
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {Record<string, string | undefined>}
+ */
+export function loadLocalDevEnv(root = projectRoot, env = process.env) {
+  const envPath = resolve(root, ".env");
+  if (!existsSync(envPath)) {
+    return { ...env };
+  }
+
+  const parsed = {};
+  for (const rawLine of readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    const equals = line.indexOf("=");
+    if (equals <= 0) {
+      continue;
+    }
+    const key = line.slice(0, equals).trim();
+    const value = unquoteEnvValue(line.slice(equals + 1).trim());
+    if (!key || Object.prototype.hasOwnProperty.call(env, key)) {
+      continue;
+    }
+    parsed[key] = value;
+  }
+  return { ...parsed, ...env };
+}
+
+/**
+ * @param {string} value
+ */
+function unquoteEnvValue(value) {
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+/**
  * @param {DevRuntimeArgs} [args]
  * @param {Record<string, string | undefined>} [env]
  */
@@ -86,10 +127,24 @@ export function buildWebDevEnv(args, env = process.env) {
   const runtimeArgs = args ?? {};
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
   return {
-    ...env,
-    VELA_API_PROXY_TARGET: env.VELA_API_PROXY_TARGET ?? `http://127.0.0.1:${apiPort}`,
+    ...webSafeEnv(env),
+    VELA_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
     ...(runtimeArgs.webPort || env.VELA_WEB_PORT ? { VELA_WEB_PORT: runtimeArgs.webPort ?? env.VELA_WEB_PORT } : {})
   };
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ */
+function webSafeEnv(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !isSensitiveWebEnvKey(key)));
+}
+
+/**
+ * @param {string} key
+ */
+function isSensitiveWebEnvKey(key) {
+  return /(?:^|_)(?:API_)?KEY$/i.test(key) || /(?:^|_)TOKEN$/i.test(key) || /(?:^|_)SECRET$/i.test(key);
 }
 
 /**
@@ -124,7 +179,7 @@ async function main(argv, env = process.env) {
     return;
   }
 
-  const runtimeEnv = buildRuntimeDevEnv(args, env);
+  const runtimeEnv = buildRuntimeDevEnv(args, loadLocalDevEnv(projectRoot, env));
   console.log(`Starting Vela API on http://127.0.0.1:${runtimeEnv.VELA_API_PORT}`);
   console.log(`Sandbox repo: ${runtimeEnv.VELA_SANDBOX_REPO_PATH}`);
   console.log(`OpenCode server: ${runtimeEnv.VELA_OPENCODE_SERVER_URL}`);

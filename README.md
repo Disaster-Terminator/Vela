@@ -59,28 +59,48 @@ pnpm run typecheck
 pnpm run test
 ```
 
-Local dev stack:
+本地联调启动：
 
 ```bash
-# one terminal: runtime API + web, with the Vite proxy wired to the API port
-pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096 --web
+# 默认启动 runtime API + Web。Web 固定使用 http://127.0.0.1:5173。
+# 启动脚本会读取仓库根目录的本地 .env，并把 Vite 代理自动指向同一个 runtime API。
+pnpm dev
 ```
 
-Two-terminal mode is still supported:
+第一次联调前，本地 `.env` 至少需要这些非敏感配置：
+
+```txt
+VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
+VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096
+VELA_GITHUB_PR_PROVIDER=gh
+```
+
+`.env` 是本机文件，已被 `.gitignore` 排除；不要把 API key 写进
+`.env.example`。`VELA_GITHUB_PR_PROVIDER=gh` 表示创建 PR 时复用本机
+GitHub CLI/OAuth 凭据，不需要在 Vela 里保存 GitHub token。
+
+如果默认端口被占用，显式指定 API/Web 端口：
+
+```bash
+pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --opencode http://127.0.0.1:4096 --port 8792 --web --web-port 5175
+```
+
+双终端模式仍然支持，但第二个终端必须把 Web 代理指向第一终端的
+runtime API；否则 5173 会连到错误的 chat-only API，历史任务会缺少
+runtime binding。
 
 ```bash
 # terminal 1: runtime-required API
 pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096
 
-# terminal 2
-pnpm --filter @vela/web dev
+# terminal 2: Vite proxy must match terminal 1 API port
+VELA_API_PROXY_TARGET=http://127.0.0.1:8787 pnpm --filter @vela/web dev
 ```
 
-The web app listens on `http://127.0.0.1:5173` and proxies `/api/*` to
-`http://127.0.0.1:8787` by default. Override the proxy with
-`VELA_API_PROXY_TARGET`. When `dev:runtime --web` is used, the script sets the
-web proxy to the selected API port automatically. Use `--port` and `--web-port`
-when the defaults are occupied.
+联调时优先看 `http://127.0.0.1:5173/api/runtime/status`。返回
+`"mode":"full_runtime"` 才能创建可执行任务；如果是 404、`chat_only` 或
+`misconfigured`，说明当前 Web 没有连到 runtime API，先重启为上面的
+`pnpm dev` 或显式端口命令。
 
 `dev:runtime` starts the API in runtime-required mode. If the sandbox repo or
 OpenCode server is missing, task creation fails before a stuck task can be
