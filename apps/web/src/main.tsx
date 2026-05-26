@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "r
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type TaskListItemDto } from "./apiClient.js";
+import { rememberTaskView, taskViewFromSearchParams, type TaskViewStorage } from "./homeViewPreference.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import {
   applyTaskEventToSnapshot,
@@ -32,12 +33,13 @@ function HomeRoute() {
   const [tasks, setTasks] = useState<TaskListItemDto[]>([]);
   const [taskTotal, setTaskTotal] = useState(0);
   const [tasksLoaded, setTasksLoaded] = useState(false);
-  const taskView: "active" | "archived" = searchParams.get("view") === "archived" ? "archived" : "active";
+  const taskView: "active" | "archived" = taskViewFromSearchParams(searchParams, browserTaskViewStorage());
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
 
   const setTaskView = useCallback(
     (view: "active" | "archived") => {
+      rememberTaskView(view, browserTaskViewStorage());
       setSearchParams((current) => {
         const next = new URLSearchParams(current);
         if (view === "archived") {
@@ -100,6 +102,14 @@ function HomeRoute() {
       }}
     />
   );
+}
+
+function browserTaskViewStorage(): TaskViewStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function TaskRoute() {

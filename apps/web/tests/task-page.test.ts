@@ -300,6 +300,82 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("executing message_received session.idle")]));
   });
 
+  it("opens the logs panel for executing tasks that only have runtime events", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Run tests",
+        stage: "executing",
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:01.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-runtime",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.200Z",
+          payload: {
+            subtype: "runtime.tool.completed",
+            opencodeEventType: "session.next.tool.success",
+            tool: "bash",
+            command: "pnpm test",
+            status: "completed"
+          }
+        }
+      ],
+      runtime: {
+        status: "executing",
+        worktree: { branch: "task/task-1" },
+        controls: { canSteer: true, canStop: true, canCreatePr: false }
+      }
+    });
+
+    expect(model.sidePanel.open).toBe(true);
+    expect(model.sidePanel.activeTab).toBe("logs");
+    expect(renderTaskPage(model)).toContain("session.next.tool.success bash pnpm test completed");
+  });
+
+  it("keeps waiting permission focused on the blocking composer instead of auto-opening logs", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Run tests",
+        stage: "waiting_permission",
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:01.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-runtime-waiting-permission",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "waiting_permission",
+          createdAt: "2026-05-23T00:00:00.200Z",
+          payload: {
+            subtype: "runtime.tool.completed",
+            opencodeEventType: "session.next.tool.success",
+            tool: "bash",
+            command: "pnpm test",
+            status: "completed"
+          }
+        }
+      ],
+      runtime: {
+        status: "waiting_for_permission",
+        worktree: { branch: "task/task-1" },
+        controls: { canSteer: false, canStop: true, canCreatePr: false }
+      }
+    });
+
+    expect(model.sidePanel.open).toBe(false);
+    expect(model.sidePanel.activeTab).toBe("logs");
+    expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("session.next.tool.success bash pnpm test completed")]));
+  });
+
   it("applies live transcript, artifact, permission, and stage stream frames without raw OpenCode ids", () => {
     const snapshot = {
       task: {

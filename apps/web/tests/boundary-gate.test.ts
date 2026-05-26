@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const sourceFiles = [
   "src/apiClient.ts",
+  "src/homeViewPreference.ts",
   "src/index.ts",
   "src/main.tsx",
   "src/runConsole.tsx",
@@ -55,5 +56,14 @@ describe("web boundary gate", () => {
     for (const eventName of ["runtime_event", "question_requested", "question_answered", "question_rejected", "permission_requested", "permission_resolved"]) {
       expect(mainSource).toContain(`addEventListener("${eventName}"`);
     }
+  });
+
+  it("keeps home view preference storage as a pure browser-adapter-free helper", () => {
+    const source = readFileSync(join(process.cwd(), "src/homeViewPreference.ts"), "utf8");
+
+    expect(source).not.toContain("from \"react\"");
+    expect(source).not.toContain("window.");
+    expect(source).not.toContain("document.");
+    expect(source).not.toContain("GITHUB_TOKEN");
   });
 });

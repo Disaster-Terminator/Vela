@@ -295,6 +295,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
         }))
       : (snapshot.transcript ?? []);
   const permissions = snapshot.permissions ?? [];
+  const hasRuntimeLogSurface = (snapshot.logs?.lines.length ?? 0) > 0 || snapshot.events.some((event) => event.type === "runtime_event");
 
   return {
     task: {
@@ -326,6 +327,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     },
     sidePanel: {
       open:
+        (snapshot.task.stage === "executing" && hasRuntimeLogSurface) ||
         snapshot.diff?.source === "change_artifact" ||
         snapshot.task.stage === "diff_ready" ||
         snapshot.task.stage === "auditing" ||
