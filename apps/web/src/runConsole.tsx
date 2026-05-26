@@ -54,6 +54,7 @@ export type TaskPageProps = {
   actionError?: string | null;
   onAction?: (action: string, endpoint: string, body?: Record<string, unknown>) => void | Promise<void>;
   onMessage?: (message: string, stage: TaskPageViewModel["task"]["stage"]) => void | Promise<void>;
+  onRecreateTask?: (requirement: string) => void | Promise<void>;
 };
 
 type ReviewPanelTab = TaskPageViewModel["sidePanel"]["activeTab"] | "verify";
@@ -577,7 +578,7 @@ function stageLabel(stage: string): string {
   return labels[stage] ?? stage;
 }
 
-export function TaskPage({ model, actionError, onAction, onMessage }: TaskPageProps) {
+export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTask }: TaskPageProps) {
   const endpoints = velaApiEndpointsForTask(model.task.id);
   const defaultSidePanelOpen = model.sidePanel.open || completedStages.has(model.task.stage);
   const defaultPanelTab: ReviewPanelTab =
@@ -636,6 +637,7 @@ export function TaskPage({ model, actionError, onAction, onMessage }: TaskPagePr
       onOpenArtifactPanel={openArtifactPanel}
       onRequestPlanRevision={requestPlanRevision}
       onMessage={onMessage}
+      onRecreateTask={onRecreateTask}
       actionError={actionError ?? null}
       composerPrefill={composerPrefill}
     />
@@ -722,7 +724,8 @@ function TaskTranscript({
   onRequestPlanRevision,
   composerPrefill,
   actionError,
-  onMessage
+  onMessage,
+  onRecreateTask
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
@@ -734,6 +737,7 @@ function TaskTranscript({
   composerPrefill: TaskComposerPrefill | null;
   actionError?: string | null;
   onMessage?: TaskPageProps["onMessage"];
+  onRecreateTask?: TaskPageProps["onRecreateTask"];
 }) {
   const terminalStage = completedStages.has(model.task.stage);
 
@@ -770,9 +774,49 @@ function TaskTranscript({
         ) : null}
       </div>
       <div className="task-composer-dock" data-task-composer-dock="true">
-        <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={composerPrefill} />
+        {model.runtimeNotice ? (
+          <RuntimeBindingRecovery model={model} onRecreateTask={onRecreateTask} />
+        ) : (
+          <TaskComposer model={model} endpoints={endpoints} onAction={onAction} onMessage={onMessage} prefill={composerPrefill} />
+        )}
       </div>
     </section>
+  );
+}
+
+function RuntimeBindingRecovery({
+  model,
+  onRecreateTask
+}: {
+  model: TaskPageViewModel;
+  onRecreateTask?: TaskPageProps["onRecreateTask"];
+}) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const requirement = model.transcript.find((entry) => entry.role === "user")?.text || model.task.title;
+
+  async function recreateTask() {
+    if (!onRecreateTask || isSubmitting) {
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await onRecreateTask(requirement);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="task-input task-input-blocked runtime-relaunch" data-runtime-relaunch="true" data-task-input-blocked="runtime">
+      <div>
+        <strong>历史任务只能查看记录</strong>
+        <p>使用同一需求创建新的 runtime 任务后，可以继续澄清、执行和接收 OpenCode 事件。</p>
+      </div>
+      <Button type="button" onClick={() => void recreateTask()} disabled={!onRecreateTask || isSubmitting}>
+        {isSubmitting ? <LoaderCircle aria-hidden="true" size={16} /> : <Play aria-hidden="true" size={16} />}
+        用同一需求重新创建 runtime 任务
+      </Button>
+    </div>
   );
 }
 

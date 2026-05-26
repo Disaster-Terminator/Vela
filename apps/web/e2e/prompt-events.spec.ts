@@ -450,3 +450,93 @@ test("task permission prompt uses explicit web stages instead of exposing reject
   await expect(prompt).toHaveAttribute("data-permission-stage", "always");
   await expect(prompt.getByRole("button", { name: "确认始终允许" })).toBeVisible();
 });
+
+test("historical task without runtime binding offers a one-click runtime relaunch", async ({ page }) => {
+  const now = "2026-05-24T00:00:00.000Z";
+  const historicalTaskId = "historical-without-runtime";
+  const relaunchedTaskId = "runtime-relaunch-fixture";
+  const capturedRequirements: string[] = [];
+
+  await page.addInitScript(() => {
+    class EmptyEventSource {
+      url: string;
+      constructor(url: string) {
+        this.url = url;
+      }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+
+    Object.defineProperty(window, "EventSource", {
+      configurable: true,
+      writable: true,
+      value: EmptyEventSource
+    });
+  });
+
+  await page.route(`**/api/tasks/${historicalTaskId}/snapshot`, async (route) => {
+    await route.fulfill({
+      json: {
+        task: {
+          id: historicalTaskId,
+          title: "历史任务缺少运行时绑定",
+          stage: "clarifying",
+          createdAt: now,
+          updatedAt: now
+        },
+        artifacts: [],
+        events: [
+          {
+            id: "event-user-historical",
+            type: "message_received",
+            stage: "created",
+            payload: { requirement: "文章详情页新增字数统计，并展示预计阅读时间。" }
+          }
+        ],
+        permissions: [],
+        controls: {
+          canAcceptPlan: false,
+          canRun: false,
+          canStop: false,
+          canVerify: false,
+          canRetry: false,
+          canCreatePr: false
+        },
+        pr: { status: "not_ready", url: null },
+        runtime: null
+      }
+    });
+  });
+
+  await page.route("**/api/tasks", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "POST" && url.pathname === "/api/tasks") {
+      capturedRequirements.push((await request.postDataJSON()).requirement);
+      await route.fulfill({
+        json: {
+          task: {
+            id: relaunchedTaskId,
+            title: "Runtime relaunch fixture",
+            stage: "created",
+            createdAt: now,
+            updatedAt: now
+          },
+          artifacts: []
+        }
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${historicalTaskId}`);
+
+  await expect(page.locator("[data-runtime-binding-warning]")).toContainText("缺少运行时绑定");
+  await expect(page.getByRole("textbox", { name: "请求更改或提出问题" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "用同一需求重新创建 runtime 任务" }).click();
+  await expect.poll(() => capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
+  await expect(page).toHaveURL(new RegExp(`/tasks/${relaunchedTaskId}$`));
+});

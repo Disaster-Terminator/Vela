@@ -1500,6 +1500,36 @@ textarea {
   padding-top: 10px;
 }
 
+.runtime-relaunch {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #101010;
+  padding: 12px 14px;
+}
+
+.runtime-relaunch strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 14px;
+}
+
+.runtime-relaunch p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.runtime-relaunch [data-slot="button"] svg {
+  flex: 0 0 auto;
+}
+
+.runtime-relaunch [data-slot="button"]:disabled svg {
+  animation: composer-submit-spin 900ms linear infinite;
+}
+
 .review-panel {
   min-width: 0;
   height: 100%;

@@ -465,7 +465,9 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("data-runtime-binding-warning");
     expect(html).toContain("这个任务缺少运行时绑定");
-    expect(html).toContain("data-vela-api=\"task-input\"");
+    expect(html).toContain("data-runtime-relaunch=\"true\"");
+    expect(html).toContain("用同一需求重新创建 runtime 任务");
+    expect(html).not.toContain("data-vela-api=\"task-input\"");
   });
 
   it("renders the task input voice control with accessible mic and stable waveform cluster", () => {

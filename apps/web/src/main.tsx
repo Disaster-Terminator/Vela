@@ -242,6 +242,15 @@ function TaskRoute() {
           setActionError(formatTaskActionError(cause));
         }
       }}
+      onRecreateTask={async (requirement) => {
+        try {
+          setActionError(null);
+          const response = await api.createTask(requirement);
+          navigate(`/tasks/${encodeURIComponent(response.task.id)}`);
+        } catch (cause) {
+          setActionError(formatTaskActionError(cause));
+        }
+      }}
       actionError={actionError}
     />
   );
