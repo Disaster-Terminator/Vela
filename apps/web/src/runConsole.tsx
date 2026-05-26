@@ -36,6 +36,7 @@ import { PermissionRequestCard, QuestionRequestCard, ToolEventCard, type Permiss
 import type { RuntimeStatusResponse, TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
+import { parseDiffStats } from "./lib/utils.js";
 import { artifactPanelTab, velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
 export type HomePageProps = {
@@ -1115,6 +1116,8 @@ function TaskTopbar({
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
 }) {
+  const diffStats = model.sidePanel.unifiedDiff ? parseDiffStats(model.sidePanel.unifiedDiff) : null;
+
   return (
     <header className="task-topbar">
       <a href="/" aria-label="Back" className="topbar-back">
@@ -1128,7 +1131,11 @@ function TaskTopbar({
           <span>Disaster-Terminator/conduit-realworld-example-app</span>
           <span>main</span>
           {model.sidePanel.filesChanged.length > 0 ? <span>{model.sidePanel.filesChanged.length} files changed</span> : null}
-          {model.sidePanel.unifiedDiff ? <span><span className="diff-additions">+45</span> <span className="diff-deletions">-17</span></span> : null}
+          {diffStats ? (
+            <span>
+              <span className="diff-additions">+{diffStats.additions}</span> <span className="diff-deletions">-{diffStats.deletions}</span>
+            </span>
+          ) : null}
         </div>
       </div>
       <div className="topbar-actions">

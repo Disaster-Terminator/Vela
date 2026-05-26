@@ -604,6 +604,33 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-active-tab=\"diff\"");
   });
 
+  it("renders task header diff stats from the actual unified diff", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "pr_ready",
+          sidePanel: {
+            unifiedDiff: [
+              "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx",
+              "--- a/frontend/src/routes/Article/Article.jsx",
+              "+++ b/frontend/src/routes/Article/Article.jsx",
+              "@@ -1,3 +1,4 @@",
+              " const title = article.title;",
+              "+const wordCount = countWords(article.body);",
+              "-const readingTime = 0;",
+              "+const readingTime = estimateReadingTime(wordCount);"
+            ].join("\n")
+          }
+        })}
+      />
+    );
+
+    expect(html).toContain("<span class=\"diff-additions\">+2</span>");
+    expect(html).toContain("<span class=\"diff-deletions\">-1</span>");
+    expect(html).not.toContain("+45");
+    expect(html).not.toContain("-17");
+  });
+
   it("opens logs by default when a task failed", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "failed" })} />);
 
