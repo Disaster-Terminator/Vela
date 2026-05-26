@@ -149,15 +149,16 @@ describe("Codex-like Vela web shell", () => {
     expect(model.controls).toEqual({ canAcceptPlan: false, canRun: true, canStop: true, canVerify: false, canRetry: false, canCreatePr: true });
     expect(model.pr).toEqual({ status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/9" });
     expect(model.permissions[0]?.id).toBe("perm-1");
-    expect(model.sidePanel.open).toBe(true);
+    expect(model.sidePanel.open).toBe(false);
     expect(model.sidePanel.activeTab).toBe("logs");
     expect(model.sidePanel.filesChanged).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(model.sidePanel.unifiedDiff).toBe("modified Article.jsx");
     expect(model.sidePanel.logLines).toEqual(["2026-05-21T00:00:01.000Z executing stage_transitioned"]);
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
     expect(model.transcript.map((entry) => entry.text)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
-    expect(renderTaskPage(model)).toContain("data-artifact-gate-card");
-    expect(renderTaskPage(model)).toContain("Requirement DSL");
+    expect(renderTaskPage(model)).toContain("data-runtime-live-log");
+    expect(renderTaskPage(model)).not.toContain("data-artifact-gate-card");
+    expect(renderTaskPage(model)).not.toContain("Requirement DSL");
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 
@@ -300,7 +301,7 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("executing message_received session.idle")]));
   });
 
-  it("opens the logs panel for executing tasks that only have runtime events", () => {
+  it("keeps executing runtime events inline instead of opening the logs panel", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {
         id: "task-1",
@@ -333,9 +334,11 @@ describe("Codex-like Vela web shell", () => {
       }
     });
 
-    expect(model.sidePanel.open).toBe(true);
+    expect(model.sidePanel.open).toBe(false);
     expect(model.sidePanel.activeTab).toBe("logs");
     expect(renderTaskPage(model)).toContain("session.next.tool.success bash pnpm test completed");
+    expect(renderTaskPage(model)).toContain("data-runtime-live-log");
+    expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
   });
 
   it("keeps waiting permission focused on the blocking composer instead of auto-opening logs", () => {
@@ -983,7 +986,7 @@ describe("Codex-like Vela web shell", () => {
     });
   });
 
-  it("keeps the review panel available on the right during running review stages", () => {
+  it("keeps the review panel closed during running review stages", () => {
     const runningStages = ["auditing", "verifying"] as const;
 
     for (const stage of runningStages) {
@@ -1005,9 +1008,9 @@ describe("Codex-like Vela web shell", () => {
         events: []
       });
 
-      expect(model.sidePanel.open).toBe(true);
+      expect(model.sidePanel.open).toBe(false);
       expect(model.sidePanel.activeTab).toBe("logs");
-      expect(renderTaskPage(model)).toContain("class=\"side-panel\"");
+      expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
     }
   });
 

@@ -14,11 +14,11 @@ function taskList(count: number) {
   }));
 }
 
-function transcriptEvents(count: number) {
+function transcriptEvents(count: number, stage = "executing") {
   return Array.from({ length: count }, (_, index) => ({
     id: `event-${index + 1}`,
     type: "message_received",
-    stage: "plan_ready",
+    stage,
     payload: {
       role: index === 0 ? "user" : "assistant",
       message:
@@ -73,13 +73,13 @@ test("home keeps the prompt shell fixed while the task list scrolls", async ({ p
   expect(Math.round(scrolledComposerTop?.y ?? -1)).toBeLessThanOrEqual(Math.round(firstComposerTop?.y ?? 200));
 });
 
-test("single-pane task keeps the topbar and composer fixed while transcript content scrolls", async ({ page }) => {
+test("running single-pane task keeps the topbar and composer fixed while transcript content scrolls", async ({ page }) => {
   const taskId = "scroll-single-fixture";
   await installTaskSnapshotRoutes(page, taskId, {
     task: {
       id: taskId,
       title: "Single-pane scroll boundary visual check",
-      stage: "plan_ready",
+      stage: "executing",
       createdAt: now,
       updatedAt: now
     },
@@ -107,8 +107,11 @@ test("single-pane task keeps the topbar and composer fixed while transcript cont
 
   const topbar = page.locator(".task-topbar");
   const transcriptScroll = page.locator('[data-task-transcript-scroll="true"]');
+  const liveLog = page.locator('[data-runtime-live-log="true"]');
   const composer = page.locator('[data-task-composer-dock="true"]');
   await expect(transcriptScroll).toBeVisible();
+  await expect(liveLog).toBeVisible();
+  await expect(page.locator('[data-review-panel="open"]')).toHaveCount(0);
   await expect(composer).toBeVisible();
 
   const topbarBefore = await topbar.boundingBox();

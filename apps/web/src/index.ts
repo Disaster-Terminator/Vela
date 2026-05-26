@@ -295,7 +295,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
         }))
       : (snapshot.transcript ?? []);
   const permissions = snapshot.permissions ?? [];
-  const hasRuntimeLogSurface = (snapshot.logs?.lines.length ?? 0) > 0 || snapshot.events.some((event) => event.type === "runtime_event");
+  const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(snapshot.task.stage);
 
   return {
     task: {
@@ -327,26 +327,19 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     },
     sidePanel: {
       open:
-        (snapshot.task.stage === "executing" && hasRuntimeLogSurface) ||
-        snapshot.diff?.source === "change_artifact" ||
         snapshot.task.stage === "diff_ready" ||
-        snapshot.task.stage === "auditing" ||
         snapshot.task.stage === "audit_passed" ||
-        snapshot.task.stage === "verifying" ||
         snapshot.task.stage === "verified" ||
         snapshot.task.stage === "pr_ready" ||
         snapshot.task.stage === "pr_created" ||
         snapshot.task.stage === "failed" ||
         snapshot.task.stage === "cancelled",
       activeTab:
-        snapshot.task.stage === "failed" ||
-        snapshot.task.stage === "cancelled" ||
-        snapshot.task.stage === "executing" ||
-        snapshot.task.stage === "waiting_permission" ||
-        snapshot.task.stage === "auditing" ||
-        snapshot.task.stage === "verifying"
+        snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"
           ? "logs"
-          : "diff",
+          : terminalStage
+            ? "diff"
+            : "logs",
       filesChanged: snapshot.diff?.files ?? [],
       unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
       logLines: snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)
@@ -362,19 +355,6 @@ function runtimeNoticeForSnapshot(snapshot: TaskSnapshotDto): string | undefined
     return undefined;
   }
   return "这个历史任务缺少运行时绑定，需要用同一需求创建新的 runtime 任务。";
-}
-
-export function artifactPanelTab(kind: ArtifactKind): "diff" | "logs" | "verify" | "artifact" {
-  switch (kind) {
-    case "change_artifact":
-      return "diff";
-    case "opencode_execution":
-      return "logs";
-    case "verify_report":
-      return "verify";
-    default:
-      return "artifact";
-  }
 }
 
 export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskStreamEventDto): TaskSnapshotDto {
@@ -600,6 +580,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
   const endpoints = velaApiEndpointsForTask(model.task.id);
   const activeQuestion =
     model.blockingInteraction?.kind === "question" ? model.blockingInteraction.question : model.transcript.find((entry) => entry.question)?.question;
+  const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(model.task.stage);
   return `
     <header class="task-topbar">
       <a href="/" aria-label="Back">Back</a>
@@ -621,7 +602,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
       data-api-diff="${endpoints.diff}"
       data-api-logs="${endpoints.logs}"
     >
-      <section class="transcript" aria-label="Task transcript">
+      <section class="transcript" aria-label="Task transcript"${terminalStage ? "" : ' data-runtime-live-log="true"'}>
         ${model.transcript
           .filter((entry) => !isInternalUiDiagnosticLine(entry.text) && !/^Stage:/i.test(entry.text.trim()))
           .map(
@@ -633,24 +614,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
             `
           )
           .join("")}
-      ${renderArtifactGateCards(model, endpoints)}
         ${renderComposerSurface(model, endpoints, activeQuestion)}
-        <nav class="artifact-chain" aria-label="Artifact chain">
-          ${model.artifacts
-            .map(
-              (artifact) => `
-                <button
-                  data-artifact-mutation-card
-                  data-artifact-id="${escapeHtml(artifact.id)}"
-                  data-artifact-kind="${artifact.kind}"
-                  data-status="${artifact.status}"
-                >
-                  ${artifact.kind}
-                </button>
-              `
-            )
-            .join("")}
-        </nav>
         <div class="task-controls">
           ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">Accept plan</button>` : ""}
           ${model.controls.canRun ? `<button data-action="run" data-api-endpoint="${endpoints.run}">Run</button>` : ""}
@@ -661,69 +625,6 @@ export function renderTaskView(model: TaskPageViewModel): string {
       ${renderSidePanel(model, endpoints)}
     </main>
   `;
-}
-
-function renderArtifactGateCards(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {
-  if (model.artifacts.length === 0) {
-    return "";
-  }
-
-  return `
-    <section class="artifact-gates" aria-label="Artifact gates">
-      ${model.artifacts
-        .map(
-          (artifact) => `
-            <article
-              data-artifact-gate-card
-              data-artifact-id="${escapeHtml(artifact.id)}"
-              data-artifact-kind="${artifact.kind}"
-              data-status="${artifact.status}"
-              data-artifact-opens-panel="${artifactPanelTab(artifact.kind)}"
-            >
-              <h2>${escapeHtml(artifactKindLabel(artifact.kind))}</h2>
-              <span>${escapeHtml(artifact.status)}</span>
-              ${renderArtifactGateActions(model, endpoints, artifact)}
-            </article>
-          `
-        )
-        .join("")}
-    </section>
-  `;
-}
-
-function renderArtifactGateActions(model: TaskPageViewModel, endpoints: VelaApiEndpoints, artifact: TaskPageViewModel["artifacts"][number]): string {
-  if (artifact.kind === "delivery_plan") {
-    return `
-      <div data-artifact-actions="delivery_plan">
-        ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">Accept</button>` : ""}
-        <button data-action="revise-plan">Revise</button>
-      </div>
-    `;
-  }
-
-  if (artifact.kind === "verify_report" && model.controls.canVerify) {
-    return `
-      <div data-artifact-actions="verify_report">
-        <button data-action="verify" data-api-endpoint="${endpoints.verify}">Verify</button>
-      </div>
-    `;
-  }
-
-  if (artifact.kind === "pr_artifact") {
-    return `
-      <div data-artifact-actions="pr_artifact">
-        ${
-          model.pr.url
-            ? `<a href="${escapeHtml(model.pr.url)}" data-action="view-pr">查看 PR</a>`
-            : model.controls.canCreatePr
-              ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">创建 PR</button>`
-              : ""
-        }
-      </div>
-    `;
-  }
-
-  return "";
 }
 
 function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {
@@ -737,8 +638,6 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
       <div class="side-panel-tabs">
         <button data-panel-tab="diff" data-api-endpoint="${endpoints.diff}">Diff</button>
         <button data-panel-tab="logs" data-api-endpoint="${endpoints.logs}">Logs</button>
-        <button data-panel-tab="verify">Verify</button>
-        <button data-panel-tab="artifact">Artifact</button>
       </div>
       <section data-panel-content="diff">
         ${model.sidePanel.filesChanged.map((file) => `<div data-file-path="${escapeHtml(file)}">${escapeHtml(file)}</div>`).join("")}
@@ -747,37 +646,12 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
       <section data-panel-content="logs">
         ${visibleLogLines.map((line) => `<div data-log-line>${escapeHtml(line)}</div>`).join("")}
       </section>
-      <section data-panel-content="verify">
-        ${visibleLogLines
-          .filter((line) => /verify|verification|test|build|passed|failed/i.test(line))
-          .map((line) => `<div data-verify-line>${escapeHtml(line)}</div>`)
-          .join("")}
-      </section>
-      <section data-panel-content="artifact">
-        ${renderSelectedArtifactDetails(model)}
-      </section>
     </aside>
   `;
 }
 
 function isInternalUiDiagnosticLine(line: string): boolean {
   return /DSL fallback:|stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(line);
-}
-
-function renderSelectedArtifactDetails(model: TaskPageViewModel): string {
-  const artifact = model.artifacts.find((candidate) => candidate.id === model.sidePanel.selectedArtifactId) ?? model.artifacts[0];
-  if (!artifact) {
-    return `<p data-artifact-empty>No artifact selected</p>`;
-  }
-
-  return `
-    <dl data-artifact-detail data-artifact-id="${escapeHtml(artifact.id)}">
-      <dt>Kind</dt><dd>${escapeHtml(artifactKindLabel(artifact.kind))}</dd>
-      <dt>Status</dt><dd>${escapeHtml(artifact.status)}</dd>
-      ${artifact.version ? `<dt>Version</dt><dd>${artifact.version}</dd>` : ""}
-      <dt>Record</dt><dd>${escapeHtml(artifact.id)}</dd>
-    </dl>
-  `;
 }
 
 function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpoints): string {
@@ -1027,31 +901,6 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
 
 function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoints: VelaApiEndpoints): string {
   return question.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;
-}
-
-function artifactKindLabel(kind: ArtifactKind): string {
-  switch (kind) {
-    case "requirement":
-      return "Requirement";
-    case "dsl":
-      return "Requirement DSL";
-    case "skill_match":
-      return "Skill Match";
-    case "context_manifest":
-      return "Context Manifest";
-    case "delivery_plan":
-      return "Delivery Plan";
-    case "opencode_execution":
-      return "OpenCode Execution";
-    case "change_artifact":
-      return "Change Artifact";
-    case "verify_report":
-      return "Verify Report";
-    case "pr_artifact":
-      return "PR Artifact";
-    default:
-      return kind;
-  }
 }
 
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {

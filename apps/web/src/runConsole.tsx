@@ -37,7 +37,7 @@ import type { RuntimeStatusResponse, TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
 import { parseDiffStats } from "./lib/utils.js";
-import { artifactPanelTab, velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
+import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -59,12 +59,11 @@ export type TaskPageProps = {
   onRecreateTask?: (requirement: string) => void | Promise<void>;
 };
 
-type ReviewPanelTab = TaskPageViewModel["sidePanel"]["activeTab"] | "verify";
+type ReviewPanelTab = "diff" | "logs";
 type ReviewPanelState = {
   open: boolean;
   activeTab: ReviewPanelTab;
   manualStage?: TaskPageViewModel["task"]["stage"];
-  selectedArtifactId?: string | null;
 };
 
 type TaskComposerPrefill = {
@@ -137,6 +136,10 @@ export function nextReviewPanelState(
     activeTab: next.defaultTab,
     manualStage: undefined
   };
+}
+
+function productReviewPanelTab(tab: TaskPageViewModel["sidePanel"]["activeTab"] | ReviewPanelTab): ReviewPanelTab {
+  return tab === "diff" ? "diff" : "logs";
 }
 
 function homeVoiceAriaLabel(status: VoiceStatus): string {
@@ -601,13 +604,14 @@ function stageLabel(stage: string): string {
 
 export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTask }: TaskPageProps) {
   const endpoints = velaApiEndpointsForTask(model.task.id);
-  const defaultSidePanelOpen = model.sidePanel.open || completedStages.has(model.task.stage);
+  const terminalStage = completedStages.has(model.task.stage);
+  const defaultSidePanelOpen = terminalStage;
   const defaultPanelTab: ReviewPanelTab =
     model.task.stage === "failed" || model.task.stage === "cancelled"
       ? "logs"
       : diffDefaultStages.has(model.task.stage)
         ? "diff"
-        : model.sidePanel.activeTab;
+        : productReviewPanelTab(model.sidePanel.activeTab);
   const [panel, setPanel] = useState<ReviewPanelState>({
     open: defaultSidePanelOpen,
     activeTab: defaultPanelTab,
@@ -628,15 +632,6 @@ export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTa
     setPanel((current) => ({ ...current, open: true, activeTab, manualStage: model.task.stage }));
   }
 
-  function openArtifactPanel(artifact: TaskPageViewModel["artifacts"][number]) {
-    setPanel({
-      open: true,
-      activeTab: artifactPanelTab(artifact.kind),
-      manualStage: model.task.stage,
-      selectedArtifactId: artifact.id
-    });
-  }
-
   const [composerPrefill, setComposerPrefill] = useState<TaskComposerPrefill | null>(null);
 
   function requestPlanRevision() {
@@ -646,7 +641,6 @@ export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTa
     });
   }
 
-  const terminalStage = completedStages.has(model.task.stage);
   const splitLayout = panel.open;
   const transcriptPane = (
     <TaskTranscript
@@ -655,7 +649,6 @@ export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTa
       splitLayout={splitLayout}
       onAction={onAction}
       onOpenReviewPanel={openReviewPanel}
-      onOpenArtifactPanel={openArtifactPanel}
       onRequestPlanRevision={requestPlanRevision}
       onMessage={onMessage}
       onRecreateTask={onRecreateTask}
@@ -671,7 +664,6 @@ export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTa
       splitLayout={splitLayout}
       onTabChange={(activeTab) => setPanel((current) => ({ ...current, open: true, activeTab, manualStage: model.task.stage }))}
       onClose={() => setPanel((current) => ({ ...current, open: false, manualStage: model.task.stage }))}
-      selectedArtifactId={panel.selectedArtifactId ?? model.sidePanel.selectedArtifactId ?? null}
     />
   ) : null;
 
@@ -741,7 +733,6 @@ function TaskTranscript({
   splitLayout,
   onAction,
   onOpenReviewPanel,
-  onOpenArtifactPanel,
   onRequestPlanRevision,
   composerPrefill,
   actionError,
@@ -753,7 +744,6 @@ function TaskTranscript({
   splitLayout: boolean;
   onAction?: TaskPageProps["onAction"];
   onOpenReviewPanel: (activeTab: ReviewPanelTab) => void;
-  onOpenArtifactPanel: (artifact: TaskPageViewModel["artifacts"][number]) => void;
   onRequestPlanRevision: () => void;
   composerPrefill: TaskComposerPrefill | null;
   actionError?: string | null;
@@ -765,23 +755,16 @@ function TaskTranscript({
   return (
     <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
       <div className="task-transcript-scroll" data-task-transcript-scroll="true">
-        <StageRail stage={model.task.stage} />
         {terminalStage ? (
           <CompletedDeliveryReport
             model={model}
             endpoints={endpoints}
             onAction={onAction}
-            onOpenArtifact={onOpenArtifactPanel}
             onOpenDiff={() => onOpenReviewPanel("diff")}
             onRequestPlanRevision={onRequestPlanRevision}
           />
         ) : (
-          <>
-            <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-            <ArtifactGateCards model={model} endpoints={endpoints} onAction={onAction} onOpenArtifact={onOpenArtifactPanel} onRequestPlanRevision={onRequestPlanRevision} />
-            <ChangedFiles model={model} onOpenDiff={() => onOpenReviewPanel("diff")} />
-            <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
-          </>
+          <RunningDeliveryThread model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
         )}
         {model.runtimeNotice ? (
           <div className="task-runtime-warning" role="status" data-runtime-binding-warning>
@@ -845,14 +828,12 @@ function CompletedDeliveryReport({
   model,
   endpoints,
   onAction,
-  onOpenArtifact,
   onOpenDiff,
   onRequestPlanRevision
 }: {
   model: TaskPageViewModel;
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
-  onOpenArtifact: (artifact: TaskPageViewModel["artifacts"][number]) => void;
   onOpenDiff: () => void;
   onRequestPlanRevision: () => void;
 }) {
@@ -923,19 +904,81 @@ function CompletedDeliveryReport({
           </div>
         ) : null}
       </section>
-      <section className="delivery-artifacts" aria-label="Delivery artifacts">
-        {model.artifacts.map((artifact) => (
-          <article key={artifact.id} className="delivery-artifact-row" data-artifact-id={artifact.id} data-artifact-kind={artifact.kind} data-status={artifact.status} data-artifact-opens-panel={artifactPanelTab(artifact.kind)}>
-            <button type="button" className="delivery-artifact-open" data-artifact-open-panel onClick={() => onOpenArtifact(artifact)}>
-              <span>{artifactKindLabel(artifact.kind)}</span>
-              <Badge variant="outline">{artifact.status}</Badge>
-            </button>
-            <ArtifactGateActions artifact={artifact} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
-          </article>
-        ))}
-      </section>
-      <TaskControls model={model} endpoints={endpoints} onAction={onAction} />
     </article>
+  );
+}
+
+function RunningDeliveryThread({
+  model,
+  endpoints,
+  onAction,
+  onRequestPlanRevision
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+  onRequestPlanRevision: () => void;
+}) {
+  return (
+    <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="Live delivery thread">
+      <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+      <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
+    </section>
+  );
+}
+
+function InlinePlanControls({
+  model,
+  endpoints,
+  onAction,
+  onRequestPlanRevision
+}: {
+  model: TaskPageViewModel;
+  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
+  onAction?: TaskPageProps["onAction"];
+  onRequestPlanRevision: () => void;
+}) {
+  if (!model.controls.canAcceptPlan && !model.controls.canRun && !model.controls.canVerify && !model.controls.canRetry) {
+    return null;
+  }
+
+  return (
+    <section className="inline-task-actions" aria-label="Next task action">
+      {model.controls.canAcceptPlan ? (
+        <>
+          <div>
+            <strong>计划已准备好</strong>
+            <p>确认后我会继续执行；如果方向不对，可以先调整计划。</p>
+          </div>
+          <div className="inline-task-actions-row">
+            <Button type="button" data-action="accept-plan" data-api-endpoint={endpoints.acceptPlan} onClick={() => void onAction?.("accept-plan", endpoints.acceptPlan)}>
+              继续
+            </Button>
+            <Button type="button" variant="outline" data-action="revise-plan" onClick={onRequestPlanRevision}>
+              调整计划
+            </Button>
+          </div>
+        </>
+      ) : null}
+      {model.controls.canRun ? (
+        <Button type="button" data-action="run" data-api-endpoint={endpoints.run} onClick={() => void onAction?.("run", endpoints.run)}>
+          <Play aria-hidden="true" size={16} />
+          Run
+        </Button>
+      ) : null}
+      {model.controls.canVerify ? (
+        <Button type="button" variant="outline" data-action="verify" data-api-endpoint={endpoints.verify} onClick={() => void onAction?.("verify", endpoints.verify)}>
+          <TestTube2 aria-hidden="true" size={16} />
+          Verify
+        </Button>
+      ) : null}
+      {model.controls.canRetry ? (
+        <Button type="button" variant="outline" data-action="retry" data-api-endpoint={endpoints.retry} onClick={() => void onAction?.("retry", endpoints.retry)}>
+          <RotateCcw aria-hidden="true" size={16} />
+          Retry
+        </Button>
+      ) : null}
+    </section>
   );
 }
 
@@ -997,167 +1040,6 @@ function deliverySummaryText(text: string): string | null {
 
 function isInternalReportDiagnostic(text: string): boolean {
   return /DSL fallback:|stage_transitioned|runtime_event|permission_requested|permission_resolved|question_requested|question_answered/i.test(text);
-}
-
-function StageRail({ stage }: { stage: TaskPageViewModel["task"]["stage"] }) {
-  const stages = ["clarifying", "planning", "executing", "verified", "pr_ready"] as const;
-  const currentIndex = Math.max(0, stages.findIndex((candidate) => candidate === stage));
-
-  return (
-    <nav className="stage-rail" aria-label="Task progress" data-stage-rail data-current-stage={stage}>
-      {stages.map((candidate, index) => (
-        <span
-          key={candidate}
-          className="stage-rail-step"
-          data-stage={candidate}
-          data-active={candidate === stage ? "true" : "false"}
-          data-complete={index < currentIndex ? "true" : "false"}
-          title={stageLabel(candidate)}
-        />
-      ))}
-    </nav>
-  );
-}
-
-function ChangedFiles({ model, onOpenDiff }: { model: TaskPageViewModel; onOpenDiff: () => void }) {
-  if (model.sidePanel.filesChanged.length === 0) {
-    return null;
-  }
-
-  return (
-    <section className="changed-files" data-open-diff-trigger>
-      <h2>Changed files</h2>
-      <div className="changed-file-list">
-        {model.sidePanel.filesChanged.map((file) => (
-          <button key={file} type="button" data-file-path={file} onClick={onOpenDiff}>
-            {file}
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function ArtifactGateCards({
-  model,
-  endpoints,
-  onAction,
-  onOpenArtifact,
-  onRequestPlanRevision
-}: {
-  model: TaskPageViewModel;
-  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
-  onAction?: TaskPageProps["onAction"];
-  onOpenArtifact: (artifact: TaskPageViewModel["artifacts"][number]) => void;
-  onRequestPlanRevision: () => void;
-}) {
-  if (model.artifacts.length === 0) {
-    return null;
-  }
-
-  return (
-    <section className="artifact-gates" aria-label="Artifact gates">
-      {model.artifacts.map((artifact) => (
-        <article
-          key={artifact.id}
-          className="artifact-gate-card"
-          data-artifact-gate-card
-          data-artifact-id={artifact.id}
-          data-artifact-kind={artifact.kind}
-          data-status={artifact.status}
-          data-artifact-opens-panel={artifactPanelTab(artifact.kind)}
-        >
-          <button type="button" className="artifact-gate-open" data-artifact-open-panel onClick={() => onOpenArtifact(artifact)}>
-            <h2>{artifactKindLabel(artifact.kind)}</h2>
-            <Badge variant="outline">{artifact.status}</Badge>
-          </button>
-          <ArtifactGateActions artifact={artifact} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
-        </article>
-      ))}
-    </section>
-  );
-}
-
-function ArtifactGateActions({
-  artifact,
-  model,
-  endpoints,
-  onAction,
-  onRequestPlanRevision
-}: {
-  artifact: TaskPageViewModel["artifacts"][number];
-  model: TaskPageViewModel;
-  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
-  onAction?: TaskPageProps["onAction"];
-  onRequestPlanRevision: () => void;
-}) {
-  if (artifact.kind === "delivery_plan") {
-    return (
-      <div className="artifact-gate-actions" data-artifact-actions="delivery_plan">
-        {model.controls.canAcceptPlan ? (
-          <Button type="button" size="sm" data-action="accept-plan" data-api-endpoint={endpoints.acceptPlan} onClick={() => void onAction?.("accept-plan", endpoints.acceptPlan)}>
-            Accept
-          </Button>
-        ) : null}
-        <Button type="button" size="sm" variant="outline" data-action="revise-plan" onClick={onRequestPlanRevision}>
-          Revise
-        </Button>
-      </div>
-    );
-  }
-
-  if (artifact.kind === "verify_report" && model.controls.canVerify) {
-    return (
-      <div className="artifact-gate-actions" data-artifact-actions="verify_report">
-        <Button type="button" size="sm" variant="outline" data-action="verify" data-api-endpoint={endpoints.verify} onClick={() => void onAction?.("verify", endpoints.verify)}>
-          Verify
-        </Button>
-      </div>
-    );
-  }
-
-  if (artifact.kind === "pr_artifact") {
-    return (
-      <div className="artifact-gate-actions" data-artifact-actions="pr_artifact">
-        {model.pr.url ? (
-          <a href={model.pr.url} target="_blank" rel="noreferrer" data-action="view-pr">
-            查看 PR
-          </a>
-        ) : model.controls.canCreatePr ? (
-          <Button type="button" size="sm" data-action="create-pr" data-api-endpoint={endpoints.createPr} onClick={() => void onAction?.("create-pr", endpoints.createPr)}>
-            创建 PR
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  return null;
-}
-
-function artifactKindLabel(kind: TaskPageViewModel["artifacts"][number]["kind"]): string {
-  switch (kind) {
-    case "requirement":
-      return "Requirement";
-    case "dsl":
-      return "Requirement DSL";
-    case "skill_match":
-      return "Skill Match";
-    case "context_manifest":
-      return "Context Manifest";
-    case "delivery_plan":
-      return "Delivery Plan";
-    case "opencode_execution":
-      return "OpenCode Execution";
-    case "change_artifact":
-      return "Change Artifact";
-    case "verify_report":
-      return "Verify Report";
-    case "pr_artifact":
-      return "PR Artifact";
-    default:
-      return kind;
-  }
 }
 
 function TaskTopbar({
@@ -1268,44 +1150,6 @@ function PermissionCards({
         />
       ))}
     </section>
-  );
-}
-
-function TaskControls({
-  model,
-  endpoints,
-  onAction
-}: {
-  model: TaskPageViewModel;
-  endpoints: ReturnType<typeof velaApiEndpointsForTask>;
-  onAction?: TaskPageProps["onAction"];
-}) {
-  return (
-    <nav className="task-controls" aria-label="Task controls">
-      {model.controls.canAcceptPlan ? (
-        <Button type="button" data-action="accept-plan" data-api-endpoint={endpoints.acceptPlan} onClick={() => void onAction?.("accept-plan", endpoints.acceptPlan)}>
-          Accept plan
-        </Button>
-      ) : null}
-      {model.controls.canRun ? (
-        <Button type="button" data-action="run" data-api-endpoint={endpoints.run} onClick={() => void onAction?.("run", endpoints.run)}>
-          <Play aria-hidden="true" size={16} />
-          Run
-        </Button>
-      ) : null}
-      {model.controls.canVerify ? (
-        <Button type="button" data-action="verify" data-api-endpoint={endpoints.verify} onClick={() => void onAction?.("verify", endpoints.verify)}>
-          <TestTube2 aria-hidden="true" size={16} />
-          Verify
-        </Button>
-      ) : null}
-      {model.controls.canRetry ? (
-        <Button type="button" variant="outline" data-action="retry" data-api-endpoint={endpoints.retry} onClick={() => void onAction?.("retry", endpoints.retry)}>
-          <RotateCcw aria-hidden="true" size={16} />
-          Retry
-        </Button>
-      ) : null}
-    </nav>
   );
 }
 
@@ -1628,7 +1472,6 @@ function ReviewPanel({
   endpoints,
   activeTab,
   splitLayout,
-  selectedArtifactId,
   onTabChange,
   onClose
 }: {
@@ -1636,7 +1479,6 @@ function ReviewPanel({
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   activeTab: ReviewPanelTab;
   splitLayout: boolean;
-  selectedArtifactId: string | null;
   onTabChange: (activeTab: ReviewPanelTab) => void;
   onClose: () => void;
 }) {
@@ -1670,30 +1512,12 @@ function ReviewPanel({
         >
           Logs
         </button>
-        <button
-          type="button"
-          data-panel-tab="verify"
-          aria-current={activeTab === "verify" ? "page" : undefined}
-          onClick={() => onTabChange("verify")}
-        >
-          Verify
-        </button>
-        <button
-          type="button"
-          data-panel-tab="artifact"
-          aria-current={activeTab === "artifact" ? "page" : undefined}
-          onClick={() => onTabChange("artifact")}
-        >
-          Artifact
-        </button>
         <button type="button" className="review-close" aria-label="Close review panel" onClick={onClose}>
           <X aria-hidden="true" size={18} />
         </button>
       </div>
       <DiffTab model={model} active={activeTab === "diff"} />
       <LogsTab lines={visibleLogLines} active={activeTab === "logs"} />
-      <VerifyTab lines={visibleLogLines} active={activeTab === "verify"} />
-      <ArtifactTab model={model} selectedArtifactId={selectedArtifactId} active={activeTab === "artifact"} />
     </aside>
   );
 }
@@ -1714,56 +1538,6 @@ function LogsTab({ lines, active }: { lines: string[]; active: boolean }) {
           {line}
         </div>
       ))}
-    </section>
-  );
-}
-
-function VerifyTab({ lines, active }: { lines: string[]; active: boolean }) {
-  const verifyLines = lines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
-  const visibleLines = verifyLines.length > 0 ? verifyLines : lines;
-
-  return (
-    <section data-panel-content="verify" hidden={!active}>
-      {visibleLines.map((line, index) => (
-        <div key={`${index}:${line}`} data-verify-line>
-          {line}
-        </div>
-      ))}
-    </section>
-  );
-}
-
-function ArtifactTab({
-  model,
-  selectedArtifactId,
-  active
-}: {
-  model: TaskPageViewModel;
-  selectedArtifactId: string | null;
-  active: boolean;
-}) {
-  const artifact = model.artifacts.find((candidate) => candidate.id === selectedArtifactId) ?? model.artifacts[0];
-
-  return (
-    <section data-panel-content="artifact" hidden={!active}>
-      {artifact ? (
-        <dl data-artifact-detail data-artifact-id={artifact.id}>
-          <dt>Kind</dt>
-          <dd>{artifactKindLabel(artifact.kind)}</dd>
-          <dt>Status</dt>
-          <dd>{artifact.status}</dd>
-          {artifact.version ? (
-            <>
-              <dt>Version</dt>
-              <dd>{artifact.version}</dd>
-            </>
-          ) : null}
-          <dt>Record</dt>
-          <dd>{artifact.id}</dd>
-        </dl>
-      ) : (
-        <p data-artifact-empty>No artifact selected</p>
-      )}
     </section>
   );
 }

@@ -225,7 +225,7 @@ describe("Vela React run console", () => {
   it("renders a Codex Web-shaped completed delivery report and review panel from a Vela snapshot view model", () => {
     const model = taskModel({
       stage: "verified",
-      controls: { canAcceptPlan: true, canRun: true, canStop: true, canVerify: true, canRetry: true, canCreatePr: true }
+      controls: { canCreatePr: true }
     });
 
     const html = renderToStaticMarkup(<TaskPage model={model} />);
@@ -243,9 +243,9 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("任务已完成，变更摘要等待运行时产物补全。");
     expect(html).toContain("data-delivery-files-card");
     expect(html).not.toContain("data-artifact-gate-card");
-    expect(html).toContain("Requirement");
-    expect(html).toContain("Delivery Plan");
-    expect(html).toContain("data-stage-rail=\"true\"");
+    expect(html).not.toContain("Requirement DSL");
+    expect(html).not.toContain("Delivery Plan");
+    expect(html).not.toContain("data-stage-rail=\"true\"");
     expect(html).toContain("data-task-resizable-split=\"true\"");
     expect(html).toContain("data-group=\"true\"");
     expect(html).toContain("id=\"task-task-1-review-layout\"");
@@ -257,21 +257,18 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-scroll-region=\"right\"");
     expect(html).toContain("data-review-panel-min=\"50\"");
     expect(html).toContain("data-open-diff-trigger");
-    expect(html).toContain("data-action=\"accept-plan\"");
-    expect(html).toContain("data-action=\"run\"");
-    expect(html).toContain("data-action=\"stop\"");
+    expect(html).not.toContain("data-action=\"accept-plan\"");
     expect(html).toContain("data-panel-tab=\"diff\"");
     expect(html).toContain("data-panel-tab=\"logs\"");
-    expect(html).toContain("data-panel-tab=\"verify\"");
-    expect(html).toContain("data-panel-tab=\"artifact\"");
-    expect(html).toContain("data-panel-content=\"verify\"");
-    expect(html).toContain("data-panel-content=\"artifact\"");
-    expect(html).toContain("data-artifact-opens-panel=\"diff\"");
-    expect(html).toContain("data-artifact-opens-panel=\"verify\"");
-    expect(html).toContain("data-artifact-actions=\"delivery_plan\"");
-    expect(html).toContain("data-action=\"revise-plan\"");
-    expect(html).toContain("data-artifact-actions=\"verify_report\"");
-    expect(html).toContain("data-artifact-actions=\"pr_artifact\"");
+    expect(html).not.toContain("data-panel-tab=\"verify\"");
+    expect(html).not.toContain("data-panel-tab=\"artifact\"");
+    expect(html).not.toContain("data-panel-content=\"verify\"");
+    expect(html).not.toContain("data-panel-content=\"artifact\"");
+    expect(html).not.toContain("data-artifact-open-panel");
+    expect(html).not.toContain("data-artifact-actions=\"delivery_plan\"");
+    expect(html).not.toContain("data-action=\"revise-plan\"");
+    expect(html).not.toContain("data-artifact-actions=\"verify_report\"");
+    expect(html).not.toContain("data-artifact-actions=\"pr_artifact\"");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).not.toContain("http://127.0.0.1:4096");
     expect(html).not.toContain("GITHUB_TOKEN");
@@ -283,8 +280,37 @@ describe("Vela React run console", () => {
     const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "executing", controls: { canStop: true }, sidePanel: { activeTab: "logs" } })} />);
 
     expect(html).not.toContain("data-delivery-report");
-    expect(html).toContain("data-artifact-gate-card");
+    expect(html).not.toContain("data-artifact-gate-card");
     expect(html).toContain("data-role=\"user\"");
+  });
+
+  it("renders running OpenCode output inline without opening the review drawer", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "executing",
+          controls: { canStop: true },
+          transcript: [
+            { id: "event-1", role: "user", text: "文章详情页新增字数统计" },
+            { id: "event-2", role: "system", text: "shell npm run build -w frontend" },
+            {
+              id: "event-3",
+              role: "assistant",
+              text: "正在修改 frontend/src/routes/Article/Article.jsx",
+              tool: { subtype: "runtime.tool.started", tool: "shell", command: "npm run build -w frontend", status: "running" }
+            }
+          ],
+          sidePanel: { open: false, activeTab: "logs", logLines: ["shell npm run build -w frontend"] }
+        })}
+      />
+    );
+
+    expect(html).toContain('data-runtime-live-log="true"');
+    expect(html).toContain("npm run build -w frontend");
+    expect(html).toContain("正在修改 frontend/src/routes/Article/Article.jsx");
+    expect(html).toContain('data-task-layout="single"');
+    expect(html).not.toContain('data-review-panel="open"');
+    expect(html).not.toContain('data-testid="task-review"');
   });
 
   it("keeps internal stage and diagnostic messages out of running task transcripts", () => {
@@ -564,10 +590,10 @@ describe("Vela React run console", () => {
     expect(clarifying).toContain("data-api-clarifications=\"/api/tasks/task-1/clarifications\"");
     expect(executing).toContain("data-task-stage=\"executing\"");
     expect(executing).toContain("data-task-mode=\"running\"");
-    expect(executing).toContain("data-task-layout=\"split\"");
-    expect(executing).toContain("data-scroll-region=\"left\"");
-    expect(executing).toContain("data-scroll-region=\"right\"");
-    expect(executing).toContain("data-active-tab=\"logs\"");
+    expect(executing).toContain("data-task-layout=\"single\"");
+    expect(executing).toContain("data-scroll-region=\"page\"");
+    expect(executing).not.toContain("data-scroll-region=\"right\"");
+    expect(executing).not.toContain("data-review-panel=\"open\"");
     expect(executing).toContain("data-action=\"stop\"");
     expect(executing).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
   });

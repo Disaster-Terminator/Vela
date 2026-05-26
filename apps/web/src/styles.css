@@ -858,109 +858,80 @@ textarea {
 }
 
 .transcript-messages,
-.permission-list,
-.changed-files {
+.permission-list {
   display: grid;
   gap: 10px;
 }
 
-.artifact-gates {
+.running-delivery-thread {
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
 
-.artifact-gate-card {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #101010;
-  padding: 10px 12px;
+.running-delivery-thread .transcript-messages {
+  gap: 7px;
 }
 
-.artifact-gate-open {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  border: 0;
+.running-delivery-thread .transcript-message {
+  border-radius: 0;
   background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  padding: 0;
+  padding: 2px 0;
 }
 
-.artifact-gate-open:focus-visible {
-  outline: 2px solid #e4e4e7;
-  outline-offset: 3px;
+.running-delivery-thread .transcript-message [data-slot="badge"] {
+  display: none;
 }
 
-.artifact-gate-open h2 {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.running-delivery-thread .transcript-message[data-role="user"] {
+  justify-self: end;
+  width: min(70%, 620px);
+  border-radius: 18px;
+  background: #424247;
+  color: #f4f4f5;
+  padding: 12px 16px;
+}
+
+.running-delivery-thread .transcript-message[data-role="assistant"],
+.running-delivery-thread .transcript-message[data-role="system"] {
+  width: min(860px, 100%);
+  color: #d4d4d8;
   font-size: 14px;
+  line-height: 1.5;
 }
 
-.artifact-gate-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.artifact-gate-actions a {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  padding: 6px 10px;
-  text-decoration: none;
+.running-delivery-thread .transcript-message[data-role="system"] {
+  color: #a1a1aa;
+  font-family: "SFMono-Regular", Consolas, monospace;
   font-size: 12px;
 }
 
-.stage-rail {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(320px, 100%);
-  padding: 2px 0 6px;
+.inline-task-actions {
+  display: grid;
+  gap: 12px;
+  width: min(680px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #101010;
+  padding: 14px 16px;
 }
 
-.stage-rail-step {
-  position: relative;
-  height: 4px;
-  flex: 1 1 0;
-  border-radius: 999px;
-  background: #27272a;
-}
-
-.stage-rail-step[data-complete="true"] {
-  background: #22c55e;
-}
-
-.stage-rail-step[data-active="true"] {
-  background: #e4e4e7;
-}
-
-.changed-files h2 {
-  margin: 0;
+.inline-task-actions strong {
   font-size: 14px;
 }
 
-.changed-file-list {
+.inline-task-actions p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.inline-task-actions-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.changed-file-list button,
 .diff-file-list button {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1070,8 +1041,7 @@ textarea {
 }
 
 .delivery-files-card > button,
-.delivery-file-list button,
-.delivery-artifact-open {
+.delivery-file-list button {
   border: 0;
   background: transparent;
   color: inherit;
@@ -1080,8 +1050,7 @@ textarea {
   text-align: left;
 }
 
-.delivery-files-card > button,
-.delivery-artifact-open {
+.delivery-files-card > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1108,29 +1077,6 @@ textarea {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.delivery-artifacts {
-  display: grid;
-  gap: 8px;
-}
-
-.delivery-artifact-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #101010;
-  padding: 9px 12px;
-}
-
-.delivery-artifact-open span {
-  min-width: 0;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

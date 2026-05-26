@@ -6,7 +6,7 @@ const expectedPrUrl = process.env.VELA_LIVE_P0_PR_URL;
 
 test.skip(!taskId, "set VELA_LIVE_P0_TASK_ID to verify a live completed PM-to-PR task page");
 
-test("live completed PM-to-PR task exposes diff, verification, logs, and PR entry", async ({ page }) => {
+test("live completed PM-to-PR task exposes diff, logs, and PR entry", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") {
@@ -25,10 +25,8 @@ test("live completed PM-to-PR task exposes diff, verification, logs, and PR entr
   await expect(reviewPanel).toBeVisible();
   await expect(reviewPanel).toHaveAttribute("data-active-tab", "diff");
   await expect(reviewPanel.locator('[data-file-path="frontend/src/routes/Article/Article.jsx"]')).toBeVisible();
-
-  await page.locator('[data-panel-tab="verify"]').click();
-  await expect(reviewPanel).toHaveAttribute("data-active-tab", "verify");
-  await expect(reviewPanel.locator('[data-verify-line="true"]').first()).toBeVisible();
+  await expect(page.locator('[data-panel-tab="artifact"]')).toHaveCount(0);
+  await expect(page.locator('[data-panel-tab="verify"]')).toHaveCount(0);
 
   await page.locator('[data-panel-tab="logs"]').click();
   await expect(reviewPanel).toHaveAttribute("data-active-tab", "logs");
