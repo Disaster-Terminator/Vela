@@ -424,7 +424,7 @@ describe("Vela React run console", () => {
       <TaskPage
         model={taskModel({
           stage: "pr_created",
-          pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/1" }
+          pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/7" }
         })}
       />
     );
@@ -432,6 +432,8 @@ describe("Vela React run console", () => {
     expect(createHtml).toContain("创建 PR");
     expect(createHtml).not.toContain("Create PR");
     expect(viewHtml).toContain("查看 PR");
+    expect(viewHtml).toContain("#7");
+    expect(viewHtml).not.toContain("#1");
     expect(viewHtml).not.toContain("View PR");
   });
 

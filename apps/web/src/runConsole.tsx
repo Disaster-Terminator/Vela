@@ -1201,7 +1201,7 @@ function TaskTopbar({
           分享
         </Button>
       {model.pr.url ? (
-        <PRStatusBadge prUrl={model.pr.url} prNumber={1} variant="button" />
+        <PRStatusBadge prUrl={model.pr.url} variant="button" />
       ) : model.controls.canCreatePr ? (
         <Button
           type="button"

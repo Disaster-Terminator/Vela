@@ -22,9 +22,10 @@ export function PRStatusBadge({
     size = "sm",
     className 
 }: PRStatusBadgeProps) {
-    if (!prUrl || !prNumber) {
+    if (!prUrl) {
         return null;
     }
+    const displayNumber = prNumber ?? pullRequestNumberFromUrl(prUrl);
 
     const handleClick = () => {
         if (prUrl) {
@@ -72,7 +73,7 @@ export function PRStatusBadge({
                 className={cn("gap-2 transition-colors", config.className, className)}
             >
                 {config.icon}
-                <span>#{prNumber}</span>
+                <span>查看 PR{displayNumber ? ` #${displayNumber}` : ""}</span>
                 <ExternalLink className={cn(size === "sm" ? "w-3 h-3" : "w-4 h-4")} />
             </Button>
         );
@@ -89,8 +90,13 @@ export function PRStatusBadge({
             )}
         >
             {config.icon}
-            <span>#{prNumber}</span>
+            <span>{displayNumber ? `#${displayNumber}` : "PR"}</span>
             <ExternalLink className="w-3 h-3" />
         </Badge>
     );
+}
+
+function pullRequestNumberFromUrl(prUrl: string): number | null {
+    const match = /\/pull\/(\d+)(?:[/?#]|$)/.exec(prUrl);
+    return match ? Number(match[1]) : null;
 }

@@ -150,6 +150,18 @@ By default it creates a fresh smoke task and waits up to 15 minutes. To advance
 an existing task, pass `--task <id> --force-existing-task`; without the force
 flag it will refuse to mutate an existing task after inspection.
 
+如果 smoke 输出了 `taskId`，可以对同一个 5173 页面跑 live 前端检查：
+
+```bash
+VELA_LIVE_P0_TASK_ID=<taskId> \
+VELA_LIVE_P0_PR_URL=<pr-url-if-created> \
+VELA_WEB_BASE_URL=http://127.0.0.1:5173 \
+pnpm --filter @vela/web e2e -- live-p0.spec.ts
+```
+
+这个检查会确认完成态页面有 Summary、Testing、Diff、Logs、Verify 和 PR
+入口，并且右上角 PR 按钮显示真实 PR 编号。
+
 如果只想验证前端是否能消费真实 runtime 阻塞事件，而不是跑完整
 PM-to-PR，可以用 live blocking smoke。它会通过当前 API 创建两个
 runtime task，并注入 OpenCode 形态的 `question.asked` 和
