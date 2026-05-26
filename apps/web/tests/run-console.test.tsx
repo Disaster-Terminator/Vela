@@ -367,6 +367,30 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("Stage: verified");
   });
 
+  it("keeps completed report testing lines compact while leaving raw logs auditable", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "pr_created",
+          sidePanel: {
+            logLines: [
+              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
+              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && rtk npm run build -w frontend",
+              "2026-05-26 verifying verification_completed"
+            ]
+          }
+        })}
+      />
+    );
+    const testingHtml = deliveryTestingSection(html);
+
+    expect(testingHtml).toContain("npm run build -w frontend");
+    expect((testingHtml.match(/npm run build -w frontend/g) ?? []).length).toBe(1);
+    expect(testingHtml).toContain("verification_completed");
+    expect(testingHtml).not.toContain("/home/raystorm");
+    expect(html).toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+  });
+
   it("summarizes completed runtime output from the accepted requirement and diff when no assistant final text exists", () => {
     const html = renderToStaticMarkup(
       <TaskPage
@@ -819,4 +843,8 @@ function taskModel(input: {
       ...input.sidePanel
     }
   };
+}
+
+function deliveryTestingSection(html: string): string {
+  return html.match(/<section class="delivery-section" data-delivery-section="testing">.*?<\/section>/s)?.[0] ?? "";
 }

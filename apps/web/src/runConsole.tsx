@@ -864,8 +864,7 @@ function CompletedDeliveryReport({
     .slice(-6);
   const summaryItems = transcriptSummaryItems.length > 0 ? transcriptSummaryItems : generatedDeliverySummaryItems(model, userPrompt);
   const reportLogLines = model.sidePanel.logLines.filter((line) => !isInternalReportDiagnostic(line));
-  const testingLines = reportLogLines.filter((line) => /verify|verification|test|build|passed|failed/i.test(line));
-  const visibleTestingLines = testingLines.length > 0 ? testingLines : reportLogLines.slice(-3);
+  const visibleTestingLines = deliveryTestingLines(reportLogLines);
   const artifactVersions = model.artifacts.filter((artifact) => artifact.version).map((artifact) => artifact.version as number);
   const versions = artifactVersions.length > 0 ? Array.from(new Set(artifactVersions)).sort((left, right) => left - right) : [1];
 
@@ -960,6 +959,32 @@ function generatedDeliverySummaryItems(model: TaskPageViewModel, userPrompt: str
   }
 
   return items;
+}
+
+function deliveryTestingLines(lines: string[]): string[] {
+  const items: string[] = [];
+  for (const line of lines) {
+    const text = deliveryTestingText(line);
+    if (text && !items.includes(text)) {
+      items.push(text);
+    }
+  }
+  return items.length > 0 ? items : lines.slice(-3).map((line) => line.trim()).filter(Boolean);
+}
+
+function deliveryTestingText(line: string): string | null {
+  const normalized = line.replace(/\s+/g, " ").trim();
+  if (!/verify|verification|test|build|passed|failed/i.test(normalized)) {
+    return null;
+  }
+  const command = normalized.match(/(?:^|\s)(?:rtk\s+)?(pnpm|npm|uv)\s+(?:run\s+)?(?:test|build|pytest|ruff|mypy|pyright|basedpyright)(?:\s+[-\w./:@]+)*/i)?.[0]?.trim();
+  if (command) {
+    return command.replace(/^rtk\s+/, "");
+  }
+  if (/verification_completed/i.test(normalized)) {
+    return "verification_completed";
+  }
+  return normalized.length > 160 ? `${normalized.slice(0, 157)}...` : normalized;
 }
 
 function deliverySummaryText(text: string): string | null {
