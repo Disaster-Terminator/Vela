@@ -437,10 +437,17 @@ test("task permission prompt uses explicit web stages instead of exposing reject
   const prompt = page.locator('[data-ai-event-card="permission"]');
   await expect(prompt).toHaveAttribute("data-permission-stage", "overview");
   await expect(prompt.locator('textarea[name="permission-reject-message"]')).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "请求更改或提出问题" })).toHaveCount(0);
+  const overviewBox = await prompt.boundingBox();
+  expect(overviewBox).toBeTruthy();
+  expect(Math.round(overviewBox?.height ?? 9999)).toBeLessThanOrEqual(Math.round((page.viewportSize()?.height ?? 720) * 0.44));
+  await expect.poll(async () => prompt.evaluate((element) => getComputedStyle(element).overflowY)).not.toBe("auto");
 
   await prompt.getByRole("button", { name: "拒绝" }).click();
   await expect(prompt).toHaveAttribute("data-permission-stage", "reject");
   await expect(prompt.locator('textarea[name="permission-reject-message"]')).toBeVisible();
+  const rejectBox = await prompt.boundingBox();
+  expect(Math.abs(Math.round((rejectBox?.height ?? 0) - (overviewBox?.height ?? 0)))).toBeLessThanOrEqual(2);
   await prompt.locator('textarea[name="permission-reject-message"]').fill("命令范围太宽");
   await prompt.getByRole("button", { name: "返回" }).click();
 
@@ -449,6 +456,8 @@ test("task permission prompt uses explicit web stages instead of exposing reject
   await prompt.getByRole("button", { name: "始终允许" }).click();
   await expect(prompt).toHaveAttribute("data-permission-stage", "always");
   await expect(prompt.getByRole("button", { name: "确认始终允许" })).toBeVisible();
+  const alwaysBox = await prompt.boundingBox();
+  expect(Math.abs(Math.round((alwaysBox?.height ?? 0) - (overviewBox?.height ?? 0)))).toBeLessThanOrEqual(2);
 });
 
 test("historical task without runtime binding offers a one-click runtime relaunch", async ({ page }) => {

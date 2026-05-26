@@ -816,8 +816,12 @@ textarea {
   padding: 24px 0 132px;
 }
 
-.task-transcript:has(.task-input-blocked) .task-transcript-scroll {
-  padding-bottom: 404px;
+.task-transcript:has([data-task-input-blocked="question"]) .task-transcript-scroll {
+  padding-bottom: clamp(348px, calc(44vh + 48px), 404px);
+}
+
+.task-transcript:has([data-task-input-blocked="permission"]) .task-transcript-scroll {
+  padding-bottom: clamp(300px, calc(36vh + 48px), 368px);
 }
 
 .task-transcript-scroll > * {
@@ -1211,6 +1215,13 @@ textarea {
   flex-direction: column;
 }
 
+.task-input-blocked .permission-request {
+  width: min(100%, 860px);
+  height: clamp(252px, 36vh, 320px);
+  display: flex;
+  flex-direction: column;
+}
+
 .question-dock form,
 .question-request form {
   display: grid;
@@ -1241,6 +1252,11 @@ textarea {
 .question-request > [data-slot="card-content"] {
   gap: 10px;
   padding: 6px 16px 14px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.permission-request > [data-slot="card-content"] {
   min-height: 0;
   flex: 1 1 auto;
 }
@@ -1457,6 +1473,10 @@ textarea {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 2px;
+}
+
+.permission-request .permission-actions {
+  margin-top: auto;
 }
 
 .question-request .question-actions {

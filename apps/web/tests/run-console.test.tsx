@@ -86,11 +86,16 @@ describe("Vela React run console", () => {
   it("keeps blocking question cards compact enough to live in the bottom composer dock", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const blockedQuestionBlock = css.match(/\.task-input-blocked \.question-request\s*\{[^}]+\}/s)?.[0] ?? "";
+    const blockedPermissionBlock = css.match(/\.task-input-blocked \.permission-request\s*\{[^}]+\}/s)?.[0] ?? "";
     const questionHeaderBlock = css.match(/\.question-request > \[data-slot="card-header"\]\s*\{[^}]+\}/s)?.[0] ?? "";
     const questionContentBlock = css.match(/\.question-request > \[data-slot="card-content"\]\s*\{[^}]+\}/s)?.[0] ?? "";
 
     expect(blockedQuestionBlock).toContain("width: min(100%, 860px);");
     expect(blockedQuestionBlock).not.toContain("overflow-y:");
+    expect(blockedPermissionBlock).toContain("width: min(100%, 860px);");
+    expect(blockedPermissionBlock).toContain("height: clamp(");
+    expect(blockedPermissionBlock).toContain("display: flex;");
+    expect(blockedPermissionBlock).not.toContain("overflow-y:");
     expect(questionHeaderBlock).toContain("padding: 12px 16px 6px;");
     expect(questionContentBlock).toContain("padding: 6px 16px 14px;");
   });
@@ -534,10 +539,13 @@ describe("Vela React run console", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const transcriptBlock = css.match(/\.task-transcript\s*\{[^}]+\}/s)?.[0] ?? "";
     const scrollBlock = css.match(/\.task-transcript-scroll\s*\{[^}]+\}/s)?.[0] ?? "";
+    const blockedQuestionScrollBlock = css.match(/\.task-transcript:has\(\[data-task-input-blocked="question"\]\) \.task-transcript-scroll\s*\{[^}]+\}/s)?.[0] ?? "";
+    const blockedPermissionScrollBlock = css.match(/\.task-transcript:has\(\[data-task-input-blocked="permission"\]\) \.task-transcript-scroll\s*\{[^}]+\}/s)?.[0] ?? "";
     const dockBlock = css.match(/\.task-composer-dock\s*\{[^}]+\}/s)?.[0] ?? "";
     const dockInnerBlock = css.match(/\.task-composer-dock > \.task-input\s*\{[^}]+\}/s)?.[0] ?? "";
     const transcriptChildBlock = css.match(/\.task-transcript-scroll > \*\s*\{[^}]+\}/s)?.[0] ?? "";
     const blockedQuestionBlock = css.match(/\.task-input-blocked \.question-request\s*\{[^}]+\}/s)?.[0] ?? "";
+    const blockedPermissionBlock = css.match(/\.task-input-blocked \.permission-request\s*\{[^}]+\}/s)?.[0] ?? "";
     const optionListBlock = css.match(/\.question-dock-item \.question-option-list\s*\{[^}]+\}/s)?.[0] ?? "";
     const reviewListBlock = css.match(/\.question-review-list\s*\{[^}]+\}/s)?.[0] ?? "";
     const blockingTextareaBlock = css.match(/\.question-request textarea,[\s\S]*?\.permissions textarea\s*\{[^}]+\}/s)?.[0] ?? "";
@@ -546,6 +554,8 @@ describe("Vela React run console", () => {
     expect(transcriptBlock).toContain("max-width: none;");
     expect(scrollBlock).toContain("overflow-y: auto;");
     expect(scrollBlock).toContain("scrollbar-gutter: stable;");
+    expect(blockedQuestionScrollBlock).toContain("padding-bottom: clamp(348px, calc(44vh + 48px), 404px);");
+    expect(blockedPermissionScrollBlock).toContain("padding-bottom: clamp(300px, calc(36vh + 48px), 368px);");
     expect(dockBlock).toContain("flex: 0 0 auto;");
     expect(dockBlock).toContain("right: var(--task-scrollbar-reserve);");
     expect(dockBlock).toContain("background: var(--background);");
@@ -554,6 +564,8 @@ describe("Vela React run console", () => {
     expect(transcriptChildBlock).toContain("width: min(860px, calc(100% - 48px));");
     expect(blockedQuestionBlock).not.toContain("overflow-y:");
     expect(blockedQuestionBlock).not.toContain("max-height:");
+    expect(blockedPermissionBlock).not.toContain("overflow-y:");
+    expect(blockedPermissionBlock).not.toContain("max-height:");
     expect(optionListBlock).toContain("grid-template-columns: 1fr;");
     expect(reviewListBlock).not.toContain("overflow-y:");
     expect(blockingTextareaBlock).toContain("field-sizing: content;");
