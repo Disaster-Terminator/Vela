@@ -6,6 +6,7 @@ import {
   DeliveryPlanSchema,
   ExecutionContractSchema,
   PrArtifactSchema,
+  RuntimeTimelineItemSchema,
   RequirementArtifactSchema,
   RequirementDslSchema,
   SkillMatchArtifactSchema,
@@ -14,6 +15,7 @@ import {
   TaskSchema,
   TaskStateSchema,
   TaskStageSchema,
+  runtimeTimelineFromEvents,
   VerifyReportSchema
 } from "../src/index.js";
 
@@ -150,6 +152,130 @@ describe("P0 core schemas", () => {
         payload: { artifactKind: "dsl", artifactId: "artifact-dsl" }
       }).type
     ).toBe("artifact_recorded");
+  });
+
+  it("projects runtime events into a product timeline instead of raw log text", () => {
+    const events = [
+      TaskEventSchema.parse({
+        id: "event-assistant",
+        taskId: "task-1",
+        type: "runtime_event",
+        stage: "executing",
+        createdAt: "2026-05-27T00:00:00.000Z",
+        payload: {
+          subtype: "transcript.assistant",
+          opencodeEventType: "message.part.updated",
+          message: "I will update TagButton.jsx to highlight the first five tags."
+        }
+      }),
+      TaskEventSchema.parse({
+        id: "event-shell",
+        taskId: "task-1",
+        type: "runtime_event",
+        stage: "executing",
+        createdAt: "2026-05-27T00:00:01.000Z",
+        payload: {
+          subtype: "runtime.tool.completed",
+          opencodeEventType: "message.part.updated",
+          tool: "bash",
+          title: "npm run build -w frontend",
+          command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
+          filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx",
+          status: "completed"
+        }
+      }),
+      TaskEventSchema.parse({
+        id: "event-internal-file",
+        taskId: "task-1",
+        type: "runtime_event",
+        stage: "executing",
+        createdAt: "2026-05-27T00:00:01.500Z",
+        payload: {
+          subtype: "runtime.tool.completed",
+          opencodeEventType: "message.part.updated",
+          tool: "read",
+          filePath: "/tmp/provider-internal/output.txt",
+          status: "completed"
+        }
+      }),
+      TaskEventSchema.parse({
+        id: "event-status",
+        taskId: "task-1",
+        type: "runtime_event",
+        stage: "executing",
+        createdAt: "2026-05-27T00:00:02.000Z",
+        payload: {
+          subtype: "runtime.session.status",
+          opencodeEventType: "session.status",
+          status: "idle"
+        }
+      }),
+      TaskEventSchema.parse({
+        id: "event-permission",
+        taskId: "task-1",
+        type: "permission_requested",
+        stage: "waiting_permission",
+        createdAt: "2026-05-27T00:00:03.000Z",
+        payload: {
+          title: "Approve shell command",
+          command: "rm -rf dist",
+          risk: "Deletes build output"
+        }
+      }),
+      TaskEventSchema.parse({
+        id: "event-verify",
+        taskId: "task-1",
+        type: "verification_completed",
+        stage: "verifying",
+        createdAt: "2026-05-27T00:00:04.000Z",
+        payload: { status: "passed", artifactId: "artifact-verify" }
+      })
+    ];
+
+    const timeline = runtimeTimelineFromEvents(events);
+
+    expect(timeline).toEqual([
+      expect.objectContaining({
+        id: "event-assistant",
+        kind: "assistant_message",
+        title: "Agent",
+        body: "I will update TagButton.jsx to highlight the first five tags."
+      }),
+      expect.objectContaining({
+        id: "event-shell",
+        kind: "tool",
+        title: "npm run build -w frontend",
+        tool: "bash",
+        command: "npm run build -w frontend",
+        filePath: "frontend/src/Profile.jsx",
+        status: "completed"
+      }),
+      expect.objectContaining({
+        id: "event-internal-file",
+        kind: "tool",
+        title: "read",
+        tool: "read",
+        filePath: undefined,
+        status: "completed"
+      }),
+      expect.objectContaining({
+        id: "event-permission",
+        kind: "permission",
+        title: "Approve shell command",
+        command: "rm -rf dist",
+        body: "Deletes build output",
+        status: "pending"
+      }),
+      expect.objectContaining({
+        id: "event-verify",
+        kind: "verification",
+        title: "Verification passed",
+        status: "passed"
+      })
+    ]);
+    expect(JSON.stringify(timeline)).not.toContain("message.part.updated");
+    expect(JSON.stringify(timeline)).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+    expect(timeline.every((item) => RuntimeTimelineItemSchema.safeParse(item).success)).toBe(true);
   });
 
   it("validates task runtime binding without exposing OpenCode ids as product ids", () => {

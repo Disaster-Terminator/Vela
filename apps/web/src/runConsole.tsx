@@ -39,7 +39,7 @@ import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type Vo
 import { cn } from "./lib/utils.js";
 import { parseDiffStats } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
-import { buildRuntimeLogBlocks } from "./runtimeLogBlocks.js";
+import { runtimeTimelineBlocks } from "./runtimeTimelineView.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -1621,7 +1621,7 @@ function ReviewPanel({
   onTabChange: (activeTab: ReviewPanelTab) => void;
   onClose: () => void;
 }) {
-  const visibleLogLines = model.sidePanel.logLines.filter((line) => !isLogPanelNoise(line));
+  const visibleTimeline = model.sidePanel.runtimeTimeline;
 
   return (
     <aside
@@ -1655,7 +1655,7 @@ function ReviewPanel({
           <X aria-hidden="true" size={18} />
         </button>
       </div>
-      {activeTab === "diff" ? <DiffTab model={model} /> : <LogsTab lines={visibleLogLines} />}
+      {activeTab === "diff" ? <DiffTab model={model} /> : <LogsTab timeline={visibleTimeline} />}
     </aside>
   );
 }
@@ -1668,30 +1668,28 @@ function DiffTab({ model }: { model: TaskPageViewModel }) {
   );
 }
 
-function LogsTab({ lines }: { lines: string[] }) {
-  const blocks = buildRuntimeLogBlocks(lines);
+function LogsTab({ timeline }: { timeline: TaskPageViewModel["sidePanel"]["runtimeTimeline"] }) {
+  const blocks = runtimeTimelineBlocks(timeline);
 
   return (
     <section className="logs-panel" data-panel-content="logs">
       {blocks.length > 0 ? (
         blocks.map((block) => (
           <section
-            key={block.id}
+            key={block.item.id}
             className="log-block"
-            data-log-block="true"
-            data-log-block-type={block.type}
-            data-log-block-wrap={block.wrap}
+            data-runtime-event-kind={block.item.kind}
+            data-runtime-event-wrap={block.wrap}
           >
             <header>
               <strong>{block.label}</strong>
-              <span>{block.lines.length}</span>
+              {block.item.status ? <span>{block.item.status}</span> : null}
             </header>
             <div className="log-block-lines">
-              {block.lines.map((line, index) => (
-                <code key={`${block.id}:${index}:${line}`} data-log-entry>
-                  {line}
-                </code>
-              ))}
+              <strong>{block.item.title}</strong>
+              {block.item.body ? <p>{block.item.body}</p> : null}
+              {block.item.command ? <code data-runtime-command>{block.item.command}</code> : null}
+              {block.item.filePath ? <code data-runtime-file>{block.item.filePath}</code> : null}
             </div>
           </section>
         ))
@@ -1700,8 +1698,4 @@ function LogsTab({ lines }: { lines: string[] }) {
       )}
     </section>
   );
-}
-
-function isLogPanelNoise(text: string): boolean {
-  return /DSL fallback:/i.test(text);
 }

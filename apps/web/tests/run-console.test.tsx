@@ -433,7 +433,7 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("Stage: verified");
   });
 
-  it("renders archived logs as chronological runtime blocks instead of dashboard groups", () => {
+  it("renders archived logs from semantic runtime timeline instead of raw log strings", () => {
     const html = renderToStaticMarkup(
       <TaskPage
         model={taskModel({
@@ -441,8 +441,38 @@ describe("Vela React run console", () => {
           sidePanel: {
             open: true,
             activeTab: "logs",
+            runtimeTimeline: [
+              {
+                id: "timeline-tool",
+                kind: "tool",
+                title: "pnpm test",
+                command: "pnpm test",
+                tool: "bash",
+                status: "completed",
+                stage: "executing",
+                createdAt: "2026-05-27T00:00:00.000Z"
+              },
+              {
+                id: "timeline-permission",
+                kind: "permission",
+                title: "Approve shell command",
+                command: "rm -rf dist",
+                body: "Deletes build output",
+                status: "pending",
+                stage: "waiting_permission",
+                createdAt: "2026-05-27T00:00:01.000Z"
+              },
+              {
+                id: "timeline-error",
+                kind: "error",
+                title: "execution_failed",
+                body: "Build failed",
+                stage: "failed",
+                createdAt: "2026-05-27T00:00:02.000Z"
+              }
+            ],
             logLines: [
-              "2026-05-26 executing runtime.tool.completed bash pnpm test completed",
+              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test completed",
               "2026-05-26 waiting_permission permission_requested bash rm -rf dist",
               "2026-05-26 failed error execution_failed"
             ]
@@ -451,13 +481,13 @@ describe("Vela React run console", () => {
       />
     );
 
-    expect(html).toContain('data-log-block="true"');
-    expect(html).toContain('data-log-block-type="shell"');
-    expect(html).toContain('data-log-block-wrap="hard"');
-    expect(html).toContain('data-log-block-type="permission"');
-    expect(html).toContain('data-log-block-type="error"');
-    expect(html.indexOf('data-log-block-type="shell"')).toBeLessThan(html.indexOf('data-log-block-type="permission"'));
-    expect(html.indexOf('data-log-block-type="permission"')).toBeLessThan(html.indexOf('data-log-block-type="error"'));
+    expect(html).toContain('data-runtime-event-kind="tool"');
+    expect(html).toContain("pnpm test");
+    expect(html).toContain("Approve shell command");
+    expect(html).toContain("Deletes build output");
+    expect(html).toContain('data-runtime-event-kind="error"');
+    expect(html).not.toContain("message.part.updated");
+    expect(html).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
     expect(html).not.toContain('data-log-group=');
     expect(html).not.toContain("Decisions");
     expect(html).not.toContain("Lifecycle");
@@ -526,7 +556,7 @@ describe("Vela React run console", () => {
     expect(testingHtml).not.toContain("Running frontend build command");
     expect(testingHtml).not.toContain("Installing frontend dependencies");
     expect(testingHtml).not.toContain("Frontend build passed");
-    expect(html).toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+    expect(html).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
   });
 
   it("summarizes completed runtime output from the accepted requirement and diff when no assistant final text exists", () => {
@@ -869,8 +899,8 @@ describe("Vela React run console", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const reviewPanelBlock = css.match(/\.review-panel\s*\{[^}]+\}/s)?.[0] ?? "";
     const logBlockLineBlock = css.match(/\.log-block-lines\s*\{[^}]+\}/s)?.[0] ?? "";
-    const hardLogCodeBlock = css.match(/\.log-block\[data-log-block-wrap="hard"\] \.log-block-lines code\s*\{[^}]+\}/s)?.[0] ?? "";
-    const softLogCodeBlock = css.match(/\.log-block\[data-log-block-wrap="soft"\] \.log-block-lines code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const hardLogCodeBlock = css.match(/\.log-block\[data-runtime-event-wrap="hard"\] \.log-block-lines code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const softLogCodeBlock = css.match(/\.log-block\[data-runtime-event-wrap="soft"\] \.log-block-lines code,\s*\.log-block\[data-runtime-event-wrap="soft"\] \.log-block-lines p\s*\{[^}]+\}/s)?.[0] ?? "";
     const diffFileBodyBlock = css.match(/\.diff-file-body\s*\{[^}]+\}/s)?.[0] ?? "";
     const diffPreBlock = css.match(/\.diff-pre\s*\{[^}]+\}/s)?.[0] ?? "";
 
@@ -1058,6 +1088,16 @@ function taskModel(input: {
       filesChanged: ["frontend/src/routes/Article/Article.jsx"],
       unifiedDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+wordCount",
       logLines: ["executing prompt_async", "verification_completed passed"],
+      runtimeTimeline: [
+        {
+          id: "timeline-verify",
+          kind: "verification",
+          title: "Verification passed",
+          status: "passed",
+          stage: "verifying",
+          createdAt: "2026-05-26T00:03:18.000Z"
+        }
+      ],
       ...input.sidePanel
     }
   };

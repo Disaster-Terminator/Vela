@@ -42,7 +42,17 @@ describe("Codex-like Vela web shell", () => {
         activeTab: "diff",
         filesChanged: ["frontend/src/routes/Article/Article.jsx"],
         unifiedDiff: "+ <span>{wordCount}</span>",
-        logLines: ["executing prompt_async", "verification_completed passed"]
+        logLines: ["executing prompt_async", "verification_completed passed"],
+        runtimeTimeline: [
+          {
+            id: "timeline-verify",
+            kind: "verification",
+            title: "Verification passed",
+            status: "passed",
+            stage: "verifying",
+            createdAt: "2026-05-26T00:00:00.000Z"
+          }
+        ]
       }
     };
 
@@ -88,15 +98,25 @@ describe("Codex-like Vela web shell", () => {
         activeTab: "logs",
         filesChanged: ["frontend/src/routes/Article/Article.jsx"],
         unifiedDiff: "+ <span>{wordCount}</span>",
-        logLines: ["verification_completed passed"]
+        logLines: ["verification_completed passed"],
+        runtimeTimeline: [
+          {
+            id: "timeline-verify",
+            kind: "verification",
+            title: "Verification passed",
+            status: "passed",
+            stage: "verifying",
+            createdAt: "2026-05-26T00:00:00.000Z"
+          }
+        ]
       }
     };
 
     const html = renderTaskPage(model);
 
     expect(html).toContain("data-panel-content=\"logs\"");
-    expect(html).toContain("data-log-block=\"true\"");
-    expect(html).toContain("data-log-block-type=\"verification\"");
+    expect(html).toContain("data-runtime-event-kind=\"verification\"");
+    expect(html).toContain("Verification passed");
     expect(html).not.toContain("data-panel-content=\"diff\"");
     expect(html).not.toContain("data-log-group=");
   });
@@ -945,7 +965,7 @@ describe("Codex-like Vela web shell", () => {
       permissions: [],
       controls: { canAcceptPlan: false, canRun: false, canStop: true, canVerify: false, canRetry: false, canCreatePr: false },
       pr: { status: "none", url: null },
-      sidePanel: { open: true, activeTab: "logs", filesChanged: [], unifiedDiff: "", logLines: [] }
+      sidePanel: { open: true, activeTab: "logs", filesChanged: [], unifiedDiff: "", logLines: [], runtimeTimeline: [] }
     };
 
     const html = renderTaskPage(model);

@@ -1,5 +1,15 @@
-import { ArtifactKindSchema, ArtifactStatusSchema, TaskStageSchema, type ArtifactKind, type ArtifactStatus, type TaskStage } from "@vela/core";
-import { buildRuntimeLogBlocks } from "./runtimeLogBlocks.js";
+import {
+  ArtifactKindSchema,
+  ArtifactStatusSchema,
+  TaskStageSchema,
+  runtimeTimelineFromEvents,
+  type ArtifactKind,
+  type ArtifactStatus,
+  type RuntimeTimelineItem,
+  type TaskEvent,
+  type TaskStage
+} from "@vela/core";
+import { runtimeTimelineBlocks, type RuntimeTimelineBlock } from "./runtimeTimelineView.js";
 
 export const webAppName = "@vela/web";
 
@@ -189,6 +199,7 @@ export type TaskPageViewModel = {
     filesChanged: string[];
     unifiedDiff: string;
     logLines: string[];
+    runtimeTimeline: RuntimeTimelineItem[];
     selectedArtifactId?: string | null;
   };
 };
@@ -208,12 +219,7 @@ export type TaskSnapshotDto = {
     version?: number;
   }>;
   plan?: TaskPlanViewModel | null;
-  events: Array<{
-    id: string;
-    type: string;
-    stage: TaskStage;
-    payload: Record<string, unknown>;
-  }>;
+  events: TaskEvent[];
   transcript?: TaskPageViewModel["transcript"];
   permissions?: TaskPageViewModel["permissions"];
   blockingInteraction?: TaskBlockingInteractionViewModel | null;
@@ -225,6 +231,7 @@ export type TaskSnapshotDto = {
   logs?: {
     lines: string[];
   };
+  runtimeTimeline?: RuntimeTimelineItem[];
   controls?: TaskPageViewModel["controls"] & {
     canRun?: boolean;
   };
@@ -309,6 +316,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       : (snapshot.transcript ?? []);
   const permissions = snapshot.permissions ?? [];
   const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(snapshot.task.stage);
+  const runtimeTimeline = snapshot.runtimeTimeline ?? runtimeTimelineFromEvents(snapshot.events);
 
   return {
     task: {
@@ -358,7 +366,8 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
             : "logs",
       filesChanged: snapshot.diff?.files ?? [],
       unifiedDiff: snapshot.diff?.unifiedDiff ?? "",
-      logLines: snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)
+      logLines: snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent),
+      runtimeTimeline
     }
   };
 }
@@ -518,7 +527,7 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
   }
 
   const { id, type, stage, ...payload } = event;
-  const taskEvent = publicTaskEvent(snapshot, id, typeof type === "string" ? type : "runtime_event", stage ?? snapshot.task.stage, payload);
+  const taskEvent = publicTaskEvent(snapshot, id, "runtime_event", stage ?? snapshot.task.stage, payload);
 
   return appendTaskEvent(snapshot, taskEvent);
 }
@@ -533,21 +542,24 @@ function appendTaskEvent(snapshot: TaskSnapshotDto, event: TaskSnapshotDto["even
     events: [...snapshot.events, event],
     logs: {
       lines: [...(snapshot.logs?.lines ?? snapshot.events.map(logLineForTaskEvent)), logLineForTaskEvent(event)]
-    }
+    },
+    runtimeTimeline: [...(snapshot.runtimeTimeline ?? runtimeTimelineFromEvents(snapshot.events)), ...runtimeTimelineFromEvents([event])]
   };
 }
 
 function publicTaskEvent(
   snapshot: TaskSnapshotDto,
   id: string,
-  type: string,
+  type: TaskEvent["type"],
   stage: TaskStage,
   payload: Record<string, unknown>
 ): TaskSnapshotDto["events"][number] {
   return {
     id,
+    taskId: snapshot.task.id,
     type,
     stage: TaskStageSchema.safeParse(stage).success ? stage : snapshot.task.stage,
+    createdAt: firstString(payload.createdAt) ?? snapshot.task.updatedAt,
     payload: sanitizeStreamPayload(payload)
   };
 }
@@ -661,7 +673,7 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
   if (!model.sidePanel.open) {
     return "";
   }
-  const logBlocks = buildRuntimeLogBlocks(model.sidePanel.logLines.filter((line) => !isStaticLogPanelNoise(line)));
+  const logBlocks = runtimeTimelineBlocks(model.sidePanel.runtimeTimeline);
   const content =
     model.sidePanel.activeTab === "logs"
       ? renderStaticLogs(logBlocks)
@@ -683,7 +695,7 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
   `;
 }
 
-function renderStaticLogs(logBlocks: ReturnType<typeof buildRuntimeLogBlocks>): string {
+function renderStaticLogs(logBlocks: RuntimeTimelineBlock[]): string {
   return `
     <section data-panel-content="logs">
       ${
@@ -691,9 +703,13 @@ function renderStaticLogs(logBlocks: ReturnType<typeof buildRuntimeLogBlocks>): 
           ? logBlocks
               .map(
                 (block) => `
-                  <section data-log-block="true" data-log-block-type="${block.type}" data-log-block-wrap="${block.wrap}">
-                    <h3>${block.label}</h3>
-                    ${block.lines.map((line) => `<code data-log-entry>${escapeHtml(line)}</code>`).join("")}
+                  <section class="log-block" data-runtime-event-kind="${block.item.kind}" data-runtime-event-wrap="${block.wrap}">
+                    <h3>${escapeHtml(block.label)}</h3>
+                    <strong>${escapeHtml(block.item.title)}</strong>
+                    ${block.item.body ? `<p>${escapeHtml(block.item.body)}</p>` : ""}
+                    ${block.item.command ? `<code data-runtime-command>${escapeHtml(block.item.command)}</code>` : ""}
+                    ${block.item.filePath ? `<code data-runtime-file>${escapeHtml(block.item.filePath)}</code>` : ""}
+                    ${block.item.status ? `<small>${escapeHtml(block.item.status)}</small>` : ""}
                   </section>
                 `
               )

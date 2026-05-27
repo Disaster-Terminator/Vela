@@ -776,6 +776,17 @@ describe("Vela API", () => {
     );
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.session.status")]));
+    expect(snapshot.json().runtimeTimeline).toEqual([
+      expect.objectContaining({
+        kind: "tool",
+        title: "pnpm test",
+        tool: "bash",
+        command: "pnpm test",
+        status: "completed"
+      })
+    ]);
+    expect(JSON.stringify(snapshot.json().runtimeTimeline)).not.toContain("message.part.updated");
+    expect(JSON.stringify(snapshot.json().runtimeTimeline)).not.toContain("runtime.session.status");
     expect(transcriptText).toContain("message.part.updated bash pnpm test");
     expect(transcriptText).not.toContain("runtime.session.status");
     expect(stream.body).toContain("event: runtime_event");

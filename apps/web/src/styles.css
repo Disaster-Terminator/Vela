@@ -1781,11 +1781,12 @@ textarea {
   line-height: 1.45;
 }
 
-.log-block[data-log-block-wrap="hard"] .log-block-lines code {
+.log-block[data-runtime-event-wrap="hard"] .log-block-lines code {
   white-space: pre;
 }
 
-.log-block[data-log-block-wrap="soft"] .log-block-lines code {
+.log-block[data-runtime-event-wrap="soft"] .log-block-lines code,
+.log-block[data-runtime-event-wrap="soft"] .log-block-lines p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1794,12 +1795,14 @@ textarea {
   border-bottom: 0;
 }
 
-[data-log-block-type="error"] .log-block-lines code {
+[data-runtime-event-kind="error"] .log-block-lines code,
+[data-runtime-event-kind="error"] .log-block-lines p {
   color: #fecaca;
   background: rgba(127, 29, 29, 0.18);
 }
 
-[data-log-block-type="permission"] .log-block-lines code {
+[data-runtime-event-kind="permission"] .log-block-lines code,
+[data-runtime-event-kind="permission"] .log-block-lines p {
   color: #fde68a;
   background: rgba(113, 63, 18, 0.18);
 }

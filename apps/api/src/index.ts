@@ -17,7 +17,8 @@ import {
   type Task,
   type TaskEvent,
   type TaskRuntimeBinding,
-  type VerifyReport
+  type VerifyReport,
+  runtimeTimelineFromEvents
 } from "@vela/core";
 import { matchSkill, type SkillDefinition } from "@vela/skills";
 import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
@@ -1425,6 +1426,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
     logs: {
       lines: events.map(logLineForEvent)
     },
+    runtimeTimeline: runtimeTimelineFromEvents(events),
     verify: verify
       ? {
           status: verify.status,

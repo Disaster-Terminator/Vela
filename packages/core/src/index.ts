@@ -106,6 +106,181 @@ export const TaskEventSchema = z.object({
 
 export type TaskEvent = z.infer<typeof TaskEventSchema>;
 
+export const RuntimeTimelineItemSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["assistant_message", "thinking", "tool", "permission", "question", "verification", "error", "pr", "event"]),
+  title: z.string().min(1),
+  stage: TaskStageSchema,
+  createdAt: z.string().datetime(),
+  body: z.string().min(1).optional(),
+  status: z.string().min(1).optional(),
+  tool: z.string().min(1).optional(),
+  command: z.string().min(1).optional(),
+  filePath: z.string().min(1).optional()
+});
+
+export type RuntimeTimelineItem = z.infer<typeof RuntimeTimelineItemSchema>;
+
+export function runtimeTimelineFromEvents(events: TaskEvent[]): RuntimeTimelineItem[] {
+  return events.map(runtimeTimelineItemFromEvent).filter((item): item is RuntimeTimelineItem => Boolean(item));
+}
+
+function runtimeTimelineItemFromEvent(event: TaskEvent): RuntimeTimelineItem | null {
+  if (event.type === "runtime_event") {
+    return runtimeTimelineItemFromRuntimeEvent(event);
+  }
+
+  if (event.type === "permission_requested") {
+    return {
+      id: event.id,
+      kind: "permission",
+      title: firstPayloadString(event.payload, "title") ?? firstPayloadString(event.payload, "command") ?? "Permission requested",
+      body: firstPayloadString(event.payload, "risk"),
+      command: sanitizeRuntimeCommand(firstPayloadString(event.payload, "command")),
+      status: "pending",
+      stage: event.stage,
+      createdAt: event.createdAt
+    };
+  }
+
+  if (event.type === "message_received" && event.payload.subtype === "question_requested") {
+    return {
+      id: event.id,
+      kind: "question",
+      title: firstQuestionText(event.payload.questions) ?? "Question requested",
+      status: "pending",
+      stage: event.stage,
+      createdAt: event.createdAt
+    };
+  }
+
+  if (event.type === "verification_completed") {
+    const status = firstPayloadString(event.payload, "status") ?? "completed";
+    return {
+      id: event.id,
+      kind: "verification",
+      title: `Verification ${status}`,
+      status,
+      stage: event.stage,
+      createdAt: event.createdAt
+    };
+  }
+
+  if (event.type === "pr_created") {
+    return {
+      id: event.id,
+      kind: "pr",
+      title: "Pull request created",
+      body: firstPayloadString(event.payload, "url"),
+      status: "created",
+      stage: event.stage,
+      createdAt: event.createdAt
+    };
+  }
+
+  if (event.type === "error") {
+    const code = firstPayloadString(event.payload, "code");
+    const message = firstPayloadString(event.payload, "message");
+    return {
+      id: event.id,
+      kind: "error",
+      title: code ?? message ?? "Error",
+      body: code && message ? message : undefined,
+      status: "error",
+      stage: event.stage,
+      createdAt: event.createdAt
+    };
+  }
+
+  return null;
+}
+
+function runtimeTimelineItemFromRuntimeEvent(event: TaskEvent): RuntimeTimelineItem | null {
+  const subtype = firstPayloadString(event.payload, "subtype");
+  if (subtype === "transcript.assistant") {
+    const message = firstPayloadString(event.payload, "message");
+    return message
+      ? {
+          id: event.id,
+          kind: "assistant_message",
+          title: "Agent",
+          body: message,
+          stage: event.stage,
+          createdAt: event.createdAt
+        }
+      : null;
+  }
+
+  if (subtype === "transcript.thinking") {
+    const message = firstPayloadString(event.payload, "message");
+    return message
+      ? {
+          id: event.id,
+          kind: "thinking",
+          title: "Thinking",
+          body: message,
+          stage: event.stage,
+          createdAt: event.createdAt
+        }
+      : null;
+  }
+
+  if (subtype?.startsWith("runtime.tool.")) {
+    const command = sanitizeRuntimeCommand(firstPayloadString(event.payload, "command"));
+    const filePath = sanitizeRuntimeFilePath(firstPayloadString(event.payload, "filePath"));
+    const title = firstPayloadString(event.payload, "title") ?? command ?? filePath ?? firstPayloadString(event.payload, "tool") ?? "Tool";
+    return {
+      id: event.id,
+      kind: "tool",
+      title: sanitizeRuntimeCommand(title) ?? title,
+      tool: firstPayloadString(event.payload, "tool"),
+      command,
+      filePath,
+      body: firstPayloadString(event.payload, "error"),
+      status: firstPayloadString(event.payload, "status"),
+      stage: event.stage,
+      createdAt: event.createdAt
+    };
+  }
+
+  return null;
+}
+
+function firstPayloadString(payload: Record<string, unknown>, key: string): string | undefined {
+  const value = payload[key];
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function firstQuestionText(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  for (const item of value) {
+    if (item && typeof item === "object" && "question" in item && typeof item.question === "string" && item.question.trim().length > 0) {
+      return item.question.trim();
+    }
+  }
+  return undefined;
+}
+
+function sanitizeRuntimeCommand(command: string | undefined): string | undefined {
+  if (!command) {
+    return undefined;
+  }
+  return command.replace(/^cd\s+(\S*\/)?\.vela\/worktrees\/[^\s]+\s+&&\s+/i, "").replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "");
+}
+
+function sanitizeRuntimeFilePath(filePath: string | undefined): string | undefined {
+  if (!filePath) {
+    return undefined;
+  }
+  const relativeWorktreePath = filePath.match(/(?:^|\/)\.vela\/worktrees\/[^/]+\/(.+)$/)?.[1];
+  if (relativeWorktreePath) {
+    return relativeWorktreePath;
+  }
+  return filePath.startsWith("/") ? undefined : filePath;
+}
+
 // Internal runtime reference type. Do not expose this shape in public API
 // responses; raw ids are provider-specific implementation details.
 export const BackendRawRefSchema = z.object({
