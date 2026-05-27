@@ -57,7 +57,6 @@ export async function runP0ApiAcceptance(input: P0ApiAcceptanceInput = {}): Prom
       ]
     });
     await injectOk(app, "POST", `/api/tasks/${taskId}/plan/accept`);
-    await injectOk(app, "POST", `/api/tasks/${taskId}/run`);
     if (env.VELA_ACCEPTANCE_FAKE_EXECUTION !== "1" && !env.VELA_OPENCODE_SERVER_URL?.trim()) {
       throw new Error(
         "OpenCode execution adapter is not configured or did not produce verification artifacts; set VELA_ACCEPTANCE_FAKE_EXECUTION=1 for a dry-run acceptance check or wire the real execution adapter."

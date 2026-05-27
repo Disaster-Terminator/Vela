@@ -42,6 +42,7 @@ function HomeRoute() {
   const setTaskView = useCallback(
     (view: "active" | "archived") => {
       rememberTaskView(view, browserTaskViewStorage());
+      setTasksLoaded(false);
       setSearchParams((current) => {
         const next = new URLSearchParams(current);
         if (view === "archived") {
@@ -56,7 +57,6 @@ function HomeRoute() {
   );
 
   const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean) => {
-    setTasksLoaded(false);
     try {
       const response = await api.listTasks(view);
       if (!cancelled() && taskViewRef.current === view) {

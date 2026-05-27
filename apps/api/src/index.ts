@@ -229,6 +229,65 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
   app.get("/api/runtime/status", async () => runtimeStatusForOptions(options));
 
+  async function startTaskExecution(task: Task, reply: FastifyReply) {
+    if (task.stage === "pr_ready" || task.stage === "pr_created") {
+      return { task, idempotent: true };
+    }
+
+    if (task.stage !== "executing") {
+      return reply.code(409).send({ error: "task is not ready to run" });
+    }
+
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) {
+      return reply.code(409).send({ error: "task has no runtime binding" });
+    }
+
+    const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
+    if (!dsl) {
+      return reply.code(409).send({ error: "task has no DSL artifact to run" });
+    }
+
+    if (!configuredRunTask) {
+      return reply.code(202).send({ accepted: true, task, idempotent: false });
+    }
+
+    const activeExecution = activeExecutions.get(task.id);
+    if (activeExecution) {
+      const executionArtifact = currentArtifactRecord(storage, task.id, "opencode_execution");
+      return reply.code(202).send({ accepted: true, task, artifact: executionArtifact, idempotent: true });
+    }
+
+    const attempt = createExecutionAttempt(storage, task, binding);
+    const attemptBinding = storage.updateRuntimeBinding(task.id, {
+      runtime: { ...binding.runtime, status: "executing", currentExecutionRunId: attempt.id },
+      updatedAt: new Date().toISOString()
+    });
+    const executionContract = buildExecutionContract(storage, task, attemptBinding);
+    const executionArtifact = storage.saveArtifact({ taskId: task.id, kind: "opencode_execution", payload: executionContract });
+    appendEvent(storage, task.id, "artifact_recorded", "executing", {
+      artifactId: executionArtifact.record.id,
+      kind: executionArtifact.record.kind,
+      status: executionArtifact.record.status,
+      currentAttemptId: attempt.id
+    });
+
+    const executionPromise = runExecutionInBackground({
+      storage,
+      task,
+      binding: attemptBinding,
+      executionRunId: attempt.id,
+      executionContract,
+      dsl,
+      runTask: configuredRunTask
+    }).finally(() => {
+      activeExecutions.delete(task.id);
+    });
+    activeExecutions.set(task.id, { promise: executionPromise });
+
+    return reply.code(202).send({ accepted: true, task, artifact: executionArtifact?.record, idempotent: false });
+  }
+
   async function bootstrapCreatedTask(task: Task, rawRequirement: string): Promise<void> {
     const initialDslResolution = await resolveRequirementDsl(rawRequirement, options, { storage, taskId: task.id });
     if (initialDslResolution.source !== "model") {
@@ -578,7 +637,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "plan_accepted" });
-    return { task: updatedTask };
+    return startTaskExecution(updatedTask, reply);
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => {
@@ -587,62 +646,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    if (task.stage === "pr_ready" || task.stage === "pr_created") {
-      return { task, idempotent: true };
-    }
-
-    if (task.stage !== "executing") {
-      return reply.code(409).send({ error: "task is not ready to run" });
-    }
-
-    const binding = storage.getRuntimeBinding(task.id);
-    if (!binding) {
-      return reply.code(409).send({ error: "task has no runtime binding" });
-    }
-
-    const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
-    if (!dsl) {
-      return reply.code(409).send({ error: "task has no DSL artifact to run" });
-    }
-
-    if (!configuredRunTask) {
-      return reply.code(202).send({ accepted: true, task, idempotent: false });
-    }
-
-    const activeExecution = activeExecutions.get(task.id);
-    if (activeExecution) {
-      const executionArtifact = currentArtifactRecord(storage, task.id, "opencode_execution");
-      return reply.code(202).send({ accepted: true, task, artifact: executionArtifact, idempotent: true });
-    }
-
-    const attempt = createExecutionAttempt(storage, task, binding);
-    const attemptBinding = storage.updateRuntimeBinding(task.id, {
-      runtime: { ...binding.runtime, status: "executing", currentExecutionRunId: attempt.id },
-      updatedAt: new Date().toISOString()
-    });
-    const executionContract = buildExecutionContract(storage, task, attemptBinding);
-    const executionArtifact = storage.saveArtifact({ taskId: task.id, kind: "opencode_execution", payload: executionContract });
-    appendEvent(storage, task.id, "artifact_recorded", "executing", {
-      artifactId: executionArtifact.record.id,
-      kind: executionArtifact.record.kind,
-      status: executionArtifact.record.status,
-      currentAttemptId: attempt.id
-    });
-
-    const executionPromise = runExecutionInBackground({
-      storage,
-      task,
-      binding: attemptBinding,
-      executionRunId: attempt.id,
-      executionContract,
-      dsl,
-      runTask: configuredRunTask
-    }).finally(() => {
-      activeExecutions.delete(task.id);
-    });
-    activeExecutions.set(task.id, { promise: executionPromise });
-
-    return reply.code(202).send({ accepted: true, task, artifact: executionArtifact?.record, idempotent: false });
+    return startTaskExecution(task, reply);
   });
 
   app.post<{ Params: { id: string }; Body: { message?: string } }>("/api/tasks/:id/messages", async (request, reply) => {

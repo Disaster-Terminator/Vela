@@ -199,7 +199,7 @@ function runtimeTimelineItemFromRuntimeEvent(event: TaskEvent): RuntimeTimelineI
   const subtype = firstPayloadString(event.payload, "subtype");
   if (subtype === "transcript.assistant") {
     const message = firstPayloadString(event.payload, "message");
-    return message
+    return message && !isInternalRuntimeMessage(message)
       ? {
           id: event.id,
           kind: "assistant_message",
@@ -279,6 +279,16 @@ function sanitizeRuntimeFilePath(filePath: string | undefined): string | undefin
     return relativeWorktreePath;
   }
   return filePath.startsWith("/") ? undefined : filePath;
+}
+
+export function isInternalRuntimeMessage(message: string): boolean {
+  return (
+    /\bYou are executing a Vela PM-to-PR task\b/i.test(message) ||
+    /\bExecution contract:\b/i.test(message) ||
+    /\bContext manifest:\b/i.test(message) ||
+    /\bDelivery plan:\b/i.test(message) ||
+    /\bDSL:\b/i.test(message)
+  );
 }
 
 // Internal runtime reference type. Do not expose this shape in public API

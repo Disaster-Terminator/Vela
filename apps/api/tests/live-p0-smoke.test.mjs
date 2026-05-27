@@ -86,12 +86,8 @@ describe("live P0 smoke operator helper", () => {
         return jsonResponse({ task: { id: "task-1", stage } });
       }
       if (path === "/api/tasks/task-1/plan/accept" && method === "POST") {
-        stage = "executing";
-        return jsonResponse({ task: { id: "task-1", stage } });
-      }
-      if (path === "/api/tasks/task-1/run" && method === "POST") {
         stage = "pr_ready";
-        return jsonResponse({ accepted: true, task: { id: "task-1", stage } }, 202);
+        return jsonResponse({ task: { id: "task-1", stage } });
       }
       if (path === "/api/tasks/task-1/pr" && method === "POST") {
         stage = "pr_created";
@@ -110,7 +106,6 @@ describe("live P0 smoke operator helper", () => {
       "GET /api/tasks/task-1/snapshot",
       "POST /api/tasks/task-1/plan/accept",
       "GET /api/tasks/task-1/snapshot",
-      "POST /api/tasks/task-1/run",
       "GET /api/tasks/task-1/snapshot",
       "POST /api/tasks/task-1/pr",
       "GET /api/tasks/task-1/snapshot"

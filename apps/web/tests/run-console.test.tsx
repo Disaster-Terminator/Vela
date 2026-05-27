@@ -352,6 +352,31 @@ describe("Vela React run console", () => {
     expect(html).toContain('data-action="revise-plan"');
   });
 
+  it("does not keep the delivery plan as a persistent running card after execution starts", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "executing",
+          controls: { canStop: true },
+          plan: {
+            goal: "文章详情页新增字数统计",
+            files: ["frontend/src/routes/Article/Article.jsx"],
+            steps: ["计算正文中文章字数"],
+            verifyCommands: ["pnpm test"],
+            risks: []
+          },
+          transcript: [{ id: "event-agent", role: "assistant", text: "I am applying the accepted plan." }],
+          sidePanel: { open: false, activeTab: "logs" }
+        })}
+      />
+    );
+
+    expect(html).toContain("I am applying the accepted plan.");
+    expect(html).not.toContain('data-delivery-plan-card="true"');
+    expect(html).not.toContain('data-action="run"');
+    expect(html).toContain('data-action="stop"');
+  });
+
   it("keeps internal stage and diagnostic messages out of running task transcripts", () => {
     const html = renderToStaticMarkup(
       <TaskPage
@@ -783,13 +808,13 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("正在确认 Vela runtime 连接");
   });
 
-  it("shows the accepted plan run action without a conflicting stop composer", () => {
+  it("does not expose a second Run action after the plan has been accepted", () => {
     const html = renderToStaticMarkup(
       <TaskPage model={taskModel({ stage: "executing", controls: { canRun: true, canStop: false }, sidePanel: { open: false } })} />
     );
 
-    expect(html).toContain('data-action="run"');
-    expect(html).toContain('data-api-endpoint="/api/tasks/task-1/run"');
+    expect(html).not.toContain('data-action="run"');
+    expect(html).not.toContain('data-api-endpoint="/api/tasks/task-1/run"');
     expect(html).not.toContain('data-action="stop"');
     expect(html).not.toContain('data-api-endpoint="/api/tasks/task-1/abort"');
   });

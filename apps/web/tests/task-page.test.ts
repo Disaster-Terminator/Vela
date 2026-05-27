@@ -64,7 +64,7 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-primary-action-empty=\"stop\"");
     expect(html).toContain("data-primary-action-draft=\"send\"");
     expect(html.match(/data-action=\"stop\"/g)).toHaveLength(1);
-    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/run\"");
+    expect(html).not.toContain("data-api-endpoint=\"/api/tasks/task-1/run\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/messages\"");
     expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/abort\"");
     expect(html).toContain("data-action=\"verify\"");
@@ -353,7 +353,8 @@ describe("Codex-like Vela web shell", () => {
     });
 
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
-    expect(model.transcript.map((entry) => entry.text)).toContain("session.next.tool.success bash pnpm test completed");
+    expect(model.transcript.map((entry) => entry.text)).toContain("pnpm test");
+    expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.next.tool.success");
     expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.idle");
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("executing message_received session.idle")]));
   });
@@ -393,7 +394,8 @@ describe("Codex-like Vela web shell", () => {
 
     expect(model.sidePanel.open).toBe(false);
     expect(model.sidePanel.activeTab).toBe("logs");
-    expect(renderTaskPage(model)).toContain("session.next.tool.success bash pnpm test completed");
+    expect(renderTaskPage(model)).toContain("pnpm test");
+    expect(renderTaskPage(model)).not.toContain("session.next.tool.success");
     expect(renderTaskPage(model)).toContain("data-runtime-live-log");
     expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
   });
@@ -473,6 +475,50 @@ describe("Codex-like Vela web shell", () => {
     });
     expect(renderTaskPage(model)).toContain("data-delivery-plan-card");
     expect(JSON.stringify(model.artifacts)).not.toContain("payload");
+  });
+
+  it("keeps internal execution prompts out of the transcript view model", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Run plan",
+        stage: "executing",
+        createdAt: "2026-05-23T00:00:00.000Z",
+        updatedAt: "2026-05-23T00:00:01.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-internal-prompt",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.100Z",
+          payload: {
+            subtype: "transcript.assistant",
+            opencodeEventType: "message.part.updated",
+            message: "You are executing a Vela PM-to-PR task in the configured git worktree.\n\nExecution contract: {...}\n\nDelivery plan: {...}"
+          }
+        },
+        {
+          id: "event-agent",
+          taskId: "task-1",
+          type: "runtime_event",
+          stage: "executing",
+          createdAt: "2026-05-23T00:00:00.200Z",
+          payload: {
+            subtype: "transcript.assistant",
+            message: "I will update the Article route now."
+          }
+        }
+      ],
+      runtime: null
+    });
+
+    expect(model.transcript).toEqual([expect.objectContaining({ id: "event-agent", text: "I will update the Article route now." })]);
+    expect(renderTaskPage(model)).toContain("I will update the Article route now.");
+    expect(renderTaskPage(model)).not.toContain("You are executing a Vela PM-to-PR task");
+    expect(renderTaskPage(model)).not.toContain("Execution contract");
   });
 
   it("keeps waiting permission focused on the blocking composer instead of auto-opening logs", () => {
@@ -1100,8 +1146,8 @@ describe("Codex-like Vela web shell", () => {
         subtype: "runtime.tool.completed",
         opencodeEventType: "session.next.tool.success",
         tool: "bash",
-        title: "pnpm test",
-        command: "pnpm test",
+        title: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test",
+        command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test",
         status: "completed"
       }
     );
@@ -1118,6 +1164,7 @@ describe("Codex-like Vela web shell", () => {
         status: "completed"
       }
     });
+    expect(JSON.stringify(model.transcript[0])).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
   });
 
   it("keeps the review panel closed during running review stages", () => {

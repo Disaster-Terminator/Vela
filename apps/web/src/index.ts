@@ -2,6 +2,7 @@ import {
   ArtifactKindSchema,
   ArtifactStatusSchema,
   TaskStageSchema,
+  isInternalRuntimeMessage,
   runtimeTimelineFromEvents,
   type ArtifactKind,
   type ArtifactStatus,
@@ -306,14 +307,17 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
   );
   const transcript =
     snapshot.events.length > 0
-      ? snapshot.events.filter(isTranscriptEvent).map((event) => ({
-          id: event.id,
-          role: transcriptRole(event),
-          text: transcriptText(event),
-          question: questionPayload(event, answeredQuestionIds),
-          tool: toolPayload(event)
-        }))
-      : (snapshot.transcript ?? []);
+      ? snapshot.events
+          .filter(isTranscriptEvent)
+          .map((event) => ({
+            id: event.id,
+            role: transcriptRole(event),
+            text: transcriptText(event),
+            question: questionPayload(event, answeredQuestionIds),
+            tool: toolPayload(event)
+          }))
+          .filter((entry) => isPublicTranscriptText(entry.text))
+      : (snapshot.transcript ?? []).filter((entry) => isPublicTranscriptText(entry.text));
   const permissions = snapshot.permissions ?? [];
   const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(snapshot.task.stage);
   const runtimeTimeline = snapshot.runtimeTimeline ?? runtimeTimelineFromEvents(snapshot.events);
@@ -631,7 +635,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
       data-api-logs="${endpoints.logs}"
     >
       <section class="transcript" aria-label="Task transcript"${terminalStage ? "" : ' data-runtime-live-log="true"'}>
-        ${model.plan ? renderDeliveryPlan(model.plan) : ""}
+        ${model.plan && model.controls.canAcceptPlan ? renderDeliveryPlan(model.plan) : ""}
         ${model.transcript
           .filter((entry) => !isInternalUiDiagnosticLine(entry.text) && !/^Stage:/i.test(entry.text.trim()))
           .map(
@@ -646,7 +650,6 @@ export function renderTaskView(model: TaskPageViewModel): string {
         ${renderComposerSurface(model, endpoints, activeQuestion)}
         <div class="task-controls">
           ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">Accept plan</button>` : ""}
-          ${model.controls.canRun ? `<button data-action="run" data-api-endpoint="${endpoints.run}">Run</button>` : ""}
           ${model.controls.canVerify ? `<button data-action="verify" data-api-endpoint="${endpoints.verify}">Verify</button>` : ""}
           ${model.controls.canRetry ? `<button data-action="retry" data-api-endpoint="${endpoints.retry}">Retry</button>` : ""}
         </div>
@@ -834,6 +837,10 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
     if (message && (subtype === "transcript.assistant" || subtype === "transcript.thinking")) {
       return message;
     }
+    if (subtype?.startsWith("runtime.tool.")) {
+      const timelineTool = runtimeTimelineFromEvents([event])[0];
+      return timelineTool?.title ?? timelineTool?.command ?? timelineTool?.tool ?? "Tool call";
+    }
     return logLineForTaskEvent(event);
   }
 
@@ -894,12 +901,13 @@ function toolPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewMode
   if (event.type !== "runtime_event" || typeof event.payload.subtype !== "string" || !event.payload.subtype.startsWith("runtime.tool.")) {
     return undefined;
   }
+  const timelineTool = runtimeTimelineFromEvents([event])[0];
   return {
     subtype: event.payload.subtype,
-    tool: firstString(event.payload.tool),
-    title: firstString(event.payload.title),
-    command: firstString(event.payload.command),
-    status: firstString(event.payload.status)
+    tool: timelineTool?.tool ?? firstString(event.payload.tool),
+    title: timelineTool?.title ?? firstString(event.payload.title),
+    command: timelineTool?.command ?? firstString(event.payload.command),
+    status: timelineTool?.status ?? firstString(event.payload.status)
   };
 }
 
@@ -1002,6 +1010,10 @@ function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][numbe
 
 function isInternalDiagnosticEvent(event: TaskSnapshotDto["events"][number]): boolean {
   return event.type === "message_received" && typeof event.payload.message === "string" && event.payload.message.startsWith("DSL fallback:");
+}
+
+function isPublicTranscriptText(text: string): boolean {
+  return !isInternalRuntimeMessage(text);
 }
 
 function isTranscriptEvent(event: TaskSnapshotDto["events"][number]): boolean {

@@ -81,7 +81,7 @@ export async function runLiveP0Smoke({
     snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
   }
 
-  if (snapshot.task?.stage === "executing") {
+  if (snapshot.task?.stage === "executing" && snapshot.controls?.canRun) {
     assertRuntimeConfigured(snapshot);
     assertMayMutateExistingTask(existingTaskRequiresGuard, "run task");
     await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/run`);

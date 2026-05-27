@@ -169,6 +169,18 @@ describe("P0 core schemas", () => {
         }
       }),
       TaskEventSchema.parse({
+        id: "event-internal-prompt",
+        taskId: "task-1",
+        type: "runtime_event",
+        stage: "executing",
+        createdAt: "2026-05-27T00:00:00.500Z",
+        payload: {
+          subtype: "transcript.assistant",
+          opencodeEventType: "message.part.updated",
+          message: "You are executing a Vela PM-to-PR task in the configured git worktree.\n\nExecution contract: {...}\n\nDelivery plan: {...}"
+        }
+      }),
+      TaskEventSchema.parse({
         id: "event-shell",
         taskId: "task-1",
         type: "runtime_event",
@@ -274,6 +286,8 @@ describe("P0 core schemas", () => {
       })
     ]);
     expect(JSON.stringify(timeline)).not.toContain("message.part.updated");
+    expect(JSON.stringify(timeline)).not.toContain("You are executing a Vela PM-to-PR task");
+    expect(JSON.stringify(timeline)).not.toContain("Execution contract");
     expect(JSON.stringify(timeline)).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
     expect(timeline.every((item) => RuntimeTimelineItemSchema.safeParse(item).success)).toBe(true);
   });

@@ -15,7 +15,6 @@ import {
   Mic,
   Moon,
   Monitor,
-  Play,
   RotateCcw,
   Search,
   Share2,
@@ -813,7 +812,7 @@ function RuntimeBindingRecovery({
         <p>我会用同一需求创建新的 runtime 任务，并跳转到可继续澄清、执行和接收 OpenCode 事件的页面。</p>
       </div>
       <Button type="button" onClick={() => void recreateTask()} disabled={!onRecreateTask || isSubmitting}>
-        {isSubmitting ? <LoaderCircle aria-hidden="true" size={16} /> : <Play aria-hidden="true" size={16} />}
+        {isSubmitting ? <LoaderCircle aria-hidden="true" size={16} /> : <RotateCcw aria-hidden="true" size={16} />}
         重新创建 runtime 任务
       </Button>
     </div>
@@ -913,11 +912,14 @@ function RunningDeliveryThread({
   onAction?: TaskPageProps["onAction"];
   onRequestPlanRevision: () => void;
 }) {
+  const showPlanCard = Boolean(model.plan && model.controls.canAcceptPlan);
   return (
     <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="Live delivery thread">
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
-      <DeliveryPlanCard plan={model.plan} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
-      <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} suppressPlanActions={Boolean(model.plan)} />
+      {showPlanCard ? (
+        <DeliveryPlanCard plan={model.plan} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
+      ) : null}
+      <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} suppressPlanActions={showPlanCard} />
     </section>
   );
 }
@@ -996,7 +998,7 @@ function InlinePlanControls({
   suppressPlanActions?: boolean;
 }) {
   const canShowPlanActions = model.controls.canAcceptPlan && !suppressPlanActions;
-  if (!canShowPlanActions && !model.controls.canRun && !model.controls.canVerify && !model.controls.canRetry) {
+  if (!canShowPlanActions && !model.controls.canVerify && !model.controls.canRetry) {
     return null;
   }
 
@@ -1017,12 +1019,6 @@ function InlinePlanControls({
             </Button>
           </div>
         </>
-      ) : null}
-      {model.controls.canRun ? (
-        <Button type="button" data-action="run" data-api-endpoint={endpoints.run} onClick={() => void onAction?.("run", endpoints.run)}>
-          <Play aria-hidden="true" size={16} />
-          Run
-        </Button>
       ) : null}
       {model.controls.canVerify ? (
         <Button type="button" variant="outline" data-action="verify" data-api-endpoint={endpoints.verify} onClick={() => void onAction?.("verify", endpoints.verify)}>
@@ -1249,7 +1245,9 @@ function TranscriptMessages({
   endpoints: ReturnType<typeof velaApiEndpointsForTask>;
   onAction?: TaskPageProps["onAction"];
 }) {
-  const visibleTranscript = model.transcript.filter((entry) => !isInternalReportDiagnostic(entry.text) && !/^Stage:/i.test(entry.text.trim()));
+  const visibleTranscript = model.transcript.filter(
+    (entry) => !isInternalReportDiagnostic(entry.text) && !isRuntimeOperationalChatter(entry.text) && !/^Stage:/i.test(entry.text.trim())
+  );
 
   return (
     <section className="transcript-messages" aria-label="Transcript messages">

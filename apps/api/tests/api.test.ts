@@ -1751,7 +1751,7 @@ describe("Vela API", () => {
     });
     expect(JSON.stringify(waitingSnapshot.json().artifacts)).not.toContain("payload");
     expect(blockedAbort.statusCode).toBe(409);
-    expect(accepted.statusCode).toBe(200);
+    expect(accepted.statusCode).toBe(202);
     expect(accepted.json().task.stage).toBe("executing");
     expect(executionSteer.json()).toEqual({ accepted: true, forwardedToExecution: true });
     expect(runtimeCalls).toEqual(["steer"]);
@@ -1771,6 +1771,75 @@ describe("Vela API", () => {
     expect(snapshot.json().task.stage).toBe("executing");
     expect(snapshot.json().controls).toMatchObject({ canRun: true, canStop: false });
     expect(snapshot.json().runtime.controls).toMatchObject({ canStop: false });
+    await app.close();
+  });
+
+  it("starts execution immediately when the delivery plan is accepted", async () => {
+    let finishExecution: (() => void) | undefined;
+    let executionStarted = false;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: ({ binding }) =>
+        new Promise((resolve) => {
+          executionStarted = true;
+          finishExecution = () =>
+            resolve({
+              logs: ["started from accepted plan"],
+              changeArtifact: {
+                schemaVersion: "vela.change.v1",
+                baseSha: binding.worktree.baseSha,
+                headSha: "head",
+                filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+                diffSummary: "modified Article.jsx",
+                patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+full patch from run",
+                forbiddenFilesTouched: [],
+                riskFlags: [],
+                auditStatus: "passed"
+              },
+              verifyReport: {
+                schemaVersion: "vela.verify.v1",
+                commands: [{ command: "pnpm test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+                status: "passed"
+              }
+            });
+        }),
+      runtimeAdapter: {
+        steer: async () => undefined,
+        abort: async () => true,
+        respondPermission: async () => undefined
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/clarifications`,
+      payload: {
+        answers: [
+          { slot: "placement", value: "正文下方" },
+          { slot: "emptyBodyBehavior", value: "正文为空时显示 0 字" }
+        ]
+      }
+    });
+    await waitForTaskStage(app, taskId, "waiting_user");
+
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(accepted.statusCode).toBe(202);
+    expect(executionStarted).toBe(true);
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().controls).toMatchObject({ canRun: false, canStop: true });
+    expect(snapshot.json().runtime.attempts).toHaveLength(1);
+    finishExecution?.();
+    await waitForTaskStage(app, taskId, "pr_ready");
     await app.close();
   });
 
@@ -1891,7 +1960,7 @@ describe("Vela API", () => {
     let snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
     expect(first.statusCode).toBe(202);
-    expect(first.json()).toMatchObject({ accepted: true, task: { stage: "executing" }, idempotent: false });
+    expect(first.json()).toMatchObject({ accepted: true, task: { stage: "executing" }, idempotent: true });
     expect(second.statusCode).toBe(202);
     expect(second.json().idempotent).toBe(true);
     expect(snapshot.json().task.stage).toBe("executing");
@@ -2136,11 +2205,9 @@ describe("Vela API", () => {
     });
     const taskId = await createAcceptedPlanTask(app);
 
-    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
     await waitForTaskStage(app, taskId, "failed");
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
-    expect(response.statusCode).toBe(202);
     expect(snapshot.json().logs.lines.join("\n")).toContain("did not become idle before timeout");
     await app.close();
   });
@@ -2383,11 +2450,9 @@ describe("Vela API", () => {
     });
     const taskId = await createAcceptedPlanTask(app);
 
-    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
     await waitForTaskStage(app, taskId, "failed");
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
-    expect(response.statusCode).toBe(202);
     expect(snapshot.json().logs.lines.join("\n")).toContain("OpenCode create_session failed after 2 attempts");
     expect(snapshot.json().logs.lines.join("\n")).toContain("execution_failed");
     await app.close();
