@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace Vela's handcrafted runtime frontend path with a product-grade OpenCode app shell baseline while keeping Vela as the PM-to-PR workflow owner.
+**Goal:** Replace Vela's handcrafted runtime frontend path with a product-grade OpenCode app shell baseline while keeping Vela as the PM-to-PR workflow owner around one OpenCode primary session per task.
 
-**Architecture:** Vela keeps the product workflow, task state machine, artifact gates, verifier, PR handoff, and OpenCode server/session lifecycle. A vendored or forked OpenCode app shell owns the live runtime session UI: transcript, tool events, shell output, diff/review, files, questions, permissions, and steering. The boundary is a Vela-owned adapter that maps `taskId` to a guarded OpenCode server/worktree/session shell target.
+**Architecture:** A Vela task binds one worktree and one OpenCode primary session lineage. That same session handles intent understanding, clarification, planning, execution, tool calls, file edits, and user steering; Vela must not create a separate planner chat/runtime before execution. Vela owns the delivery protocol around the session: task lifecycle, skill/workflow packet injection, artifact projection, gates, verifier, PR handoff, and OpenCode server/session lifecycle rules. A vendored or forked OpenCode app shell owns the session UI: transcript, tool events, shell output, diff/review, files, questions, permissions, and steering.
 
 **Tech Stack:** Vela pnpm monorepo, Fastify API, React Vela home/task navigation, OpenCode app Solid/Vite/Bun shell, OpenCode HTTP server, Playwright, Vitest, beads.
 
@@ -14,7 +14,7 @@
 
 Retinue was used to cross-check four dimensions:
 
-- Product/workflow review completed and agreed the direction is strategically consistent: OpenCode app can own the runtime shell, while Vela must still own task creation, skill/context/plan artifacts, verifier, audit, PR, and the task state machine.
+- Product/workflow review completed and agreed the direction is strategically consistent: OpenCode app can own the runtime shell, while Vela must still own task creation, workflow gates, artifact projection, verifier, audit, PR, and the task state machine. The corrected abstraction is one OpenCode primary session per Vela task, not a Vela planner context followed by a separate OpenCode execution context.
 - Vela lifecycle narrow review completed and confirmed attach-first semantics, dev fallback startup, managed ownership guards, task binding, and dev-only shell route are already partially implemented.
 - Vendor feasibility review completed conservatively but did not read every required manifest; local inspection fills the decisive gaps: OpenCode root and app package are MIT, OpenCode app is `@opencode-ai/app`, and it is Solid/Vite with Bun-managed tests/build scripts.
 - Frontend integration review repeatedly stalled on external-directory reads; its output is treated as non-evidence. Local source inspection and the existing POC remain the integration evidence.
@@ -44,9 +44,9 @@ Decision D2: UI ownership.
 
 Recommended decision:
 
-- Vela React shell owns `/`, task list, task creation, task status, final PR/archive navigation, and any high-level product landing surfaces.
-- OpenCode app shell owns active execution view after Vela binds a task to a worktree/session.
-- Vela-specific artifact gates are added to the OpenCode app shell through a small Vela adapter layer, not by exposing raw Vela state to generic OpenCode UI.
+- Vela React shell owns `/`, task list, final PR/archive navigation, and inactive task summary surfaces.
+- The OpenCode app shell owns the active task route from the start of the run: clarification, planning, execution, review, and steering all happen inside the bound primary session.
+- Vela-specific artifact gates are projected into the OpenCode app shell through a small Vela adapter layer; they pause, annotate, or release the same session rather than creating a second agent context.
 
 Decision D3: raw OpenCode identifiers.
 
@@ -64,13 +64,14 @@ Recommended decision:
 - Record upstream remote, commit SHA, copied package list, and local patches in `docs/architecture/opencode-app-vendor.md`.
 - Keep upstream changes isolated from Vela adapter changes.
 
-Decision D5: P0 artifact gate placement.
+Decision D5: P0 artifact gate placement and session continuity.
 
 Recommended decision:
 
-- P0 keeps clarification and plan acceptance in Vela until execution begins.
-- Once execution begins, OpenCode app shell is the main view.
-- Vela verification, audit, and PR results appear as injected Vela artifact cards inside the OpenCode shell or as a slim Vela-owned header/side rail around it.
+- P0 enters the Vela-mode OpenCode shell immediately for an active task.
+- Clarification and planning happen in the same OpenCode primary session that will later execute.
+- Vela gates appear as a slim Vela-owned header/rail in the shell first; later work can inject selected gate milestones into the transcript.
+- Vela verification, audit, and PR results are projected back into this same session shell.
 
 ---
 
@@ -83,18 +84,18 @@ Recommended decision:
 
 - [ ] **Step 1: Write the decision document**
 
-Create `docs/architecture/opencode-app-shell-decision.md` with this content:
+Create or update `docs/architecture/opencode-app-shell-decision.md` with this content:
 
 ```markdown
 # OpenCode App Shell Adoption Decision
 
-Date: 2026-05-28
+Date: 2026-05-29
 
 ## Decision
 
 Vela will adopt a forked or vendored OpenCode app shell as the product runtime frontend baseline.
 
-Vela remains the PM-to-PR workflow owner. OpenCode app owns the live runtime UI for session transcript, tool events, terminal output, diff/review, files, questions, permissions, and steering.
+One Vela task binds one worktree and one OpenCode primary session lineage. That same session handles clarification, planning, execution, tool calls, file edits, and user steering. Vela remains the PM-to-PR delivery protocol owner around the session.
 
 ## Why
 
@@ -102,11 +103,11 @@ The current handcrafted Vela runtime frontend duplicates OpenCode app responsibi
 
 ## Boundary
 
-Normal Vela frontend APIs continue to use Vela task ids and Vela artifacts. Raw OpenCode ids are allowed only inside the OpenCode-native app shell and backend runtime bindings.
+Normal Vela frontend APIs continue to use Vela task ids and Vela artifacts. Raw OpenCode ids are allowed only inside the OpenCode-native app shell and backend runtime bindings. Vela must not create a separate planner chat/runtime before handing off to execution.
 
 ## Selected Topology
 
-Vela React shell owns task creation, task list, high-level workflow gates, final PR/archive, and navigation. OpenCode app shell is integrated as a sibling app or vendored shell for active execution.
+Vela React shell owns the product home, task list, final PR/archive navigation, and inactive task summaries. The active task route is a same-origin Vela-mode OpenCode shell, not iframe-first embedding.
 
 ## Follow-Up
 
@@ -121,7 +122,7 @@ Append this to `docs/spikes/opencode-app-frontend-adoption.md` under its `## Dec
 
 Accepted direction: fork/vendor OpenCode app shell as the Vela runtime frontend baseline.
 
-The direct dev-only shell POC remains useful as evidence, but the product route should not rely on a separate ad hoc local checkout. Product work should create a maintained Vela-owned shell package with an explicit upstream sync record and a narrow Vela adapter boundary.
+The direct dev-only shell POC remains useful as evidence, but the product route should not rely on a separate ad hoc local checkout. Product work should create a maintained Vela-owned shell package with an explicit upstream sync record and a narrow Vela adapter boundary. The product route is same-origin full-page shell; iframe is only a dev POC or emergency fallback.
 ```
 
 - [ ] **Step 3: Record the decision in beads**
@@ -129,7 +130,7 @@ The direct dev-only shell POC remains useful as evidence, but the product route 
 Run:
 
 ```bash
-bd update Vela-550 --notes "Decision selected: fork/vendor OpenCode app shell as Vela runtime frontend baseline. Vela owns PM-to-PR workflow and artifact gates; OpenCode app owns live runtime session UI. Implementation plan: docs/superpowers/plans/2026-05-28-opencode-app-shell-vendor-adoption.md"
+bd update Vela-550 --notes "Decision selected: fork/vendor OpenCode app shell as Vela runtime frontend baseline. One Vela task binds one OpenCode primary session; clarification, planning, execution, and steering happen in that same session. Vela owns delivery protocol, gates, artifacts, verifier, and PR handoff around the session. Implementation plan: docs/superpowers/plans/2026-05-28-opencode-app-shell-vendor-adoption.md"
 ```
 
 Expected: `Vela-550` shows updated notes.
@@ -201,7 +202,7 @@ Create `apps/opencode-shell/README.md`:
 
 This package is the Vela-owned runtime shell based on OpenCode app.
 
-Vela owns task workflow, artifact gates, verification, PR handoff, and task navigation. This package owns active execution UI by reusing OpenCode app behavior and adding a narrow Vela adapter.
+Vela owns task workflow, artifact gates, verification, PR handoff, and task navigation. This package owns the Vela-mode OpenCode primary session UI by reusing OpenCode app behavior and adding a narrow Vela adapter.
 ```
 
 - [ ] **Step 4: Create vendor record**
@@ -492,13 +493,14 @@ Expected: commit succeeds.
 
 ---
 
-### Task 5: Route Vela Tasks Into The OpenCode Shell
+### Task 5: Route Active Vela Tasks Into Same-Origin OpenCode Shell
 
 **Files:**
-- Modify: `apps/web/src/App.tsx`
-- Modify: `apps/web/src/pages/TaskPage.tsx`
+- Modify: `apps/web/src/main.tsx`
+- Modify: `apps/web/src/runConsole.tsx`
 - Create: `apps/web/src/services/taskShellTarget.ts`
-- Modify: `apps/web/tests/**` or `apps/web/e2e/**`
+- Modify: `apps/web/e2e/opencode-shell.spec.ts`
+- Modify: `apps/opencode-shell/src/**`
 
 - [ ] **Step 1: Add shell target client**
 
@@ -523,43 +525,74 @@ export async function fetchTaskShellTarget(taskId: string): Promise<TaskShellTar
 }
 ```
 
-- [ ] **Step 2: Add task page branch**
+- [ ] **Step 2: Change active task navigation**
 
-In `TaskPage.tsx`, load the shell target. If `mode === "opencode_app"`, show a Vela-owned top bar and render the shell target:
+In the current Vela task route implementation (`apps/web/src/main.tsx` and `apps/web/src/runConsole.tsx`), route active tasks to:
 
-```tsx
-<iframe
-  className="task-opencode-shell-frame"
-  src={target.href}
-  title="OpenCode runtime shell"
-/>
+```txt
+/tasks/:taskId/run
 ```
 
-If iframe browser/security behavior is unacceptable, replace this step with full-page navigation to `target.href` and record that decision in `docs/architecture/opencode-app-shell-decision.md`.
+The route must not render an iframe by default. It must enter the same-origin Vela-mode OpenCode shell. Iframe is allowed only behind a dev-only fallback flag named `VELA_SHELL_IFRAME_FALLBACK=1`.
 
-- [ ] **Step 3: Add CSS for full-page shell**
+- [ ] **Step 3: Initialize Vela-mode shell**
 
-In the relevant web stylesheet:
+In `apps/opencode-shell`, add a Vela shell entry that reads:
 
-```css
-.task-opencode-shell-frame {
-  width: 100%;
-  height: calc(100dvh - 56px);
-  border: 0;
-  display: block;
-  background: #080808;
-}
+```txt
+taskId from /tasks/:taskId/run
+shell target from /api/tasks/:taskId/shell-target
+VITE_VELA_SHELL_MODE=1
 ```
 
-- [ ] **Step 4: Write Playwright smoke**
+Then initialize OpenCode app against the guarded shell target. The implementation must route into the bound OpenCode primary session for the task. It must not create a new generic OpenCode session when `taskId` is present.
+
+- [ ] **Step 4: Add Vela shell allowlist**
+
+In the vendored shell, define:
+
+```ts
+export const velaShellMode = import.meta.env.VITE_VELA_SHELL_MODE === "1";
+
+export const velaShellFeatureAllowlist = {
+  transcript: true,
+  toolEvents: true,
+  terminal: true,
+  files: true,
+  review: true,
+  questions: true,
+  permissions: true,
+  stop: true,
+  steering: true,
+  runtimeStatus: true,
+  home: false,
+  sessionList: false,
+  newSession: false,
+  directoryPicker: false,
+  serverSelector: false,
+  providerManagement: false,
+  modelManagement: false,
+  share: false,
+  fork: false,
+  revert: false,
+  detachedSessionNavigation: false
+};
+```
+
+Use this allowlist in routes, commands, menus, dialogs, and visible navigation. Do not hide forbidden functionality with CSS only.
+
+- [ ] **Step 5: Write Playwright smoke**
 
 Add a smoke test that:
 
 1. creates or opens a task with a shell target;
-2. verifies the task page does not show the old raw log/diff console;
-3. verifies an iframe or navigation target points to the OpenCode app shell.
+2. navigates to `/tasks/:taskId/run`;
+3. verifies the page is not an iframe wrapper;
+4. verifies the OpenCode shell is in Vela mode;
+5. verifies generic OpenCode home/new-session/provider/session-list controls are absent;
+6. verifies the bound task id is visible in Vela chrome or gate rail.
 
-- [ ] **Step 5: Run web checks**
+- [ ] **Step 6: Run web checks**
 
 Run:
 
@@ -570,24 +603,24 @@ pnpm --filter @vela/web e2e -- opencode-shell.spec.ts
 
 Expected: typecheck passes and the shell smoke passes.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 Run:
 
 ```bash
-git add apps/web/src apps/web/tests apps/web/e2e
-git commit -m "Route Vela tasks into OpenCode shell"
+git add apps/web/src apps/web/e2e apps/opencode-shell/src
+git commit -m "Route active Vela tasks into same-session OpenCode shell"
 ```
 
 Expected: commit succeeds.
 
 ---
 
-### Task 6: Add Vela Artifact Gate Injection
+### Task 6: Add Vela Gate Projection For The Same Primary Session
 
 **Files:**
 - Create: `apps/opencode-shell/src/vela/vela-api.ts`
-- Create: `apps/opencode-shell/src/vela/vela-artifact-gate.tsx`
+- Create: `apps/opencode-shell/src/vela/vela-gate-rail.tsx`
 - Modify: `apps/opencode-shell/src/pages/session.tsx` or the copied session layout entrypoint
 - Modify: `apps/api/src/index.ts`
 - Modify: `apps/api/tests/api.test.ts`
@@ -597,7 +630,7 @@ Expected: commit succeeds.
 In `apps/api/tests/api.test.ts`, add a test:
 
 ```ts
-it("returns artifact gate summaries for a task shell", async () => {
+it("returns gate summaries for the bound task shell session", async () => {
   const app = await buildTestApp();
   const taskId = await createTaskWithArtifacts(app, ["requirement", "delivery_plan", "verify_report"]);
 
@@ -605,8 +638,9 @@ it("returns artifact gate summaries for a task shell", async () => {
 
   expect(response.statusCode).toBe(200);
   expect(response.json()).toMatchObject({
-    schemaVersion: "vela.artifact_gates.v1",
+    schemaVersion: "vela.session_gates.v1",
     taskId,
+    sessionContinuity: "same_primary_session",
     gates: [
       { kind: "requirement", status: "ready" },
       { kind: "delivery_plan", status: "ready" },
@@ -628,8 +662,9 @@ app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates", async (requ
   }
   const artifacts = storage.listArtifacts(task.id);
   return reply.send({
-    schemaVersion: "vela.artifact_gates.v1",
+    schemaVersion: "vela.session_gates.v1",
     taskId: task.id,
+    sessionContinuity: "same_primary_session",
     gates: artifacts.map((artifact) => ({
       kind: artifact.kind,
       status: "ready",
@@ -644,28 +679,28 @@ app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates", async (requ
 Create `apps/opencode-shell/src/vela/vela-api.ts`:
 
 ```ts
-export async function fetchVelaArtifactGates(taskId: string) {
+export async function fetchVelaSessionGates(taskId: string) {
   const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/artifact-gates`);
   if (!response.ok) return null;
   return response.json();
 }
 ```
 
-- [ ] **Step 4: Create Solid artifact component**
+- [ ] **Step 4: Create Solid gate rail component**
 
-Create `apps/opencode-shell/src/vela/vela-artifact-gate.tsx`:
+Create `apps/opencode-shell/src/vela/vela-gate-rail.tsx`:
 
 ```tsx
 import { createResource, For, Show } from "solid-js";
-import { fetchVelaArtifactGates } from "./vela-api";
+import { fetchVelaSessionGates } from "./vela-api";
 
-export function VelaArtifactGate(props: { taskId?: string }) {
-  const [gates] = createResource(() => props.taskId, fetchVelaArtifactGates);
+export function VelaGateRail(props: { taskId?: string }) {
+  const [gates] = createResource(() => props.taskId, fetchVelaSessionGates);
   return (
     <Show when={gates()}>
-      <section data-vela-artifact-gates>
+      <section data-vela-gate-rail data-session-continuity={gates()?.sessionContinuity}>
         <For each={gates()?.gates ?? []}>
-          {(gate) => <div data-vela-artifact-kind={gate.kind}>{gate.kind}</div>}
+          {(gate) => <div data-vela-gate-kind={gate.kind}>{gate.kind}</div>}
         </For>
       </section>
     </Show>
@@ -673,9 +708,9 @@ export function VelaArtifactGate(props: { taskId?: string }) {
 }
 ```
 
-- [ ] **Step 5: Mount artifact gates in the shell**
+- [ ] **Step 5: Mount gates in the same-session shell**
 
-In the copied session layout, mount `VelaArtifactGate` in a slim Vela-owned header/side rail. Derive `taskId` from a query parameter named `vela_task_id`; for example, task `task_123` uses `?vela_task_id=task_123` rather than an OpenCode session id.
+In the copied session layout, mount `VelaGateRail` in a slim Vela-owned header/side rail. Derive `taskId` from `/tasks/:taskId/run` or a query parameter named `vela_task_id`. The component must not send user prompts or maintain its own chat state; it only projects Vela gate state for the same OpenCode primary session.
 
 - [ ] **Step 6: Run checks**
 
@@ -695,7 +730,7 @@ Run:
 
 ```bash
 git add apps/api/src/index.ts apps/api/tests/api.test.ts apps/opencode-shell/src
-git commit -m "Inject Vela artifact gates into OpenCode shell"
+git commit -m "Project Vela gates into OpenCode shell"
 ```
 
 Expected: commit succeeds.
@@ -807,7 +842,7 @@ OpenCode app: http://127.0.0.1:5174
 
 - [ ] **Step 2: Create a real task**
 
-Use the Vela homepage to create an L2 task against Conduit. The task page must enter the shell immediately after task creation/plan acceptance; it must not block on homepage cards.
+Use the Vela homepage to create an L2 task against Conduit. The active task route must enter the Vela-mode OpenCode shell immediately after task creation or when reopening an active task; it must not wait for a separate Vela-side planner flow and must not block on homepage cards.
 
 - [ ] **Step 3: Validate runtime UI**
 
@@ -883,11 +918,12 @@ No-go if:
 - Workspace dependency conflicts require stubbing OpenCode core/sdk/ui packages.
 - The shell cannot attach to Vela-managed or Vela-reused OpenCode server sessions.
 - Vela workflow gates disappear and the product becomes only an OpenCode launcher.
+- Clarification/planning require a separate Vela planner runtime instead of staying in the bound OpenCode primary session.
 
 ## Known Risks
 
 - OpenCode app uses Bun for its upstream workflow. Vela uses pnpm. The product shell package may still need Bun for upstream sync/tests unless the Vite build works under pnpm.
 - OpenCode app depends on other OpenCode workspace packages. Vendoring only `packages/app` may be insufficient.
-- Iframe integration may be rejected by browser security or product polish requirements. Full-page route or same-origin reverse proxy may be needed.
+- Iframe integration is not the product default. If it is used as a dev fallback, it may still hit browser focus, shortcut, terminal, dialog, and routing issues.
 - Vela artifact gates do not exist in OpenCode app and require a deliberate Solid adapter.
 - Existing `plan.md` still says the Vela frontend must not directly connect to OpenCode. This needs a scoped exception for the OpenCode-native shell after D1-D3 are locked.

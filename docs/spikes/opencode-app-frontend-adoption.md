@@ -75,13 +75,15 @@ OpenCode is only a backend runtime.
 Vela translates OpenCode events into its own handcrafted UI.
 ```
 
-The new preferred assumption for the next spike is:
+The corrected preferred assumption is:
 
 ```txt
 OpenCode app owns the runtime shell.
-Vela owns task/workflow orchestration and product gates.
-Vela binds a task to an OpenCode directory/session and routes the user into the
-OpenCode app shell immediately.
+Vela owns the delivery protocol, gate policy, artifacts, verifier, and PR
+handoff around one OpenCode primary session.
+One Vela task binds one worktree and one OpenCode primary session lineage.
+Clarification, planning, execution, review, and steering all happen inside that
+same session.
 ```
 
 This is not "bare OpenCode". Vela still owns:
@@ -95,16 +97,16 @@ This is not "bare OpenCode". Vela still owns:
 - product navigation between tasks and final artifacts.
 
 The difference is that Vela should not reinvent the default runtime transcript,
-tool event mapping, shell panel, diff panel, question dock, or permission dock
-unless the spike proves OpenCode app cannot be adapted.
+planner chat, tool event mapping, shell panel, diff panel, question dock, or
+permission dock unless the spike proves OpenCode app cannot be adapted.
 
 ## Integration Options
 
 ### Option A: Direct OpenCode App Shell POC
 
-Use `@opencode-ai/app` as a sibling frontend shell or replacement task route.
-Vela creates/binds an OpenCode session, then navigates to the OpenCode app route
-for that directory/session.
+Use `@opencode-ai/app` as a sibling frontend shell or replacement active task
+route. Vela creates/binds an OpenCode primary session immediately, then routes
+the active task into the OpenCode app route for that directory/session.
 
 This is the recommended first POC because it tests the largest assumption with
 the least UI work.
@@ -113,12 +115,14 @@ Required backend shape:
 
 - `POST /tasks` returns a Vela task id plus enough Vela-owned routing metadata
   to reach the bound OpenCode directory/session.
+- Task creation creates or binds one OpenCode primary session before the user
+  enters the active run route.
 - Vela starts or reuses an OpenCode server through the existing server lifecycle
   abstraction.
 - Vela stores raw OpenCode server/session/directory refs in backend bindings,
   not in user-editable frontend DTOs.
 - The frontend gets a Vela route that resolves a task id to a shell target and
-  opens the app route.
+  opens the same-origin app route.
 
 Risks:
 
@@ -133,9 +137,9 @@ Risks:
 Fork or vendor the OpenCode app/ui/sdk packages and make Vela-specific shell
 changes in that fork.
 
-This is likely the production direction if Option A proves the runtime UI but
-we need first-class Vela navigation, artifact gates, and branding. It preserves
-the correct event model while allowing product changes.
+This is the production direction if Option A proves the runtime UI and we need
+first-class Vela routing, shell mode, artifact gates, and branding. It
+preserves the correct event model while allowing product changes.
 
 Risks:
 
@@ -251,7 +255,7 @@ The safe boundary is:
 Vela task id
   -> backend runtime binding
   -> OpenCode server/directory/session
-  -> OpenCode app shell route or embedded shell target
+  -> same-origin OpenCode app shell route
 ```
 
 Raw OpenCode refs are allowed inside the OpenCode app shell because that shell
@@ -259,7 +263,13 @@ is OpenCode-native. They should not become Vela's public task API.
 
 ## Decision
 
-Proceed with Option A first. If the live POC works, replace the current
-handcrafted task runtime UI with a fork/vendor path based on OpenCode app. Keep
-the current React frontend only for home/task list/product gates while the
-OpenCode shell is being proven.
+Proceed with fork/vendor OpenCode app shell as the product runtime frontend
+baseline.
+
+The product route is same-origin full-page shell, not iframe-first embedding.
+Iframe remains acceptable only as a dev POC or emergency fallback.
+
+One Vela task must stay attached to one OpenCode primary session lineage from
+clarification through planning, execution, review, steering, verification, and
+PR handoff. Vela gates project state into the shell and may pause/release the
+session, but they must not create a separate Vela planner runtime.
