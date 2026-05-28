@@ -123,6 +123,15 @@ describe("Vela API", () => {
     expect(created.statusCode).toBe(201);
     expect(created.json().task.stage).toBe("created");
     expect(created.json().artifacts).toEqual([]);
+    const initialSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(initialSnapshot.json().transcript).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          text: expect.stringContaining("正在理解需求")
+        })
+      ])
+    );
 
     resolveDsl(
       JSON.stringify({

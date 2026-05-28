@@ -1145,6 +1145,9 @@ function transcriptRole(event: TaskSnapshotDto["events"][number]): TaskPageViewM
   if (event.type === "runtime_event" && event.payload.subtype === "transcript.assistant") {
     return "assistant";
   }
+  if (event.type === "message_received" && event.payload.subtype === "agent_progress") {
+    return "assistant";
+  }
   if (event.type === "message_received" && event.payload.subtype !== "question_requested") {
     return "user";
   }

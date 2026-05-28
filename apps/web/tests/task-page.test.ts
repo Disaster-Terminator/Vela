@@ -325,6 +325,43 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("DSL fallback")]));
   });
 
+  it("renders early task analysis progress as agent feedback", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "created",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-user",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-05-21T00:00:00.000Z",
+          payload: { requirement: "文章详情页新增字数统计" }
+        },
+        {
+          id: "event-progress",
+          taskId: "task-1",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-05-21T00:00:00.100Z",
+          payload: { subtype: "agent_progress", message: "正在理解需求，判断是否需要澄清。" }
+        }
+      ],
+      runtime: null
+    });
+
+    expect(model.transcript).toContainEqual(expect.objectContaining({ id: "event-user", role: "user" }));
+    expect(model.transcript).toContainEqual(
+      expect.objectContaining({ id: "event-progress", role: "assistant", text: "正在理解需求，判断是否需要澄清。" })
+    );
+  });
+
   it("applies live runtime events to the task snapshot before view-model projection", () => {
     const snapshot = {
       task: {

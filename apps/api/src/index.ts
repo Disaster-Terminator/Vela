@@ -289,6 +289,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   }
 
   async function bootstrapCreatedTask(task: Task, rawRequirement: string): Promise<void> {
+    appendEvent(storage, task.id, "message_received", "created", {
+      subtype: "agent_progress",
+      message: "正在理解需求，判断是否需要澄清。"
+    });
     const initialDslResolution = await resolveRequirementDsl(rawRequirement, options, { storage, taskId: task.id });
     if (initialDslResolution.source !== "model") {
       appendEvent(storage, task.id, "message_received", "created", {
@@ -308,6 +312,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     );
 
     if (options.clarificationGate && missingQuestions.length > 0) {
+      appendEvent(storage, task.id, "message_received", "created", {
+        subtype: "agent_progress",
+        message: `我需要先确认 ${missingQuestions.length} 个会影响实现的问题。`
+      });
       let taskState = createInitialTaskState(task.id);
       taskState = transitionTaskStage(taskState, "clarifying");
       taskState = recordArtifact(taskState, requirementArtifact.record);
@@ -318,6 +326,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     if (options.clarificationGate && missingQuestions.length === 0) {
+      appendEvent(storage, task.id, "message_received", "created", {
+        subtype: "agent_progress",
+        message: "需求已经足够明确，我会检查相关文件并整理计划。"
+      });
       const runtimeBoundTask = storage.updateTaskStage(task.id, "requirement_ready", new Date().toISOString());
       const runtimeBinding = bindRuntimeForTask(storage, options, runtimeBoundTask, rawRequirement);
       if (runtimeBinding) {
@@ -1555,7 +1567,7 @@ function reconcileInterruptedOpenCodeExecutions(storage: SqliteStorage): void {
 
 type TaskTranscriptEntry = {
   id: string;
-  role: "user" | "system";
+  role: "user" | "assistant" | "system";
   text: unknown;
   question?: {
     answerMode: "clarification";
@@ -1581,7 +1593,7 @@ function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: Re
     .filter(isTranscriptEvent)
     .map((event): TaskTranscriptEntry => ({
       id: event.id,
-      role: event.type === "message_received" ? ("user" as const) : ("system" as const),
+      role: transcriptRoleForTaskEvent(event),
       text:
         event.type === "runtime_event"
           ? logLineForEvent(event)
@@ -1603,6 +1615,16 @@ function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: Re
   }
 
   return transcript;
+}
+
+function transcriptRoleForTaskEvent(event: TaskEvent): TaskTranscriptEntry["role"] {
+  if (event.type === "message_received" && event.payload.subtype === "agent_progress") {
+    return "assistant";
+  }
+  if (event.type === "message_received") {
+    return "user";
+  }
+  return "system";
 }
 
 function transcriptTextForTaskEvent(event: TaskEvent): string {
@@ -2179,7 +2201,7 @@ function streamFrameForEvent(event: TaskEvent): string {
 
     return sseFrame("new_transcript_entry", {
       id: event.id,
-      role: "user",
+      role: event.payload.subtype === "agent_progress" ? "assistant" : "user",
       text: event.payload.message ?? event.payload.requirement ?? event.type
     });
   }
