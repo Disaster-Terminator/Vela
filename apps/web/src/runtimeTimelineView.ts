@@ -22,9 +22,9 @@ const runtimeTimelineLabels: Record<RuntimeTimelineItem["kind"], string> = {
 };
 
 export function runtimeTimelineBlocks(items: RuntimeTimelineItem[]): RuntimeTimelineBlock[] {
-  return items.map((item) => ({
+  return items.filter(isVisibleRuntimeTimelineItem).map((item) => ({
     item,
-    label: item.tool ?? runtimeTimelineLabels[item.kind],
+    label: runtimeTimelineLabels[item.kind],
     title: runtimeTimelineTitle(item),
     stateLabel: runtimeTimelineStateLabel(item.kind, item.status),
     targetFiles: runtimeTimelineTargetFiles(item),
@@ -70,6 +70,10 @@ export function runtimeToolTargetFiles(tool: { filePath?: string; targetFiles?: 
 
 function runtimeTimelineWrap(kind: RuntimeTimelineItem["kind"]): "hard" | "soft" {
   return kind === "tool" || kind === "verification" || kind === "error" ? "hard" : "soft";
+}
+
+function isVisibleRuntimeTimelineItem(item: RuntimeTimelineItem): boolean {
+  return item.kind !== "thinking";
 }
 
 function runtimeTimelineTitle(item: RuntimeTimelineItem): string {

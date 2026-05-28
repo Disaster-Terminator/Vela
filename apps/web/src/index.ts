@@ -10,7 +10,7 @@ import {
   type TaskEvent,
   type TaskStage
 } from "@vela/core";
-import { runtimeTimelineBlocks, runtimeToolDisplayName, runtimeToolTargetFiles, type RuntimeTimelineBlock } from "./runtimeTimelineView.js";
+import { runtimeTimelineBlocks, runtimeToolDisplayName, runtimeToolEventDescription, runtimeToolTargetFiles, type RuntimeTimelineBlock } from "./runtimeTimelineView.js";
 
 export const webAppName = "@vela/web";
 
@@ -701,18 +701,23 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
 
 function renderStaticLogs(logBlocks: RuntimeTimelineBlock[]): string {
   return `
-    <section data-panel-content="logs">
+    <section class="logs-panel" data-panel-content="logs">
       ${
         logBlocks.length > 0
           ? logBlocks
               .map(
                 (block) => `
-                  <section class="log-block" data-runtime-event-kind="${block.item.kind}" data-runtime-event-wrap="${block.wrap}">
-                    <h3>${escapeHtml(block.label)}</h3>
-                    <strong>${escapeHtml(block.title)}</strong>
+                  <section class="runtime-activity-item" data-runtime-event-kind="${block.item.kind}" data-runtime-event-wrap="${block.wrap}">
+                    <div class="runtime-activity-marker" aria-hidden="true"></div>
+                    <div class="runtime-activity-body">
+                      <header>
+                        <strong>${escapeHtml(block.title)}</strong>
+                        ${block.stateLabel ? `<span>${escapeHtml(block.stateLabel)}</span>` : ""}
+                      </header>
+                      <small>${escapeHtml(block.label)}</small>
                     ${block.item.body ? `<p>${escapeHtml(block.item.body)}</p>` : ""}
                     ${block.targetFiles.map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
-                    ${block.stateLabel ? `<small>${escapeHtml(block.stateLabel)}</small>` : ""}
+                    </div>
                   </section>
                 `
               )
@@ -834,7 +839,7 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   if (event.type === "runtime_event") {
     const message = firstString(event.payload.message);
     const subtype = firstString(event.payload.subtype);
-    if (message && (subtype === "transcript.assistant" || subtype === "transcript.thinking")) {
+    if (message && subtype === "transcript.assistant") {
       return message;
     }
     if (subtype?.startsWith("runtime.tool.")) {
@@ -998,11 +1003,17 @@ function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][
 }
 
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {
+  const description = runtimeToolEventDescription(tool);
   return `
-    <section class="tool-event" data-ai-event-card="tool" data-tool-status="${escapeHtml(tool.status ?? "updated")}">
-      <strong>${escapeHtml(runtimeToolDisplayName(tool.tool))}</strong>
-      ${tool.tool ? `<span>${escapeHtml(tool.tool)}</span>` : ""}
-      ${(tool.targetFiles ?? []).map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
+    <section class="ai-tool-event" data-ai-event-card="tool" data-tool-status="${escapeHtml(tool.status ?? "updated")}">
+      <div class="ai-tool-event-icon" aria-hidden="true"></div>
+      <div class="ai-tool-event-body">
+        <div class="ai-tool-event-title">
+          <strong>${escapeHtml(runtimeToolDisplayName(tool.tool))}</strong>
+          <span>${escapeHtml(description)}</span>
+        </div>
+        ${(tool.targetFiles ?? []).map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
+      </div>
     </section>
   `;
 }
@@ -1027,7 +1038,7 @@ function isTranscriptEvent(event: TaskSnapshotDto["events"][number]): boolean {
   }
 
   const subtype = firstString(event.payload.subtype);
-  return subtype === "transcript.assistant" || subtype === "transcript.thinking" || Boolean(subtype?.startsWith("runtime.tool."));
+  return subtype === "transcript.assistant" || Boolean(subtype?.startsWith("runtime.tool."));
 }
 
 function transcriptRole(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["role"] {

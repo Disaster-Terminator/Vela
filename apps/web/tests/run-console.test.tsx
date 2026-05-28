@@ -458,7 +458,7 @@ describe("Vela React run console", () => {
     );
 
     expect(html).toContain("新增了字数统计和预计阅读时间。");
-    expect(html).toContain("npm run build");
+    expect(html).not.toContain("npm run build");
     expect(html).toContain("verification_completed");
     expect(html).not.toContain("verification_completed passed");
     expect(html).not.toContain("DSL fallback");
@@ -563,7 +563,7 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("Installing frontend dependencies");
   });
 
-  it("keeps completed report testing lines compact while leaving raw logs auditable", () => {
+  it("keeps completed report testing lines compact without mining raw tool logs", () => {
     const html = renderToStaticMarkup(
       <TaskPage
         model={taskModel({
@@ -586,8 +586,7 @@ describe("Vela React run console", () => {
     );
     const testingHtml = deliveryTestingSection(html);
 
-    expect(testingHtml).toContain("npm run build -w frontend");
-    expect((testingHtml.match(/npm run build -w frontend/g) ?? []).length).toBe(1);
+    expect(testingHtml).not.toContain("npm run build -w frontend");
     expect(testingHtml).toContain("verification_completed");
     expect(testingHtml).not.toContain("/home/raystorm");
     expect(testingHtml).not.toContain("You are executing a Vela PM-to-PR task");
@@ -939,24 +938,21 @@ describe("Vela React run console", () => {
     expect(blockingTextareaBlock).not.toContain("max-height:");
   });
 
-  it("keeps review overflow local to each diff or log block instead of the whole panel", () => {
+  it("keeps review overflow local to diff blocks while logs render as a compact activity feed", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const reviewPanelBlock = css.match(/\.review-panel\s*\{[^}]+\}/s)?.[0] ?? "";
-    const logBlockLineBlock = css.match(/\.log-block-lines\s*\{[^}]+\}/s)?.[0] ?? "";
-    const hardLogCodeBlock = css.match(/\.log-block\[data-runtime-event-wrap="hard"\] \.log-block-lines code\s*\{[^}]+\}/s)?.[0] ?? "";
-    const softLogCodeBlock = css.match(/\.log-block\[data-runtime-event-wrap="soft"\] \.log-block-lines code,\s*\.log-block\[data-runtime-event-wrap="soft"\] \.log-block-lines p\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimeActivityBlock = css.match(/\.runtime-activity-item\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimeBodyBlock = css.match(/\.runtime-activity-body\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimeCodeBlock = css.match(/\.runtime-activity-body code,\s*\.ai-tool-event code\s*\{[^}]+\}/s)?.[0] ?? "";
     const diffFileBodyBlock = css.match(/\.diff-file-body\s*\{[^}]+\}/s)?.[0] ?? "";
     const diffPreBlock = css.match(/\.diff-pre\s*\{[^}]+\}/s)?.[0] ?? "";
 
     expect(reviewPanelBlock).toContain("overflow-y: auto;");
     expect(reviewPanelBlock).toContain("overflow-x: hidden;");
-    expect(logBlockLineBlock).toContain("overflow: auto;");
-    expect(logBlockLineBlock).toContain("max-width: 100%;");
-    expect(logBlockLineBlock).toContain("max-height: 360px;");
-    expect(hardLogCodeBlock).toContain("white-space: pre;");
-    expect(hardLogCodeBlock).not.toContain("overflow-wrap: anywhere;");
-    expect(softLogCodeBlock).toContain("white-space: pre-wrap;");
-    expect(softLogCodeBlock).toContain("overflow-wrap: anywhere;");
+    expect(runtimeActivityBlock).toContain("grid-template-columns: 18px minmax(0, 1fr);");
+    expect(runtimeBodyBlock).toContain("min-width: 0;");
+    expect(runtimeCodeBlock).toContain("overflow-wrap: anywhere;");
+    expect(css).not.toContain(".log-block-lines");
     expect(diffFileBodyBlock).toContain("overflow: auto;");
     expect(diffPreBlock).toContain("overflow: auto;");
     expect(diffPreBlock).toContain("white-space: pre;");

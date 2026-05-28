@@ -404,7 +404,7 @@ describe("Codex-like Vela web shell", () => {
     expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
   });
 
-  it("keeps assistant replies and thinking runtime events in the running transcript", () => {
+  it("keeps assistant replies visible while hiding raw thinking events by default", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {
         id: "task-1",
@@ -441,12 +441,9 @@ describe("Codex-like Vela web shell", () => {
       runtime: null
     });
 
-    expect(model.transcript).toEqual([
-      expect.objectContaining({ id: "event-assistant", role: "assistant", text: "I am inspecting the Article route." }),
-      expect.objectContaining({ id: "event-thinking", role: "system", text: "Need to inspect the rendered component before editing." })
-    ]);
+    expect(model.transcript).toEqual([expect.objectContaining({ id: "event-assistant", role: "assistant", text: "I am inspecting the Article route." })]);
     expect(renderTaskPage(model)).toContain("I am inspecting the Article route.");
-    expect(renderTaskPage(model)).toContain("Need to inspect the rendered component before editing.");
+    expect(renderTaskPage(model)).not.toContain("Need to inspect the rendered component before editing.");
   });
 
   it("projects the delivery plan into the task view model without exposing raw artifact payloads", () => {

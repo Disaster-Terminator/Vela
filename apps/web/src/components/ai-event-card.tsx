@@ -357,18 +357,14 @@ export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
   const status = tool.status ?? "updated";
   const description = runtimeToolEventDescription(tool);
   return (
-    <Card className="ai-event-card tool-event" data-ai-event-card="tool" data-tool-status={status}>
-      <CardHeader>
-        <CardTitle>
-          <Terminal aria-hidden="true" size={16} />
-          {runtimeToolDisplayName(tool.tool)}
-        </CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="tool-event-meta">
-          {tool.tool ? <Badge variant="secondary">{tool.tool}</Badge> : null}
-          <Badge variant={status === "completed" ? "default" : "secondary"}>{description}</Badge>
+    <section className="ai-tool-event" data-ai-event-card="tool" data-tool-status={status}>
+      <div className="ai-tool-event-icon" aria-hidden="true">
+        <Terminal size={15} />
+      </div>
+      <div className="ai-tool-event-body">
+        <div className="ai-tool-event-title">
+          <strong>{runtimeToolDisplayName(tool.tool)}</strong>
+          <span>{description}</span>
         </div>
         {tool.targetFiles?.length ? (
           <div className="tool-event-targets">
@@ -379,7 +375,7 @@ export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
             ))}
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

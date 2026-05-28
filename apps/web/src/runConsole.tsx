@@ -1066,12 +1066,15 @@ function deliveryTestingLines(lines: string[]): string[] {
       items.push(text);
     }
   }
-  return items.length > 0 ? items : lines.slice(-3).map((line) => line.trim()).filter(Boolean);
+  return items;
 }
 
 function deliveryTestingText(line: string): string | null {
   const normalized = line.replace(/\s+/g, " ").trim();
   if (!/verify|verification|test|build|passed|failed/i.test(normalized)) {
+    return null;
+  }
+  if (isRuntimeOperationalChatter(normalized) || /\bmessage\.part\.updated\b|\bruntime\.tool\./i.test(normalized)) {
     return null;
   }
   const command = normalized.match(/(?:^|\s)(?:rtk\s+)?(pnpm|npm|uv)\s+(?:run\s+)?(?:test|build|pytest|ruff|mypy|pyright|basedpyright)(?:\s+[-\w./:@]+)*/i)?.[0]?.trim();
@@ -1080,9 +1083,6 @@ function deliveryTestingText(line: string): string | null {
   }
   if (/verification_completed/i.test(normalized)) {
     return "verification_completed";
-  }
-  if (isRuntimeOperationalChatter(normalized) || /\bmessage\.part\.updated\b/i.test(normalized)) {
-    return null;
   }
   return normalized.length > 160 ? `${normalized.slice(0, 157)}...` : normalized;
 }
@@ -1675,16 +1675,17 @@ function LogsTab({ timeline }: { timeline: TaskPageViewModel["sidePanel"]["runti
         blocks.map((block) => (
           <section
             key={block.item.id}
-            className="log-block"
+            className="runtime-activity-item"
             data-runtime-event-kind={block.item.kind}
             data-runtime-event-wrap={block.wrap}
           >
-            <header>
-              <strong>{block.label}</strong>
-              {block.stateLabel ? <span>{block.stateLabel}</span> : null}
-            </header>
-            <div className="log-block-lines">
-              <strong>{block.title}</strong>
+            <div className="runtime-activity-marker" aria-hidden="true" />
+            <div className="runtime-activity-body">
+              <header>
+                <strong>{block.title}</strong>
+                {block.stateLabel ? <span>{block.stateLabel}</span> : null}
+              </header>
+              <small>{block.label}</small>
               {block.item.body ? <p>{block.item.body}</p> : null}
               {block.targetFiles.map((file) => (
                 <code key={file} data-runtime-file>
