@@ -39,6 +39,7 @@ import { cn } from "./lib/utils.js";
 import { parseDiffStats } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 import { runtimeOperationsFromTimeline } from "./runtimeTimelineView.js";
+import { taskStageLabel } from "./stageLabels.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -84,8 +85,8 @@ export function shouldSubmitComposerKey(event: ComposerKeyLike): boolean {
 
 export function homeComposerSubmitState(isSubmitting: boolean): { ariaLabel: string; label: string; icon: "arrow" | "loading"; disabled: boolean } {
   return isSubmitting
-    ? { ariaLabel: "Creating task", label: "发送中", icon: "loading", disabled: true }
-    : { ariaLabel: "Start task", label: "发送", icon: "arrow", disabled: false };
+    ? { ariaLabel: "正在创建任务", label: "发送中", icon: "loading", disabled: true }
+    : { ariaLabel: "开始任务", label: "发送", icon: "arrow", disabled: false };
 }
 
 export function stopComposerDraftState(pendingSteeringText: string | null): {
@@ -404,11 +405,11 @@ export function HomePage({
   return (
     <main className="home-console">
       <header className="home-topnav">
-        <a href="/" className="home-brand" aria-label="Vela home">
+        <a href="/" className="home-brand" aria-label="Vela 首页">
           <span className="home-brand-mark">V</span>
           <span>Vela</span>
         </a>
-        <nav aria-label="Primary">
+        <nav aria-label="主导航">
           <a aria-current="page" href="/">代码</a>
           <a href="/docs">文档</a>
           <button type="button" className="tone-toggle" aria-label="切换主题" onClick={toggleTone}>
@@ -432,13 +433,13 @@ export function HomePage({
             onBlur={collapseIfLeavingComposer}
             className={cn("home-task-form", composerExpanded && "home-task-form-expanded")}
           >
-            <button type="button" aria-label="Add context" className="composer-icon-button composer-leading-action">
+            <button type="button" aria-label="添加上下文" className="composer-icon-button composer-leading-action">
               +
             </button>
             <Textarea
               ref={requirementRef}
               name="requirement"
-              aria-label="Requirement"
+              aria-label="描述任务"
               placeholder="描述任务"
               rows={1}
               value={voiceText}
@@ -526,7 +527,7 @@ export function HomePage({
                       </small>
                     </span>
                     <span className="recent-task-diff">
-                      <Badge variant="secondary">{stageLabel(task.stage)}</Badge>
+                      <Badge variant="secondary">{taskStageLabel(task.stage)}</Badge>
                     </span>
                   </a>
                   <button
@@ -566,25 +567,14 @@ function formatTaskDate(value: string): string {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
-function stageLabel(stage: string): string {
-  const labels: Record<string, string> = {
-    created: "已创建",
-    clarifying: "确认中",
-    requirement_ready: "需求就绪",
-    dsl_ready: "DSL 就绪",
-    skill_matched: "已匹配",
-    planning: "规划中",
-    waiting_user: "待确认",
-    executing: "执行中",
-    diff_ready: "待审查",
-    verifying: "验证中",
-    verified: "已验证",
-    pr_ready: "可建 PR",
-    pr_created: "PR 已创建",
-    failed: "失败",
-    cancelled: "已取消"
-  };
-  return labels[stage] ?? stage;
+function transcriptRoleLabel(role: TaskPageViewModel["transcript"][number]["role"]): string {
+  if (role === "user") {
+    return "用户";
+  }
+  if (role === "assistant") {
+    return "助手";
+  }
+  return "系统";
 }
 
 export function TaskPage({ model, actionError, onAction, onMessage, onRecreateTask }: TaskPageProps) {
@@ -747,7 +737,7 @@ function TaskTranscript({
   }, [model.task.id, model.task.stage, model.transcript.length, model.permissions.length, model.plan?.steps.length]);
 
   return (
-    <section className="task-transcript" aria-label="Task transcript" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
+    <section className="task-transcript" aria-label="任务记录" data-task-transcript data-scroll-region={splitLayout ? "left" : "page"}>
       <div ref={transcriptScrollRef} className="task-transcript-scroll" data-task-transcript-scroll="true">
         {terminalStage ? (
           <CompletedDeliveryReport
@@ -855,7 +845,7 @@ function CompletedDeliveryReport({
         <ChevronRight aria-hidden="true" size={18} />
       </button>
       <section className="delivery-section" data-delivery-section="summary">
-        <h2>Summary</h2>
+        <h2>总结</h2>
         {summaryItems.length > 0 ? (
           <ul>
             {summaryItems.map((item, index) => (
@@ -867,7 +857,7 @@ function CompletedDeliveryReport({
         )}
       </section>
       <section className="delivery-section" data-delivery-section="testing">
-        <h2>Testing</h2>
+        <h2>验证</h2>
         {visibleTestingLines.length > 0 ? (
           <ul className="delivery-test-list">
             {visibleTestingLines.map((line, index) => (
@@ -914,7 +904,7 @@ function RunningDeliveryThread({
 }) {
   const showPlanCard = Boolean(model.plan && model.controls.canAcceptPlan);
   return (
-    <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="Live delivery thread">
+    <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="运行记录">
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
       <EvidenceSummary model={model} />
       {showPlanCard ? (
@@ -988,10 +978,10 @@ function DeliveryPlanCard({
   }
 
   return (
-    <section className="delivery-plan-card" data-delivery-plan-card="true" aria-label="Delivery plan">
+    <section className="delivery-plan-card" data-delivery-plan-card="true" aria-label="执行计划">
       <div className="delivery-plan-header">
         <strong>计划已准备好</strong>
-        <span>{plan.files.length} files</span>
+        <span>{plan.files.length} 个文件</span>
       </div>
       <p>{plan.goal}</p>
       <ol>
@@ -1049,7 +1039,7 @@ function InlinePlanControls({
   }
 
   return (
-    <section className="inline-task-actions" aria-label="Next task action">
+    <section className="inline-task-actions" aria-label="下一步任务操作">
       {canShowPlanActions ? (
         <>
           <div>
@@ -1069,13 +1059,13 @@ function InlinePlanControls({
       {model.controls.canVerify ? (
         <Button type="button" variant="outline" data-action="verify" data-api-endpoint={endpoints.verify} onClick={() => void onAction?.("verify", endpoints.verify)}>
           <TestTube2 aria-hidden="true" size={16} />
-          Verify
+          验证
         </Button>
       ) : null}
       {model.controls.canRetry ? (
         <Button type="button" variant="outline" data-action="retry" data-api-endpoint={endpoints.retry} onClick={() => void onAction?.("retry", endpoints.retry)}>
           <RotateCcw aria-hidden="true" size={16} />
-          Retry
+          重试
         </Button>
       ) : null}
     </section>
@@ -1230,7 +1220,7 @@ function TaskTopbar({
 
   return (
     <header className="task-topbar">
-      <a href="/" aria-label="Back" className="topbar-back">
+      <a href="/" aria-label="返回" className="topbar-back">
         <ArrowLeft aria-hidden="true" size={18} />
       </a>
       <div className="topbar-title">
@@ -1240,7 +1230,7 @@ function TaskTopbar({
           <span>5月22日</span>
           <span>Disaster-Terminator/conduit-realworld-example-app</span>
           <span>main</span>
-          {model.sidePanel.filesChanged.length > 0 ? <span>{model.sidePanel.filesChanged.length} files changed</span> : null}
+          {model.sidePanel.filesChanged.length > 0 ? <span>{model.sidePanel.filesChanged.length} 个文件变更</span> : null}
           {diffStats ? (
             <span>
               <span className="diff-additions">+{diffStats.additions}</span> <span className="diff-deletions">-{diffStats.deletions}</span>
@@ -1296,10 +1286,10 @@ function TranscriptMessages({
   );
 
   return (
-    <section className="transcript-messages" aria-label="Transcript messages">
+    <section className="transcript-messages" aria-label="消息记录">
       {visibleTranscript.map((entry) => (
         <article key={entry.id} className="transcript-message" data-role={entry.role}>
-          <Badge variant={entry.role === "user" ? "default" : "secondary"}>{entry.role}</Badge>
+          <Badge variant={entry.role === "user" ? "default" : "secondary"}>{transcriptRoleLabel(entry.role)}</Badge>
           {entry.tool ? null : <p>{entry.text}</p>}
           {entry.tool ? (
             <ToolEventCard tool={entry.tool} />
@@ -1324,7 +1314,7 @@ function PermissionCards({
   }
 
   return (
-    <section className="permission-list" aria-label="Permission requests">
+    <section className="permission-list" aria-label="权限请求">
       {model.permissions.map((permission) => (
         <PermissionRequestCard
           key={permission.id}
@@ -1629,7 +1619,7 @@ function TaskMessageComposer({
           onClick={primaryAction === "stop" ? () => void stopTask() : undefined}
         >
           {primaryAction === "stop" ? <Square aria-hidden="true" size={14} /> : <MessageSquare aria-hidden="true" size={16} />}
-          {primaryAction === "stop" ? "Stop" : "Send"}
+          {primaryAction === "stop" ? "停止" : "发送"}
         </Button>
       </div>
       {voiceMessage ? <p className="voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
@@ -1695,7 +1685,7 @@ function ReviewPanel({
         >
           日志
         </button>
-        <button type="button" className="review-close" aria-label="Close review panel" onClick={onClose}>
+        <button type="button" className="review-close" aria-label="关闭审查面板" onClick={onClose}>
           <X aria-hidden="true" size={18} />
         </button>
       </div>

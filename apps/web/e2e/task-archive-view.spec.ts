@@ -78,7 +78,7 @@ test("home task and archive tabs request and render separate task views", async 
   await expect(page.getByText(archivedTask.title)).toHaveCount(0);
   expect(routes.unarchiveRequests).toHaveLength(1);
 
-  await page.getByRole("button", { name: "任务" }).click();
+  await page.getByRole("button", { name: "任务", exact: true }).click();
   await expect(page.getByText(activeTask.title)).toBeVisible();
   await expect(page.getByText(archivedTask.title)).toHaveCount(0);
 

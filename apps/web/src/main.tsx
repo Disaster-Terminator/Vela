@@ -254,10 +254,10 @@ function TaskRoute() {
     const errorMessage = error instanceof Error ? error.message : String(error);
     return (
       <main className="route-state">
-        <h1>Unable to load task</h1>
+        <h1>无法加载任务</h1>
         <p>{errorMessage}</p>
         <button type="button" onClick={() => void refresh()}>
-          Retry
+          重试
         </button>
       </main>
     );

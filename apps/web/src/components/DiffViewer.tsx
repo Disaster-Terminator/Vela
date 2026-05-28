@@ -209,10 +209,10 @@ function FileMergeView({ fileChange }: { fileChange: FileChange }) {
                             <ChevronRight className="w-4 h-4" />
                             <span className="font-mono text-sm">{fileChange.filename}</span>
                             {fileChange.before === 'FILE_NOT_EXISTS' && (
-                                <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">NEW</span>
+                                <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">新增</span>
                             )}
                             {fileChange.after === 'FILE_DELETED' && (
-                                <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">DELETED</span>
+                                <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">删除</span>
                             )}
                         </div>
                         <div className="flex items-center gap-1">
@@ -234,10 +234,10 @@ function FileMergeView({ fileChange }: { fileChange: FileChange }) {
                         <ChevronDown className="w-4 h-4" />
                         <span className="font-mono text-sm">{fileChange.filename}</span>
                         {fileChange.before === 'FILE_NOT_EXISTS' && (
-                            <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">NEW</span>
+                            <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">新增</span>
                         )}
                         {fileChange.after === 'FILE_DELETED' && (
-                            <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">DELETED</span>
+                            <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">删除</span>
                         )}
                     </div>
                     <div className="flex items-center gap-1">
@@ -305,12 +305,12 @@ function LegacyDiffViewer({ diff, stats }: { diff: string; stats?: DiffViewerPro
             <div className="diff-viewer-shell" data-diff-theme="dark" data-diff-line-highlighting="true">
                 <div className="diff-viewer-toolbar">
                     <div className="flex items-center gap-4">
-                        <span className="diff-viewer-title">Git Diff</span>
+                        <span className="diff-viewer-title">代码差异</span>
                         {stats && (
                             <div className="flex items-center gap-4 text-sm">
                                 <div className="flex items-center gap-1">
                                     <FileText className="w-3 h-3" />
-                                    <span>{stats.files} files</span>
+                                    <span>{stats.files} 个文件</span>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <span className="diff-additions">+{stats.additions}</span>
@@ -368,12 +368,12 @@ export function DiffViewer({ diff, unifiedDiff, files = [], fileChanges, stats, 
                 {/* Header */}
                 <div className="mb-4 flex items-center justify-between">
                     <div className="flex items-center gap-4">
-                        <h3 className="text-lg font-semibold">File Changes</h3>
+                        <h3 className="text-lg font-semibold">文件变更</h3>
                         {displayStats && (
                             <div className="flex items-center gap-4 text-sm text-slate-600">
                                 <div className="flex items-center gap-1">
                                     <FileText className="w-3 h-3" />
-                                    <span>{displayStats.files} files</span>
+                                    <span>{displayStats.files} 个文件</span>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-green-600 font-mono">+{displayStats.additions}</span>
@@ -432,7 +432,7 @@ export function DiffViewer({ diff, unifiedDiff, files = [], fileChanges, stats, 
     return (
         <div className={`text-center py-8 text-slate-500 ${className}`}>
             <FileText className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p>No changes to display</p>
+            <p>暂无变更</p>
         </div>
     );
 } 

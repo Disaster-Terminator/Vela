@@ -33,7 +33,7 @@ describe("runtimeOperationsFromTimeline", () => {
     expect(operations).toHaveLength(1);
     expect(operations[0]).toMatchObject({
       kind: "shell",
-      title: "Shell",
+      title: "终端",
       label: "命令",
       command: "pnpm test",
       output: "42 passed",
@@ -62,7 +62,7 @@ describe("runtimeOperationsFromTimeline", () => {
 
     expect(operations[0]).toMatchObject({
       kind: "edit",
-      title: "Edit",
+      title: "编辑",
       label: "文件变更",
       targetFiles: ["frontend/src/components/PopularTags/TagButton.jsx"]
     });
@@ -95,7 +95,7 @@ describe("runtimeOperationsFromTimeline", () => {
     expect(operations).toHaveLength(1);
     expect(operations[0]).toMatchObject({
       kind: "read",
-      title: "Read",
+      title: "读取",
       label: "读取",
       targetFiles: ["frontend/src/App.tsx"]
     });

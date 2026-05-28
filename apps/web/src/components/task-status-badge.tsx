@@ -1,6 +1,7 @@
 import { Clock, CheckCircle, XCircle, AlertCircle } from "lucide-react";
 import { Badge } from "./ui/badge.js";
 import { cn } from "../lib/utils.js";
+import { taskStageLabel } from "../stageLabels.js";
 
 interface TaskStatusBadgeProps {
     status: string;
@@ -12,12 +13,25 @@ export function TaskStatusBadge({ status, className, iconOnly = false }: TaskSta
     const getIconColor = (status: string) => {
         switch (status) {
             case "pending":
+            case "created":
+            case "clarifying":
+            case "planning":
+            case "waiting_user":
+            case "waiting_permission":
                 return "text-amber-600";
             case "running":
+            case "executing":
+            case "verifying":
                 return "text-blue-600";
             case "completed":
+            case "diff_ready":
+            case "audit_passed":
+            case "verified":
+            case "pr_ready":
+            case "pr_created":
                 return "text-green-600";
             case "failed":
+            case "cancelled":
                 return "text-red-600";
             default:
                 return "text-muted-foreground";
@@ -27,12 +41,25 @@ export function TaskStatusBadge({ status, className, iconOnly = false }: TaskSta
     const getIcon = (status: string) => {
         switch (status) {
             case "pending":
+            case "created":
+            case "clarifying":
+            case "planning":
+            case "waiting_user":
+            case "waiting_permission":
                 return <Clock className={cn("w-4 h-4", getIconColor(status))} />;
             case "running":
+            case "executing":
+            case "verifying":
                 return <AlertCircle className={cn("w-4 h-4", getIconColor(status))} />;
             case "completed":
+            case "diff_ready":
+            case "audit_passed":
+            case "verified":
+            case "pr_ready":
+            case "pr_created":
                 return <CheckCircle className={cn("w-4 h-4", getIconColor(status))} />;
             case "failed":
+            case "cancelled":
                 return <XCircle className={cn("w-4 h-4", getIconColor(status))} />;
             default:
                 return null;
@@ -47,7 +74,7 @@ export function TaskStatusBadge({ status, className, iconOnly = false }: TaskSta
                     "gap-0 p-1.5 rounded-full border-2 transition-colors bg-background text-foreground border-border hover:bg-muted",
                     className
                 )}
-                title={status}
+                title={taskStageLabel(status)}
             >
                 {getIcon(status)}
             </Badge>
@@ -62,7 +89,7 @@ export function TaskStatusBadge({ status, className, iconOnly = false }: TaskSta
                 )}
             >
                 {getIcon(status)}
-                {status}
+                {taskStageLabel(status)}
             </Badge>
         );
     }

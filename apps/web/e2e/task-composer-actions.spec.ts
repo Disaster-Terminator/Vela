@@ -76,13 +76,13 @@ test("task composer uses one primary button for stop when empty and send when dr
   const primaryAction = composer.locator('[data-composer-primary-action="true"]');
 
   await expect(primaryAction).toHaveAttribute("data-action", "stop");
-  await expect(primaryAction).toContainText("Stop");
+  await expect(primaryAction).toContainText("停止");
   await expect(composer.locator('[data-action="send"]')).toHaveCount(0);
   await expect(composer.locator('[data-action="stop"]')).toHaveCount(1);
 
   await textarea.fill("ship this interaction");
   await expect(primaryAction).toHaveAttribute("data-action", "send");
-  await expect(primaryAction).toContainText("Send");
+  await expect(primaryAction).toContainText("发送");
   await expect(composer.locator('[data-action="stop"]')).toHaveCount(0);
 
   await primaryAction.click();

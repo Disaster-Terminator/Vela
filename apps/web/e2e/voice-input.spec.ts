@@ -65,7 +65,11 @@ const fixtureSnapshot = {
     canCreatePr: false
   },
   pr: { status: "not_ready", url: null },
-  runtime: null
+  runtime: {
+    status: "executing",
+    worktree: { branch: "task/voice-fixture" },
+    controls: { canSteer: true, canStop: true, canCreatePr: false }
+  }
 };
 
 async function installVoiceMocks(page: Page, options: VoiceMockOptions = {}) {
@@ -307,7 +311,7 @@ async function openHomePage(page: Page, options: VoiceMockOptions = {}) {
   const counters = await setupApiRoutes(page);
   await installVoiceMocks(page, options);
   await page.goto(`${appBaseUrl}/`);
-  await expect(page.getByRole("textbox", { name: "Requirement" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "描述任务" })).toBeVisible();
   return counters;
 }
 
@@ -355,7 +359,7 @@ async function firstWaveformBarStyle(page: Page) {
 test.describe("browser native voice input", () => {
   test("HomePage inserts final Mandarin transcript at the cursor, animates waveform, and does not auto-submit", async ({ page }) => {
     const counters = await openHomePage(page);
-    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    const requirement = page.getByRole("textbox", { name: "描述任务" });
     await requirement.fill("给文章详情页加");
     await placeCursorAtEnd(requirement);
 
@@ -382,21 +386,21 @@ test.describe("browser native voice input", () => {
 
     await expect(message).toHaveValue("给文章详情页加字数统计和预计阅读时间");
     expect(counters.getTaskMessageRequests()).toBe(0);
-    await page.getByRole("button", { name: /Send/ }).click();
+    await page.getByRole("button", { name: /发送/ }).click();
     await expect.poll(counters.getTaskMessageRequests).toBe(1);
     expect(counters.getForbiddenRequests()).toEqual([]);
   });
 
   test("existing controls and typed text survive voice start and stop on both composers", async ({ page }) => {
     await openHomePage(page);
-    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    const requirement = page.getByRole("textbox", { name: "描述任务" });
     await requirement.fill("已有文字");
     await placeCursorAtEnd(requirement);
-    await expect(page.getByRole("button", { name: "Add context" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "添加上下文" })).toBeVisible();
     const homeMic = await startVoice(page, /开始.*语音|语音/);
     await homeMic.click();
     await expect(requirement).toHaveValue("已有文字");
-    await expect(page.getByRole("button", { name: "Add context" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "添加上下文" })).toBeVisible();
 
     await page.goto(`${appBaseUrl}/tasks/${fixtureTaskId}`);
     await expect(page.getByRole("textbox", { name: "请求更改或提出问题" })).toBeVisible();
@@ -411,7 +415,7 @@ test.describe("browser native voice input", () => {
 
   test("@negative unsupported SpeechRecognition reports required copy while preserving HomePage text and focus", async ({ page }) => {
     await openHomePage(page, { speechRecognition: false });
-    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    const requirement = page.getByRole("textbox", { name: "描述任务" });
     await requirement.fill("已有文字");
     await placeCursorAtEnd(requirement);
 
@@ -432,13 +436,13 @@ test.describe("browser native voice input", () => {
 
     await expect(page.getByText("麦克风权限被拒绝")).toBeVisible();
     await expect(message).toHaveValue("已有文字");
-    await page.getByRole("button", { name: /Send/ }).click();
+    await page.getByRole("button", { name: /发送/ }).click();
     await expect.poll(counters.getTaskMessageRequests).toBe(1);
   });
 
   test("@cleanup Escape cancels without clearing committed draft text or collapse layout on HomePage", async ({ page }) => {
     await openHomePage(page);
-    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    const requirement = page.getByRole("textbox", { name: "描述任务" });
     await requirement.fill("已有文字");
     await placeCursorAtEnd(requirement);
 
@@ -456,12 +460,12 @@ test.describe("browser native voice input", () => {
     await expect(requirement).toHaveValue("已有文字");
     await expect(page.locator(".composer-icon-button[data-voice-active=\"true\"]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "开始网页内语音输入" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add context" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "添加上下文" })).toBeVisible();
   });
 
   test("@cleanup cancelVoice stops recognition and cleans media tracks on same page", async ({ page }) => {
     await openHomePage(page);
-    const requirement = page.getByRole("textbox", { name: "Requirement" });
+    const requirement = page.getByRole("textbox", { name: "描述任务" });
     await requirement.fill("已有文字");
     await placeCursorAtEnd(requirement);
 

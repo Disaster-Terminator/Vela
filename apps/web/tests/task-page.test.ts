@@ -59,6 +59,8 @@ describe("Codex-like Vela web shell", () => {
     const html = renderTaskPage(model);
 
     expect(html).toContain("请求更改或提出问题");
+    expect(html).toContain("已验证");
+    expect(html).not.toContain(">verified<");
     expect(html).toContain("data-action=\"stop\"");
     expect(html).toContain("data-composer-primary-action=\"true\"");
     expect(html).toContain("data-primary-action-empty=\"stop\"");
@@ -442,7 +444,7 @@ describe("Codex-like Vela web shell", () => {
     });
 
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
-    expect(model.transcript.map((entry) => entry.text)).toContain("Shell");
+    expect(model.transcript.map((entry) => entry.text)).toContain("终端");
     expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("pnpm test");
     expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.next.tool.success");
     expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.idle");
@@ -484,7 +486,10 @@ describe("Codex-like Vela web shell", () => {
 
     expect(model.sidePanel.open).toBe(false);
     expect(model.sidePanel.activeTab).toBe("logs");
-    expect(renderTaskPage(model)).toContain("Shell");
+    expect(renderTaskPage(model)).toContain("终端");
+    expect(renderTaskPage(model)).toContain("执行中");
+    expect(renderTaskPage(model)).not.toContain(">Shell<");
+    expect(renderTaskPage(model)).not.toContain(">executing<");
     expect(renderTaskPage(model)).toContain("pnpm test");
     expect(renderTaskPage(model)).not.toContain("session.next.tool.success");
     expect(renderTaskPage(model)).toContain("data-runtime-live-log");
@@ -1244,11 +1249,11 @@ describe("Codex-like Vela web shell", () => {
 
     expect(model.transcript[0]).toMatchObject({
       role: "system",
-      text: "Shell",
+      text: "终端",
       tool: {
         subtype: "runtime.tool.completed",
         tool: "bash",
-        title: "Shell",
+        title: "终端",
         command: "pnpm test",
         targetFiles: ["apps/web/src/runConsole.tsx"],
         status: "completed"

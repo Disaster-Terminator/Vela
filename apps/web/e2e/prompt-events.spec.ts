@@ -156,7 +156,7 @@ test("home prompt creates a task, task page applies live Vela events, and Enter 
   const captured = await setupApiRoutes(page);
 
   await page.goto(appBaseUrl);
-  const requirement = page.getByRole("textbox", { name: "Requirement" });
+  const requirement = page.getByRole("textbox", { name: "描述任务" });
   await requirement.fill("文章详情页新增字数统计");
   await requirement.press("Enter");
 
@@ -220,8 +220,8 @@ test("home starter card fills the composer and shows submit feedback before navi
   const starter = page.getByRole("button", { name: /文章详情页新增字数统计/ });
   await starter.click();
 
-  await expect(page.getByRole("textbox", { name: "Requirement" })).toHaveValue(/文章详情页新增字数统计/);
-  await expect(page.getByRole("button", { name: "Creating task" })).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "描述任务" })).toHaveValue(/文章详情页新增字数统计/);
+  await expect(page.getByRole("button", { name: "正在创建任务" })).toBeDisabled();
   await expect.poll(() => capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
 
   releaseCreateTask?.();

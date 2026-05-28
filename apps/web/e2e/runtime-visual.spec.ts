@@ -100,8 +100,10 @@ test("running task presents readable tool activity with command details", async 
   await page.goto(`${appBaseUrl}/tasks/${taskId}`);
 
   await expect(page.locator('[data-ai-event-card="tool"]').first()).toBeVisible();
-  await expect(page.getByText("Read")).toBeVisible();
-  await expect(page.getByText("Shell")).toBeVisible();
+  await expect(page.getByText("读取", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("终端", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Read")).toHaveCount(0);
+  await expect(page.getByText("Shell")).toHaveCount(0);
   await expect(page.getByText("frontend/src/components/PopularTags/PopularTags.jsx")).toBeVisible();
   await expect(page.getByText("npm run build -w frontend")).toBeVisible();
   await expect(page.getByText("Let me understand the current code")).toHaveCount(0);
@@ -195,7 +197,7 @@ test("completed logs render as an activity feed instead of raw log cards", async
       {
         id: "timeline-error",
         kind: "error",
-        title: "Build failed",
+        title: "构建失败",
         body: "CSS duplicate selectors were reported by the build.",
         stage: "failed",
         createdAt: now
@@ -207,16 +209,21 @@ test("completed logs render as an activity feed instead of raw log cards", async
   await page.goto(`${appBaseUrl}/tasks/${taskId}`);
 
   await expect(page.locator(".runtime-operation").first()).toBeVisible();
-  await expect(page.getByText("Read")).toBeVisible();
-  await expect(page.getByText("Shell")).toBeVisible();
+  await expect(page.getByText("失败", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("读取", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("终端", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Build succeeded")).toBeVisible();
-  await expect(page.getByText("Edit")).toBeVisible();
+  await expect(page.getByText("编辑", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Read")).toHaveCount(0);
+  await expect(page.getByText("Shell")).toHaveCount(0);
+  await expect(page.getByText("Edit")).toHaveCount(0);
   await expect(page.getByText("+<button className=\"tag-highlight\">")).toBeVisible();
   await expect(page.getByText("frontend/src/components/PopularTags/PopularTags.jsx")).toBeVisible();
   await expect(page.getByText("sed -n")).toHaveCount(0);
   await expect(page.getByText("已执行")).toHaveCount(0);
   await expect(page.getByText("Thinking")).toHaveCount(0);
   await expect(page.getByText("Let me understand the current code")).toHaveCount(0);
+  await expect(page.getByText("Build failed")).toHaveCount(0);
 
   mkdirSync(evidenceDir, { recursive: true });
   await page.screenshot({ path: resolve(evidenceDir, "runtime-logs.png"), fullPage: true });

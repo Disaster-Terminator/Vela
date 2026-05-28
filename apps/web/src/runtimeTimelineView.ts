@@ -45,7 +45,7 @@ type ToolLike = {
 type OperationDraft = RuntimeOperation & { createdAt: string };
 
 const runtimeTimelineLabels: Record<Exclude<RuntimeTimelineItem["kind"], "tool" | "thinking">, string> = {
-  assistant_message: "Agent",
+  assistant_message: "助手",
   permission: "确认",
   question: "问题",
   verification: "检查",
@@ -89,16 +89,23 @@ export function runtimeToolDisplayName(tool: string | undefined): string {
     return "工具";
   }
   if (isShellTool(normalized)) {
-    return "Shell";
+    return "终端";
   }
   if (/^read$/i.test(normalized)) {
-    return "Read";
+    return "读取";
   }
   if (/^(edit|write|patch)$/i.test(normalized)) {
-    return "Edit";
+    return "编辑";
   }
   if (/^(glob|grep|search|list|ls)$/i.test(normalized)) {
-    return normalized.toLowerCase() === "grep" ? "Search" : capitalize(normalized);
+    const lowered = normalized.toLowerCase();
+    if (lowered === "grep" || lowered === "search") {
+      return "搜索";
+    }
+    if (lowered === "glob") {
+      return "枚举";
+    }
+    return "列表";
   }
   return normalized;
 }
@@ -124,7 +131,7 @@ function operationFromTimelineItem(item: RuntimeTimelineItem): OperationDraft {
   return {
     id: item.id,
     kind,
-    title: item.kind === "assistant_message" ? "Agent" : item.title,
+    title: item.kind === "assistant_message" ? "助手" : item.title,
     label: runtimeTimelineLabels[item.kind as Exclude<RuntimeTimelineItem["kind"], "tool" | "thinking">] ?? "事件",
     status: item.status,
     statusLabel: runtimeOperationStatusLabel(kind, item.status),

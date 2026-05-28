@@ -61,8 +61,8 @@ describe("Vela React run console", () => {
   });
 
   it("maps home composer submission state to immediate button feedback", () => {
-    expect(homeComposerSubmitState(false)).toEqual({ ariaLabel: "Start task", label: "发送", icon: "arrow", disabled: false });
-    expect(homeComposerSubmitState(true)).toEqual({ ariaLabel: "Creating task", label: "发送中", icon: "loading", disabled: true });
+    expect(homeComposerSubmitState(false)).toEqual({ ariaLabel: "开始任务", label: "发送", icon: "arrow", disabled: false });
+    expect(homeComposerSubmitState(true)).toEqual({ ariaLabel: "正在创建任务", label: "发送中", icon: "loading", disabled: true });
   });
 
   it("keeps home task/archive switching anchored to the list surface", () => {
@@ -238,6 +238,10 @@ describe("Vela React run console", () => {
     expect(html).toContain("data-delivery-report");
     expect(html).toContain("data-delivery-section=\"summary\"");
     expect(html).toContain("data-delivery-section=\"testing\"");
+    expect(html).toContain("总结");
+    expect(html).toContain("验证");
+    expect(html).not.toContain("Summary");
+    expect(html).not.toContain("Testing");
     expect(html).toContain("完成请求：文章详情页新增字数统计");
     expect(html).toContain("更新 1 个文件：frontend/src/routes/Article/Article.jsx（+1 -0）。");
     expect(html).not.toContain("任务已完成，变更摘要等待运行时产物补全。");
@@ -322,7 +326,10 @@ describe("Vela React run console", () => {
     );
 
     expect(html).toContain('data-runtime-live-log="true"');
-    expect(html).toContain("Shell");
+    expect(html).toContain("终端");
+    expect(html).toContain("执行中");
+    expect(html).not.toContain(">Shell<");
+    expect(html).not.toContain(">executing<");
     expect(html).toContain("npm run build -w frontend");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain('data-task-layout="single"');
@@ -499,7 +506,7 @@ describe("Vela React run console", () => {
                 id: "timeline-error",
                 kind: "error",
                 title: "execution_failed",
-                body: "Build failed",
+                body: "构建失败",
                 stage: "failed",
                 createdAt: "2026-05-27T00:00:02.000Z"
               }
@@ -515,7 +522,8 @@ describe("Vela React run console", () => {
     );
 
     expect(html).toContain('data-runtime-operation-kind="shell"');
-    expect(html).toContain("Shell");
+    expect(html).toContain("终端");
+    expect(html).not.toContain(">Shell<");
     expect(html).toContain("pnpm test");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain("Approve shell command");
@@ -525,6 +533,8 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("已执行");
     expect(html).not.toContain(">completed<");
     expect(html).not.toContain(">pending<");
+    expect(html).toContain("失败");
+    expect(html).not.toContain(">failed<");
     expect(html).not.toContain("message.part.updated");
     expect(html).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
     expect(html).not.toContain('data-log-group=');
@@ -849,7 +859,9 @@ describe("Vela React run console", () => {
     expect(html).toContain('data-primary-action-empty="stop"');
     expect(html).toContain('data-primary-action-draft="send"');
     expect(html).toContain('data-action="stop"');
+    expect(html).toContain("停止");
     expect(html).not.toContain('>Send</button>');
+    expect(html).not.toContain('>Stop</button>');
     expect(html.match(/data-action="stop"/g)).toHaveLength(1);
   });
 

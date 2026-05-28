@@ -11,6 +11,7 @@ import {
   type TaskStage
 } from "@vela/core";
 import { runtimeOperationsFromTimeline, runtimeToolDisplayName, runtimeToolEventDescription, runtimeToolTargetFiles, type RuntimeOperation } from "./runtimeTimelineView.js";
+import { taskStageLabel } from "./stageLabels.js";
 
 export const webAppName = "@vela/web";
 
@@ -625,8 +626,8 @@ export function renderHomeView(): string {
   return `
     <main class="home">
       <form method="post" action="/api/tasks" data-vela-api="create-task">
-        <textarea name="requirement" aria-label="Requirement" placeholder="输入需求，按 Enter 创建任务" autofocus></textarea>
-        <button type="submit" aria-label="Start task">Enter</button>
+        <textarea name="requirement" aria-label="描述任务" placeholder="输入需求，按 Enter 创建任务" autofocus></textarea>
+        <button type="submit" aria-label="开始任务">发送</button>
       </form>
     </main>
   `;
@@ -643,9 +644,9 @@ export function renderTaskView(model: TaskPageViewModel): string {
   const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(model.task.stage);
   return `
     <header class="task-topbar">
-      <a href="/" aria-label="Back">Back</a>
+      <a href="/" aria-label="返回">返回</a>
       <h1>${escapeHtml(model.task.title)}</h1>
-      <span data-stage="${model.task.stage}">${model.task.stage}</span>
+      <span data-stage="${model.task.stage}">${escapeHtml(taskStageLabel(model.task.stage))}</span>
       ${
         model.pr.url
           ? `<a data-pr-link href="${escapeHtml(model.pr.url)}">查看 PR</a>`
@@ -662,7 +663,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
       data-api-diff="${endpoints.diff}"
       data-api-logs="${endpoints.logs}"
     >
-      <section class="transcript" aria-label="Task transcript"${terminalStage ? "" : ' data-runtime-live-log="true"'}>
+      <section class="transcript" aria-label="任务记录"${terminalStage ? "" : ' data-runtime-live-log="true"'}>
         ${model.plan && model.controls.canAcceptPlan ? renderDeliveryPlan(model.plan) : ""}
         ${renderEvidenceSummary(model)}
         ${model.transcript
@@ -670,6 +671,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
           .map(
             (entry) => `
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
+                <span>${escapeHtml(transcriptRoleLabel(entry.role))}</span>
                 ${entry.tool ? "" : escapeHtml(entry.text)}
                 ${entry.tool ? renderToolEvent(entry.tool) : ""}
               </article>
@@ -678,9 +680,9 @@ export function renderTaskView(model: TaskPageViewModel): string {
           .join("")}
         ${renderComposerSurface(model, endpoints, activeQuestion)}
         <div class="task-controls">
-          ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">Accept plan</button>` : ""}
-          ${model.controls.canVerify ? `<button data-action="verify" data-api-endpoint="${endpoints.verify}">Verify</button>` : ""}
-          ${model.controls.canRetry ? `<button data-action="retry" data-api-endpoint="${endpoints.retry}">Retry</button>` : ""}
+          ${model.controls.canAcceptPlan ? `<button data-action="accept-plan" data-api-endpoint="${endpoints.acceptPlan}">确认计划</button>` : ""}
+          ${model.controls.canVerify ? `<button data-action="verify" data-api-endpoint="${endpoints.verify}">验证</button>` : ""}
+          ${model.controls.canRetry ? `<button data-action="retry" data-api-endpoint="${endpoints.retry}">重试</button>` : ""}
         </div>
       </section>
       ${renderSidePanel(model, endpoints)}
@@ -690,7 +692,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
 
 function renderDeliveryPlan(plan: TaskPlanViewModel): string {
   return `
-    <section class="delivery-plan-card" data-delivery-plan-card="true" aria-label="Delivery plan">
+    <section class="delivery-plan-card" data-delivery-plan-card="true" aria-label="执行计划">
       <h2>计划已准备好</h2>
       <p>${escapeHtml(plan.goal)}</p>
       <ol>${plan.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
@@ -811,7 +813,7 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
   }
 
   return `
-    <section class="permissions" aria-label="Permission requests">
+    <section class="permissions" aria-label="权限请求">
       ${model.permissions
         .map(
           (permission) => `
@@ -831,6 +833,16 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
         .join("")}
     </section>
   `;
+}
+
+function transcriptRoleLabel(role: TaskPageViewModel["transcript"][number]["role"]): string {
+  if (role === "user") {
+    return "用户";
+  }
+  if (role === "assistant") {
+    return "助手";
+  }
+  return "系统";
 }
 
 function renderComposerSurface(
@@ -873,7 +885,7 @@ function renderComposerSurface(
         data-primary-action-draft="send"
         data-action="${model.controls.canStop ? "stop" : "send"}"
         data-api-endpoint="${model.controls.canStop ? endpoints.stop : endpoints.messages}"
-      >${model.controls.canStop ? "Stop" : "Send"}</button>
+      >${model.controls.canStop ? "停止" : "发送"}</button>
     </form>
   `;
 }
@@ -906,7 +918,7 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
   }
 
   if (event.type === "artifact_recorded" && Array.isArray(event.payload.plannedFiles)) {
-    return `Plan files: ${event.payload.plannedFiles.join(", ")}`;
+    return `计划文件：${event.payload.plannedFiles.join(", ")}`;
   }
 
   if (event.type === "runtime_event") {

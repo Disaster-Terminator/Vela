@@ -17,8 +17,10 @@ test("live completed PM-to-PR task exposes diff, logs, and PR entry", async ({ p
   await page.goto(`${appBaseUrl}/tasks/${taskId}`);
 
   await expect(page.locator("[data-delivery-report]")).toBeVisible();
-  await expect(page.getByText("Summary")).toBeVisible();
-  await expect(page.getByText("Testing")).toBeVisible();
+  await expect(page.getByText("总结")).toBeVisible();
+  await expect(page.getByText("验证")).toBeVisible();
+  await expect(page.getByText("Summary")).toHaveCount(0);
+  await expect(page.getByText("Testing")).toHaveCount(0);
   await expect(page.locator("[data-delivery-files-card]").getByText("frontend/src/routes/Article/Article.jsx")).toBeVisible();
 
   const reviewPanel = page.locator('[data-review-panel="open"]');
