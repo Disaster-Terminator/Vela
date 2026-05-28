@@ -15,6 +15,8 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  *   port?: string;
  *   web?: boolean;
  *   webPort?: string;
+ *   opencodeApp?: string;
+ *   opencodeAppPort?: string;
  *   db?: string;
  *   prepare?: string;
  *   agent?: string;
@@ -39,6 +41,8 @@ export function parseDevRuntimeArgs(argv) {
     port: valueAfter("--port"),
     web: tokens.includes("--web"),
     webPort: valueAfter("--web-port"),
+    opencodeApp: valueAfter("--opencode-app"),
+    opencodeAppPort: valueAfter("--opencode-app-port"),
     db: valueAfter("--db"),
     prepare: valueAfter("--prepare"),
     agent: valueAfter("--agent")
@@ -68,6 +72,10 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     VELA_SANDBOX_REPO_PATH: repoPath,
     VELA_WORKTREE_ROOT: runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/worktrees",
     VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096",
+    ...(runtimeArgs.opencodeApp || env.VELA_OPENCODE_APP_URL ? { VELA_EXPOSE_OPENCODE_SHELL: "1" } : {}),
+    ...(runtimeArgs.opencodeApp || runtimeArgs.opencodeAppPort || env.VELA_OPENCODE_APP_URL
+      ? { VELA_OPENCODE_APP_URL: env.VELA_OPENCODE_APP_URL ?? `http://127.0.0.1:${runtimeArgs.opencodeAppPort ?? "5174"}` }
+      : {}),
     VELA_API_PORT: runtimeArgs.port ?? env.VELA_API_PORT ?? "8787",
     ...(runtimeArgs.prepare || env.VELA_WORKTREE_PREPARE_COMMAND
       ? { VELA_WORKTREE_PREPARE_COMMAND: runtimeArgs.prepare ?? env.VELA_WORKTREE_PREPARE_COMMAND }
@@ -130,6 +138,22 @@ export function buildWebDevEnv(args, env = process.env) {
     ...webSafeEnv(env),
     VELA_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
     ...(runtimeArgs.webPort || env.VELA_WEB_PORT ? { VELA_WEB_PORT: runtimeArgs.webPort ?? env.VELA_WEB_PORT } : {})
+  };
+}
+
+/**
+ * @param {DevRuntimeArgs} [args]
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function buildOpenCodeAppDevEnv(args, env = process.env) {
+  const runtimeArgs = args ?? {};
+  const serverUrl = new URL(runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096");
+  const appPort = runtimeArgs.opencodeAppPort ?? env.VELA_OPENCODE_APP_PORT ?? "5174";
+  return {
+    ...webSafeEnv(env),
+    VITE_OPENCODE_SERVER_HOST: serverUrl.hostname,
+    VITE_OPENCODE_SERVER_PORT: serverUrl.port || (serverUrl.protocol === "https:" ? "443" : "80"),
+    VELA_OPENCODE_APP_URL: `http://127.0.0.1:${appPort}`
   };
 }
 
@@ -283,11 +307,12 @@ function resolvePath(value, root) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173]
+  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173] [--opencode-app /path/to/opencode]
 
 Examples:
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web
+  pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-app ../opencode --opencode-app-port 5174
   pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --prepare "npm install --ignore-scripts"
 `);
 }
@@ -326,13 +351,28 @@ async function main(argv, env = process.env) {
     const webPort = webEnv.VELA_WEB_PORT ?? "5173";
     console.log(`Starting Vela web on http://127.0.0.1:${webPort}`);
     console.log(`Web API proxy: ${webEnv.VELA_API_PROXY_TARGET}`);
-    const webChild = spawn("pnpm", ["--filter", "@vela/web", "dev", "--", "--port", webPort], {
+    const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort], {
       cwd: projectRoot,
       env: webEnv,
       detached: canUseProcessGroups(),
       stdio: "inherit"
     });
     children.push(webChild);
+  }
+
+  if (args.opencodeApp) {
+    const opencodeRoot = resolvePath(args.opencodeApp, projectRoot);
+    const appPort = args.opencodeAppPort ?? "5174";
+    const appEnv = buildOpenCodeAppDevEnv(args, runtimeEnv);
+    console.log(`Starting OpenCode app on http://127.0.0.1:${appPort}`);
+    console.log(`OpenCode app server target: ${appEnv.VITE_OPENCODE_SERVER_HOST}:${appEnv.VITE_OPENCODE_SERVER_PORT}`);
+    const appChild = spawn("bun", ["--cwd", resolve(opencodeRoot, "packages/app"), "dev", "--host", "127.0.0.1", "--port", appPort], {
+      cwd: opencodeRoot,
+      env: appEnv,
+      detached: canUseProcessGroups(),
+      stdio: "inherit"
+    });
+    children.push(appChild);
   }
 
   const stopChildren = (signal) => {

@@ -2718,6 +2718,67 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("hides the OpenCode app shell target unless the dev spike flag is enabled", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: false,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/opencode-shell` });
+
+    expect(response.statusCode).toBe(404);
+    expect(JSON.stringify(response.json())).not.toContain("ses_primary_secret");
+    await app.close();
+  });
+
+  it("returns a dev-only OpenCode app shell route for a runtime-bound task", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: false,
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174/",
+      bindRuntime: ({ task, now }) => {
+        const binding = runtimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "executing");
+    const routePath = `/${base64UrlEncode(worktreePath)}/session/ses_primary_secret`;
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/opencode-shell` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      target: {
+        mode: "opencode_app",
+        taskId,
+        appUrl: "http://127.0.0.1:5174",
+        serverUrl: "http://127.0.0.1:4096",
+        routePath,
+        href: `http://127.0.0.1:5174${routePath}`,
+        sessionBound: true,
+        runtimeStatus: "executing",
+        ownership: "managed"
+      }
+    });
+    await app.close();
+  });
+
   it("creates a PR artifact from a pr_ready task and returns the existing PR on retry", async () => {
     const createPrCalls: string[] = [];
     const root = mkdtempSync(join(tmpdir(), "vela-api-delivery-memory-"));
@@ -3239,6 +3300,10 @@ function createGitWorktreeFixture(): string {
   git(root, "add", ".");
   git(root, "commit", "-m", "initial");
   return root;
+}
+
+function base64UrlEncode(value: string): string {
+  return Buffer.from(value, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 
 function git(cwd: string, ...args: string[]): string {

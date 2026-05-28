@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildOpenCodeAppDevEnv,
   buildRuntimeDevEnv,
   buildWebDevEnv,
   ensureOpenCodeServer,
@@ -25,6 +26,10 @@ describe("runtime dev launcher", () => {
         "--web",
         "--web-port",
         "5174",
+        "--opencode-app",
+        "../opencode",
+        "--opencode-app-port",
+        "5175",
         "--prepare",
         "npm install --ignore-scripts"
       ])
@@ -34,6 +39,8 @@ describe("runtime dev launcher", () => {
       port: "8788",
       web: true,
       webPort: "5174",
+      opencodeApp: "../opencode",
+      opencodeAppPort: "5175",
       prepare: "npm install --ignore-scripts"
     });
   });
@@ -99,6 +106,21 @@ describe("runtime dev launcher", () => {
       VELA_API_PROXY_TARGET: "http://127.0.0.1:8788",
       VELA_WEB_PORT: "5174"
     });
+  });
+
+  it("builds an OpenCode app dev env that points the app at the managed OpenCode server", () => {
+    const appEnv = buildOpenCodeAppDevEnv(
+      { opencode: "http://127.0.0.1:4097", opencodeAppPort: "5175" },
+      { PATH: "/usr/bin", VELA_GITHUB_TOKEN: "gh-secret" }
+    );
+
+    expect(appEnv).toMatchObject({
+      PATH: "/usr/bin",
+      VITE_OPENCODE_SERVER_HOST: "127.0.0.1",
+      VITE_OPENCODE_SERVER_PORT: "4097",
+      VELA_OPENCODE_APP_URL: "http://127.0.0.1:5175"
+    });
+    expect(appEnv).not.toHaveProperty("VELA_GITHUB_TOKEN");
   });
 
   it("does not pass local secrets into the Vite dev process env", () => {

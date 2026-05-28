@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { resolve as resolvePath } from "node:path";
@@ -156,6 +157,8 @@ export type BuildApiAppOptions = {
   ghRun?: GhRunner;
   fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
+  exposeOpenCodeShell?: boolean;
+  opencodeAppUrl?: string;
   dslModel?: Pick<ArkChatClient, "complete"> & Partial<Pick<ArkChatClient, "metadata">>;
   runtimeStatus?: RuntimeStatusReport;
 };
@@ -467,6 +470,35 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     await reconcileRuntimeBlockingInteractions(storage, options, task);
     const latestTask = storage.getTask(task.id) ?? task;
     return snapshotForTask(storage, latestTask, { executionActive: activeExecutions.has(task.id) });
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/opencode-shell", async (request, reply) => {
+    if (!options.exposeOpenCodeShell) {
+      return reply.code(404).send({ error: "not found" });
+    }
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) {
+      return reply.code(409).send({ error: "task has no runtime binding" });
+    }
+
+    const serverUrl = binding.runtime.primarySessionRef.serverUrl ?? binding.runtime.serverProcessRef?.serverUrl;
+    if (!serverUrl) {
+      return reply.code(409).send({ error: "task runtime binding has no OpenCode server URL" });
+    }
+
+    return {
+      target: openCodeShellTarget({
+        taskId: task.id,
+        appUrl: options.opencodeAppUrl,
+        serverUrl,
+        binding
+      })
+    };
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
@@ -1573,6 +1605,42 @@ function publicDeliveryPlan(plan: DeliveryPlan) {
     verifyCommands: plan.verifyCommands.map((command) => (typeof command === "string" ? command : command.command)),
     risks: plan.risks
   };
+}
+
+function openCodeShellTarget(input: {
+  taskId: string;
+  appUrl?: string;
+  serverUrl: string;
+  binding: TaskRuntimeBinding;
+}) {
+  const sessionId = input.binding.runtime.primarySessionRef.rawId;
+  const sessionBound = !sessionId.startsWith("pending-");
+  const routePath = `/${openCodeRouteSlug(input.binding.worktree.path)}/session${sessionBound ? `/${encodeURIComponent(sessionId)}` : ""}`;
+  const appUrl = normalizeOptionalUrl(input.appUrl);
+
+  return {
+    mode: "opencode_app" as const,
+    taskId: input.taskId,
+    appUrl,
+    serverUrl: input.serverUrl,
+    routePath,
+    href: appUrl ? `${appUrl}${routePath}` : routePath,
+    sessionBound,
+    runtimeStatus: input.binding.runtime.status,
+    ownership: input.binding.runtime.ownership
+  };
+}
+
+function normalizeOptionalUrl(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
+function openCodeRouteSlug(directory: string): string {
+  return Buffer.from(directory, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 
 function publicTaskEvidence(context?: ContextManifest, plan?: DeliveryPlan, change?: ChangeArtifact) {

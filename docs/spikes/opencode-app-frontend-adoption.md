@@ -179,6 +179,50 @@ Timebox: 1 day.
 7. Compare against the current Vela React route with screenshots and code
    deleted/kept.
 
+The repo now has a narrow dev-only bridge for steps 3 to 6:
+
+```bash
+pnpm run dev:runtime -- \
+  --repo /home/raystorm/projects/conduit-realworld-example-app \
+  --web \
+  --opencode-app /home/raystorm/projects/opencode \
+  --opencode-app-port 5174
+```
+
+This command:
+
+- reuses `VELA_OPENCODE_SERVER_URL` if reachable;
+- starts a loopback OpenCode server if no server is reachable and a local or
+  bundled `opencode` command exists;
+- starts Vela API and Vela web;
+- starts OpenCode app from the supplied OpenCode checkout;
+- sets `VELA_EXPOSE_OPENCODE_SHELL=1` and `VELA_OPENCODE_APP_URL` only for the
+  dev run.
+
+The dev-only shell target is:
+
+```txt
+GET /api/tasks/:id/opencode-shell
+```
+
+It is disabled by default and returns 404 unless
+`VELA_EXPOSE_OPENCODE_SHELL=1`. When enabled, it maps the Vela task runtime
+binding to OpenCode app's route shape:
+
+```txt
+/{base64url(worktreePath)}/session/{opencodeSessionId}
+```
+
+If execution has not created the OpenCode session yet, the route falls back to:
+
+```txt
+/{base64url(worktreePath)}/session
+```
+
+This endpoint exists to prove the OpenCode app shell path without changing the
+default Vela public DTOs. Raw OpenCode refs remain absent from normal task
+snapshot/log/diff endpoints.
+
 Pass criteria:
 
 - OpenCode app can display the live runtime without Vela raw-log translation.
