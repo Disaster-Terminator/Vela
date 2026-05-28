@@ -66,11 +66,23 @@ experience it as an OpenCode wrapper even when the docs are better than that.
 OMO is valuable less as a UI reference and more as a workflow discipline
 reference.
 
+Product review correction:
+
+```txt
+The important OMO lesson is not team mode or multi-agent breadth.
+The important lesson is the workflow from intent understanding to research,
+clarification, plan drafting, plan critique, and execution handoff.
+```
+
 Relevant patterns from OMO default branch:
 
 - Planning and execution are separate. `docs/guide/orchestration.md` describes
   Prometheus planning, Metis gap analysis, optional Momus review, then Atlas
   execution.
+- The planner is allowed to be flexible. OMO can ask clarifying questions,
+  research the codebase, draft a plan, consult a critic, revise, and only then
+  hand off execution. Vela's current path is too rigid if it treats every task
+  as the same fixed sequence.
 - Work is represented as durable agent state. OMO uses plans, boulder/todo
   continuation, notepads, and verification records to prevent drift and early
   stopping.
@@ -86,8 +98,9 @@ Relevant patterns from OMO default branch:
 
 What Vela should not copy for P0:
 
-- Do not import OMO team mode wholesale. Vela needs one reliable PM-to-PR
-  delivery path before multi-agent breadth.
+- Do not confuse OMO's team mode with the lesson. Team mode is optional breadth;
+  the relevant P0 work is adaptive intent-to-plan workflow and evidence-backed
+  execution handoff.
 - Do not expose tmux or harness-native panels in the product UI.
 - Do not overfit to OMO's exact model-routing tables. Vela should keep provider
   policy configurable.
@@ -114,6 +127,33 @@ For Vela, this maps to product behavior:
   Run button after plan acceptance is redundant control leakage.
 - The task state should be resumable and inspectable through artifacts, not a
   fragile raw chat transcript.
+
+## Web-Style Agent Frontend References
+
+Most coding agents still lead with TUI or IDE extension surfaces, so Vela should
+not blindly copy a terminal transcript. The useful web-style references are:
+
+- OpenHands: chat panel, changes tab, terminal tab, browser/app preview, and an
+  event-sourced backend. It proves that a web agent UI can keep conversation,
+  actions, files, and diff review as separate surfaces.
+- cdesktop: web-based desktop alternative that advertises sessions, transcript,
+  diff viewer, plan/preview panel, and steering from the diff view.
+- pi-dashboard: browser dashboard around a TUI agent with live chat and
+  split/unified diff review for files touched in the session.
+- Plannotator: plan annotation before execution plus PR-style diff review after
+  agent changes. This is especially relevant to Vela's plan-quality gate.
+- Emdash / Nova Code / ClauBoard / amux: control-plane dashboards for agent
+  sessions. Useful for run history, worktree/diff review, and event timelines,
+  but less directly useful for Vela's PM-to-PR single-task product flow.
+
+Reference implication:
+
+```txt
+Vela should be transcript-first like Codex Web, but evidence-aware like
+OpenHands/cdesktop/pi-dashboard: the user must see what the agent inspected,
+what it plans to change, what it actually changed, and how verification/PR
+state follows from those changes.
+```
 
 ## Corrected Gap List
 
@@ -197,6 +237,50 @@ critique later.
 
 Tracked as `Vela-sk5.2`.
 
+### P0: Adaptive Intent-to-Plan Workflow
+
+The current flow is too deterministic if every task is forced through the same
+surface. A stronger Vela workflow needs routing before planning:
+
+- If the requirement is clear and matches a Skill, draft a plan immediately.
+- If ambiguity affects implementation, ask targeted clarification before
+  planning.
+- If repository context is unknown, perform visible context research first.
+- If the plan has weak evidence, run a plan critique/revision pass.
+- If the user changes an answer, mark downstream artifacts stale and regenerate
+  the affected plan/context pieces.
+
+The user-facing transcript should show this as natural progress, not as raw
+prompt phases:
+
+```txt
+I understood the target.
+I checked these files.
+I need one clarification because it changes the implementation boundary.
+Here is the plan and why these files are in scope.
+```
+
+Tracked as `Vela-4st`.
+
+### P0: File-Change Evidence in the Frontend
+
+Users need to steer while the agent is working. They cannot steer well if file
+evidence is invisible.
+
+The task frontend should expose, with workspace-relative paths:
+
+- files inspected during context research
+- files selected for the plan
+- files modified during execution
+- per-file diff previews for edit/write/patch operations
+- final file diff review in the Diff panel
+
+This must appear across the workflow, not only at completion. After
+clarification changes scope, the UI should visibly update the planned files or
+show that downstream artifacts were invalidated.
+
+Tracked as `Vela-jov`.
+
 ### P1: Skill Extension Proof
 
 Vela already has the right package shape:
@@ -236,13 +320,18 @@ rather than creating a second log system.
 
 The next implementation batch should stay narrow:
 
-1. Stabilize the running-state UX so users can steer/stop while events stream in
+1. Rework the PM-to-plan workflow so Vela can adaptively choose research,
+   clarification, direct planning, or plan critique instead of forcing a rigid
+   wizard.
+2. Stabilize the running-state UX so users can steer/stop while events stream in
    the task page.
-2. Implement the Chinese-first agent/UI contract.
-3. Add a plan quality gate and make plan acceptance execute directly.
-4. Finish the semantic runtime operation rendering so shell/edit/read/search
+3. Show file evidence and diffs throughout the task flow, not only after
+   completion.
+4. Implement the Chinese-first agent/UI contract.
+5. Add a plan quality gate and make plan acceptance execute directly.
+6. Finish the semantic runtime operation rendering so shell/edit/read/search
    look like mature agent activity, not raw JSON logs.
-5. Prove the Skill-only extension path with an auditable fixture or demo.
+7. Prove the Skill-only extension path with an auditable fixture or demo.
 
 This ordering avoids a wrong abstraction: Vela should not become "OMO with a
 web UI". It should become a PM-to-PR delivery product that borrows OMO's
