@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ExecutionContract, RequirementDsl } from "@vela/core";
 import {
   buildStagePermissionRules,
+  buildVelaExecutionPrompt,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
   openCodePermissionProfiles,
@@ -608,6 +610,74 @@ describe("OpenCode runner adapter", () => {
     rules.push({ permission: "bash", pattern: "curl *", action: "allow" });
 
     expect(buildStagePermissionRules("execution")).not.toContainEqual({ permission: "bash", pattern: "curl *", action: "allow" });
+  });
+
+  it("builds a same-session Vela execution prompt packet", () => {
+    const dsl: RequirementDsl = {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_derived_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+      fields: [{ name: "wordCount", source: "derived:Article.body" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["正文下方展示字数"],
+      verify: { commands: [{ command: "npm run test", required: true }] }
+    };
+    const executionContract: ExecutionContract = {
+      schemaVersion: "vela.execution.v1",
+      taskId: "task-1",
+      worktreePath: ".vela/worktrees/task-1",
+      runtime: {
+        kind: "opencode",
+        bindingId: "runtime-1",
+        worktreeId: "worktree-1",
+        executionRunId: "execution-1",
+        primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://127.0.0.1:4097" }
+      },
+      runtimePolicy: {
+        permissionMode: "accept_edits_with_escalation",
+        subagentPolicy: "disabled",
+        eventScope: "primary_session"
+      },
+      sourceArtifactVersions: {
+        requirement: { id: "artifact-requirement", version: 1 },
+        dsl: { id: "artifact-dsl", version: 1 },
+        contextManifest: { id: "artifact-context", version: 1 },
+        plan: { id: "artifact-plan", version: 1 }
+      },
+      skillContract: { id: "frontend-display-derived-field", hash: "sha256:skill-contract" },
+      requirementArtifactId: "artifact-requirement",
+      dslArtifactId: "artifact-dsl",
+      contextManifestArtifactId: "artifact-context",
+      planArtifactId: "artifact-plan",
+      skillPolicy: {
+        allowedFileGlobs: ["frontend/src/**"],
+        forbiddenFileGlobs: ["backend/**"],
+        maxFilesChanged: 4
+      },
+      instructions: "Implement only the approved plan."
+    };
+
+    const prompt = buildVelaExecutionPrompt({
+      taskId: "task-1",
+      executionContract,
+      contextManifest: null,
+      deliveryPlan: null,
+      dsl
+    });
+
+    expect(prompt.agent).toBe("build");
+    expect(prompt.system).toContain("Communicate with the user in Chinese by default");
+    expect(prompt.parts).toHaveLength(1);
+    expect(prompt.parts[0]).toMatchObject({ type: "text" });
+    expect(prompt.parts[0]?.text).toContain("请用中文与用户沟通");
+    expect(prompt.parts[0]?.text).toContain("Task: task-1");
+    expect(prompt.parts[0]?.text).toContain("Execution contract:");
+    expect(prompt.parts[0]?.text).toContain("Context manifest: null");
+    expect(prompt.parts[0]?.text).toContain("Delivery plan: null");
+    expect(prompt.parts[0]?.text).toContain("DSL:");
+    expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
   });
 
   it("spawns and closes a task-scoped opencode server process", async () => {

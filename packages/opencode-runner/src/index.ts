@@ -6,6 +6,7 @@ import {
   type OpenCodeStage,
   type PermissionRule
 } from "./permission-profiles.js";
+import type { PromptAsyncInput, PromptDelivery } from "./prompt-packet.js";
 
 export {
   buildStagePermissionRules,
@@ -15,6 +16,12 @@ export {
   type PermissionAction,
   type PermissionRule
 } from "./permission-profiles.js";
+export {
+  buildVelaExecutionPrompt,
+  type PromptAsyncInput,
+  type PromptDelivery,
+  type VelaExecutionPromptInput
+} from "./prompt-packet.js";
 
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
 
@@ -60,15 +67,6 @@ export type OpenCodeSession = {
 
 export type OpenCodeSessionStatus = { type: "idle" } | { type: "busy" } | { type: "retry"; attempt: number; message: string; next: number };
 export type OpenCodeSessionStatusMap = Record<string, OpenCodeSessionStatus>;
-
-export type PromptAsyncInput = {
-  model?: string;
-  agent?: string;
-  noReply?: boolean;
-  system?: string;
-  parts: Array<Record<string, unknown>>;
-};
-export type PromptDelivery = "deferred" | "immediate";
 
 export type OpenCodeHttpClientOptions = {
   baseUrl: string;

@@ -60,9 +60,11 @@ runtime code:
 The implementation direction is to make these enhancement packets explicit and
 testable. For example, stage permission profiles live in
 `@vela/opencode-runner` as named OpenCode permission profiles and are injected
-when creating or continuing the bound primary session. Future slices should
-move prompt packets, skill commands, Vela tools, and gate projection in the same
-direction instead of adding a second planner/runtime context.
+when creating or continuing the bound primary session. Execution prompt packets
+also live in `@vela/opencode-runner`, keeping OpenCode-specific runtime payloads
+out of the API control flow. Future slices should move skill commands, Vela
+tools, and gate projection in the same direction instead of adding a second
+planner/runtime context.
 
 Gate projection follows the same rule: a Vela gate may pause, annotate, or
 release the bound OpenCode session, but it must not fork the user's request into

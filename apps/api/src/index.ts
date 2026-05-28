@@ -39,6 +39,7 @@ import {
 } from "@vela/artifacts";
 import {
   buildStagePermissionRules,
+  buildVelaExecutionPrompt,
   createOpenCodeHttpClient,
   subscribeOpenCodeEvents,
   translateOpenCodeEvent,
@@ -3215,28 +3216,16 @@ function createDefaultOpenCodeRunTask(
           throw new Error("prompt dispatch already in progress");
         }
         try {
-          await client.promptAsync(sessionId, {
-            agent: "build",
-            parts: [
-              {
-                type: "text",
-                text: [
-                  "You are executing a Vela PM-to-PR task in the configured git worktree.",
-                  "请用中文与用户沟通。面向用户的总结、进度、问题和最终答复必须使用自然中文；代码标识符、文件路径和命令可以保留原文。",
-                  "Apply only the accepted delivery plan. Do not create commits or PRs.",
-                  "You must satisfy every acceptance criterion in the DSL and delivery plan before stopping.",
-                  "For the article word-count task, implement both the word count and the estimated reading time; do not stop after only one of them.",
-                  `Task: ${task.id}`,
-                  `Execution contract: ${JSON.stringify(executionContract)}`,
-                  `Context manifest: ${JSON.stringify(contextManifest ?? null)}`,
-                  `Delivery plan: ${JSON.stringify(deliveryPlan ?? null)}`,
-                  `DSL: ${JSON.stringify(dsl)}`,
-                  executionContract.instructions
-                ].join("\n\n")
-              }
-            ],
-            system: "Vela owns verification, audit, and PR handoff. You only edit the worktree. Communicate with the user in Chinese by default."
-          });
+          await client.promptAsync(
+            sessionId,
+            buildVelaExecutionPrompt({
+              taskId: task.id,
+              executionContract,
+              contextManifest,
+              deliveryPlan,
+              dsl
+            })
+          );
         } finally {
           reservation.release();
         }
