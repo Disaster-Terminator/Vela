@@ -261,6 +261,19 @@ Do not start a broad rewrite yet. Start with a replacement spike:
 - Fallback component path: assistant-ui for transcript/composer plus AG-UI-like
   normalized event stream from Vela core.
 
+## 2026-05-28 OpenCode App Update
+
+Follow-up source review moved OpenCode app from "candidate to compare" to the
+recommended first POC. The app package exports `AppBaseProviders` and
+`AppInterface`, desktop also wraps that same app, and the source already owns
+the runtime surfaces Vela has been trying to rebuild: session timeline, event
+coalescing, directory/session sync, diff review, terminal tabs, questions,
+permissions, todos, and composer docking.
+
+The next frontend spike should therefore test direct OpenCode app shell
+adoption before any more current React task-page polish. The detailed adoption
+plan is in `docs/spikes/opencode-app-frontend-adoption.md`.
+
 If either OpenCode app or Agent Canvas clears the spike, Vela should pivot to
 that baseline instead of continuing the self-built frontend.
 
