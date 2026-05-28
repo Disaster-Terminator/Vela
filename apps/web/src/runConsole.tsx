@@ -38,7 +38,7 @@ import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type Vo
 import { cn } from "./lib/utils.js";
 import { parseDiffStats } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
-import { runtimeTimelineBlocks } from "./runtimeTimelineView.js";
+import { runtimeOperationsFromTimeline } from "./runtimeTimelineView.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -1667,27 +1667,42 @@ function DiffTab({ model }: { model: TaskPageViewModel }) {
 }
 
 function LogsTab({ timeline }: { timeline: TaskPageViewModel["sidePanel"]["runtimeTimeline"] }) {
-  const blocks = runtimeTimelineBlocks(timeline);
+  const operations = runtimeOperationsFromTimeline(timeline);
 
   return (
     <section className="logs-panel" data-panel-content="logs">
-      {blocks.length > 0 ? (
-        blocks.map((block) => (
+      {operations.length > 0 ? (
+        operations.map((operation) => (
           <section
-            key={block.item.id}
-            className="runtime-activity-item"
-            data-runtime-event-kind={block.item.kind}
-            data-runtime-event-wrap={block.wrap}
+            key={operation.id}
+            className="runtime-operation"
+            data-runtime-operation-kind={operation.kind}
+            data-runtime-operation-wrap={operation.wrap}
           >
-            <div className="runtime-activity-marker" aria-hidden="true" />
-            <div className="runtime-activity-body">
+            <div className="runtime-operation-marker" aria-hidden="true" />
+            <div className="runtime-operation-body">
               <header>
-                <strong>{block.title}</strong>
-                {block.stateLabel ? <span>{block.stateLabel}</span> : null}
+                <strong>{operation.title}</strong>
+                {operation.statusLabel ? <span>{operation.statusLabel}</span> : null}
               </header>
-              <small>{block.label}</small>
-              {block.item.body ? <p>{block.item.body}</p> : null}
-              {block.targetFiles.map((file) => (
+              <small>{operation.label}</small>
+              {operation.summary ? <p>{operation.summary}</p> : null}
+              {operation.command ? (
+                <pre className="runtime-operation-code" data-runtime-command>
+                  {operation.command}
+                </pre>
+              ) : null}
+              {operation.output ? (
+                <pre className="runtime-operation-output" data-runtime-output>
+                  {operation.output}
+                </pre>
+              ) : null}
+              {operation.diffPreview ? (
+                <pre className="runtime-operation-diff" data-runtime-diff-preview>
+                  {operation.diffPreview}
+                </pre>
+              ) : null}
+              {operation.targetFiles.map((file) => (
                 <code key={file} data-runtime-file>
                   {file}
                 </code>

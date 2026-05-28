@@ -323,7 +323,7 @@ describe("Vela React run console", () => {
 
     expect(html).toContain('data-runtime-live-log="true"');
     expect(html).toContain("Shell");
-    expect(html).not.toContain("npm run build -w frontend");
+    expect(html).toContain("npm run build -w frontend");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain('data-task-layout="single"');
     expect(html).not.toContain('data-review-panel="open"');
@@ -514,14 +514,15 @@ describe("Vela React run console", () => {
       />
     );
 
-    expect(html).toContain('data-runtime-event-kind="tool"');
+    expect(html).toContain('data-runtime-operation-kind="shell"');
     expect(html).toContain("Shell");
-    expect(html).toContain("已执行");
+    expect(html).toContain("pnpm test");
     expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain("Approve shell command");
     expect(html).toContain("Deletes build output");
     expect(html).toContain("等待确认");
-    expect(html).toContain('data-runtime-event-kind="error"');
+    expect(html).toContain('data-runtime-operation-kind="error"');
+    expect(html).not.toContain("已执行");
     expect(html).not.toContain(">completed<");
     expect(html).not.toContain(">pending<");
     expect(html).not.toContain("message.part.updated");
@@ -695,9 +696,9 @@ describe("Vela React run console", () => {
     expect(html).toContain('role="checkbox"');
     expect(html).toContain("手动输入答案");
     expect(html).toContain('data-tool-status="completed"');
-    expect(html).toContain("已执行");
+    expect(html).not.toContain("已执行");
     expect(html).toContain("apps/web/src/runConsole.tsx");
-    expect(html).not.toContain("pnpm test");
+    expect(html).toContain("pnpm test");
     expect(html).not.toContain("runtime.tool.completed");
     expect(html).not.toContain(">completed<");
     expect(html).not.toContain('data-permission-id="perm-1"');
@@ -938,20 +939,23 @@ describe("Vela React run console", () => {
     expect(blockingTextareaBlock).not.toContain("max-height:");
   });
 
-  it("keeps review overflow local to diff blocks while logs render as a compact activity feed", () => {
+  it("keeps review overflow local to diff blocks while logs render as semantic operation blocks", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const reviewPanelBlock = css.match(/\.review-panel\s*\{[^}]+\}/s)?.[0] ?? "";
-    const runtimeActivityBlock = css.match(/\.runtime-activity-item\s*\{[^}]+\}/s)?.[0] ?? "";
-    const runtimeBodyBlock = css.match(/\.runtime-activity-body\s*\{[^}]+\}/s)?.[0] ?? "";
-    const runtimeCodeBlock = css.match(/\.runtime-activity-body code,\s*\.ai-tool-event code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimeOperationBlock = css.match(/\.runtime-operation\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimeBodyBlock = css.match(/\.runtime-operation-body\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimeCodeBlock = css.match(/\.runtime-operation-body code,\s*\.ai-tool-event code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const runtimePreBlock = css.match(/\.runtime-operation-code,[\s\S]*?\.runtime-operation-diff\s*\{[^}]+\}/s)?.[0] ?? "";
     const diffFileBodyBlock = css.match(/\.diff-file-body\s*\{[^}]+\}/s)?.[0] ?? "";
     const diffPreBlock = css.match(/\.diff-pre\s*\{[^}]+\}/s)?.[0] ?? "";
 
     expect(reviewPanelBlock).toContain("overflow-y: auto;");
     expect(reviewPanelBlock).toContain("overflow-x: hidden;");
-    expect(runtimeActivityBlock).toContain("grid-template-columns: 18px minmax(0, 1fr);");
+    expect(runtimeOperationBlock).toContain("grid-template-columns: 18px minmax(0, 1fr);");
     expect(runtimeBodyBlock).toContain("min-width: 0;");
     expect(runtimeCodeBlock).toContain("overflow-wrap: anywhere;");
+    expect(runtimePreBlock).toContain("overflow: auto;");
+    expect(runtimePreBlock).toContain("white-space: pre;");
     expect(css).not.toContain(".log-block-lines");
     expect(diffFileBodyBlock).toContain("overflow: auto;");
     expect(diffPreBlock).toContain("overflow: auto;");

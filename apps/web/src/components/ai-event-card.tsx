@@ -355,7 +355,7 @@ export function PermissionRequestCard({
 
 export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
   const status = tool.status ?? "updated";
-  const description = runtimeToolEventDescription(tool);
+  const description = tool.statusLabel ?? runtimeToolEventDescription(tool);
   return (
     <section className="ai-tool-event" data-ai-event-card="tool" data-tool-status={status}>
       <div className="ai-tool-event-icon" aria-hidden="true">
@@ -364,8 +364,23 @@ export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
       <div className="ai-tool-event-body">
         <div className="ai-tool-event-title">
           <strong>{runtimeToolDisplayName(tool.tool)}</strong>
-          <span>{description}</span>
+          {description ? <span>{description}</span> : null}
         </div>
+        {tool.command ? (
+          <pre className="runtime-operation-code" data-runtime-command>
+            {tool.command}
+          </pre>
+        ) : null}
+        {tool.output ? (
+          <pre className="runtime-operation-output" data-runtime-output>
+            {tool.output}
+          </pre>
+        ) : null}
+        {tool.diffPreview ? (
+          <pre className="runtime-operation-diff" data-runtime-diff-preview>
+            {tool.diffPreview}
+          </pre>
+        ) : null}
         {tool.targetFiles?.length ? (
           <div className="tool-event-targets">
             {tool.targetFiles.map((file) => (

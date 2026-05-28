@@ -20,7 +20,7 @@ async function installTaskSnapshotRoutes(page: Page, taskId: string, snapshot: R
   });
 }
 
-test("running task presents tool activity without command details", async ({ page }) => {
+test("running task presents readable tool activity with command details", async ({ page }) => {
   const taskId = "runtime-visual-running";
   await installTaskSnapshotRoutes(page, taskId, {
     task: {
@@ -103,7 +103,7 @@ test("running task presents tool activity without command details", async ({ pag
   await expect(page.getByText("Read")).toBeVisible();
   await expect(page.getByText("Shell")).toBeVisible();
   await expect(page.getByText("frontend/src/components/PopularTags/PopularTags.jsx")).toBeVisible();
-  await expect(page.getByText("npm run build -w frontend")).toHaveCount(0);
+  await expect(page.getByText("npm run build -w frontend")).toBeVisible();
   await expect(page.getByText("Let me understand the current code")).toHaveCount(0);
 
   mkdirSync(evidenceDir, { recursive: true });
@@ -139,8 +139,47 @@ test("completed logs render as an activity feed instead of raw log cards", async
         id: "timeline-read",
         kind: "tool",
         title: "sed -n '1,160p' frontend/src/components/PopularTags/PopularTags.jsx",
+        operationKey: "tool-read",
         tool: "read",
         filePath: "frontend/src/components/PopularTags/PopularTags.jsx",
+        status: "completed",
+        stage: "executing",
+        createdAt: now
+      },
+      {
+        id: "timeline-shell-started",
+        kind: "tool",
+        title: "npm run build -w frontend",
+        operationKey: "tool-shell",
+        tool: "bash",
+        command: "npm run build -w frontend",
+        status: "running",
+        stage: "executing",
+        createdAt: now
+      },
+      {
+        id: "timeline-shell-completed",
+        kind: "tool",
+        title: "npm run build -w frontend",
+        operationKey: "tool-shell",
+        tool: "bash",
+        command: "npm run build -w frontend",
+        structured: { exitCode: 0 },
+        content: [{ type: "text", text: "Build succeeded" }],
+        status: "completed",
+        stage: "executing",
+        createdAt: now
+      },
+      {
+        id: "timeline-edit",
+        kind: "tool",
+        title: "TagButton.jsx",
+        operationKey: "tool-edit",
+        tool: "edit",
+        filePath: "frontend/src/components/PopularTags/TagButton.jsx",
+        structured: {
+          diff: "@@ -1,3 +1,3 @@\n-<button>\n+<button className=\"tag-highlight\">"
+        },
         status: "completed",
         stage: "executing",
         createdAt: now
@@ -167,10 +206,15 @@ test("completed logs render as an activity feed instead of raw log cards", async
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${appBaseUrl}/tasks/${taskId}`);
 
-  await expect(page.locator(".runtime-activity-item").first()).toBeVisible();
+  await expect(page.locator(".runtime-operation").first()).toBeVisible();
   await expect(page.getByText("Read")).toBeVisible();
+  await expect(page.getByText("Shell")).toBeVisible();
+  await expect(page.getByText("Build succeeded")).toBeVisible();
+  await expect(page.getByText("Edit")).toBeVisible();
+  await expect(page.getByText("+<button className=\"tag-highlight\">")).toBeVisible();
   await expect(page.getByText("frontend/src/components/PopularTags/PopularTags.jsx")).toBeVisible();
   await expect(page.getByText("sed -n")).toHaveCount(0);
+  await expect(page.getByText("已执行")).toHaveCount(0);
   await expect(page.getByText("Thinking")).toHaveCount(0);
   await expect(page.getByText("Let me understand the current code")).toHaveCount(0);
 

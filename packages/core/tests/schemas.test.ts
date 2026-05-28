@@ -190,9 +190,16 @@ describe("P0 core schemas", () => {
           subtype: "runtime.tool.completed",
           opencodeEventType: "message.part.updated",
           tool: "bash",
+          toolCallId: "call-build",
           title: "npm run build -w frontend",
           command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
           filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx",
+          input: {
+            command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
+            filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx"
+          },
+          structured: { exitCode: 0, stdout: "built" },
+          content: [{ type: "text", text: "built" }],
           status: "completed"
         }
       }),
@@ -257,9 +264,16 @@ describe("P0 core schemas", () => {
         id: "event-shell",
         kind: "tool",
         title: "npm run build -w frontend",
+        operationKey: expect.stringMatching(/^tool-/),
         tool: "bash",
         command: "npm run build -w frontend",
         filePath: "frontend/src/Profile.jsx",
+        input: {
+          command: "npm run build -w frontend",
+          filePath: "frontend/src/Profile.jsx"
+        },
+        structured: { exitCode: 0, stdout: "built" },
+        content: [{ type: "text", text: "built" }],
         status: "completed"
       }),
       expect.objectContaining({
@@ -286,6 +300,7 @@ describe("P0 core schemas", () => {
       })
     ]);
     expect(JSON.stringify(timeline)).not.toContain("message.part.updated");
+    expect(JSON.stringify(timeline)).not.toContain("call-build");
     expect(JSON.stringify(timeline)).not.toContain("You are executing a Vela PM-to-PR task");
     expect(JSON.stringify(timeline)).not.toContain("Execution contract");
     expect(JSON.stringify(timeline)).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");

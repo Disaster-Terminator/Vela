@@ -10,7 +10,7 @@ import {
   type TaskEvent,
   type TaskStage
 } from "@vela/core";
-import { runtimeTimelineBlocks, runtimeToolDisplayName, runtimeToolEventDescription, runtimeToolTargetFiles, type RuntimeTimelineBlock } from "./runtimeTimelineView.js";
+import { runtimeOperationsFromTimeline, runtimeToolDisplayName, runtimeToolEventDescription, runtimeToolTargetFiles, type RuntimeOperation } from "./runtimeTimelineView.js";
 
 export const webAppName = "@vela/web";
 
@@ -169,6 +169,10 @@ export type TaskPageViewModel = {
       tool?: string;
       title?: string;
       command?: string;
+      label?: string;
+      statusLabel?: string;
+      output?: string;
+      diffPreview?: string;
       targetFiles?: string[];
       status?: string;
     };
@@ -677,10 +681,10 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
   if (!model.sidePanel.open) {
     return "";
   }
-  const logBlocks = runtimeTimelineBlocks(model.sidePanel.runtimeTimeline);
+  const logOperations = runtimeOperationsFromTimeline(model.sidePanel.runtimeTimeline);
   const content =
     model.sidePanel.activeTab === "logs"
-      ? renderStaticLogs(logBlocks)
+      ? renderStaticLogs(logOperations)
       : `
       <section data-panel-content="diff">
         ${model.sidePanel.filesChanged.map((file) => `<div data-file-path="${escapeHtml(file)}">${escapeHtml(file)}</div>`).join("")}
@@ -699,24 +703,27 @@ function renderSidePanel(model: TaskPageViewModel, endpoints: VelaApiEndpoints):
   `;
 }
 
-function renderStaticLogs(logBlocks: RuntimeTimelineBlock[]): string {
+function renderStaticLogs(operations: RuntimeOperation[]): string {
   return `
     <section class="logs-panel" data-panel-content="logs">
       ${
-        logBlocks.length > 0
-          ? logBlocks
+        operations.length > 0
+          ? operations
               .map(
-                (block) => `
-                  <section class="runtime-activity-item" data-runtime-event-kind="${block.item.kind}" data-runtime-event-wrap="${block.wrap}">
-                    <div class="runtime-activity-marker" aria-hidden="true"></div>
-                    <div class="runtime-activity-body">
+                (operation) => `
+                  <section class="runtime-operation" data-runtime-operation-kind="${operation.kind}" data-runtime-operation-wrap="${operation.wrap}">
+                    <div class="runtime-operation-marker" aria-hidden="true"></div>
+                    <div class="runtime-operation-body">
                       <header>
-                        <strong>${escapeHtml(block.title)}</strong>
-                        ${block.stateLabel ? `<span>${escapeHtml(block.stateLabel)}</span>` : ""}
+                        <strong>${escapeHtml(operation.title)}</strong>
+                        ${operation.statusLabel ? `<span>${escapeHtml(operation.statusLabel)}</span>` : ""}
                       </header>
-                      <small>${escapeHtml(block.label)}</small>
-                    ${block.item.body ? `<p>${escapeHtml(block.item.body)}</p>` : ""}
-                    ${block.targetFiles.map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
+                      <small>${escapeHtml(operation.label)}</small>
+                    ${operation.summary ? `<p>${escapeHtml(operation.summary)}</p>` : ""}
+                    ${operation.command ? `<pre class="runtime-operation-code" data-runtime-command>${escapeHtml(operation.command)}</pre>` : ""}
+                    ${operation.output ? `<pre class="runtime-operation-output" data-runtime-output>${escapeHtml(operation.output)}</pre>` : ""}
+                    ${operation.diffPreview ? `<pre class="runtime-operation-diff" data-runtime-diff-preview>${escapeHtml(operation.diffPreview)}</pre>` : ""}
+                    ${operation.targetFiles.map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
                     </div>
                   </section>
                 `
@@ -907,11 +914,17 @@ function toolPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewMode
     return undefined;
   }
   const timelineTool = runtimeTimelineFromEvents([event])[0];
+  const operation = timelineTool ? runtimeOperationsFromTimeline([timelineTool])[0] : undefined;
   return {
     subtype: event.payload.subtype,
     tool: timelineTool?.tool ?? firstString(event.payload.tool),
-    title: runtimeToolDisplayName(timelineTool?.tool ?? firstString(event.payload.tool)),
-    targetFiles: runtimeToolTargetFiles({ filePath: timelineTool?.filePath ?? firstString(event.payload.filePath) }),
+    title: operation?.title ?? runtimeToolDisplayName(timelineTool?.tool ?? firstString(event.payload.tool)),
+    command: operation?.command,
+    label: operation?.label,
+    statusLabel: operation?.statusLabel,
+    output: operation?.output,
+    diffPreview: operation?.diffPreview,
+    targetFiles: operation?.targetFiles ?? runtimeToolTargetFiles({ filePath: timelineTool?.filePath ?? firstString(event.payload.filePath) }),
     status: timelineTool?.status ?? firstString(event.payload.status)
   };
 }
@@ -1003,15 +1016,18 @@ function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][
 }
 
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {
-  const description = runtimeToolEventDescription(tool);
+  const description = tool.statusLabel ?? runtimeToolEventDescription(tool);
   return `
     <section class="ai-tool-event" data-ai-event-card="tool" data-tool-status="${escapeHtml(tool.status ?? "updated")}">
       <div class="ai-tool-event-icon" aria-hidden="true"></div>
       <div class="ai-tool-event-body">
         <div class="ai-tool-event-title">
           <strong>${escapeHtml(runtimeToolDisplayName(tool.tool))}</strong>
-          <span>${escapeHtml(description)}</span>
+          ${description ? `<span>${escapeHtml(description)}</span>` : ""}
         </div>
+        ${tool.command ? `<pre class="runtime-operation-code" data-runtime-command>${escapeHtml(tool.command)}</pre>` : ""}
+        ${tool.output ? `<pre class="runtime-operation-output" data-runtime-output>${escapeHtml(tool.output)}</pre>` : ""}
+        ${tool.diffPreview ? `<pre class="runtime-operation-diff" data-runtime-diff-preview>${escapeHtml(tool.diffPreview)}</pre>` : ""}
         ${(tool.targetFiles ?? []).map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
       </div>
     </section>

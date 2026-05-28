@@ -115,9 +115,9 @@ describe("Codex-like Vela web shell", () => {
     const html = renderTaskPage(model);
 
     expect(html).toContain("data-panel-content=\"logs\"");
-    expect(html).toContain("data-runtime-event-kind=\"verification\"");
+    expect(html).toContain("data-runtime-operation-kind=\"verification\"");
     expect(html).toContain("Verification passed");
-    expect(html).toContain("检查通过");
+    expect(html).toContain("通过");
     expect(html).not.toContain("<small>passed</small>");
     expect(html).not.toContain("data-panel-content=\"diff\"");
     expect(html).not.toContain("data-log-group=");
@@ -398,7 +398,7 @@ describe("Codex-like Vela web shell", () => {
     expect(model.sidePanel.open).toBe(false);
     expect(model.sidePanel.activeTab).toBe("logs");
     expect(renderTaskPage(model)).toContain("Shell");
-    expect(renderTaskPage(model)).not.toContain("pnpm test");
+    expect(renderTaskPage(model)).toContain("pnpm test");
     expect(renderTaskPage(model)).not.toContain("session.next.tool.success");
     expect(renderTaskPage(model)).toContain("data-runtime-live-log");
     expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
@@ -1162,11 +1162,12 @@ describe("Codex-like Vela web shell", () => {
         subtype: "runtime.tool.completed",
         tool: "bash",
         title: "Shell",
+        command: "pnpm test",
         targetFiles: ["apps/web/src/runConsole.tsx"],
         status: "completed"
       }
     });
-    expect(JSON.stringify(model.transcript[0])).not.toContain("pnpm test");
+    expect(JSON.stringify(model.transcript[0])).toContain("pnpm test");
     expect(JSON.stringify(model.transcript[0])).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
   });
 

@@ -114,9 +114,13 @@ export const RuntimeTimelineItemSchema = z.object({
   createdAt: z.string().datetime(),
   body: z.string().min(1).optional(),
   status: z.string().min(1).optional(),
+  operationKey: z.string().min(1).optional(),
   tool: z.string().min(1).optional(),
   command: z.string().min(1).optional(),
-  filePath: z.string().min(1).optional()
+  filePath: z.string().min(1).optional(),
+  input: z.record(z.unknown()).optional(),
+  structured: z.record(z.unknown()).optional(),
+  content: z.array(z.record(z.unknown())).optional()
 });
 
 export type RuntimeTimelineItem = z.infer<typeof RuntimeTimelineItemSchema>;
@@ -233,11 +237,15 @@ function runtimeTimelineItemFromRuntimeEvent(event: TaskEvent): RuntimeTimelineI
       id: event.id,
       kind: "tool",
       title: sanitizeRuntimeCommand(title) ?? title,
+      operationKey: runtimeOperationKey(firstPayloadString(event.payload, "toolCallId")),
       tool: firstPayloadString(event.payload, "tool"),
       command,
       filePath,
       body: firstPayloadString(event.payload, "error"),
       status: firstPayloadString(event.payload, "status"),
+      input: firstPayloadRecord(event.payload, "input"),
+      structured: firstPayloadRecord(event.payload, "structured"),
+      content: firstPayloadRecordArray(event.payload, "content"),
       stage: event.stage,
       createdAt: event.createdAt
     };
@@ -249,6 +257,60 @@ function runtimeTimelineItemFromRuntimeEvent(event: TaskEvent): RuntimeTimelineI
 function firstPayloadString(payload: Record<string, unknown>, key: string): string | undefined {
   const value = payload[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function runtimeOperationKey(toolCallId: string | undefined): string | undefined {
+  if (!toolCallId) {
+    return undefined;
+  }
+  let hash = 2166136261;
+  for (let index = 0; index < toolCallId.length; index += 1) {
+    hash ^= toolCallId.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `tool-${(hash >>> 0).toString(36)}`;
+}
+
+function firstPayloadRecord(payload: Record<string, unknown>, key: string): Record<string, unknown> | undefined {
+  const value = payload[key];
+  return isRecord(value) ? sanitizeRuntimeRecord(value) : undefined;
+}
+
+function firstPayloadRecordArray(payload: Record<string, unknown>, key: string): Array<Record<string, unknown>> | undefined {
+  const value = payload[key];
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const records = value.filter(isRecord).map(sanitizeRuntimeRecord);
+  return records.length > 0 ? records : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function sanitizeRuntimeRecord(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(record)
+      .map(([key, value]) => {
+        if (typeof value === "string") {
+          if (/path$/i.test(key) || key === "file" || key === "filePath") {
+            return [key, sanitizeRuntimeFilePath(value)];
+          }
+          if (key === "command") {
+            return [key, sanitizeRuntimeCommand(value)];
+          }
+        }
+        if (Array.isArray(value)) {
+          return [key, value.map((item) => (isRecord(item) ? sanitizeRuntimeRecord(item) : item))];
+        }
+        if (isRecord(value)) {
+          return [key, sanitizeRuntimeRecord(value)];
+        }
+        return [key, value];
+      })
+      .filter((entry): entry is [string, unknown] => entry[1] !== undefined)
+  );
 }
 
 function firstQuestionText(value: unknown): string | undefined {
