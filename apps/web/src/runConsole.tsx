@@ -916,10 +916,56 @@ function RunningDeliveryThread({
   return (
     <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="Live delivery thread">
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+      <EvidenceSummary model={model} />
       {showPlanCard ? (
         <DeliveryPlanCard plan={model.plan} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
       ) : null}
       <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} suppressPlanActions={showPlanCard} />
+    </section>
+  );
+}
+
+function EvidenceSummary({ model }: { model: TaskPageViewModel }) {
+  const evidence = model.evidence;
+  if (!evidence) {
+    return null;
+  }
+  const contextFiles = evidence.contextFiles.filter((file) => file.path);
+  const plannedFiles = evidence.plannedFiles.filter(Boolean);
+  const changedFiles = evidence.changedFiles.filter(Boolean);
+  if (contextFiles.length === 0 && plannedFiles.length === 0 && changedFiles.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="evidence-summary" data-evidence-summary="true" aria-label="任务文件证据">
+      {contextFiles.length > 0 ? (
+        <div data-evidence-context>
+          <strong>我检查了</strong>
+          {contextFiles.map((file) => (
+            <span key={`context-${file.path}`} className="evidence-file">
+              <code data-evidence-file={file.path}>{file.path}</code>
+              {file.reason ? <small>{file.reason}</small> : null}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {plannedFiles.length > 0 ? (
+        <div data-evidence-plan>
+          <strong>计划涉及</strong>
+          {plannedFiles.map((file) => (
+            <code key={`planned-${file}`}>{file}</code>
+          ))}
+        </div>
+      ) : null}
+      {changedFiles.length > 0 ? (
+        <div data-evidence-changes>
+          <strong>已修改</strong>
+          {changedFiles.map((file) => (
+            <code key={`changed-${file}`}>{file}</code>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

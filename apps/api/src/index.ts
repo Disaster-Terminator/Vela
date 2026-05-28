@@ -296,10 +296,18 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       });
     }
 
-    const requirement = buildRequirementArtifact(rawRequirement, initialDslResolution.dsl);
+    let requirement = buildRequirementArtifact(rawRequirement, initialDslResolution.dsl);
+    const activeQuestions = normalizeClarificationQuestions(requirement.clarificationQuestions);
+    const inferredAnswers = options.clarificationGate ? inferClarificationAnswersFromRequirement(rawRequirement, activeQuestions) : [];
+    if (inferredAnswers.length > 0) {
+      requirement = buildClarifiedRequirementArtifact(requirement, inferredAnswers);
+    }
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+    const missingQuestions = activeQuestions.filter(
+      (question) => !hasClarificationAnswer(requirement.clarificationAnswers, question.slot)
+    );
 
-    if (options.clarificationGate) {
+    if (options.clarificationGate && missingQuestions.length > 0) {
       let taskState = createInitialTaskState(task.id);
       taskState = transitionTaskStage(taskState, "clarifying");
       taskState = recordArtifact(taskState, requirementArtifact.record);
@@ -307,6 +315,15 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
       bindRuntimeForTask(storage, options, updatedTask, rawRequirement);
       return;
+    }
+
+    if (options.clarificationGate && missingQuestions.length === 0) {
+      const runtimeBoundTask = storage.updateTaskStage(task.id, "requirement_ready", new Date().toISOString());
+      const runtimeBinding = bindRuntimeForTask(storage, options, runtimeBoundTask, rawRequirement);
+      if (runtimeBinding) {
+        await recordPlanArtifacts(task.id, requirement, requirementArtifact.record, initialDslResolution.dsl, "requirement_clear");
+        return;
+      }
     }
 
     const dsl = initialDslResolution.dsl;
@@ -559,6 +576,17 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     requirement: RequirementArtifact,
     requirementRecord: ReturnType<SqliteStorage["saveArtifact"]>["record"]
   ): Promise<void> {
+    const dsl = await finalizeRequirementDsl(requirement.summary, options);
+    await recordPlanArtifacts(taskId, requirement, requirementRecord, dsl, "clarification_completed");
+  }
+
+  async function recordPlanArtifacts(
+    taskId: string,
+    requirement: RequirementArtifact,
+    requirementRecord: ReturnType<SqliteStorage["saveArtifact"]>["record"],
+    dsl: RequirementDsl,
+    reason: string
+  ): Promise<void> {
     const task = storage.getTask(taskId);
     if (!task) {
       return;
@@ -568,7 +596,6 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       throw new Error("task has no runtime binding");
     }
 
-    const dsl = await finalizeRequirementDsl(requirement.summary, options);
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
     const matched = matchSkill(dsl);
     const skillMatch: SkillMatchArtifact = {
@@ -592,10 +619,17 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       status: contextArtifact.record.status,
       selectedFiles: contextManifest.files.map((file) => file.path)
     });
+    const plan = buildDeliveryPlan(requirement.summary, dsl, matched.skill, contextManifest);
     const planArtifact = storage.saveArtifact({
       taskId: task.id,
       kind: "delivery_plan",
-      payload: buildDeliveryPlan(requirement.summary, dsl, matched.skill, contextManifest)
+      payload: plan
+    });
+    appendEvent(storage, task.id, "artifact_recorded", "plan_ready", {
+      artifactId: planArtifact.record.id,
+      kind: "delivery_plan",
+      status: planArtifact.record.status,
+      plannedFiles: plan.files
     });
 
     let taskState = createInitialTaskState(task.id);
@@ -612,7 +646,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     taskState = transitionTaskStage(taskState, "waiting_user");
 
     const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
-    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason: "clarification_completed" });
+    appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason });
   }
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
@@ -1402,6 +1436,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
   const executionActive = options.executionActive ?? false;
   const events = storage.listEvents(task.id).map(publicEvent);
   const requirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
+  const context = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
   const plan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_artifact");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
@@ -1417,6 +1452,7 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       .sort((left, right) => artifactOrder.indexOf(left.kind) - artifactOrder.indexOf(right.kind)),
     events,
     plan: plan ? publicDeliveryPlan(plan) : null,
+    evidence: publicTaskEvidence(context, plan, change),
     transcript: transcriptForSnapshot(events, task, requirement),
     blockingInteraction: blockingInteractionForSnapshot(events, task, requirement, permissions, questions),
     permissions,
@@ -1479,6 +1515,20 @@ function publicDeliveryPlan(plan: DeliveryPlan) {
   };
 }
 
+function publicTaskEvidence(context?: ContextManifest, plan?: DeliveryPlan, change?: ChangeArtifact) {
+  return {
+    contextFiles:
+      context?.files.map((file) => ({
+        path: file.path,
+        role: file.role,
+        reason: file.reason,
+        confidence: file.confidence
+      })) ?? [],
+    plannedFiles: plan?.files ?? [],
+    changedFiles: change?.filesChanged.map((file) => file.path) ?? []
+  };
+}
+
 function reconcileInterruptedOpenCodeExecutions(storage: SqliteStorage): void {
   for (const task of storage.listTasks({ limit: 1000, view: "active" })) {
     if (!isExecutionStage(task.stage)) {
@@ -1535,7 +1585,7 @@ function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: Re
       text:
         event.type === "runtime_event"
           ? logLineForEvent(event)
-          : event.payload.message ?? event.payload.requirement ?? `${event.stage} ${event.type}`
+          : transcriptTextForTaskEvent(event)
     }));
 
   if (task.stage === "clarifying" && requirement && requirement.clarificationQuestions.length > 0) {
@@ -1553,6 +1603,17 @@ function transcriptForSnapshot(events: TaskEvent[], task: Task, requirement?: Re
   }
 
   return transcript;
+}
+
+function transcriptTextForTaskEvent(event: TaskEvent): string {
+  if (event.type === "artifact_recorded" && Array.isArray(event.payload.selectedFiles)) {
+    return `Context evidence: ${event.payload.selectedFiles.join(", ")}`;
+  }
+  if (event.type === "artifact_recorded" && Array.isArray(event.payload.plannedFiles)) {
+    return `Plan files: ${event.payload.plannedFiles.join(", ")}`;
+  }
+  const message = event.payload.message ?? event.payload.requirement;
+  return typeof message === "string" ? message : `${event.stage} ${event.type}`;
 }
 
 function blockingInteractionForSnapshot(
@@ -2003,7 +2064,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "artifact_recorded") {
-    return pickPayload(event.payload, ["artifactId", "kind", "status", "selectedFiles"]);
+    return pickPayload(event.payload, ["artifactId", "kind", "status", "selectedFiles", "plannedFiles"]);
   }
 
   if (event.type === "permission_requested") {
@@ -2128,7 +2189,8 @@ function streamFrameForEvent(event: TaskEvent): string {
       id: event.payload.artifactId,
       kind: event.payload.kind,
       status: event.payload.status,
-      selectedFiles: event.payload.selectedFiles
+      selectedFiles: event.payload.selectedFiles,
+      plannedFiles: event.payload.plannedFiles
     });
   }
 
@@ -2428,6 +2490,34 @@ function buildClarifiedRequirementArtifact(
   };
 }
 
+function inferClarificationAnswersFromRequirement(
+  rawRequirement: string,
+  questions: ClarificationQuestion[]
+): RequirementArtifact["clarificationAnswers"] {
+  const answers: RequirementArtifact["clarificationAnswers"] = [];
+  for (const question of questions) {
+    const optionAnswer = question.options.find((option) => includesLoosely(rawRequirement, option.label))?.label;
+    if (optionAnswer) {
+      answers.push({ slot: question.slot, value: optionAnswer });
+      continue;
+    }
+
+    if (question.slot === "placement") {
+      if (includesAny(rawRequirement, ["正文下方", "下方", "底部"])) {
+        answers.push({ slot: question.slot, value: "正文下方" });
+      } else if (includesAny(rawRequirement, ["正文上方", "上方", "顶部"])) {
+        answers.push({ slot: question.slot, value: "正文上方" });
+      }
+      continue;
+    }
+
+    if (question.slot === "emptyBodyBehavior" && includesAny(rawRequirement, ["正文为空", "空正文", "0 字", "0字", "预计 0 分钟", "预计0分钟"])) {
+      answers.push({ slot: question.slot, value: question.options[0]?.label ?? "显示 0 字，预计 0 分钟" });
+    }
+  }
+  return answers;
+}
+
 function mergeClarificationAnswers(
   existing: RequirementArtifact["clarificationAnswers"],
   incoming: RequirementArtifact["clarificationAnswers"]
@@ -2443,6 +2533,16 @@ function mergeClarificationAnswers(
 
 function hasClarificationAnswer(answers: RequirementArtifact["clarificationAnswers"], slot: string): boolean {
   return answers.some((answer) => answer.slot === slot && isAnsweredValue(answer.value));
+}
+
+function includesAny(text: string, needles: string[]): boolean {
+  return needles.some((needle) => includesLoosely(text, needle));
+}
+
+function includesLoosely(text: string, needle: string): boolean {
+  const normalizedText = text.replace(/\s+/g, "").toLowerCase();
+  const normalizedNeedle = needle.replace(/\s+/g, "").toLowerCase();
+  return normalizedNeedle.length > 0 && normalizedText.includes(normalizedNeedle);
 }
 
 function isAnsweredValue(value: unknown): boolean {

@@ -184,6 +184,16 @@ export type TaskPageViewModel = {
     version?: number;
   }>;
   plan?: TaskPlanViewModel;
+  evidence?: {
+    contextFiles: Array<{
+      path: string;
+      role?: string;
+      reason?: string;
+      confidence?: number;
+    }>;
+    plannedFiles: string[];
+    changedFiles: string[];
+  };
   permissions: TaskPermissionViewModel[];
   blockingInteraction?: TaskBlockingInteractionViewModel;
   controls: {
@@ -225,6 +235,7 @@ export type TaskSnapshotDto = {
     version?: number;
   }>;
   plan?: TaskPlanViewModel | null;
+  evidence?: NonNullable<TaskPageViewModel["evidence"]>;
   events: TaskEvent[];
   transcript?: TaskPageViewModel["transcript"];
   permissions?: TaskPageViewModel["permissions"];
@@ -343,6 +354,11 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       version: artifact.version
     })),
     plan: snapshot.plan ?? undefined,
+    evidence: snapshot.evidence ?? {
+      contextFiles: [],
+      plannedFiles: snapshot.plan?.files ?? [],
+      changedFiles: snapshot.diff?.files ?? []
+    },
     permissions,
     blockingInteraction: blockingInteractionFromSnapshot(snapshot.blockingInteraction, transcript, permissions),
     controls: {
@@ -449,10 +465,17 @@ export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskS
     const taskEvent = publicTaskEvent(snapshot, event.id, "artifact_recorded", snapshot.task.stage, {
       kind: kind.data,
       status: nextArtifact.status,
-      selectedFiles: stringArray(event.selectedFiles)
+      selectedFiles: stringArray(event.selectedFiles),
+      plannedFiles: stringArray(event.plannedFiles)
     });
 
-    return appendTaskEvent({ ...snapshot, artifacts }, taskEvent);
+    const evidence = updateEvidenceFromArtifactFrame(snapshot.evidence, {
+      kind: kind.data,
+      selectedFiles: stringArray(event.selectedFiles),
+      plannedFiles: stringArray(event.plannedFiles)
+    });
+
+    return appendTaskEvent({ ...snapshot, artifacts, evidence }, taskEvent);
   }
 
   if (event.type === "permission_requested") {
@@ -641,6 +664,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
     >
       <section class="transcript" aria-label="Task transcript"${terminalStage ? "" : ' data-runtime-live-log="true"'}>
         ${model.plan && model.controls.canAcceptPlan ? renderDeliveryPlan(model.plan) : ""}
+        ${renderEvidenceSummary(model)}
         ${model.transcript
           .filter((entry) => !isInternalUiDiagnosticLine(entry.text) && !/^Stage:/i.test(entry.text.trim()))
           .map(
@@ -673,6 +697,44 @@ function renderDeliveryPlan(plan: TaskPlanViewModel): string {
       <div data-delivery-plan-files>${plan.files.map((file) => `<code>${escapeHtml(file)}</code>`).join("")}</div>
       <div data-delivery-plan-verify>${plan.verifyCommands.map((command) => `<code>${escapeHtml(command)}</code>`).join("")}</div>
       ${plan.risks.length > 0 ? `<ul data-delivery-plan-risks>${plan.risks.map((risk) => `<li>${escapeHtml(risk)}</li>`).join("")}</ul>` : ""}
+    </section>
+  `;
+}
+
+function renderEvidenceSummary(model: TaskPageViewModel): string {
+  const evidence = model.evidence;
+  if (!evidence) {
+    return "";
+  }
+  const contextFiles = evidence.contextFiles.filter((file) => file.path);
+  const plannedFiles = evidence.plannedFiles.filter(Boolean);
+  const changedFiles = evidence.changedFiles.filter(Boolean);
+  if (contextFiles.length === 0 && plannedFiles.length === 0 && changedFiles.length === 0) {
+    return "";
+  }
+
+  return `
+    <section class="evidence-summary" data-evidence-summary="true" aria-label="任务文件证据">
+      ${
+        contextFiles.length > 0
+          ? `<div data-evidence-context><strong>我检查了</strong>${contextFiles
+              .map(
+                (file) =>
+                  `<code data-evidence-file="${escapeHtml(file.path)}">${escapeHtml(file.path)}</code>${file.reason ? `<small>${escapeHtml(file.reason)}</small>` : ""}`
+              )
+              .join("")}</div>`
+          : ""
+      }
+      ${
+        plannedFiles.length > 0
+          ? `<div data-evidence-plan><strong>计划涉及</strong>${plannedFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join("")}</div>`
+          : ""
+      }
+      ${
+        changedFiles.length > 0
+          ? `<div data-evidence-changes><strong>已修改</strong>${changedFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join("")}</div>`
+          : ""
+      }
     </section>
   `;
 }
@@ -843,6 +905,10 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
     return `Context evidence: ${event.payload.selectedFiles.join(", ")}`;
   }
 
+  if (event.type === "artifact_recorded" && Array.isArray(event.payload.plannedFiles)) {
+    return `Plan files: ${event.payload.plannedFiles.join(", ")}`;
+  }
+
   if (event.type === "runtime_event") {
     const message = firstString(event.payload.message);
     const subtype = firstString(event.payload.subtype);
@@ -907,6 +973,24 @@ function blockingInteractionFromSnapshot(
   }
 
   return undefined;
+}
+
+function updateEvidenceFromArtifactFrame(
+  evidence: TaskSnapshotDto["evidence"],
+  frame: { kind: ArtifactKind; selectedFiles: string[]; plannedFiles: string[] }
+): TaskSnapshotDto["evidence"] {
+  const current = evidence ?? { contextFiles: [], plannedFiles: [], changedFiles: [] };
+  if (frame.kind === "context_manifest" && frame.selectedFiles.length > 0) {
+    const existing = new Map(current.contextFiles.map((file) => [file.path, file]));
+    for (const path of frame.selectedFiles) {
+      existing.set(path, existing.get(path) ?? { path });
+    }
+    return { ...current, contextFiles: [...existing.values()] };
+  }
+  if (frame.kind === "delivery_plan" && frame.plannedFiles.length > 0) {
+    return { ...current, plannedFiles: Array.from(new Set([...current.plannedFiles, ...frame.plannedFiles])) };
+  }
+  return current;
 }
 
 function toolPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewModel["transcript"][number]["tool"] | undefined {

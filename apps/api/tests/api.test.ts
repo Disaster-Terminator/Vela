@@ -218,6 +218,36 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("drafts a plan directly when the requirement already answers required clarification slots", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计，放在正文下方；正文为空时显示 0 字，预计 0 分钟。" }
+    });
+    const taskId = created.json().task.id;
+
+    await waitForTaskStage(app, taskId, "waiting_user");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().blockingInteraction).toBeUndefined();
+    expect(snapshot.json().plan).toMatchObject({
+      goal: expect.stringContaining("文章详情页新增字数统计"),
+      files: expect.arrayContaining(["frontend/src/routes/Article/Article.jsx"])
+    });
+    expect(snapshot.json().evidence).toMatchObject({
+      contextFiles: expect.arrayContaining([expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx" })]),
+      plannedFiles: expect.arrayContaining(["frontend/src/routes/Article/Article.jsx"]),
+      changedFiles: []
+    });
+    expect(JSON.stringify(snapshot.json().transcript)).toContain("Context evidence: frontend/src/routes/Article/Article.jsx");
+    await app.close();
+  });
+
   it("falls back explicitly when the model adapter DSL draft is invalid", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -1840,6 +1870,12 @@ describe("Vela API", () => {
     expect(snapshot.json().runtime.attempts).toHaveLength(1);
     finishExecution?.();
     await waitForTaskStage(app, taskId, "pr_ready");
+    const completedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(completedSnapshot.json().evidence.changedFiles).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(completedSnapshot.json().diff).toMatchObject({
+      files: ["frontend/src/routes/Article/Article.jsx"],
+      unifiedDiff: expect.stringContaining("+full patch from run")
+    });
     await app.close();
   });
 

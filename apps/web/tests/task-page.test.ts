@@ -123,6 +123,56 @@ describe("Codex-like Vela web shell", () => {
     expect(html).not.toContain("data-log-group=");
   });
 
+  it("renders planning and file evidence before execution completes", () => {
+    const model: TaskPageViewModel = {
+      task: { id: "task-1", title: "Add word count", stage: "waiting_user" },
+      transcript: [{ id: "event-1", role: "user", text: "文章详情页新增字数统计，正文下方展示" }],
+      artifacts: [
+        { id: "artifact-context", kind: "context_manifest", status: "current" },
+        { id: "artifact-plan", kind: "delivery_plan", status: "current" }
+      ],
+      plan: {
+        goal: "文章详情页新增字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["在 Article 详情页派生并展示字数"],
+        verifyCommands: ["npm run build -w frontend"],
+        risks: []
+      },
+      evidence: {
+        contextFiles: [
+          {
+            path: "frontend/src/routes/Article/Article.jsx",
+            role: "article_detail",
+            reason: "Article.body 渲染入口",
+            confidence: 0.92
+          }
+        ],
+        plannedFiles: ["frontend/src/routes/Article/Article.jsx"],
+        changedFiles: []
+      },
+      permissions: [],
+      controls: { canAcceptPlan: true, canRun: false, canStop: false, canVerify: false, canRetry: false, canCreatePr: false },
+      pr: { status: "not_ready", url: null },
+      sidePanel: {
+        open: false,
+        activeTab: "logs",
+        filesChanged: [],
+        unifiedDiff: "",
+        logLines: [],
+        runtimeTimeline: []
+      }
+    };
+
+    const html = renderTaskPage(model);
+
+    expect(html).toContain("data-evidence-summary");
+    expect(html).toContain("我检查了");
+    expect(html).toContain("计划涉及");
+    expect(html).toContain("frontend/src/routes/Article/Article.jsx");
+    expect(html).toContain("Article.body 渲染入口");
+    expect(html).not.toContain("data-panel-content=\"diff\"");
+  });
+
   it("exposes only Vela API endpoints for the product run loop", () => {
     const endpoints = velaApiEndpointsForTask("task-1");
 

@@ -973,6 +973,55 @@ textarea {
   font-size: 12px;
 }
 
+.evidence-summary {
+  display: grid;
+  gap: 10px;
+  width: min(760px, 100%);
+  border: 1px solid #2a2a2e;
+  border-radius: 12px;
+  background: #0b0b0c;
+  padding: 13px 15px;
+}
+
+.evidence-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.evidence-summary strong {
+  color: #f4f4f5;
+  font-size: 13px;
+}
+
+.evidence-summary code {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #111113;
+  padding: 4px 7px;
+  color: #e5e5e5;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+}
+
+.evidence-file {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.evidence-file small,
+.evidence-summary small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .inline-task-actions {
   display: grid;
   gap: 12px;
