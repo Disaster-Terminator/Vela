@@ -9,6 +9,7 @@ import {
   questionWizardSubmitBody,
   type TaskPageViewModel
 } from "../index.js";
+import { runtimeToolEventDescription } from "../runtimeTimelineView.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card.js";
@@ -354,6 +355,7 @@ export function PermissionRequestCard({
 
 export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
   const status = tool.status ?? "updated";
+  const description = runtimeToolEventDescription(tool);
   return (
     <Card className="ai-event-card tool-event" data-ai-event-card="tool" data-tool-status={status}>
       <CardHeader>
@@ -361,12 +363,12 @@ export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
           <Terminal aria-hidden="true" size={16} />
           {tool.title || tool.command || tool.tool || "Tool call"}
         </CardTitle>
-        <CardDescription>{tool.subtype}</CardDescription>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="tool-event-meta">
           {tool.tool ? <Badge variant="secondary">{tool.tool}</Badge> : null}
-          <Badge variant={status === "completed" ? "default" : "secondary"}>{status}</Badge>
+          <Badge variant={status === "completed" ? "default" : "secondary"}>{description}</Badge>
         </div>
         {tool.command ? <code>{tool.command}</code> : null}
       </CardContent>

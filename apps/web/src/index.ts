@@ -712,7 +712,7 @@ function renderStaticLogs(logBlocks: RuntimeTimelineBlock[]): string {
                     ${block.item.body ? `<p>${escapeHtml(block.item.body)}</p>` : ""}
                     ${block.item.command ? `<code data-runtime-command>${escapeHtml(block.item.command)}</code>` : ""}
                     ${block.item.filePath ? `<code data-runtime-file>${escapeHtml(block.item.filePath)}</code>` : ""}
-                    ${block.item.status ? `<small>${escapeHtml(block.item.status)}</small>` : ""}
+                    ${block.stateLabel ? `<small>${escapeHtml(block.stateLabel)}</small>` : ""}
                   </section>
                 `
               )

@@ -1681,7 +1681,7 @@ function LogsTab({ timeline }: { timeline: TaskPageViewModel["sidePanel"]["runti
           >
             <header>
               <strong>{block.label}</strong>
-              {block.item.status ? <span>{block.item.status}</span> : null}
+              {block.stateLabel ? <span>{block.stateLabel}</span> : null}
             </header>
             <div className="log-block-lines">
               <strong>{block.item.title}</strong>

@@ -508,9 +508,13 @@ describe("Vela React run console", () => {
 
     expect(html).toContain('data-runtime-event-kind="tool"');
     expect(html).toContain("pnpm test");
+    expect(html).toContain("已执行");
     expect(html).toContain("Approve shell command");
     expect(html).toContain("Deletes build output");
+    expect(html).toContain("等待确认");
     expect(html).toContain('data-runtime-event-kind="error"');
+    expect(html).not.toContain(">completed<");
+    expect(html).not.toContain(">pending<");
     expect(html).not.toContain("message.part.updated");
     expect(html).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
     expect(html).not.toContain('data-log-group=');
@@ -682,6 +686,9 @@ describe("Vela React run console", () => {
     expect(html).toContain('role="checkbox"');
     expect(html).toContain("手动输入答案");
     expect(html).toContain('data-tool-status="completed"');
+    expect(html).toContain("已执行");
+    expect(html).not.toContain("runtime.tool.completed");
+    expect(html).not.toContain(">completed<");
     expect(html).not.toContain('data-permission-id="perm-1"');
     expect(html).not.toContain("backend-question");
     expect(html).not.toContain("ses_secret");

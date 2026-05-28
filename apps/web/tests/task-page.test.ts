@@ -117,6 +117,8 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-panel-content=\"logs\"");
     expect(html).toContain("data-runtime-event-kind=\"verification\"");
     expect(html).toContain("Verification passed");
+    expect(html).toContain("检查通过");
+    expect(html).not.toContain("<small>passed</small>");
     expect(html).not.toContain("data-panel-content=\"diff\"");
     expect(html).not.toContain("data-log-group=");
   });
