@@ -3,7 +3,9 @@ import type { RuntimeTimelineItem } from "@vela/core";
 export type RuntimeTimelineBlock = {
   item: RuntimeTimelineItem;
   label: string;
+  title: string;
   stateLabel?: string;
+  targetFiles: string[];
   wrap: "hard" | "soft";
 };
 
@@ -23,12 +25,14 @@ export function runtimeTimelineBlocks(items: RuntimeTimelineItem[]): RuntimeTime
   return items.map((item) => ({
     item,
     label: item.tool ?? runtimeTimelineLabels[item.kind],
+    title: runtimeTimelineTitle(item),
     stateLabel: runtimeTimelineStateLabel(item.kind, item.status),
+    targetFiles: runtimeTimelineTargetFiles(item),
     wrap: runtimeTimelineWrap(item.kind)
   }));
 }
 
-export function runtimeToolEventDescription(tool: { subtype?: string; command?: string; status?: string }): string {
+export function runtimeToolEventDescription(tool: { subtype?: string; status?: string }): string {
   const stateLabel = runtimeTimelineStateLabel("tool", tool.status);
   if (stateLabel) {
     return stateLabel;
@@ -39,11 +43,47 @@ export function runtimeToolEventDescription(tool: { subtype?: string; command?: 
   if (tool.subtype?.includes("completed") || tool.subtype?.includes("success")) {
     return "已执行";
   }
-  return tool.command ? "执行命令" : "工具调用";
+  return "工具调用";
+}
+
+export function runtimeToolDisplayName(tool: string | undefined): string {
+  const normalized = tool?.trim();
+  if (!normalized) {
+    return "工具";
+  }
+  if (/^(bash|shell|terminal)$/i.test(normalized)) {
+    return "Shell";
+  }
+  if (/^read$/i.test(normalized)) {
+    return "Read";
+  }
+  if (/^(edit|write|patch)$/i.test(normalized)) {
+    return "Edit";
+  }
+  return normalized;
+}
+
+export function runtimeToolTargetFiles(tool: { filePath?: string; targetFiles?: string[] }): string[] {
+  const files = [...(tool.targetFiles ?? []), tool.filePath].filter((file): file is string => Boolean(file));
+  return Array.from(new Set(files.map(normalizeWorkspaceTargetFile).filter((file): file is string => Boolean(file))));
 }
 
 function runtimeTimelineWrap(kind: RuntimeTimelineItem["kind"]): "hard" | "soft" {
   return kind === "tool" || kind === "verification" || kind === "error" ? "hard" : "soft";
+}
+
+function runtimeTimelineTitle(item: RuntimeTimelineItem): string {
+  if (item.kind === "tool") {
+    return runtimeToolDisplayName(item.tool);
+  }
+  return item.title;
+}
+
+function runtimeTimelineTargetFiles(item: RuntimeTimelineItem): string[] {
+  if (item.kind !== "tool") {
+    return [];
+  }
+  return runtimeToolTargetFiles({ filePath: item.filePath });
 }
 
 function runtimeTimelineStateLabel(kind: RuntimeTimelineItem["kind"], status: string | undefined): string | undefined {
@@ -106,4 +146,17 @@ function runtimeTimelineStateLabel(kind: RuntimeTimelineItem["kind"], status: st
     return "未配置检查";
   }
   return undefined;
+}
+
+function normalizeWorkspaceTargetFile(filePath: string | undefined): string | undefined {
+  const trimmed = filePath?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const worktreeRelative = trimmed.match(/(?:^|\/)\.vela\/worktrees\/[^/]+\/(.+)$/)?.[1];
+  const normalized = worktreeRelative ?? trimmed;
+  if (normalized.startsWith("/") || normalized.includes("..")) {
+    return undefined;
+  }
+  return normalized;
 }

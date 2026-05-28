@@ -9,7 +9,7 @@ import {
   questionWizardSubmitBody,
   type TaskPageViewModel
 } from "../index.js";
-import { runtimeToolEventDescription } from "../runtimeTimelineView.js";
+import { runtimeToolEventDescription, runtimeToolDisplayName } from "../runtimeTimelineView.js";
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card.js";
@@ -361,7 +361,7 @@ export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
       <CardHeader>
         <CardTitle>
           <Terminal aria-hidden="true" size={16} />
-          {tool.title || tool.command || tool.tool || "Tool call"}
+          {runtimeToolDisplayName(tool.tool)}
         </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
@@ -370,7 +370,15 @@ export function ToolEventCard({ tool }: { tool: ToolTranscriptEntry }) {
           {tool.tool ? <Badge variant="secondary">{tool.tool}</Badge> : null}
           <Badge variant={status === "completed" ? "default" : "secondary"}>{description}</Badge>
         </div>
-        {tool.command ? <code>{tool.command}</code> : null}
+        {tool.targetFiles?.length ? (
+          <div className="tool-event-targets">
+            {tool.targetFiles.map((file) => (
+              <code key={file} data-runtime-file>
+                {file}
+              </code>
+            ))}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

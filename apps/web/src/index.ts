@@ -10,7 +10,7 @@ import {
   type TaskEvent,
   type TaskStage
 } from "@vela/core";
-import { runtimeTimelineBlocks, type RuntimeTimelineBlock } from "./runtimeTimelineView.js";
+import { runtimeTimelineBlocks, runtimeToolDisplayName, runtimeToolTargetFiles, type RuntimeTimelineBlock } from "./runtimeTimelineView.js";
 
 export const webAppName = "@vela/web";
 
@@ -169,6 +169,7 @@ export type TaskPageViewModel = {
       tool?: string;
       title?: string;
       command?: string;
+      targetFiles?: string[];
       status?: string;
     };
   }>;
@@ -641,7 +642,7 @@ export function renderTaskView(model: TaskPageViewModel): string {
           .map(
             (entry) => `
               <article data-message-id="${escapeHtml(entry.id)}" data-role="${entry.role}">
-                ${escapeHtml(entry.text)}
+                ${entry.tool ? "" : escapeHtml(entry.text)}
                 ${entry.tool ? renderToolEvent(entry.tool) : ""}
               </article>
             `
@@ -708,10 +709,9 @@ function renderStaticLogs(logBlocks: RuntimeTimelineBlock[]): string {
                 (block) => `
                   <section class="log-block" data-runtime-event-kind="${block.item.kind}" data-runtime-event-wrap="${block.wrap}">
                     <h3>${escapeHtml(block.label)}</h3>
-                    <strong>${escapeHtml(block.item.title)}</strong>
+                    <strong>${escapeHtml(block.title)}</strong>
                     ${block.item.body ? `<p>${escapeHtml(block.item.body)}</p>` : ""}
-                    ${block.item.command ? `<code data-runtime-command>${escapeHtml(block.item.command)}</code>` : ""}
-                    ${block.item.filePath ? `<code data-runtime-file>${escapeHtml(block.item.filePath)}</code>` : ""}
+                    ${block.targetFiles.map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
                     ${block.stateLabel ? `<small>${escapeHtml(block.stateLabel)}</small>` : ""}
                   </section>
                 `
@@ -839,7 +839,7 @@ function transcriptText(event: TaskSnapshotDto["events"][number]): string {
     }
     if (subtype?.startsWith("runtime.tool.")) {
       const timelineTool = runtimeTimelineFromEvents([event])[0];
-      return timelineTool?.title ?? timelineTool?.command ?? timelineTool?.tool ?? "Tool call";
+      return runtimeToolDisplayName(timelineTool?.tool ?? firstString(event.payload.tool));
     }
     return logLineForTaskEvent(event);
   }
@@ -905,8 +905,8 @@ function toolPayload(event: TaskSnapshotDto["events"][number]): TaskPageViewMode
   return {
     subtype: event.payload.subtype,
     tool: timelineTool?.tool ?? firstString(event.payload.tool),
-    title: timelineTool?.title ?? firstString(event.payload.title),
-    command: timelineTool?.command ?? firstString(event.payload.command),
+    title: runtimeToolDisplayName(timelineTool?.tool ?? firstString(event.payload.tool)),
+    targetFiles: runtimeToolTargetFiles({ filePath: timelineTool?.filePath ?? firstString(event.payload.filePath) }),
     status: timelineTool?.status ?? firstString(event.payload.status)
   };
 }
@@ -1000,10 +1000,9 @@ function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {
   return `
     <section class="tool-event" data-ai-event-card="tool" data-tool-status="${escapeHtml(tool.status ?? "updated")}">
-      <strong>${escapeHtml(tool.title || tool.command || tool.tool || "Tool call")}</strong>
-      <small>${escapeHtml(tool.subtype)}</small>
+      <strong>${escapeHtml(runtimeToolDisplayName(tool.tool))}</strong>
       ${tool.tool ? `<span>${escapeHtml(tool.tool)}</span>` : ""}
-      ${tool.command ? `<code>${escapeHtml(tool.command)}</code>` : ""}
+      ${(tool.targetFiles ?? []).map((file) => `<code data-runtime-file>${escapeHtml(file)}</code>`).join("")}
     </section>
   `;
 }

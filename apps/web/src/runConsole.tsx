@@ -1142,7 +1142,7 @@ function isRuntimeOperationalChatter(text: string): boolean {
     /\bDelivery plan:\b/i.test(text) ||
     /\bDSL:\b/i.test(text) ||
     /\b(Running|Installing|Missing|Fixing|To fix)\b/i.test(text) ||
-    /\bbash\s+(pending|rtk|npm|pnpm|uv|git)\b/i.test(text)
+    /\b(bash|shell)\s+(pending|rtk|npm|pnpm|uv|git)\b/i.test(text)
   );
 }
 
@@ -1254,7 +1254,7 @@ function TranscriptMessages({
       {visibleTranscript.map((entry) => (
         <article key={entry.id} className="transcript-message" data-role={entry.role}>
           <Badge variant={entry.role === "user" ? "default" : "secondary"}>{entry.role}</Badge>
-          <p>{entry.text}</p>
+          {entry.tool ? null : <p>{entry.text}</p>}
           {entry.tool ? (
             <ToolEventCard tool={entry.tool} />
           ) : null}
@@ -1684,10 +1684,13 @@ function LogsTab({ timeline }: { timeline: TaskPageViewModel["sidePanel"]["runti
               {block.stateLabel ? <span>{block.stateLabel}</span> : null}
             </header>
             <div className="log-block-lines">
-              <strong>{block.item.title}</strong>
+              <strong>{block.title}</strong>
               {block.item.body ? <p>{block.item.body}</p> : null}
-              {block.item.command ? <code data-runtime-command>{block.item.command}</code> : null}
-              {block.item.filePath ? <code data-runtime-file>{block.item.filePath}</code> : null}
+              {block.targetFiles.map((file) => (
+                <code key={file} data-runtime-file>
+                  {file}
+                </code>
+              ))}
             </div>
           </section>
         ))

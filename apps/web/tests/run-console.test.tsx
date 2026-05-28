@@ -307,7 +307,13 @@ describe("Vela React run console", () => {
               id: "event-3",
               role: "assistant",
               text: "正在修改 frontend/src/routes/Article/Article.jsx",
-              tool: { subtype: "runtime.tool.started", tool: "shell", command: "npm run build -w frontend", status: "running" }
+              tool: {
+                subtype: "runtime.tool.started",
+                tool: "shell",
+                command: "npm run build -w frontend",
+                targetFiles: ["frontend/src/routes/Article/Article.jsx"],
+                status: "running"
+              }
             }
           ],
           sidePanel: { open: false, activeTab: "logs", logLines: ["shell npm run build -w frontend"] }
@@ -316,8 +322,9 @@ describe("Vela React run console", () => {
     );
 
     expect(html).toContain('data-runtime-live-log="true"');
-    expect(html).toContain("npm run build -w frontend");
-    expect(html).toContain("正在修改 frontend/src/routes/Article/Article.jsx");
+    expect(html).toContain("Shell");
+    expect(html).not.toContain("npm run build -w frontend");
+    expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain('data-task-layout="single"');
     expect(html).not.toContain('data-review-panel="open"');
     expect(html).not.toContain('data-testid="task-review"');
@@ -472,6 +479,7 @@ describe("Vela React run console", () => {
                 kind: "tool",
                 title: "pnpm test",
                 command: "pnpm test",
+                filePath: "frontend/src/routes/Article/Article.jsx",
                 tool: "bash",
                 status: "completed",
                 stage: "executing",
@@ -507,8 +515,9 @@ describe("Vela React run console", () => {
     );
 
     expect(html).toContain('data-runtime-event-kind="tool"');
-    expect(html).toContain("pnpm test");
+    expect(html).toContain("Shell");
     expect(html).toContain("已执行");
+    expect(html).toContain("frontend/src/routes/Article/Article.jsx");
     expect(html).toContain("Approve shell command");
     expect(html).toContain("Deletes build output");
     expect(html).toContain("等待确认");
@@ -670,6 +679,7 @@ describe("Vela React run console", () => {
             tool: "bash",
             title: "pnpm test",
             command: "pnpm test",
+            targetFiles: ["apps/web/src/runConsole.tsx"],
             status: "completed"
           }
         }
@@ -687,6 +697,8 @@ describe("Vela React run console", () => {
     expect(html).toContain("手动输入答案");
     expect(html).toContain('data-tool-status="completed"');
     expect(html).toContain("已执行");
+    expect(html).toContain("apps/web/src/runConsole.tsx");
+    expect(html).not.toContain("pnpm test");
     expect(html).not.toContain("runtime.tool.completed");
     expect(html).not.toContain(">completed<");
     expect(html).not.toContain('data-permission-id="perm-1"');

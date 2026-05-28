@@ -355,7 +355,8 @@ describe("Codex-like Vela web shell", () => {
     });
 
     expect(model.transcript.map((entry) => entry.text)).toContain("文章详情页新增字数统计");
-    expect(model.transcript.map((entry) => entry.text)).toContain("pnpm test");
+    expect(model.transcript.map((entry) => entry.text)).toContain("Shell");
+    expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("pnpm test");
     expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.next.tool.success");
     expect(model.transcript.map((entry) => entry.text).join("\n")).not.toContain("session.idle");
     expect(model.sidePanel.logLines).toEqual(expect.arrayContaining([expect.stringContaining("executing message_received session.idle")]));
@@ -396,7 +397,8 @@ describe("Codex-like Vela web shell", () => {
 
     expect(model.sidePanel.open).toBe(false);
     expect(model.sidePanel.activeTab).toBe("logs");
-    expect(renderTaskPage(model)).toContain("pnpm test");
+    expect(renderTaskPage(model)).toContain("Shell");
+    expect(renderTaskPage(model)).not.toContain("pnpm test");
     expect(renderTaskPage(model)).not.toContain("session.next.tool.success");
     expect(renderTaskPage(model)).toContain("data-runtime-live-log");
     expect(renderTaskPage(model)).not.toContain("class=\"side-panel\"");
@@ -1150,6 +1152,7 @@ describe("Codex-like Vela web shell", () => {
         tool: "bash",
         title: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test",
         command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test",
+        filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/apps/web/src/runConsole.tsx",
         status: "completed"
       }
     );
@@ -1157,15 +1160,16 @@ describe("Codex-like Vela web shell", () => {
 
     expect(model.transcript[0]).toMatchObject({
       role: "system",
-      text: expect.stringContaining("pnpm test"),
+      text: "Shell",
       tool: {
         subtype: "runtime.tool.completed",
         tool: "bash",
-        title: "pnpm test",
-        command: "pnpm test",
+        title: "Shell",
+        targetFiles: ["apps/web/src/runConsole.tsx"],
         status: "completed"
       }
     });
+    expect(JSON.stringify(model.transcript[0])).not.toContain("pnpm test");
     expect(JSON.stringify(model.transcript[0])).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
   });
 
