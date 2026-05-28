@@ -1,20 +1,26 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { createOpencodeClient } from "@opencode-ai/sdk";
 import { createOpencodeClient as createOpencodeV2Client } from "@opencode-ai/sdk/v2";
+import {
+  buildStagePermissionRules,
+  type OpenCodeStage,
+  type PermissionRule
+} from "./permission-profiles.js";
+
+export {
+  buildStagePermissionRules,
+  openCodePermissionProfiles,
+  type OpenCodePermissionProfile,
+  type OpenCodeStage,
+  type PermissionAction,
+  type PermissionRule
+} from "./permission-profiles.js";
 
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
 
-export type OpenCodeStage = "context" | "planning" | "execution";
 export type PermissionReply = {
   reply: "once" | "always" | "reject";
   message?: string;
-};
-export type PermissionAction = "allow" | "deny" | "ask";
-
-export type PermissionRule = {
-  permission: string;
-  pattern: string;
-  action: PermissionAction;
 };
 
 export type OpenCodePermissionRequest = {
@@ -621,37 +627,6 @@ function textFromMessagePart(part: Record<string, unknown>): string | undefined 
   return undefined;
 }
 
-export function buildStagePermissionRules(stage: OpenCodeStage): PermissionRule[] {
-  if (stage === "execution") {
-    return [
-      { permission: "edit", pattern: "*", action: "allow" },
-      { permission: "write", pattern: "*", action: "allow" },
-      { permission: "bash", pattern: "npm run *", action: "allow" },
-      { permission: "bash", pattern: "pnpm *", action: "allow" },
-      { permission: "bash", pattern: "git status*", action: "allow" },
-      { permission: "bash", pattern: "git diff*", action: "allow" },
-      { permission: "bash", pattern: "git push*", action: "ask" },
-      { permission: "bash", pattern: "rm *", action: "ask" },
-      { permission: "external_directory", pattern: "*", action: "deny" },
-      { permission: "task", pattern: "*", action: "deny" },
-      { permission: "todowrite", pattern: "*", action: "deny" }
-    ];
-  }
-
-  return [
-    { permission: "read", pattern: "*", action: "allow" },
-    { permission: "glob", pattern: "*", action: "allow" },
-    { permission: "grep", pattern: "*", action: "allow" },
-    { permission: "list", pattern: "*", action: "allow" },
-    { permission: "lsp", pattern: "*", action: "allow" },
-    { permission: "edit", pattern: "*", action: "deny" },
-    { permission: "write", pattern: "*", action: "deny" },
-    { permission: "bash", pattern: "*", action: "deny" },
-    { permission: "external_directory", pattern: "*", action: "deny" },
-    { permission: "task", pattern: "*", action: "deny" },
-    { permission: "todowrite", pattern: "*", action: "deny" }
-  ];
-}
 
 export type TaskScopedOpenCodeServerOptions = {
   opencodeBin: string;

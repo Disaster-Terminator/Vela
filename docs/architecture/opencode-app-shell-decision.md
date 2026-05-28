@@ -24,7 +24,7 @@ Vela owns the delivery protocol around the session:
 
 - task id and task lifecycle;
 - worktree binding;
-- skill/workflow packet injection;
+- OpenCode-native skill/workflow packet injection;
 - artifact schema and projection;
 - gate policy;
 - verifier and audit;
@@ -41,6 +41,34 @@ OpenCode app owns the active runtime session UI:
 - diff and review;
 - question and permission docks;
 - stop and steering controls.
+
+## Enhancement Layer Contract
+
+Vela should prefer OpenCode's native extension surfaces before adding Vela-only
+runtime code:
+
+- `.opencode/agents/*.md` for Vela agent modes and Chinese-by-default system
+  behavior;
+- `.opencode/commands/*.md` and skills for repeatable workflow actions;
+- `.opencode/tools/*.ts` or plugin tool hooks for Vela-specific tools;
+- OpenCode permission rules for stage profiles;
+- OpenCode plugin hooks for prompt transforms, permission mediation, shell
+  environment, and event taps;
+- Vela API endpoints only for task lifecycle, gates, verifier/audit, PR
+  handoff, and guarded shell targets.
+
+The implementation direction is to make these enhancement packets explicit and
+testable. For example, stage permission profiles live in
+`@vela/opencode-runner` as named OpenCode permission profiles and are injected
+when creating or continuing the bound primary session. Future slices should
+move prompt packets, skill commands, Vela tools, and gate projection in the same
+direction instead of adding a second planner/runtime context.
+
+Gate projection follows the same rule: a Vela gate may pause, annotate, or
+release the bound OpenCode session, but it must not fork the user's request into
+a separate Vela-owned planning chat. The shell should show the gate as product
+state around the OpenCode session, while the session remains the only agent
+conversation for clarification, planning, execution, and steering.
 
 ## Product Topology
 

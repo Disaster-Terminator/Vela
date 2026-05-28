@@ -3,6 +3,7 @@ import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
+  openCodePermissionProfiles,
   subscribeOpenCodeEvents,
   translateOpenCodeEvent
 } from "../src/index.js";
@@ -588,6 +589,25 @@ describe("OpenCode runner adapter", () => {
         { permission: "external_directory", pattern: "*", action: "deny" }
       ])
     );
+  });
+
+  it("exposes named permission profiles without leaking mutable rule arrays", () => {
+    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["context", "execution", "planning"]);
+    expect(openCodePermissionProfiles.context.intent).toContain("without editing files");
+    expect(openCodePermissionProfiles.planning.intent).toContain("same session");
+    expect(openCodePermissionProfiles.execution.intent).toContain("ask before risky shell operations");
+    expect(Object.isFrozen(openCodePermissionProfiles.execution.rules)).toBe(true);
+    expect(openCodePermissionProfiles.execution.rules).toEqual(
+      expect.arrayContaining([
+        { permission: "bash", pattern: "git push*", action: "ask" },
+        { permission: "bash", pattern: "rm *", action: "ask" }
+      ])
+    );
+
+    const rules = buildStagePermissionRules("execution");
+    rules.push({ permission: "bash", pattern: "curl *", action: "allow" });
+
+    expect(buildStagePermissionRules("execution")).not.toContainEqual({ permission: "bash", pattern: "curl *", action: "allow" });
   });
 
   it("spawns and closes a task-scoped opencode server process", async () => {
