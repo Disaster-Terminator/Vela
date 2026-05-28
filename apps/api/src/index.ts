@@ -100,18 +100,29 @@ function taskNotFound(reply: FastifyReply) {
   });
 }
 
-function runtimeRequiredError(options: BuildApiAppOptions, runTask: BuildApiAppOptions["runTask"], requireRuntime = options.requireRuntime === true): string | null {
+async function runtimeRequiredError(
+  options: BuildApiAppOptions,
+  runTask: BuildApiAppOptions["runTask"],
+  requireRuntime = options.requireRuntime === true
+): Promise<{ code: "RUNTIME_NOT_CONFIGURED" | "RUNTIME_UNAVAILABLE"; error: string } | null> {
   if (!requireRuntime) {
     return null;
   }
   if (!options.bindRuntime) {
-    return "Runtime-required mode needs VELA_SANDBOX_REPO_PATH so tasks get an isolated worktree.";
+    return { code: "RUNTIME_NOT_CONFIGURED", error: "Runtime-required mode needs VELA_SANDBOX_REPO_PATH so tasks get an isolated worktree." };
   }
   if (!runTask) {
-    return "Runtime-required mode needs VELA_OPENCODE_SERVER_URL so Vela can dispatch execution to OpenCode.";
+    return { code: "RUNTIME_NOT_CONFIGURED", error: "Runtime-required mode needs VELA_OPENCODE_SERVER_URL so Vela can dispatch execution to OpenCode." };
   }
   if (!options.runtimeAdapter) {
-    return "Runtime-required mode needs VELA_OPENCODE_SERVER_URL so Vela can answer OpenCode questions, permissions, steering, and aborts.";
+    return {
+      code: "RUNTIME_NOT_CONFIGURED",
+      error: "Runtime-required mode needs VELA_OPENCODE_SERVER_URL so Vela can answer OpenCode questions, permissions, steering, and aborts."
+    };
+  }
+  const status = await runtimeStatusForOptions(options);
+  if (status.mode === "unreachable") {
+    return { code: "RUNTIME_UNAVAILABLE", error: status.runtimeUnavailableReason ?? "OpenCode server is configured but unreachable." };
   }
   return null;
 }
@@ -149,17 +160,19 @@ export type BuildApiAppOptions = {
   runtimeStatus?: RuntimeStatusReport;
 };
 
-export type RuntimeStatusMode = "chat_only" | "misconfigured" | "full_runtime";
+export type RuntimeStatusMode = "chat_only" | "misconfigured" | "unreachable" | "full_runtime";
 
 export type RuntimeStatusReport = {
   mode: RuntimeStatusMode;
   requireRuntime: boolean;
   sandboxRepoConfigured: boolean;
   opencodeServerConfigured: boolean;
+  opencodeServerReachable?: boolean;
   runtimeAdapterConfigured: boolean;
   sandboxRepoPath?: string;
   worktreeRoot?: string;
   opencodeServerUrl?: string;
+  runtimeUnavailableReason?: string;
   missing: string[];
 };
 
@@ -377,9 +390,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return reply.code(400).send({ error: "requirement is required" });
     }
 
-    const runtimeError = runtimeRequiredError(options, configuredRunTask, request.body.requireRuntime === true || options.requireRuntime === true);
+    const runtimeError = await runtimeRequiredError(options, configuredRunTask, request.body.requireRuntime === true || options.requireRuntime === true);
     if (runtimeError) {
-      return reply.code(503).send({ error: runtimeError, code: "RUNTIME_NOT_CONFIGURED" });
+      return reply.code(503).send({ error: runtimeError.error, code: runtimeError.code });
     }
 
     const now = new Date().toISOString();
@@ -1100,9 +1113,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   return app;
 }
 
-function runtimeStatusForOptions(options: BuildApiAppOptions): RuntimeStatusReport {
+async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<RuntimeStatusReport> {
   if (options.runtimeStatus) {
-    return options.runtimeStatus;
+    return probeRuntimeStatus(options, options.runtimeStatus);
   }
 
   const requireRuntime = options.requireRuntime === true;
@@ -1114,13 +1127,48 @@ function runtimeStatusForOptions(options: BuildApiAppOptions): RuntimeStatusRepo
   ];
   const mode: RuntimeStatusMode = missing.length > 0 ? "misconfigured" : requireRuntime && sandboxRepoConfigured && runtimeAdapterConfigured ? "full_runtime" : "chat_only";
 
-  return {
+  return probeRuntimeStatus(options, {
     mode,
     requireRuntime,
     sandboxRepoConfigured,
     opencodeServerConfigured: runtimeAdapterConfigured,
     runtimeAdapterConfigured,
     missing
+  });
+}
+
+async function probeRuntimeStatus(options: BuildApiAppOptions, report: RuntimeStatusReport): Promise<RuntimeStatusReport> {
+  if (report.mode !== "full_runtime" || !report.opencodeServerUrl) {
+    return report;
+  }
+
+  try {
+    const response = await fetchOpenCodeStatus(options.fetch ?? fetch, report.opencodeServerUrl);
+    if (response.ok) {
+      return { ...report, opencodeServerReachable: true };
+    }
+    return runtimeUnreachable(report, `OpenCode server health check returned HTTP ${response.status}.`);
+  } catch (error) {
+    return runtimeUnreachable(report, `OpenCode server is unreachable: ${formatUnknownError(error)}`);
+  }
+}
+
+async function fetchOpenCodeStatus(fetchImpl: typeof fetch, serverUrl: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1500);
+  try {
+    return await fetchImpl(new URL("/session/status", serverUrl).toString(), { method: "GET", signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function runtimeUnreachable(report: RuntimeStatusReport, reason: string): RuntimeStatusReport {
+  return {
+    ...report,
+    mode: "unreachable",
+    opencodeServerReachable: false,
+    runtimeUnavailableReason: reason
   };
 }
 

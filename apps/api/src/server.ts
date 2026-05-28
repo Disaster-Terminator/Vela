@@ -84,7 +84,13 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
 
 export function renderRuntimeStatusReport(report: RuntimeStatusReport): string {
   const modeLabel =
-    report.mode === "full_runtime" ? "FULL END-TO-END" : report.mode === "misconfigured" ? "MISCONFIGURED" : "CHAT / DRY-RUN";
+    report.mode === "full_runtime"
+      ? "FULL END-TO-END"
+      : report.mode === "unreachable"
+        ? "UNREACHABLE"
+        : report.mode === "misconfigured"
+          ? "MISCONFIGURED"
+          : "CHAT / DRY-RUN";
   const lines = [
     "Vela runtime status",
     `Runtime mode: ${modeLabel}`,
@@ -96,6 +102,9 @@ export function renderRuntimeStatusReport(report: RuntimeStatusReport): string {
   ];
   if (report.missing.length > 0) {
     lines.push(`Missing: ${report.missing.join(", ")}`);
+  }
+  if (report.runtimeUnavailableReason) {
+    lines.push(`Unavailable: ${report.runtimeUnavailableReason}`);
   }
   return lines.join("\n");
 }

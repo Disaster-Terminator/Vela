@@ -30,6 +30,36 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("reports unreachable when the configured OpenCode server cannot be reached", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      runtimeStatus: {
+        mode: "full_runtime",
+        requireRuntime: true,
+        sandboxRepoConfigured: true,
+        opencodeServerConfigured: true,
+        runtimeAdapterConfigured: true,
+        opencodeServerUrl: "http://opencode.test",
+        missing: []
+      },
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      }
+    });
+
+    const response = await app.inject({ method: "GET", url: "/api/runtime/status" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      mode: "unreachable",
+      opencodeServerConfigured: true,
+      opencodeServerReachable: false,
+      runtimeAdapterConfigured: true,
+      runtimeUnavailableReason: expect.stringContaining("fetch failed")
+    });
+    await app.close();
+  });
+
   it("uses the model adapter as the primary DSL draft source when it returns valid JSON", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-api-model-call-"));
     const databasePath = join(root, "vela.db");
@@ -370,6 +400,55 @@ describe("Vela API", () => {
 
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ code: "RUNTIME_NOT_CONFIGURED" });
+
+    const tasks = await app.inject({ method: "GET", url: "/api/tasks" });
+    expect(tasks.json().total).toBe(0);
+    await app.close();
+  });
+
+  it("rejects runtime task creation before creating a dead task when OpenCode is unreachable", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      requireRuntime: true,
+      clarificationGate: true,
+      runtimeStatus: {
+        mode: "full_runtime",
+        requireRuntime: true,
+        sandboxRepoConfigured: true,
+        opencodeServerConfigured: true,
+        runtimeAdapterConfigured: true,
+        opencodeServerUrl: "http://opencode.test",
+        missing: []
+      },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        steer: async () => {},
+        abort: async () => {},
+        kill: async () => {},
+        listPermissions: async () => [],
+        listQuestions: async () => [],
+        replyPermission: async () => {},
+        replyQuestion: async () => {}
+      },
+      runTask: async () => {
+        throw new Error("runTask must not start when OpenCode is unreachable");
+      },
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      }
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计", requireRuntime: true }
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      code: "RUNTIME_UNAVAILABLE",
+      error: expect.stringContaining("OpenCode")
+    });
 
     const tasks = await app.inject({ method: "GET", url: "/api/tasks" });
     expect(tasks.json().total).toBe(0);

@@ -829,6 +829,16 @@ describe("Vela React run console", () => {
     expect(html).toContain("disabled=\"\"");
   });
 
+  it("blocks task creation when the OpenCode server endpoint is unreachable", () => {
+    const html = renderToStaticMarkup(
+      <HomePage runtimeStatus={{ mode: "unreachable", missing: [], runtimeUnavailableReason: "OpenCode server is unreachable: fetch failed" }} />
+    );
+
+    expect(html).toContain("data-runtime-mode=\"unreachable\"");
+    expect(html).toContain("aria-label=\"运行时不可用\"");
+    expect(html).toContain("disabled=\"\"");
+  });
+
   it("does not flash a runtime warning while the home runtime check is still loading", () => {
     const html = renderToStaticMarkup(<HomePage runtimeStatus={{ mode: "checking", missing: [] }} />);
 

@@ -25,11 +25,13 @@ export type ListTasksResponse = {
 export type TaskActionResponse = Record<string, unknown>;
 
 export type RuntimeStatusResponse = {
-  mode: "chat_only" | "misconfigured" | "full_runtime";
+  mode: "chat_only" | "misconfigured" | "unreachable" | "full_runtime";
   requireRuntime?: boolean;
   sandboxRepoConfigured?: boolean;
   opencodeServerConfigured?: boolean;
+  opencodeServerReachable?: boolean;
   runtimeAdapterConfigured?: boolean;
+  runtimeUnavailableReason?: string;
   missing?: string[];
 };
 

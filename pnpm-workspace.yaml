@@ -5,3 +5,4 @@ packages:
 onlyBuiltDependencies:
   - "@beads/bd"
   - "better-sqlite3"
+  - "opencode-ai"

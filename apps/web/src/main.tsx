@@ -324,6 +324,10 @@ function runtimeUnavailableMessage(status: RuntimeStatusResponse): string {
     const missing = status.missing?.length ? ` 缺少 ${status.missing.join(", ")}。` : "";
     return `当前连接的 Vela API 不是完整 runtime 模式，不能创建可执行任务。${missing}`;
   }
+  if (status.mode === "unreachable") {
+    const reason = status.runtimeUnavailableReason ? ` ${status.runtimeUnavailableReason}` : "";
+    return `OpenCode Server 暂不可用，不能创建可执行任务。${reason}`;
+  }
   return "当前连接的 Vela API 不是 runtime 模式，不能创建可执行任务。";
 }
 

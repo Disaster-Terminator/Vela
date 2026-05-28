@@ -1,8 +1,16 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildRuntimeDevEnv, buildWebDevEnv, loadLocalDevEnv, parseDevRuntimeArgs } from "../../../scripts/dev-runtime.mjs";
+import {
+  buildRuntimeDevEnv,
+  buildWebDevEnv,
+  ensureOpenCodeServer,
+  loadLocalDevEnv,
+  openCodeServerCommandCandidates,
+  parseDevRuntimeArgs
+} from "../../../scripts/dev-runtime.mjs";
 
 describe("runtime dev launcher", () => {
   it("parses explicit runtime dev arguments", () => {
@@ -113,5 +121,100 @@ describe("runtime dev launcher", () => {
     expect(webEnv).not.toHaveProperty("ARK_API_KEY");
     expect(webEnv).not.toHaveProperty("VELA_GITHUB_TOKEN");
     expect(webEnv).not.toHaveProperty("VELA_DSL_MODEL_FALLBACK_API_KEY");
+  });
+
+  it("starts a local OpenCode server when the configured loopback endpoint is down", async () => {
+    const calls = [];
+    const spawned = [];
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        fetch: async (url) => {
+          calls.push(String(url));
+          if (calls.length === 1) {
+            throw new TypeError("fetch failed");
+          }
+          return new Response("{}", { status: 200 });
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          return child;
+        },
+        sleep: async () => {}
+      }
+    );
+
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4096", managed: true });
+    expect(spawned).toEqual([
+      expect.objectContaining({
+        command: "opencode",
+        args: ["serve", "--hostname", "127.0.0.1", "--port", "4096"],
+        options: expect.objectContaining({ cwd: "/repo", detached: process.platform !== "win32" })
+      })
+    ]);
+  });
+
+  it("falls back to the bundled OpenCode server command when local server commands cannot start", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-bundled-opencode-"));
+    const bundledBin = join(root, "node_modules/.bin/opencode");
+    mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
+    writeFileSync(bundledBin, "#!/usr/bin/env sh\n");
+    const spawned = [];
+    let probeAttempts = 0;
+
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_BIN: "missing-opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        root,
+        fetch: async () => {
+          probeAttempts += 1;
+          if (spawned.at(-1)?.command === bundledBin && probeAttempts > 3) {
+            return new Response("{}", { status: 200 });
+          }
+          throw new TypeError("fetch failed");
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          if (command !== bundledBin) {
+            queueMicrotask(() => child.emit("error", new Error("ENOENT")));
+          }
+          return child;
+        },
+        sleep: async () => {}
+      }
+    );
+
+    expect(openCodeServerCommandCandidates({ VELA_OPENCODE_BIN: "missing-opencode" }, root)).toEqual(["missing-opencode", "opencode", bundledBin]);
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4096", managed: true, command: bundledBin });
+    expect(spawned.map((entry) => entry.command)).toEqual(["missing-opencode", "opencode", bundledBin]);
+    expect(spawned.every((entry) => entry.args[0] === "serve")).toBe(true);
+  });
+
+  it("does not try to manage a non-local OpenCode endpoint", async () => {
+    await expect(
+      ensureOpenCodeServer(
+        { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+        {
+          fetch: async () => {
+            throw new TypeError("fetch failed");
+          },
+          spawn: () => {
+            throw new Error("spawn must not be called");
+          }
+        }
+      )
+    ).rejects.toThrow(/OpenCode server is unreachable/);
   });
 });

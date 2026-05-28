@@ -135,6 +135,130 @@ export function buildWebDevEnv(args, env = process.env) {
 
 /**
  * @param {Record<string, string | undefined>} env
+ * @param {{ fetch?: typeof fetch; spawn?: typeof spawn; sleep?: (ms: number) => Promise<void>; log?: (message: string) => void; root?: string }} [deps]
+ */
+export async function ensureOpenCodeServer(env, deps = {}) {
+  const serverUrl = env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096";
+  if (await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch)) {
+    return { url: serverUrl, managed: false, child: undefined };
+  }
+
+  const url = new URL(serverUrl);
+  if (!isLoopbackHost(url.hostname) || env.VELA_OPENCODE_AUTO_START === "0") {
+    throw new Error(`OpenCode server is unreachable: ${serverUrl}`);
+  }
+
+  const errors = [];
+  for (const command of openCodeServerCommandCandidates(env, deps.root ?? projectRoot)) {
+    try {
+      deps.log?.(`OpenCode server unavailable at ${serverUrl}; starting ${command} serve.`);
+      const child = (deps.spawn ?? spawn)(command, ["serve", "--hostname", url.hostname, "--port", url.port || "4096"], {
+        cwd: env.VELA_SANDBOX_REPO_PATH ?? projectRoot,
+        env,
+        detached: canUseProcessGroups(),
+        stdio: "inherit"
+      });
+
+      await waitForOpenCodeServer(serverUrl, {
+        child,
+        fetch: deps.fetch ?? fetch,
+        sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+      });
+      return { url: serverUrl, managed: true, child, command };
+    } catch (error) {
+      errors.push(`${command}: ${formatError(error)}`);
+    }
+  }
+
+  throw new Error(`OpenCode server could not be started for ${serverUrl}. Tried ${errors.join("; ")}`);
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} root
+ */
+export function openCodeServerCommandCandidates(env, root = projectRoot) {
+  const bundledCommand = resolve(root, "node_modules/.bin", process.platform === "win32" ? "opencode.cmd" : "opencode");
+  return uniqueStrings([
+    env.VELA_OPENCODE_SERVER_COMMAND,
+    env.VELA_OPENCODE_BIN,
+    "opencode",
+    existsSync(bundledCommand) ? bundledCommand : undefined
+  ]);
+}
+
+/**
+ * @param {string} serverUrl
+ * @param {typeof fetch} fetchImpl
+ */
+async function probeOpenCodeServer(serverUrl, fetchImpl) {
+  try {
+    const response = await fetchImpl(new URL("/session/status", serverUrl).toString(), { method: "GET" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {string} serverUrl
+ * @param {{ child?: { once?: Function; kill?: Function }; fetch: typeof fetch; sleep: (ms: number) => Promise<void> }} deps
+ */
+async function waitForOpenCodeServer(serverUrl, deps) {
+  const deadline = Date.now() + 10000;
+  let childFailure;
+  deps.child?.once?.("error", (error) => {
+    childFailure = error;
+  });
+  deps.child?.once?.("exit", (code, signal) => {
+    childFailure = new Error(`OpenCode server process exited before becoming ready (${signal ?? code ?? "unknown"})`);
+  });
+  while (Date.now() < deadline) {
+    if (childFailure) {
+      throw childFailure;
+    }
+    if (await probeOpenCodeServer(serverUrl, deps.fetch)) {
+      return;
+    }
+    await deps.sleep(250);
+  }
+  deps.child?.kill?.("SIGTERM");
+  throw new Error(`OpenCode server did not become reachable: ${serverUrl}`);
+}
+
+function canUseProcessGroups() {
+  return process.platform !== "win32";
+}
+
+function terminateChildTree(child, signal = "SIGTERM") {
+  if (!child || child.killed) {
+    return;
+  }
+  if (canUseProcessGroups() && typeof child.pid === "number") {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall back to killing the direct child below. The process may already be gone.
+    }
+  }
+  child.kill?.(signal);
+}
+
+function isLoopbackHost(hostname) {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
+}
+
+function uniqueStrings(values) {
+  return Array.from(new Set(values.filter((value) => typeof value === "string" && value.trim()).map((value) => value.trim())));
+}
+
+function formatError(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
  */
 function webSafeEnv(env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !isSensitiveWebEnvKey(key)));
@@ -185,9 +309,14 @@ async function main(argv, env = process.env) {
   console.log(`OpenCode server: ${runtimeEnv.VELA_OPENCODE_SERVER_URL}`);
 
   const children = [];
+  const opencodeServer = await ensureOpenCodeServer(runtimeEnv, { log: console.log });
+  if (opencodeServer.child) {
+    children.push(opencodeServer.child);
+  }
   const apiChild = spawn("pnpm", ["--filter", "@vela/api", "dev"], {
     cwd: projectRoot,
     env: runtimeEnv,
+    detached: canUseProcessGroups(),
     stdio: "inherit"
   });
   children.push(apiChild);
@@ -200,6 +329,7 @@ async function main(argv, env = process.env) {
     const webChild = spawn("pnpm", ["--filter", "@vela/web", "dev", "--", "--port", webPort], {
       cwd: projectRoot,
       env: webEnv,
+      detached: canUseProcessGroups(),
       stdio: "inherit"
     });
     children.push(webChild);
@@ -207,29 +337,47 @@ async function main(argv, env = process.env) {
 
   const stopChildren = (signal) => {
     for (const child of children) {
-      if (!child.killed) {
-        child.kill(signal);
-      }
+      terminateChildTree(child, signal);
     }
   };
 
+  const terminateFromSignal = (signal) => {
+    stopChildren(signal);
+    process.exitCode = signalExitCode(signal);
+    setTimeout(() => {
+      stopChildren("SIGTERM");
+      process.exit(process.exitCode ?? 1);
+    }, 1500).unref();
+  };
+
   process.once("SIGINT", () => {
-    stopChildren("SIGINT");
+    terminateFromSignal("SIGINT");
   });
   process.once("SIGTERM", () => {
+    terminateFromSignal("SIGTERM");
+  });
+  process.once("SIGHUP", () => {
+    terminateFromSignal("SIGHUP");
+  });
+  process.once("exit", () => {
     stopChildren("SIGTERM");
   });
 
   for (const child of children) {
     child.on("exit", (code, signal) => {
       stopChildren(signal ?? "SIGTERM");
-    if (signal) {
+      if (signal) {
         process.kill(process.pid, signal);
-      return;
-    }
-    process.exitCode = code ?? 0;
+        return;
+      }
+      process.exitCode = code ?? 0;
     });
   }
+}
+
+function signalExitCode(signal) {
+  const signalNumbers = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
+  return 128 + (signalNumbers[signal] ?? 1);
 }
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {

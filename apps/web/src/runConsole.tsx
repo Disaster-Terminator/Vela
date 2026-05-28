@@ -465,7 +465,7 @@ export function HomePage({
               <Button
                 type="submit"
                 size="icon"
-                aria-label={runtimeBlocked ? "Runtime unavailable" : submitState.ariaLabel}
+                aria-label={runtimeBlocked ? "运行时不可用" : submitState.ariaLabel}
                 className="composer-submit"
                 disabled={submitState.disabled || runtimeBlocked}
                 data-submitting={isSubmitting ? "true" : "false"}
