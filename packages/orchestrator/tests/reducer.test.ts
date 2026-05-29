@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildVelaExecutionContract,
   createInitialTaskState,
   executeTaskCommand,
   IllegalTaskCommandError,
@@ -132,5 +133,70 @@ describe("Vela stage reducer", () => {
       expect(() => executeTaskCommand(state, command)).toThrow(IllegalTaskCommandError);
       expect(() => executeTaskCommand(state, command)).toThrow(/Illegal task command/);
     }
+  });
+
+  it("builds an OpenCode execution contract from task artifacts and the bound primary session", () => {
+    const contract = buildVelaExecutionContract({
+      taskId: "task-1",
+      binding: {
+        schemaVersion: "vela.runtime_binding.v1",
+        id: "runtime-1",
+        taskId: "task-1",
+        worktree: {
+          id: "worktree-1",
+          path: ".vela/worktrees/task-1",
+          branch: "vela/task-1",
+          baseSha: "base"
+        },
+        runtime: {
+          kind: "opencode",
+          status: "executing",
+          ownership: "managed",
+          primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://opencode.test" },
+          currentExecutionRunId: "execution-1"
+        },
+        createdAt: "2026-05-29T00:00:00.000Z",
+        updatedAt: "2026-05-29T00:00:00.000Z"
+      },
+      artifacts: {
+        requirement: { id: "artifact-requirement", kind: "requirement", version: 1, status: "current" },
+        dsl: { id: "artifact-dsl", kind: "dsl", version: 2, status: "current" },
+        contextManifest: { id: "artifact-context", kind: "context_manifest", version: 3, status: "current" },
+        plan: { id: "artifact-plan", kind: "delivery_plan", version: 4, status: "current" }
+      },
+      dsl: {
+        schemaVersion: "vela.dsl.v1",
+        intent: "frontend.display_derived_field",
+        entity: "Article",
+        layers: ["frontend"],
+        surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+        fields: [{ name: "wordCount", source: "derived:Article.body" }],
+        constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+        acceptanceCriteria: ["正文下方展示字数"],
+        verify: { commands: [{ command: "npm run test", required: true }] }
+      }
+    });
+
+    expect(contract).toMatchObject({
+      schemaVersion: "vela.execution.v1",
+      taskId: "task-1",
+      worktreePath: ".vela/worktrees/task-1",
+      runtime: {
+        bindingId: "runtime-1",
+        worktreeId: "worktree-1",
+        executionRunId: "execution-1",
+        primarySessionRef: { rawId: "ses_primary" }
+      },
+      sourceArtifactVersions: {
+        requirement: { id: "artifact-requirement", version: 1 },
+        dsl: { id: "artifact-dsl", version: 2 },
+        contextManifest: { id: "artifact-context", version: 3 },
+        plan: { id: "artifact-plan", version: 4 }
+      },
+      skillContract: { id: "frontend-display-derived-field" },
+      instructions: "Execute only the accepted delivery plan for this Vela task."
+    });
+    expect(contract.skillContract.hash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(contract.skillPolicy.maxFilesChanged).toBeGreaterThan(0);
   });
 });

@@ -79,6 +79,11 @@ creating an OpenCode session and replacing the binding. This keeps retries and
 lazy session creation explicit without making every execution attempt fork a new
 agent conversation.
 
+Execution contracts are workflow packets, not API controller logic. The API may
+load current artifact records from storage, but `@vela/orchestrator` owns the
+pure construction of the `vela.execution.v1` contract from the task id, runtime
+binding, source artifact versions, DSL, and matched skill policy.
+
 ## Product Topology
 
 The product route is same-origin full-page shell, not iframe-first embedding:

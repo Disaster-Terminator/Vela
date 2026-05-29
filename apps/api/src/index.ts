@@ -27,6 +27,7 @@ import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type DeliveryMemoryRecord, type SqliteStorage } from "@vela/storage";
 import {
   createInitialTaskState,
+  buildVelaExecutionContract,
   executeTaskCommand,
   IllegalTaskCommandError,
   recordArtifact,
@@ -2922,54 +2923,12 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
     throw new Error("task is missing required execution artifacts");
   }
 
-  const dslPayload = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl");
-  const matched = dslPayload ? matchSkill(dslPayload) : undefined;
-  const skillPolicy = matched
-    ? {
-        allowedFileGlobs: matched.skill.changePolicy.allowedFileGlobs,
-        forbiddenFileGlobs: matched.skill.changePolicy.forbiddenFileGlobs,
-        maxFilesChanged: matched.skill.changePolicy.maxFilesChanged,
-        requireHumanApprovalWhen: matched.skill.changePolicy.requireHumanApprovalWhen
-      }
-    : {
-        allowedFileGlobs: ["frontend/**"],
-        forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
-        maxFilesChanged: 4
-      };
-
-  return {
-    schemaVersion: "vela.execution.v1",
+  return buildVelaExecutionContract({
     taskId: task.id,
-    worktreePath: binding.worktree.path,
-    runtime: {
-      kind: "opencode",
-      bindingId: binding.id,
-      worktreeId: binding.worktree.id,
-      executionRunId: binding.runtime.currentExecutionRunId ?? "unknown",
-      primarySessionRef: binding.runtime.primarySessionRef
-    },
-    runtimePolicy: {
-      permissionMode: "accept_edits_with_escalation",
-      subagentPolicy: "disabled",
-      eventScope: "primary_session"
-    },
-    sourceArtifactVersions: {
-      requirement: { id: requirement.id, version: requirement.version },
-      dsl: { id: dsl.id, version: dsl.version },
-      contextManifest: { id: contextManifest.id, version: contextManifest.version },
-      plan: { id: plan.id, version: plan.version }
-    },
-    skillContract: {
-      id: matched?.skill.id ?? "unknown",
-      hash: `sha256:${hashText(stableJson(matched?.skill ?? skillPolicy))}`
-    },
-    requirementArtifactId: requirement.id,
-    dslArtifactId: dsl.id,
-    contextManifestArtifactId: contextManifest.id,
-    planArtifactId: plan.id,
-    skillPolicy,
-    instructions: "Execute only the accepted delivery plan for this Vela task."
-  };
+    binding,
+    artifacts: { requirement, dsl, contextManifest, plan },
+    dsl: latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl")
+  });
 }
 
 function createExecutionAttempt(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding) {
@@ -3360,23 +3319,6 @@ function hashText(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-function stableJson(value: unknown): string {
-  return JSON.stringify(sortJson(value));
-}
-
-function sortJson(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortJson(item));
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, entryValue]) => [key, sortJson(entryValue)])
-    );
-  }
-  return value;
-}
 
 function buildChangeArtifactFromDiff(input: {
   baseSha: string;
