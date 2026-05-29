@@ -250,6 +250,45 @@ describe("runtime dev launcher", () => {
     ]);
   });
 
+  it("continues probing when an OpenCode readiness request hangs", async () => {
+    const calls = [];
+    const spawned = [];
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4099",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        fetch: async (url, init) => {
+          calls.push({ url: String(url), signal: init?.signal });
+          if (calls.length === 1) {
+            throw new TypeError("fetch failed");
+          }
+          if (calls.length === 2) {
+            return new Promise((_, reject) => {
+              init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+            });
+          }
+          return new Response("{}", { status: 200 });
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          return child;
+        },
+        sleep: async () => {},
+        probeTimeoutMs: 1
+      }
+    );
+
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4099", managed: true });
+    expect(spawned).toHaveLength(1);
+    expect(calls).toHaveLength(3);
+    expect(calls[1]?.signal).toBeTruthy();
+  });
+
   it("falls back to the bundled OpenCode server command when local server commands cannot start", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-bundled-opencode-"));
     const bundledBin = join(root, "node_modules/.bin/opencode");

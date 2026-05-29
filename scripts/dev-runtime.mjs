@@ -213,11 +213,12 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
 
 /**
  * @param {Record<string, string | undefined>} env
- * @param {{ fetch?: typeof fetch; spawn?: typeof spawn; sleep?: (ms: number) => Promise<void>; log?: (message: string) => void; root?: string }} [deps]
+ * @param {{ fetch?: typeof fetch; spawn?: typeof spawn; sleep?: (ms: number) => Promise<void>; log?: (message: string) => void; root?: string; probeTimeoutMs?: number }} [deps]
  */
 export async function ensureOpenCodeServer(env, deps = {}) {
   const serverUrl = env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096";
-  if (await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch)) {
+  const probeTimeoutMs = deps.probeTimeoutMs ?? 1000;
+  if (await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
     return { url: serverUrl, managed: false, child: undefined };
   }
 
@@ -240,7 +241,8 @@ export async function ensureOpenCodeServer(env, deps = {}) {
       await waitForOpenCodeServer(serverUrl, {
         child,
         fetch: deps.fetch ?? fetch,
-        sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+        sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+        probeTimeoutMs
       });
       return { url: serverUrl, managed: true, child, command };
     } catch (error) {
@@ -268,19 +270,37 @@ export function openCodeServerCommandCandidates(env, root = projectRoot) {
 /**
  * @param {string} serverUrl
  * @param {typeof fetch} fetchImpl
+ * @param {number} [timeoutMs]
  */
-async function probeOpenCodeServer(serverUrl, fetchImpl) {
+async function probeOpenCodeServer(serverUrl, fetchImpl, timeoutMs = 1000) {
+  const controller = new AbortController();
+  let timeout;
   try {
-    const response = await fetchImpl(new URL("/session/status", serverUrl).toString(), { method: "GET" });
+    const response = await Promise.race([
+      fetchImpl(new URL("/session/status", serverUrl).toString(), { method: "GET", signal: controller.signal }),
+      new Promise((_, reject) => {
+        const timeoutError = new Error(`OpenCode readiness probe timed out after ${timeoutMs}ms`);
+        timeoutError.name = "TimeoutError";
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(timeoutError);
+        }, timeoutMs);
+        timeout.unref?.();
+      })
+    ]);
     return response.ok;
   } catch {
     return false;
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
   }
 }
 
 /**
  * @param {string} serverUrl
- * @param {{ child?: { once?: Function; kill?: Function }; fetch: typeof fetch; sleep: (ms: number) => Promise<void> }} deps
+ * @param {{ child?: { once?: Function; kill?: Function }; fetch: typeof fetch; sleep: (ms: number) => Promise<void>; probeTimeoutMs?: number }} deps
  */
 async function waitForOpenCodeServer(serverUrl, deps) {
   const deadline = Date.now() + 10000;
@@ -295,7 +315,7 @@ async function waitForOpenCodeServer(serverUrl, deps) {
     if (childFailure) {
       throw childFailure;
     }
-    if (await probeOpenCodeServer(serverUrl, deps.fetch)) {
+    if (await probeOpenCodeServer(serverUrl, deps.fetch, deps.probeTimeoutMs ?? 1000)) {
       return;
     }
     await deps.sleep(250);
