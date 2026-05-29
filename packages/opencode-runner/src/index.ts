@@ -22,6 +22,14 @@ export {
   type PromptDelivery,
   type VelaExecutionPromptInput
 } from "./prompt-packet.js";
+export {
+  isPendingOpenCodeSessionRef,
+  resolveOpenCodeExecutionSession,
+  type OpenCodeExecutionSession,
+  type OpenCodeExecutionSessionResolution,
+  type OpenCodeSessionRef,
+  type ResolveOpenCodeExecutionSessionInput
+} from "./session-binding.js";
 
 export const opencodeRunnerPackageName = "@vela/opencode-runner";
 

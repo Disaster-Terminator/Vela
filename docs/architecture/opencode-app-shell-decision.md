@@ -72,6 +72,13 @@ a separate Vela-owned planning chat. The shell should show the gate as product
 state around the OpenCode session, while the session remains the only agent
 conversation for clarification, planning, execution, and steering.
 
+Session binding follows a sentinel policy. A runtime binding with a real
+OpenCode session id is treated as the primary session and reused for execution.
+Only sentinel refs such as `pending-*` or `placeholder-*` are resolved by
+creating an OpenCode session and replacing the binding. This keeps retries and
+lazy session creation explicit without making every execution attempt fork a new
+agent conversation.
+
 ## Product Topology
 
 The product route is same-origin full-page shell, not iframe-first embedding:

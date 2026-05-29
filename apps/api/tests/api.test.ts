@@ -2182,6 +2182,91 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("reuses an already bound OpenCode primary session in the configured default runner", async () => {
+    const worktree = createGitWorktreeFixture();
+    const opencodeRequests: string[] = [];
+    let statusPolls = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        },
+        runtime: {
+          ...runtimeBindingForTask(task.id, now).runtime,
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_bound_primary",
+            serverUrl: "http://opencode.test"
+          }
+        }
+      }),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        opencodeRequests.push(requestUrl);
+        if (requestPath === "/session") {
+          throw new Error("default runner should reuse the bound primary session");
+        }
+        if (requestUrl.endsWith("/event?directory=" + encodeURIComponent(worktree))) {
+          return opencodeEventStream([
+            {
+              type: "message.part.updated",
+              properties: {
+                part: {
+                  sessionID: "ses_bound_primary",
+                  type: "tool",
+                  tool: "bash",
+                  callID: "call_bound_test",
+                  state: { status: "completed", title: "pnpm test", input: { command: "pnpm test" } }
+                }
+              }
+            }
+          ]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          expect(requestUrl).toContain("/session/ses_bound_primary/prompt_async");
+          expect(String(init?.body)).toContain("Execution contract");
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'bound session'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          statusPolls += 1;
+          return new Response(JSON.stringify(statusPolls === 1 ? { ses_bound_primary: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/diff")) {
+          expect(requestUrl).toContain("/session/ses_bound_primary/diff");
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode).toBe(202);
+    expect(opencodeRequests.map((request) => new URL(request).pathname)).not.toContain("/session");
+    expect(snapshot.json().logs.lines.join("\n")).toContain("runtime.session_reused");
+    await app.close();
+  });
+
   it("lazily creates and persists a real OpenCode primary session before the configured default runner executes", async () => {
     const worktree = createGitWorktreeFixture();
     const opencodeRequests: string[] = [];
@@ -2194,7 +2279,7 @@ describe("Vela API", () => {
         VELA_OPENCODE_RUN_POLL_MS: "1"
       },
       bindRuntime: ({ task, now }) => ({
-        ...runtimeBindingForTask(task.id, now),
+        ...pendingRuntimeBindingForTask(task.id, now),
         worktree: {
           id: `worktree-${task.id}`,
           path: worktree,
@@ -2297,7 +2382,7 @@ describe("Vela API", () => {
         VELA_OPENCODE_RUN_POLL_MS: "1"
       },
       bindRuntime: ({ task, now }) => ({
-        ...runtimeBindingForTask(task.id, now),
+        ...pendingRuntimeBindingForTask(task.id, now),
         worktree: {
           id: `worktree-${task.id}`,
           path: worktree,
@@ -2351,7 +2436,7 @@ describe("Vela API", () => {
         VELA_OPENCODE_RETRY_BASE_MS: "0"
       },
       bindRuntime: ({ task, now }) => ({
-        ...runtimeBindingForTask(task.id, now),
+        ...pendingRuntimeBindingForTask(task.id, now),
         worktree: {
           id: `worktree-${task.id}`,
           path: worktree,
@@ -2459,7 +2544,7 @@ describe("Vela API", () => {
         VELA_OPENCODE_RUN_POLL_MS: "1"
       },
       bindRuntime: ({ task, now }) => ({
-        ...runtimeBindingForTask(task.id, now),
+        ...pendingRuntimeBindingForTask(task.id, now),
         worktree: {
           id: `worktree-${task.id}`,
           path: worktree,
@@ -2554,7 +2639,7 @@ describe("Vela API", () => {
         VELA_OPENCODE_RETRY_BASE_MS: "0"
       },
       bindRuntime: ({ task, now }) => ({
-        ...runtimeBindingForTask(task.id, now),
+        ...pendingRuntimeBindingForTask(task.id, now),
         worktree: {
           id: `worktree-${task.id}`,
           path: worktree,
@@ -3269,6 +3354,20 @@ function runtimeBindingForTask(taskId: string, now: string) {
     },
     createdAt: now,
     updatedAt: now
+  };
+}
+
+function pendingRuntimeBindingForTask(taskId: string, now: string) {
+  const binding = runtimeBindingForTask(taskId, now);
+  return {
+    ...binding,
+    runtime: {
+      ...binding.runtime,
+      primarySessionRef: {
+        ...binding.runtime.primarySessionRef,
+        rawId: `pending-${taskId}`
+      }
+    }
   };
 }
 

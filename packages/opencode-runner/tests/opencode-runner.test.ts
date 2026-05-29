@@ -5,7 +5,9 @@ import {
   buildVelaExecutionPrompt,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
+  isPendingOpenCodeSessionRef,
   openCodePermissionProfiles,
+  resolveOpenCodeExecutionSession,
   subscribeOpenCodeEvents,
   translateOpenCodeEvent
 } from "../src/index.js";
@@ -678,6 +680,40 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]?.text).toContain("Delivery plan: null");
     expect(prompt.parts[0]?.text).toContain("DSL:");
     expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
+  });
+
+  it("resolves execution to the bound primary session unless the binding is pending", async () => {
+    const createSession = vi.fn(async () => ({ id: "ses_created" }));
+
+    expect(isPendingOpenCodeSessionRef({ provider: "opencode", rawId: "pending-task-1" })).toBe(true);
+    expect(isPendingOpenCodeSessionRef({ provider: "opencode", rawId: "placeholder-task-1" })).toBe(true);
+    expect(isPendingOpenCodeSessionRef({ provider: "opencode", rawId: "ses_existing" })).toBe(false);
+
+    await expect(
+      resolveOpenCodeExecutionSession({
+        primarySessionRef: { provider: "opencode", rawId: "ses_existing", serverUrl: "http://opencode.test" },
+        serverUrl: "http://fallback.test",
+        createSession
+      })
+    ).resolves.toEqual({
+      session: { id: "ses_existing" },
+      primarySessionRef: { provider: "opencode", rawId: "ses_existing", serverUrl: "http://opencode.test" },
+      source: "bound_primary"
+    });
+    expect(createSession).not.toHaveBeenCalled();
+
+    await expect(
+      resolveOpenCodeExecutionSession({
+        primarySessionRef: { provider: "opencode", rawId: "pending-task-1" },
+        serverUrl: "http://fallback.test",
+        createSession
+      })
+    ).resolves.toEqual({
+      session: { id: "ses_created" },
+      primarySessionRef: { provider: "opencode", rawId: "ses_created", serverUrl: "http://fallback.test" },
+      source: "created_from_pending"
+    });
+    expect(createSession).toHaveBeenCalledTimes(1);
   });
 
   it("spawns and closes a task-scoped opencode server process", async () => {

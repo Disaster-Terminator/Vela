@@ -41,6 +41,7 @@ import {
   buildStagePermissionRules,
   buildVelaExecutionPrompt,
   createOpenCodeHttpClient,
+  resolveOpenCodeExecutionSession,
   subscribeOpenCodeEvents,
   translateOpenCodeEvent,
   type OpenCodeGlobalEvent,
@@ -3174,13 +3175,31 @@ function createDefaultOpenCodeRunTask(
           });
         }
       });
-    const session = await runWithRetry("create_session", () =>
-      client.createSession({
-        title: `Vela execution ${task.id}`,
-        agent: "build",
-        permission: buildStagePermissionRules("execution")
-      })
-    );
+    const sessionResolution = await resolveOpenCodeExecutionSession({
+      primarySessionRef: binding.runtime.primarySessionRef,
+      serverUrl,
+      createSession: () =>
+        runWithRetry("create_session", () =>
+          client.createSession({
+            title: `Vela execution ${task.id}`,
+            agent: "build",
+            permission: buildStagePermissionRules("execution")
+          })
+        )
+    });
+    const session = sessionResolution.session;
+    if (sessionResolution.source === "bound_primary") {
+      appendEvent(storage, task.id, "runtime_event", task.stage, {
+        subtype: "runtime.session_reused",
+        message: "Reusing bound OpenCode primary session for execution."
+      });
+    }
+    if (sessionResolution.source === "created_from_pending") {
+      appendEvent(storage, task.id, "runtime_event", task.stage, {
+        subtype: "runtime.session_bound",
+        message: "Created OpenCode primary session for pending task binding."
+      });
+    }
     if (binding.runtime.currentExecutionRunId) {
       storage.updateExecutionRun(binding.runtime.currentExecutionRunId, { opencodeSessionId: session.id });
     }
@@ -3188,16 +3207,12 @@ function createDefaultOpenCodeRunTask(
       runtime: {
         ...binding.runtime,
         status: "executing",
-        primarySessionRef: {
-          provider: "opencode",
-          rawId: session.id,
-          serverUrl
-        }
+        primarySessionRef: sessionResolution.primarySessionRef
       },
       updatedAt: new Date().toISOString()
     });
     const sessionId = activeBinding.runtime.primarySessionRef.rawId;
-    const logs = [`opencode session: ${sessionId}`, `opencode server: ${serverUrl}`];
+    const logs = [`opencode session: ${sessionId}`, `opencode session source: ${sessionResolution.source}`, `opencode server: ${serverUrl}`];
     const contextManifest = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
     const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
     const eventBridge = startOpenCodeEventBridge({
