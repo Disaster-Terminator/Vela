@@ -1,0 +1,20 @@
+{
+  "name": "@opencode-ai/core",
+  "version": "1.15.10",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"vendored OpenCode core util tests are not wired in Vela\""
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "remeda": "2.26.0"
+  }
+}
