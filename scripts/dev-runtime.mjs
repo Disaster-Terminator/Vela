@@ -205,7 +205,7 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
   return {
     kind: "vendored",
     command: "pnpm",
-    args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--host", "127.0.0.1", "--port", appPort],
+    args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--force", "--host", "127.0.0.1", "--port", appPort],
     cwd: root,
     port: appPort
   };

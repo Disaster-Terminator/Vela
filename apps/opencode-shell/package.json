@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "e2e": "playwright test",
     "test": "vitest run --environment node src/utils/vela-launch.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@sentry/vite-plugin": "4.6.0",
     "@tailwindcss/vite": "4.1.11",
+    "@playwright/test": "^1.60.0",
     "@types/luxon": "3.7.1",
     "@types/node": "^22.15.21",
     "typescript": "^5.8.3",

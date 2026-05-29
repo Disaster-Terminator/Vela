@@ -173,7 +173,7 @@ describe("runtime dev launcher", () => {
     expect(buildOpenCodeAppDevProcess({ web: true, opencodeAppPort: "5188" }, {}, root)).toMatchObject({
       kind: "vendored",
       command: "pnpm",
-      args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--host", "127.0.0.1", "--port", "5188"],
+      args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--force", "--host", "127.0.0.1", "--port", "5188"],
       cwd: root,
       port: "5188"
     });
