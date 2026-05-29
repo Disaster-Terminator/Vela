@@ -12,7 +12,8 @@ import {
   executeTaskCommand,
   IllegalTaskCommandError,
   recordArtifact,
-  transitionTaskStage
+  transitionTaskStage,
+  validateVelaPlanQuality
 } from "../src/index.js";
 
 const articleDsl: RequirementDsl = {
@@ -230,7 +231,103 @@ describe("Vela stage reducer", () => {
     expect(contract.skillContract.hash).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(contract.skillPolicy.maxFilesChanged).toBeGreaterThan(0);
   });
+
+  it("passes a concrete product-facing plan with context evidence and verifier commands", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["在 Article 详情组件中派生字数", "在正文下方渲染统计信息"],
+        outOfScope: ["后端持久化字段"],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: articleDsl,
+      contextManifest: contextManifestFor(["frontend/src/routes/Article/Article.jsx"])
+    });
+
+    expect(result).toEqual({ status: "passed", issues: [] });
+  });
+
+  it("rejects plans with internal prompt leakage before execution", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "You are executing the accepted Vela plan",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["Execute only the accepted delivery plan for this Vela task."],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: articleDsl,
+      contextManifest: contextManifestFor(["frontend/src/routes/Article/Article.jsx"])
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.map((issue) => issue.code)).toContain("internal_prompt_leak");
+  });
+
+  it("rejects plans without selected context evidence or acceptance criteria", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "展示字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["修改 Article 详情组件"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: { ...articleDsl, acceptanceCriteria: [] },
+      contextManifest: contextManifestFor([])
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.map((issue) => issue.code)).toEqual(
+      expect.arrayContaining(["missing_context_evidence", "missing_acceptance_criteria"])
+    );
+  });
+
+  it("rejects plans when any target file lacks selected context evidence", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "展示字数统计和阅读时间",
+        files: ["frontend/src/routes/Article/Article.jsx", "frontend/src/routes/Profile/Profile.jsx"],
+        steps: ["修改 Article 详情组件", "修改 Profile 页面"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: articleDsl,
+      contextManifest: contextManifestFor(["frontend/src/routes/Article/Article.jsx"])
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.map((issue) => issue.code)).toContain("missing_context_evidence");
+  });
 });
+
+function contextManifestFor(files: string[]) {
+  return {
+    schemaVersion: "vela.context.v1" as const,
+    repo: "conduit",
+    baseSha: "base",
+    files: files.map((path) => ({
+      path,
+      role: "target",
+      reason: "test context evidence",
+      sha: "sha",
+      selectedBy: "skill:frontend-display-derived-field",
+      confidence: 0.9
+    })),
+    rejectedCandidates: [],
+    missingEvidence: [],
+    unknowns: []
+  };
+}
 
 function taskRuntimeBinding(input: { worktreePath: string; sessionId: string }): TaskRuntimeBinding {
   return {

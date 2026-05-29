@@ -1967,6 +1967,94 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("rejects accepted plans that leak internal prompt scaffolding", async () => {
+    let executionStarted = false;
+    const root = mkdtempSync(join(tmpdir(), "vela-api-plan-quality-"));
+    const databasePath = join(root, "vela.db");
+    const app = buildApiApp({
+      databasePath,
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async () => {
+        executionStarted = true;
+        throw new Error("runTask must not start when plan quality fails");
+      }
+    });
+    const taskId = await createWaitingPlanTask(app);
+    const storage = createSqliteStorage({ databasePath });
+    storage.migrate();
+    storage.saveArtifact({
+      taskId,
+      kind: "delivery_plan",
+      payload: {
+        schemaVersion: "vela.plan.v1",
+        goal: "You are executing the accepted Vela plan",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["Execute only the accepted delivery plan for this Vela task."],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      }
+    });
+
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(accepted.statusCode).toBe(409);
+    expect(accepted.json()).toMatchObject({
+      error: "delivery plan failed quality gate",
+      issues: expect.arrayContaining([expect.objectContaining({ code: "internal_prompt_leak" })])
+    });
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(JSON.stringify(events.json())).toContain("plan_quality_failed");
+    expect(executionStarted).toBe(false);
+    await app.close();
+  });
+
+  it("rejects accepted plans that are not backed by selected context evidence", async () => {
+    let executionStarted = false;
+    const root = mkdtempSync(join(tmpdir(), "vela-api-plan-evidence-"));
+    const databasePath = join(root, "vela.db");
+    const app = buildApiApp({
+      databasePath,
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async () => {
+        executionStarted = true;
+        throw new Error("runTask must not start when context evidence is missing");
+      }
+    });
+    const taskId = await createWaitingPlanTask(app);
+    const storage = createSqliteStorage({ databasePath });
+    storage.migrate();
+    storage.saveArtifact({
+      taskId,
+      kind: "delivery_plan",
+      payload: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在个人主页展示 About Me Tab",
+        files: ["frontend/src/routes/Profile/Profile.jsx"],
+        steps: ["修改 Profile 页面 tab"],
+        outOfScope: ["后端持久化字段"],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      }
+    });
+
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(accepted.statusCode).toBe(409);
+    expect(accepted.json()).toMatchObject({
+      error: "delivery plan failed quality gate",
+      issues: expect.arrayContaining([expect.objectContaining({ code: "missing_context_evidence" })])
+    });
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(executionStarted).toBe(false);
+    await app.close();
+  });
+
   it("keeps the task in clarification when required slots are missing", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -3423,6 +3511,12 @@ function opencodeEventStream(events: Array<Record<string, unknown>>): Response {
 }
 
 async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Promise<string> {
+  const taskId = await createWaitingPlanTask(app);
+  await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+  return taskId;
+}
+
+async function createWaitingPlanTask(app: ReturnType<typeof buildApiApp>): Promise<string> {
   const created = await app.inject({
     method: "POST",
     url: "/api/tasks",
@@ -3440,7 +3534,7 @@ async function createAcceptedPlanTask(app: ReturnType<typeof buildApiApp>): Prom
       ]
     }
   });
-  await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+  await waitForTaskStage(app, taskId, "waiting_user");
   return taskId;
 }
 

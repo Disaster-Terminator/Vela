@@ -2,6 +2,13 @@ import type { ArtifactKind, ArtifactRecord, ArtifactRecordMap, TaskStage } from 
 
 export { buildVelaExecutionContract, type BuildVelaExecutionContractInput } from "./execution-contract.js";
 export {
+  validateVelaPlanQuality,
+  type PlanQualityIssue,
+  type PlanQualityIssueCode,
+  type PlanQualityResult,
+  type ValidateVelaPlanQualityInput
+} from "./plan-quality.js";
+export {
   buildVelaClarificationQuestions,
   buildVelaPlanningArtifactsFromWorktree,
   buildVelaSkillMatchPacket,

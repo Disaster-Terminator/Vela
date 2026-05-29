@@ -92,6 +92,13 @@ around that session instead of creating a separate planner runtime. Skill-based
 clarification question selection also lives in `@vela/orchestrator`, so API
 controllers do not directly own skill matcher policy.
 
+Plan acceptance is also a gate, not a second run control. Before API starts
+execution, `@vela/orchestrator` validates the delivery plan for concrete target
+files, selected context evidence for every target file, DSL acceptance criteria,
+verifier commands, and internal prompt leakage. A failed gate keeps the task in
+`waiting_user` and records a product error event; a passed gate still starts the
+same bound OpenCode primary session immediately.
+
 ## Product Topology
 
 The product route is same-origin full-page shell, not iframe-first embedding:

@@ -32,7 +32,8 @@ import {
   executeTaskCommand,
   IllegalTaskCommandError,
   recordArtifact,
-  transitionTaskStage
+  transitionTaskStage,
+  validateVelaPlanQuality
 } from "@vela/orchestrator";
 import {
   buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff
@@ -711,8 +712,24 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       throw error;
     }
 
-    if (!latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan")) {
+    const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
+    if (!deliveryPlan) {
       return reply.code(409).send({ error: "task has no delivery plan" });
+    }
+    const planQuality = validateVelaPlanQuality({
+      plan: deliveryPlan,
+      dsl: latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl"),
+      contextManifest: latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest")
+    });
+    if (planQuality.status === "failed") {
+      appendEvent(storage, task.id, "error", task.stage, {
+        code: "plan_quality_failed",
+        issues: planQuality.issues
+      });
+      return reply.code(409).send({
+        error: "delivery plan failed quality gate",
+        issues: planQuality.issues
+      });
     }
 
     const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
