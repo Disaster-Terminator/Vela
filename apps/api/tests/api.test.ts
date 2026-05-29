@@ -945,14 +945,13 @@ describe("Vela API", () => {
           subtype: "runtime.tool.completed",
           opencodeEventType: "message.part.updated",
           toolCallId: "call_1",
-          tool: "bash",
-          title: "pnpm test",
-          command: "pnpm test",
-          input: { command: "pnpm test" },
-          status: "completed"
-        })
-      })
-    );
+	          tool: "bash",
+	          title: "pnpm test",
+	          command: "pnpm test",
+	          status: "completed"
+	        })
+	      })
+	    );
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("runtime.session.status")]));
     expect(snapshot.json().runtimeTimeline).toEqual([
@@ -968,10 +967,11 @@ describe("Vela API", () => {
     expect(JSON.stringify(snapshot.json().runtimeTimeline)).not.toContain("runtime.session.status");
     expect(transcriptText).toContain("message.part.updated bash pnpm test");
     expect(transcriptText).not.toContain("runtime.session.status");
-    expect(snapshotText).not.toContain("You are executing a Vela PM-to-PR task");
-    expect(snapshotText).not.toContain("Execution contract");
-    expect(stream.body).toContain("event: runtime_event");
-    expect(stream.body).toContain("runtime.tool.completed");
+	    expect(snapshotText).not.toContain("You are executing a Vela PM-to-PR task");
+	    expect(snapshotText).not.toContain("Execution contract");
+	    expect(snapshotText).not.toContain("\"input\"");
+	    expect(stream.body).toContain("event: runtime_event");
+	    expect(stream.body).toContain("runtime.tool.completed");
     await app.close();
   });
 
@@ -1038,22 +1038,22 @@ describe("Vela API", () => {
           subtype: "runtime.tool.called",
           opencodeEventType: "session.next.tool.called",
           toolCallId: "call_read_1",
-          tool: "read",
-          title: "frontend/src/routes/Article/Article.jsx",
-          filePath: "frontend/src/routes/Article/Article.jsx",
-          status: "running",
-          input: { filePath: "frontend/src/routes/Article/Article.jsx" }
-        })
-      })
-    );
+	          tool: "read",
+	          title: "frontend/src/routes/Article/Article.jsx",
+	          filePath: "frontend/src/routes/Article/Article.jsx",
+	          status: "running"
+	        })
+	      })
+	    );
     expect(snapshot.json().logs.lines).toEqual(
       expect.arrayContaining([expect.stringContaining("session.next.tool.called read frontend/src/routes/Article/Article.jsx")])
     );
-    expect(stream.body).toContain("session.next.tool.called");
-    expect(stream.body).toContain("frontend/src/routes/Article/Article.jsx");
-    expect(JSON.stringify(snapshot.json())).not.toContain("127.0.0.1:4096");
-    await app.close();
-  });
+	    expect(stream.body).toContain("session.next.tool.called");
+	    expect(stream.body).toContain("frontend/src/routes/Article/Article.jsx");
+	    expect(JSON.stringify(snapshot.json())).not.toContain("127.0.0.1:4096");
+	    expect(JSON.stringify(snapshot.json())).not.toContain("\"input\"");
+	    await app.close();
+	  });
 
   it("projects runtime binding as a Vela task snapshot and routes controls through the backend adapter", async () => {
     const runtimeCalls: Array<{ kind: string; sessionId: string; message?: string; delivery?: string; reply?: string; permissionId?: string }> = [];
