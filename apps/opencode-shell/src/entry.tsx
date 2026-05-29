@@ -8,6 +8,7 @@ import { dict as en } from "@/i18n/en"
 import { dict as zh } from "@/i18n/zh"
 import { handleNotificationClick } from "@/utils/notification-click"
 import { authFromToken } from "@/utils/server"
+import { resolveVelaLaunch } from "@/utils/vela-launch"
 import pkg from "../package.json"
 import { ServerConnection } from "./context/server"
 
@@ -106,16 +107,15 @@ const getCurrentUrl = () => {
   return location.origin
 }
 
-const getDefaultUrl = () => {
-  const lsDefault = readDefaultServerUrl()
-  if (lsDefault) return lsDefault
-  return getCurrentUrl()
-}
-
-const clearAuthToken = () => {
+const clearLaunchParams = (keys: string[]) => {
   const params = new URLSearchParams(location.search)
-  if (!params.has("auth_token")) return
-  params.delete("auth_token")
+  let changed = false
+  for (const key of keys) {
+    if (!params.has(key)) continue
+    params.delete(key)
+    changed = true
+  }
+  if (!changed) return
   history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : "") + location.hash)
 }
 
@@ -154,13 +154,19 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 }
 
 if (root instanceof HTMLElement) {
-  const auth = authFromToken(new URLSearchParams(location.search).get("auth_token"))
-  clearAuthToken()
+  const params = new URLSearchParams(location.search)
+  const auth = authFromToken(params.get("auth_token"))
+  const launch = resolveVelaLaunch({
+    fallbackServerUrl: getCurrentUrl(),
+    params,
+    storedDefaultServerUrl: readDefaultServerUrl(),
+  })
+  clearLaunchParams(launch.paramsToClear)
   const server: ServerConnection.Http = {
     type: "http",
     authToken: !!auth,
     http: {
-      url: getCurrentUrl(),
+      url: launch.serverUrl,
       ...auth,
     },
   }
@@ -169,7 +175,7 @@ if (root instanceof HTMLElement) {
       <PlatformProvider value={platform}>
         <AppBaseProviders>
           <AppInterface
-            defaultServer={ServerConnection.Key.make(getDefaultUrl())}
+            defaultServer={ServerConnection.Key.make(launch.defaultServerUrl)}
             servers={[server]}
             disableHealthCheck
           />

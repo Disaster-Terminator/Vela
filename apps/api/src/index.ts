@@ -1671,6 +1671,7 @@ function openCodeShellTarget(input: {
   const sessionBound = !isPendingOpenCodeSessionRef(input.binding.runtime.primarySessionRef);
   const routePath = `/${openCodeRouteSlug(input.binding.worktree.path)}/session${sessionBound ? `/${encodeURIComponent(sessionId)}` : ""}`;
   const appUrl = normalizeOptionalUrl(input.appUrl);
+  const baseHref = appUrl ? `${appUrl}${routePath}` : routePath;
 
   return {
     mode: "opencode_app" as const,
@@ -1678,7 +1679,7 @@ function openCodeShellTarget(input: {
     appUrl,
     serverUrl: input.serverUrl,
     routePath,
-    href: appUrl ? `${appUrl}${routePath}` : routePath,
+    href: withOpenCodeLaunchParams(baseHref, { serverUrl: input.serverUrl }),
     sessionBound,
     runtimeStatus: input.binding.runtime.status,
     ownership: input.binding.runtime.ownership
@@ -1702,6 +1703,13 @@ function normalizeOptionalUrl(value: string | undefined): string | null {
     return null;
   }
   return trimmed.replace(/\/+$/, "");
+}
+
+function withOpenCodeLaunchParams(href: string, input: { serverUrl: string }): string {
+  const isAbsolute = /^https?:\/\//.test(href);
+  const url = new URL(href, "http://vela.local");
+  url.searchParams.set("server_url", input.serverUrl);
+  return isAbsolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
 }
 
 function openCodeRouteSlug(directory: string): string {

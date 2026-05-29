@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "vitest run --environment node src/utils/vela-launch.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "license": "MIT",
@@ -22,6 +23,7 @@
     "@types/node": "^22.15.21",
     "typescript": "^5.8.3",
     "vite": "^7.3.3",
+    "vitest": "^3.1.4",
     "vite-plugin-icons-spritesheet": "3.0.1",
     "vite-plugin-solid": "2.11.10"
   },

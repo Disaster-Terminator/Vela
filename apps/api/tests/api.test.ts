@@ -3039,6 +3039,7 @@ describe("Vela API", () => {
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/opencode-shell` });
 
     expect(response.statusCode).toBe(200);
+    const routeHref = withServerLaunchQuery(`http://127.0.0.1:5174${routePath}`, "http://127.0.0.1:4096");
     expect(response.json()).toEqual({
       target: {
         mode: "opencode_app",
@@ -3046,7 +3047,7 @@ describe("Vela API", () => {
         appUrl: "http://127.0.0.1:5174",
         serverUrl: "http://127.0.0.1:4096",
         routePath,
-        href: `http://127.0.0.1:5174${routePath}`,
+        href: routeHref,
         sessionBound: true,
         runtimeStatus: "executing",
         ownership: "managed"
@@ -3111,7 +3112,9 @@ describe("Vela API", () => {
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-open` });
 
     expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe(`http://127.0.0.1:5174${routePath}`);
+    expect(response.headers.location).toBe(
+      withServerLaunchQuery(`http://127.0.0.1:5174${routePath}`, "http://127.0.0.1:4096")
+    );
     await app.close();
   });
 
@@ -3654,6 +3657,12 @@ function createGitWorktreeFixture(): string {
 
 function base64UrlEncode(value: string): string {
   return Buffer.from(value, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+}
+
+function withServerLaunchQuery(href: string, serverUrl: string): string {
+  const url = new URL(href);
+  url.searchParams.set("server_url", serverUrl);
+  return url.toString();
 }
 
 function git(cwd: string, ...args: string[]): string {
