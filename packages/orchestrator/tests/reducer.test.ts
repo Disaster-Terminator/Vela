@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { RequirementDsl, TaskRuntimeBinding } from "@vela/core";
 import {
+  buildVelaPlanningArtifactsFromWorktree,
   buildVelaExecutionContract,
   createInitialTaskState,
   executeTaskCommand,
@@ -7,6 +13,18 @@ import {
   recordArtifact,
   transitionTaskStage
 } from "../src/index.js";
+
+const articleDsl: RequirementDsl = {
+  schemaVersion: "vela.dsl.v1",
+  intent: "frontend.display_derived_field",
+  entity: "Article",
+  layers: ["frontend"],
+  surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+  fields: [{ name: "wordCount", source: "derived:Article.body" }],
+  constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+  acceptanceCriteria: ["正文下方展示字数"],
+  verify: { commands: [{ command: "npm run test", required: true }] }
+};
 
 describe("Vela stage reducer", () => {
   it("allows the frozen happy-path stage sequence", () => {
@@ -135,46 +153,49 @@ describe("Vela stage reducer", () => {
     }
   });
 
+  it("builds planning artifacts from the bound task worktree without creating a second runtime", () => {
+    const worktreePath = createConduitWorktreeFixture();
+    const binding = taskRuntimeBinding({
+      worktreePath,
+      sessionId: "ses_primary"
+    });
+
+    const artifacts = buildVelaPlanningArtifactsFromWorktree({
+      requirement: { summary: "文章详情页正文下方展示字数统计" },
+      dsl: articleDsl,
+      binding
+    });
+
+    expect(artifacts.skillMatch).toMatchObject({
+      schemaVersion: "vela.skill_match.v1",
+      skillId: "frontend-display-derived-field",
+      matchedIntents: ["intent:frontend.display_derived_field"]
+    });
+    expect(artifacts.contextManifest.files[0]).toMatchObject({
+      path: "frontend/src/routes/Article/Article.jsx",
+      selectedBy: "skill:frontend-display-derived-field"
+    });
+    expect(artifacts.contextManifest.baseSha).toBe(git(worktreePath, "rev-parse", "HEAD"));
+    expect(artifacts.deliveryPlan).toMatchObject({
+      schemaVersion: "vela.plan.v1",
+      goal: "文章详情页正文下方展示字数统计",
+      files: expect.arrayContaining(["frontend/src/routes/Article/Article.jsx"]),
+      verifyCommands: expect.arrayContaining([{ command: "npm run build -w frontend", required: true }])
+    });
+    expect(binding.runtime.primarySessionRef.rawId).toBe("ses_primary");
+  });
+
   it("builds an OpenCode execution contract from task artifacts and the bound primary session", () => {
     const contract = buildVelaExecutionContract({
       taskId: "task-1",
-      binding: {
-        schemaVersion: "vela.runtime_binding.v1",
-        id: "runtime-1",
-        taskId: "task-1",
-        worktree: {
-          id: "worktree-1",
-          path: ".vela/worktrees/task-1",
-          branch: "vela/task-1",
-          baseSha: "base"
-        },
-        runtime: {
-          kind: "opencode",
-          status: "executing",
-          ownership: "managed",
-          primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://opencode.test" },
-          currentExecutionRunId: "execution-1"
-        },
-        createdAt: "2026-05-29T00:00:00.000Z",
-        updatedAt: "2026-05-29T00:00:00.000Z"
-      },
+      binding: taskRuntimeBinding({ worktreePath: ".vela/worktrees/task-1", sessionId: "ses_primary" }),
       artifacts: {
         requirement: { id: "artifact-requirement", kind: "requirement", version: 1, status: "current" },
         dsl: { id: "artifact-dsl", kind: "dsl", version: 2, status: "current" },
         contextManifest: { id: "artifact-context", kind: "context_manifest", version: 3, status: "current" },
         plan: { id: "artifact-plan", kind: "delivery_plan", version: 4, status: "current" }
       },
-      dsl: {
-        schemaVersion: "vela.dsl.v1",
-        intent: "frontend.display_derived_field",
-        entity: "Article",
-        layers: ["frontend"],
-        surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
-        fields: [{ name: "wordCount", source: "derived:Article.body" }],
-        constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
-        acceptanceCriteria: ["正文下方展示字数"],
-        verify: { commands: [{ command: "npm run test", required: true }] }
-      }
+      dsl: articleDsl
     });
 
     expect(contract).toMatchObject({
@@ -200,3 +221,50 @@ describe("Vela stage reducer", () => {
     expect(contract.skillPolicy.maxFilesChanged).toBeGreaterThan(0);
   });
 });
+
+function taskRuntimeBinding(input: { worktreePath: string; sessionId: string }): TaskRuntimeBinding {
+  return {
+    schemaVersion: "vela.runtime_binding.v1",
+    id: "runtime-1",
+    taskId: "task-1",
+    worktree: {
+      id: "worktree-1",
+      path: input.worktreePath,
+      branch: "vela/task-1",
+      baseSha: "base"
+    },
+    runtime: {
+      kind: "opencode",
+      status: "executing",
+      ownership: "managed",
+      primarySessionRef: { provider: "opencode", rawId: input.sessionId, serverUrl: "http://opencode.test" },
+      currentExecutionRunId: "execution-1"
+    },
+    createdAt: "2026-05-29T00:00:00.000Z",
+    updatedAt: "2026-05-29T00:00:00.000Z"
+  };
+}
+
+function createConduitWorktreeFixture(): string {
+  const root = mkdtempSync(join(tmpdir(), "vela-planning-fixture-"));
+  const files = {
+    "frontend/src/routes/Article/Article.jsx": "export default function Article(){return article.body;}\n",
+    "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "export function ArticleMeta(){return null;}\n",
+    "frontend/src/components/ArticleTags/ArticleTags.jsx": "export function ArticleTags(){return null;}\n",
+    "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "export function ArticleAuthorButtons(){return null;}\n"
+  };
+  for (const [path, contents] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  }
+  git(root, "init");
+  git(root, "config", "user.email", "vela@example.test");
+  git(root, "config", "user.name", "Vela Test");
+  git(root, "add", ".");
+  git(root, "commit", "-m", "initial");
+  return root;
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}

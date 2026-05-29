@@ -219,6 +219,9 @@ importers:
 
   packages/orchestrator:
     dependencies:
+      '@vela/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
       '@vela/core':
         specifier: workspace:*
         version: link:../core

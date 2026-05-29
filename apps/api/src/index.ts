@@ -14,29 +14,28 @@ import {
   type PrArtifact,
   type RequirementArtifact,
   type RequirementDsl,
-  type SkillMatchArtifact,
   type Task,
   type TaskEvent,
   type TaskRuntimeBinding,
   type VerifyReport,
   runtimeTimelineFromEvents
 } from "@vela/core";
-import { matchSkill, type SkillDefinition } from "@vela/skills";
+import { matchSkill } from "@vela/skills";
 import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
 import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type DeliveryMemoryRecord, type SqliteStorage } from "@vela/storage";
 import {
   createInitialTaskState,
   buildVelaExecutionContract,
+  buildVelaPlanningArtifactsFromWorktree,
+  buildVelaSkillMatchPacket,
   executeTaskCommand,
   IllegalTaskCommandError,
   recordArtifact,
   transitionTaskStage
 } from "@vela/orchestrator";
 import {
-  buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff,
-  buildSkillContextManifestFromWorktree,
-  buildSkillDeliveryPlan
+  buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff
 } from "@vela/artifacts";
 import {
   buildStagePermissionRules,
@@ -360,16 +359,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const dsl = initialDslResolution.dsl;
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
 
-    const matched = matchSkill(dsl);
-    const skillMatch: SkillMatchArtifact = {
-      schemaVersion: "vela.skill_match.v1",
-      skillId: matched.skill.id,
-      skillName: matched.skill.name,
-      confidence: Math.min(1, matched.score / 16),
-      matchedIntents: matched.reasons.filter((reason) => reason.startsWith("intent:")),
-      matchedEntities: matched.reasons.filter((reason) => reason.startsWith("entity:"))
-    };
-    const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: skillMatch });
+    const skillPacket = buildVelaSkillMatchPacket(dsl);
+    const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: skillPacket.skillMatch });
 
     let taskState = createInitialTaskState(task.id);
     taskState = transitionTaskStage(taskState, "clarifying");
@@ -656,21 +647,17 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       throw new Error("task has no runtime binding");
     }
 
+    const planningArtifacts = buildVelaPlanningArtifactsFromWorktree({
+      requirement,
+      dsl,
+      binding: runtimeBinding
+    });
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
-    const matched = matchSkill(dsl);
-    const skillMatch: SkillMatchArtifact = {
-      schemaVersion: "vela.skill_match.v1",
-      skillId: matched.skill.id,
-      skillName: matched.skill.name,
-      confidence: Math.min(1, matched.score / 16),
-      matchedIntents: matched.reasons.filter((reason) => reason.startsWith("intent:")),
-      matchedEntities: matched.reasons.filter((reason) => reason.startsWith("entity:"))
-    };
-    const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: skillMatch });
+    const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: planningArtifacts.skillMatch });
     const contextArtifact = storage.saveArtifact({
       taskId: task.id,
       kind: "context_manifest",
-      payload: buildContextManifest(runtimeBinding, dsl, matched.skill)
+      payload: planningArtifacts.contextManifest
     });
     const contextManifest = contextArtifact.payload as ContextManifest;
     appendEvent(storage, task.id, "artifact_recorded", "context_ready", {
@@ -679,17 +666,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       status: contextArtifact.record.status,
       selectedFiles: contextManifest.files.map((file) => file.path)
     });
-    const plan = buildDeliveryPlan(requirement.summary, dsl, matched.skill, contextManifest);
     const planArtifact = storage.saveArtifact({
       taskId: task.id,
       kind: "delivery_plan",
-      payload: plan
+      payload: planningArtifacts.deliveryPlan
     });
     appendEvent(storage, task.id, "artifact_recorded", "plan_ready", {
       artifactId: planArtifact.record.id,
       kind: "delivery_plan",
       status: planArtifact.record.status,
-      plannedFiles: plan.files
+      plannedFiles: planningArtifacts.deliveryPlan.files
     });
 
     let taskState = createInitialTaskState(task.id);
@@ -2900,20 +2886,6 @@ function parseJsonObject(content: string): unknown {
   return JSON.parse(fenced?.[1] ?? trimmed);
 }
 
-function buildDeliveryPlan(
-  goal: string,
-  dsl: RequirementDsl,
-  skill: SkillDefinition,
-  contextManifest?: ContextManifest
-): DeliveryPlan {
-  return buildSkillDeliveryPlan({
-    goal,
-    dsl,
-    skill,
-    contextManifest
-  });
-}
-
 function buildExecutionContract(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding): ExecutionContract {
   const requirement = currentArtifactRecord(storage, task.id, "requirement");
   const dsl = currentArtifactRecord(storage, task.id, "dsl");
@@ -3369,15 +3341,6 @@ function git(cwd: string, ...args: string[]): string {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   }).trim();
-}
-
-function buildContextManifest(runtimeBinding: TaskRuntimeBinding, dsl: RequirementDsl, skill: SkillDefinition): ContextManifest {
-  return buildSkillContextManifestFromWorktree({
-    repo: "conduit",
-    worktreePath: runtimeBinding.worktree.path,
-    dsl,
-    skill
-  });
 }
 
 function titleFromRequirement(requirement: string): string {

@@ -17,6 +17,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@vela/artifacts": "workspace:*",
     "@vela/core": "workspace:*",
     "@vela/dsl": "workspace:*",
     "@vela/skills": "workspace:*"

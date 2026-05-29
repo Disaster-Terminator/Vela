@@ -84,6 +84,12 @@ load current artifact records from storage, but `@vela/orchestrator` owns the
 pure construction of the `vela.execution.v1` contract from the task id, runtime
 binding, source artifact versions, DSL, and matched skill policy.
 
+Planning artifacts follow the same boundary. The API may persist artifacts and
+emit task events, but `@vela/orchestrator` owns the workflow packet that maps a
+DSL and the bound worktree into skill match, context manifest, and delivery plan
+artifacts. This is still one OpenCode primary session: Vela projects artifacts
+around that session instead of creating a separate planner runtime.
+
 ## Product Topology
 
 The product route is same-origin full-page shell, not iframe-first embedding:

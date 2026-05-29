@@ -1,6 +1,13 @@
 import type { ArtifactKind, ArtifactRecord, ArtifactRecordMap, TaskStage } from "@vela/core";
 
 export { buildVelaExecutionContract, type BuildVelaExecutionContractInput } from "./execution-contract.js";
+export {
+  buildVelaPlanningArtifactsFromWorktree,
+  buildVelaSkillMatchPacket,
+  type BuildVelaPlanningArtifactsInput,
+  type VelaPlanningArtifacts,
+  type VelaSkillMatchPacket
+} from "./planning-artifacts.js";
 
 export const orchestratorPackageName = "@vela/orchestrator";
 
