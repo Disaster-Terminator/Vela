@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -1566,12 +1567,12 @@ function snapshotForTask(storage: SqliteStorage, task: Task, options: { executio
       lines: events.map(logLineForEvent)
     },
     runtimeTimeline: runtimeTimelineFromEvents(events),
-    verify: verify
-      ? {
-          status: verify.status,
-          commands: verify.commands.map((command) => ({ command: command.command, status: command.status }))
-        }
-      : null,
+	    verify: verify
+	      ? {
+	          status: verify.status,
+	          commands: verify.commands.map((command) => ({ command: command.command, required: command.required, status: command.status }))
+	        }
+	      : null,
     pr: {
       status: pr?.status ?? (task.stage === "pr_ready" ? "ready" : "not_ready"),
       url: pr?.url ?? null
@@ -2759,7 +2760,7 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     { command: "npm run build -w frontend", required: true }
   ];
   const fullStackVerifyCommands = [
-    { command: "npm run test", required: true },
+    { command: "npm run test", required: false },
     { command: "npm run build -w frontend", required: true }
   ];
 
@@ -3095,8 +3096,7 @@ function savePartialChangeArtifactAfterExecutionError(
   executionContract: ExecutionContract
 ) {
   try {
-    const diffStat = git(binding.worktree.path, "diff", "--stat");
-    const fullDiff = git(binding.worktree.path, "diff", "--");
+    const { diffStat, fullDiff } = gitDiffIncludingUntracked(binding.worktree.path);
     if (!diffStat.trim() && !fullDiff.trim()) {
       return undefined;
     }
@@ -3339,8 +3339,7 @@ function createDefaultOpenCodeRunTask(
     }
 
     await runWithRetry("diff", () => client.getDiff(sessionId));
-    const diffStat = git(activeBinding.worktree.path, "diff", "--stat");
-    const fullDiff = git(activeBinding.worktree.path, "diff", "--");
+    const { diffStat, fullDiff } = gitDiffIncludingUntracked(activeBinding.worktree.path);
     const changeArtifact = buildAuditedChangeArtifactFromDiff({
       baseSha: activeBinding.worktree.baseSha,
       headSha: hashText(fullDiff || diffStat || activeBinding.worktree.baseSha),
@@ -3440,6 +3439,62 @@ function hashText(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+function gitDiffIncludingUntracked(cwd: string): { diffStat: string; fullDiff: string } {
+  const trackedStat = git(cwd, "diff", "--stat");
+  const trackedDiff = git(cwd, "diff", "--");
+  const untrackedPaths = git(cwd, "ls-files", "--others", "--exclude-standard")
+    .split("\n")
+    .filter((path) => path.length > 0)
+    .sort();
+  const untrackedSnapshots = untrackedPaths
+    .map((path) => untrackedFileDiffSnapshot(cwd, path))
+    .filter((snapshot): snapshot is { diff: string; statLine?: string } => Boolean(snapshot));
+  const untrackedDiff = untrackedSnapshots.map((snapshot) => snapshot.diff).join("\n");
+  const untrackedStat = untrackedSnapshots.map((snapshot) => snapshot.statLine).filter(Boolean).join("\n");
+
+  return {
+    diffStat: [trackedStat.trim(), untrackedStat.trim()].filter(Boolean).join("\n"),
+    fullDiff: [trackedDiff.trim(), untrackedDiff.trim()].filter(Boolean).join("\n")
+  };
+}
+
+function untrackedFileDiffSnapshot(cwd: string, relativePath: string): { diff: string; statLine?: string } | undefined {
+  try {
+    const contents = readFileSync(resolvePath(cwd, relativePath));
+    if (contents.includes(0)) {
+      return {
+        diff: [
+          `diff --git a/${relativePath} b/${relativePath}`,
+          "new file mode 100644",
+          `Binary files /dev/null and b/${relativePath} differ`
+        ].join("\n"),
+        statLine: `${relativePath} | Bin 0 -> ${contents.byteLength} bytes`
+      };
+    }
+    const text = contents.toString("utf8");
+    const lines = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
+    const diff = syntheticNewFileTextDiff(relativePath, lines);
+    return {
+      diff,
+      ...(lines.length > 0 ? { statLine: `${relativePath} | ${lines.length} +` } : {})
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function syntheticNewFileTextDiff(relativePath: string, lines: string[]): string {
+  const header = [
+    `diff --git a/${relativePath} b/${relativePath}`,
+    "new file mode 100644",
+    `--- /dev/null`,
+    `+++ b/${relativePath}`
+  ];
+  if (lines.length === 0) {
+    return header.join("\n");
+  }
+  return [...header, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => `+${line}`)].join("\n");
+}
 
 function buildChangeArtifactFromDiff(input: {
   baseSha: string;

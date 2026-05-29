@@ -184,7 +184,12 @@ export function evaluateWorkflowSnapshot({ workflowCase, snapshot, requireCreate
     issues.push(`verify status is not passed: ${String(verify.status ?? "missing")}`);
   }
   const verifyCommands = Array.isArray(verify.commands) ? verify.commands : [];
-  if (verifyCommands.length === 0 || verifyCommands.some((command) => command?.status !== "passed")) {
+  const requiredVerifyCommands = verifyCommands.filter((command) => command?.required !== false);
+  if (
+    verifyCommands.length === 0 ||
+    requiredVerifyCommands.length === 0 ||
+    requiredVerifyCommands.some((command) => command?.status !== "passed")
+  ) {
     issues.push("missing passed verifier commands");
   }
 

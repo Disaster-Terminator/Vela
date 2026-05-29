@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, existsSync, lstatSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -63,6 +63,23 @@ describe("repo worktree runner", () => {
     expect(runner.resolveWorktreePath("env-task")).toBe(resolve(worktreeRoot, "env-task"));
   });
 
+  it("can link ignored dependency directories into task worktrees", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    mkdirSync(join(baseRepoPath, "node_modules"));
+    mkdirSync(join(baseRepoPath, "frontend"));
+    writeFileSync(join(baseRepoPath, "frontend", "package.json"), JSON.stringify({ scripts: { build: "vite build" } }));
+    mkdirSync(join(baseRepoPath, "frontend", "node_modules"));
+    git(baseRepoPath, "add", "frontend/package.json");
+    git(baseRepoPath, "commit", "-m", "add frontend package");
+    const runner = createRepoRunner({ baseRepoPath, worktreeRoot, linkDependencyDirs: true });
+
+    const worktree = runner.createTaskWorktree({ taskId: "deps-task" });
+
+    expect(lstatSync(join(worktree.path, "node_modules")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(worktree.path, "frontend", "node_modules")).isSymbolicLink()).toBe(true);
+    expect(git(worktree.path, "status", "--porcelain")).toBe("");
+  });
+
   it("defaults VELA_WORKTREE_ROOT to the Vela local state directory", () => {
     const { baseRepoPath } = createFixtureRepo();
     const runner = createRepoRunnerFromEnv({
@@ -108,7 +125,8 @@ function createFixtureRepo(): { baseRepoPath: string; worktreeRoot: string } {
   git(baseRepoPath, "config", "user.email", "vela@example.test");
   git(baseRepoPath, "config", "user.name", "Vela Test");
   writeFileSync(join(baseRepoPath, "README.md"), "hello\n");
-  git(baseRepoPath, "add", "README.md");
+  writeFileSync(join(baseRepoPath, ".gitignore"), "node_modules\n");
+  git(baseRepoPath, "add", "README.md", ".gitignore");
   git(baseRepoPath, "commit", "-m", "initial");
   return { baseRepoPath, worktreeRoot };
 }

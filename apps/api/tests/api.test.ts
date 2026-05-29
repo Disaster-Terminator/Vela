@@ -2902,6 +2902,10 @@ describe("Vela API", () => {
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
       runTask: async ({ binding }) => {
         writeFileSync(join(binding.worktree.path, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'partial diff'};\n");
+        mkdirSync(join(binding.worktree.path, "frontend/src/services"), { recursive: true });
+        writeFileSync(join(binding.worktree.path, "frontend/src/services/newService.js"), "export function newService(){return true;}\n");
+        writeFileSync(join(binding.worktree.path, "frontend/src/services/empty.js"), "");
+        writeFileSync(join(binding.worktree.path, "frontend/src/services/logo.bin"), Buffer.from([0, 1, 2, 3]));
         throw new Error("session timed out while verifier was still running");
       }
     });
@@ -2913,9 +2917,11 @@ describe("Vela API", () => {
 
     expect(snapshot.json().task.stage).toBe("failed");
     expect(snapshot.json().diff).toMatchObject({
-      files: ["frontend/src/routes/Article/Article.jsx"],
+      files: ["frontend/src/routes/Article/Article.jsx", "frontend/src/services/empty.js", "frontend/src/services/logo.bin", "frontend/src/services/newService.js"],
       source: "change_artifact"
     });
+    expect(snapshot.json().diff.unifiedDiff).toContain("new file mode 100644");
+    expect(snapshot.json().diff.unifiedDiff).toContain("Binary files /dev/null and b/frontend/src/services/logo.bin differ");
     expect(snapshot.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
     expect(snapshot.json().events).toEqual(
       expect.arrayContaining([
@@ -2977,7 +2983,7 @@ describe("Vela API", () => {
       source: "change_artifact"
     });
     expect(diff.json()).toEqual(body.diff);
-    expect(body.verify).toEqual({ status: "passed", commands: [{ command: "pnpm test", status: "passed" }] });
+    expect(body.verify).toEqual({ status: "passed", commands: [{ command: "pnpm test", required: true, status: "passed" }] });
     expect(body.pr).toEqual({ status: "ready", url: null });
     expect(body.controls.canCreatePr).toBe(true);
     expect(body.logs.lines.join("\n")).toContain("pr_ready stage_transitioned");

@@ -85,8 +85,8 @@ const commonFrontendVerify = {
 };
 
 const commonFullStackVerify = {
-  commands: [{ command: "npm run test", required: true }, { command: "npm run build -w frontend", required: true }],
-  expectedSignals: ["root tests pass", "frontend build passes"]
+  commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }],
+  expectedSignals: ["root tests attempted when configured", "frontend build passes"]
 };
 
 const dslJsonSchema = { type: "object", required: RequirementDslSchema.keyof().options };

@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export const repoRunnerPackageName = "@vela/repo-runner";
 
 export type RepoRunnerOptions = {
   baseRepoPath: string;
   worktreeRoot: string;
+  linkDependencyDirs?: boolean;
 };
 
 export type CreateTaskWorktreeInput = {
@@ -54,6 +55,9 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
       const branch = `vela/${safeTaskId}`;
 
       git(baseRepoPath, "worktree", "add", "-b", branch, worktreePath, baseSha);
+      if (options.linkDependencyDirs) {
+        linkDependencyDirs(baseRepoPath, worktreePath);
+      }
 
       return {
         taskId: input.taskId,
@@ -91,7 +95,44 @@ export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): R
     ? configuredWorktreeRoot
     : resolve(env.VELA_PROJECT_ROOT ?? env.INIT_CWD ?? process.cwd(), configuredWorktreeRoot);
 
-  return createRepoRunner({ baseRepoPath, worktreeRoot });
+  return createRepoRunner({ baseRepoPath, worktreeRoot, linkDependencyDirs: env.VELA_WORKTREE_LINK_DEPENDENCIES !== "0" });
+}
+
+function linkDependencyDirs(baseRepoPath: string, worktreePath: string): void {
+  for (const packageDir of packageDirs(baseRepoPath)) {
+    const relativePackageDir = relative(baseRepoPath, packageDir);
+    const source = join(packageDir, "node_modules");
+    const target = join(worktreePath, relativePackageDir, "node_modules");
+    const targetFromWorktree = relative(worktreePath, target);
+    if (!existsSync(source) || existsSync(target) || !isGitIgnored(worktreePath, `${targetFromWorktree}/`)) {
+      continue;
+    }
+    symlinkSync(source, target, "dir");
+  }
+}
+
+function packageDirs(baseRepoPath: string): string[] {
+  const dirs = [baseRepoPath];
+  for (const entry of readdirSync(baseRepoPath)) {
+    const child = join(baseRepoPath, entry);
+    try {
+      if (lstatSync(child).isDirectory() && existsSync(join(child, "package.json"))) {
+        dirs.push(child);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return dirs;
+}
+
+function isGitIgnored(cwd: string, path: string): boolean {
+  try {
+    execFileSync("git", ["check-ignore", path], { cwd, encoding: "utf8" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function sanitizeTaskId(taskId: string): string {

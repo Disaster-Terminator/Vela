@@ -25,6 +25,34 @@ describe("competition workflow evaluator", () => {
     expect(result).toEqual({ status: "passed", issues: [] });
   });
 
+  it("accepts optional verifier commands that are not configured when required commands pass", () => {
+    const snapshot = fullStackCommentSnapshot();
+    snapshot.verify.commands = [
+      { command: "npm run test", required: false, status: "not_configured" },
+      { command: "npm run build -w frontend", required: true, status: "passed" }
+    ];
+
+    const result = evaluateWorkflowSnapshot({
+      workflowCase: competitionWorkflowCases.find((workflowCase) => workflowCase.id === "l2-comment-likes"),
+      snapshot
+    });
+
+    expect(result).toEqual({ status: "passed", issues: [] });
+  });
+
+  it("rejects snapshots without any required passed verifier command", () => {
+    const snapshot = fullSnapshot();
+    snapshot.verify.commands = [{ command: "npm run test", required: false, status: "not_configured" }];
+
+    const result = evaluateWorkflowSnapshot({
+      workflowCase: competitionWorkflowCases[0],
+      snapshot
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues).toContain("missing passed verifier commands");
+  });
+
   it("rejects the backend/system L2 case when backend evidence is missing", () => {
     const snapshot = fullStackCommentSnapshot();
     snapshot.evidence.plannedFiles = ["frontend/src/components/CommentList/CommentList.jsx"];
