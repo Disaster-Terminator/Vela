@@ -543,7 +543,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         taskId: task.id,
         appUrl: options.opencodeAppUrl,
         serverUrl,
-        binding
+        binding,
+        velaApiUrl: requestOrigin(request)
       })
     };
   });
@@ -582,7 +583,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       taskId: task.id,
       appUrl: options.opencodeAppUrl,
       serverUrl,
-      binding
+      binding,
+      velaApiUrl: requestOrigin(request)
     });
 
     if (!target.appUrl) {
@@ -647,7 +649,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       return taskNotFound(reply);
     }
 
-    return artifactGatesForTask(storage, task.id);
+    return reply.header("access-control-allow-origin", "*").send(artifactGatesForTask(storage, task.id));
   });
 
   app.post<{
@@ -1778,6 +1780,7 @@ function openCodeShellTarget(input: {
   taskId: string;
   appUrl?: string;
   serverUrl: string;
+  velaApiUrl?: string;
   binding: TaskRuntimeBinding;
 }) {
   const sessionId = input.binding.runtime.primarySessionRef.rawId;
@@ -1792,7 +1795,7 @@ function openCodeShellTarget(input: {
     appUrl,
     serverUrl: input.serverUrl,
     routePath,
-    href: withOpenCodeLaunchParams(baseHref, { serverUrl: input.serverUrl }),
+    href: withOpenCodeLaunchParams(baseHref, { serverUrl: input.serverUrl, taskId: input.taskId, velaApiUrl: input.velaApiUrl }),
     sessionBound,
     runtimeStatus: input.binding.runtime.status,
     ownership: input.binding.runtime.ownership
@@ -1818,11 +1821,20 @@ function normalizeOptionalUrl(value: string | undefined): string | null {
   return trimmed.replace(/\/+$/, "");
 }
 
-function withOpenCodeLaunchParams(href: string, input: { serverUrl: string }): string {
+function withOpenCodeLaunchParams(href: string, input: { serverUrl: string; taskId: string; velaApiUrl?: string }): string {
   const isAbsolute = /^https?:\/\//.test(href);
   const url = new URL(href, "http://vela.local");
   url.searchParams.set("server_url", input.serverUrl);
+  url.searchParams.set("vela_task_id", input.taskId);
+  if (input.velaApiUrl) {
+    url.searchParams.set("vela_api_url", input.velaApiUrl);
+  }
   return isAbsolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
+}
+
+function requestOrigin(request: { protocol: string; headers: { host?: string | string[] } }): string | undefined {
+  const host = Array.isArray(request.headers.host) ? request.headers.host[0] : request.headers.host;
+  return host ? `${request.protocol}://${host}` : undefined;
 }
 
 function openCodeRouteSlug(directory: string): string {

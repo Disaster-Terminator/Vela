@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest"
+import { artifactGateSummary, fetchVelaArtifactGates } from "./vela-api"
+
+describe("Vela artifact gate API", () => {
+  it("fetches artifact gates from the task-bound Vela API base URL", async () => {
+    const calls: string[] = []
+    const result = await fetchVelaArtifactGates("http://vela.test/", "task/1", async (input) => {
+      calls.push(String(input))
+      return new Response(
+        JSON.stringify({
+          schemaVersion: "vela.artifact_gates.v1",
+          taskId: "task/1",
+          sessionContinuity: "same_primary_session",
+          gates: [{ kind: "delivery_plan", label: "交付计划", status: "ready", ready: true, required: true }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(calls).toEqual(["http://vela.test/api/tasks/task%2F1/artifact-gates"])
+    expect(result?.gates).toHaveLength(1)
+  })
+
+  it("treats missing or unreachable artifact gates as an absent enhancement", async () => {
+    await expect(
+      fetchVelaArtifactGates("http://vela.test/", "task-1", async () => new Response("missing", { status: 404 })),
+    ).resolves.toBeUndefined()
+
+    await expect(
+      fetchVelaArtifactGates("http://vela.test/", "task-1", async () => {
+        throw new Error("offline")
+      }),
+    ).resolves.toBeUndefined()
+  })
+
+  it("summarizes ready and required gate counts without exposing raw runtime state", () => {
+    expect(
+      artifactGateSummary({
+        schemaVersion: "vela.artifact_gates.v1",
+        taskId: "task-1",
+        sessionContinuity: "same_primary_session",
+        gates: [
+          { kind: "requirement", label: "需求", status: "ready", ready: true, required: true },
+          { kind: "delivery_plan", label: "交付计划", status: "pending", ready: false, required: true },
+          { kind: "pr_artifact", label: "PR", status: "pending", ready: false, required: false },
+        ],
+      }),
+    ).toEqual({
+      ready: 1,
+      total: 2,
+      pendingRequired: ["交付计划"],
+    })
+  })
+})

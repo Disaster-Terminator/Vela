@@ -304,6 +304,7 @@ describe("Vela API", () => {
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-gates` });
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers["access-control-allow-origin"]).toBe("*");
     expect(response.json()).toMatchObject({
       schemaVersion: "vela.artifact_gates.v1",
       taskId,
@@ -3239,7 +3240,7 @@ describe("Vela API", () => {
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/opencode-shell` });
 
     expect(response.statusCode).toBe(200);
-    const routeHref = withServerLaunchQuery(`http://127.0.0.1:5174${routePath}`, "http://127.0.0.1:4096");
+    const routeHref = withServerLaunchQuery(`http://127.0.0.1:5174${routePath}`, "http://127.0.0.1:4096", taskId, "http://localhost:80");
     expect(response.json()).toEqual({
       target: {
         mode: "opencode_app",
@@ -3382,9 +3383,11 @@ describe("Vela API", () => {
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-open` });
 
     expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe(
-      withServerLaunchQuery(`http://127.0.0.1:5174${routePath}`, "http://127.0.0.1:4096")
-    );
+    const location = new URL(String(response.headers.location));
+    expect(`${location.origin}${location.pathname}`).toBe(`http://127.0.0.1:5174${routePath}`);
+    expect(location.searchParams.get("server_url")).toBe("http://127.0.0.1:4096");
+    expect(location.searchParams.get("vela_task_id")).toBe(taskId);
+    expect(location.searchParams.get("vela_api_url")).toBe("http://localhost:80");
     await app.close();
   });
 
@@ -3929,9 +3932,11 @@ function base64UrlEncode(value: string): string {
   return Buffer.from(value, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 
-function withServerLaunchQuery(href: string, serverUrl: string): string {
+function withServerLaunchQuery(href: string, serverUrl: string, taskId: string, velaApiUrl: string): string {
   const url = new URL(href);
   url.searchParams.set("server_url", serverUrl);
+  url.searchParams.set("vela_task_id", taskId);
+  url.searchParams.set("vela_api_url", velaApiUrl);
   return url.toString();
 }
 

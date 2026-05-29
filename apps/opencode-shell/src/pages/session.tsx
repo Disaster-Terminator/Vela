@@ -66,6 +66,7 @@ import { Persist, persisted } from "@/utils/persist"
 import { extractPromptFromParts } from "@/utils/prompt"
 import { same } from "@/utils/same"
 import { formatServerError } from "@/utils/server-errors"
+import { VelaGateRail } from "@/vela/vela-gate-rail"
 import { useUsageExceededDialogs } from "./session/usage-exceeded-dialogs"
 
 const emptyUserMessages: UserMessage[] = []
@@ -195,9 +196,11 @@ export default function Page() {
   const prompt = usePrompt()
   const comments = useComments()
   const terminal = useTerminal()
-  const [searchParams, setSearchParams] = useSearchParams<{ prompt?: string }>()
+  const [searchParams, setSearchParams] = useSearchParams<{ prompt?: string; vela_task_id?: string; task?: string; vela_api_url?: string }>()
   const location = useLocation()
   const { params, sessionKey, tabs, view } = useSessionLayout()
+  const velaTaskId = createMemo(() => searchParams.vela_task_id || searchParams.task)
+  const velaApiUrl = createMemo(() => searchParams.vela_api_url)
 
   createEffect(() => {
     if (!prompt.ready()) return
@@ -1736,6 +1739,8 @@ export default function Page() {
             </Tabs.List>
           </Tabs>
         </Show>
+
+        <VelaGateRail taskId={velaTaskId()} apiUrl={velaApiUrl()} />
 
         <div
           classList={{
