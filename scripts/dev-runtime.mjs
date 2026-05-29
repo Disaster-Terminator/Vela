@@ -64,7 +64,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     throw new Error(`Sandbox repo does not exist: ${repoPath}`);
   }
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
-  const exposeOpenCodeShell = shouldStartOpenCodeApp(runtimeArgs, env);
+  const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
 
   return {
     ...env,
@@ -164,6 +164,15 @@ export function buildOpenCodeAppDevEnv(args, env = process.env) {
  * @param {Record<string, string | undefined>} [env]
  */
 export function shouldStartOpenCodeApp(args, env = process.env) {
+  const runtimeArgs = args ?? {};
+  return Boolean(runtimeArgs.web || runtimeArgs.opencodeApp || runtimeArgs.opencodeAppPort || env.VELA_OPENCODE_APP_PORT);
+}
+
+/**
+ * @param {DevRuntimeArgs} [args]
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function shouldExposeOpenCodeApp(args, env = process.env) {
   const runtimeArgs = args ?? {};
   return Boolean(
     runtimeArgs.web ||

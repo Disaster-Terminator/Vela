@@ -11,7 +11,9 @@ import {
   ensureOpenCodeServer,
   loadLocalDevEnv,
   openCodeServerCommandCandidates,
-  parseDevRuntimeArgs
+  parseDevRuntimeArgs,
+  shouldExposeOpenCodeApp,
+  shouldStartOpenCodeApp
 } from "../../../scripts/dev-runtime.mjs";
 
 describe("runtime dev launcher", () => {
@@ -182,6 +184,11 @@ describe("runtime dev launcher", () => {
       cwd: join(root, "../opencode"),
       port: "5199"
     });
+  });
+
+  it("does not start a vendored shell when an external OpenCode app URL is already managed", () => {
+    expect(shouldExposeOpenCodeApp({}, { VELA_OPENCODE_APP_URL: "http://127.0.0.1:5174" })).toBe(true);
+    expect(shouldStartOpenCodeApp({}, { VELA_OPENCODE_APP_URL: "http://127.0.0.1:5174" })).toBe(false);
   });
 
   it("does not pass local secrets into the Vite dev process env", () => {
