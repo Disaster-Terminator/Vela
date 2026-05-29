@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { RequirementDsl, TaskRuntimeBinding } from "@vela/core";
 import {
+  buildVelaClarificationQuestions,
   buildVelaPlanningArtifactsFromWorktree,
   buildVelaExecutionContract,
   createInitialTaskState,
@@ -151,6 +152,15 @@ describe("Vela stage reducer", () => {
       expect(() => executeTaskCommand(state, command)).toThrow(IllegalTaskCommandError);
       expect(() => executeTaskCommand(state, command)).toThrow(/Illegal task command/);
     }
+  });
+
+  it("derives clarification questions through the matched Vela skill packet", () => {
+    const questions = buildVelaClarificationQuestions(articleDsl);
+
+    expect(questions.map((question) => question.slot)).toEqual(["placement", "emptyBodyBehavior"]);
+    expect(questions[0]).toMatchObject({
+      question: "派生信息应该展示在页面的哪个位置？"
+    });
   });
 
   it("builds planning artifacts from the bound task worktree without creating a second runtime", () => {

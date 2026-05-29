@@ -7,6 +7,7 @@ import type {
   TaskRuntimeBinding
 } from "@vela/core";
 import { buildSkillContextManifestFromWorktree, buildSkillDeliveryPlan } from "@vela/artifacts";
+import { generateClarificationQuestions } from "@vela/dsl";
 import { matchSkill, type SkillDefinition } from "@vela/skills";
 
 export type VelaSkillMatchPacket = {
@@ -41,6 +42,13 @@ export function buildVelaSkillMatchPacket(dsl: RequirementDsl, skills?: SkillDef
       matchedEntities: matched.reasons.filter((reason) => reason.startsWith("entity:"))
     }
   };
+}
+
+export function buildVelaClarificationQuestions(
+  dsl: RequirementDsl,
+  skills?: SkillDefinition[]
+): RequirementArtifact["clarificationQuestions"] {
+  return generateClarificationQuestions(buildVelaSkillMatchPacket(dsl, skills).skill);
 }
 
 export function buildVelaPlanningArtifactsFromWorktree(input: BuildVelaPlanningArtifactsInput): VelaPlanningArtifacts {

@@ -20,12 +20,12 @@ import {
   type VerifyReport,
   runtimeTimelineFromEvents
 } from "@vela/core";
-import { matchSkill } from "@vela/skills";
-import { generateClarificationQuestions, validateRequirementDsl } from "@vela/dsl";
+import { validateRequirementDsl } from "@vela/dsl";
 import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type DeliveryMemoryRecord, type SqliteStorage } from "@vela/storage";
 import {
   createInitialTaskState,
+  buildVelaClarificationQuestions,
   buildVelaExecutionContract,
   buildVelaPlanningArtifactsFromWorktree,
   buildVelaSkillMatchPacket,
@@ -2599,7 +2599,7 @@ function buildRequirementArtifact(rawRequirement: string, dsl?: RequirementDsl):
 }
 
 function clarificationQuestionsForDsl(dsl: RequirementDsl): RequirementArtifact["clarificationQuestions"] {
-  return generateClarificationQuestions(matchSkill(dsl).skill);
+  return buildVelaClarificationQuestions(dsl);
 }
 
 function buildClarifiedRequirementArtifact(

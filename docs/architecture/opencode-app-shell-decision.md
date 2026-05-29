@@ -88,7 +88,9 @@ Planning artifacts follow the same boundary. The API may persist artifacts and
 emit task events, but `@vela/orchestrator` owns the workflow packet that maps a
 DSL and the bound worktree into skill match, context manifest, and delivery plan
 artifacts. This is still one OpenCode primary session: Vela projects artifacts
-around that session instead of creating a separate planner runtime.
+around that session instead of creating a separate planner runtime. Skill-based
+clarification question selection also lives in `@vela/orchestrator`, so API
+controllers do not directly own skill matcher policy.
 
 ## Product Topology
 
