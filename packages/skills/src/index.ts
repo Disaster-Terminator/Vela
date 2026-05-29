@@ -84,10 +84,15 @@ const commonFrontendVerify = {
   expectedSignals: ["tests pass", "frontend build passes"]
 };
 
+const commonFullStackVerify = {
+  commands: [{ command: "npm run test", required: true }, { command: "npm run build -w frontend", required: true }],
+  expectedSignals: ["root tests pass", "frontend build passes"]
+};
+
 const dslJsonSchema = { type: "object", required: RequirementDslSchema.keyof().options };
 
 const bundledSkillPackagesRoot = new URL("../registry/", import.meta.url);
-const bundledP0SkillIds = ["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab"];
+const bundledP0SkillIds = ["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab", "backend-comment-reactions"];
 
 export type SkillPackageLoadOptions = {
   rootUrl?: URL;
@@ -134,7 +139,7 @@ const fallbackP0Skills = [
     name: "Frontend display derived field",
     description: "Display derived metadata on an existing frontend surface without backend persistence.",
     match: {
-      intents: ["frontend.display_derived_field"],
+      intents: ["frontend.display_derived_field", "frontend.add_field"],
       entities: ["Article"],
       layers: ["frontend"],
       examples: ["文章详情页新增字数统计", "展示预计阅读时间"],
@@ -299,6 +304,79 @@ const fallbackP0Skills = [
       requireHumanApprovalWhen: ["backend user model changed"]
     },
     verify: commonFrontendVerify
+  },
+  {
+    id: "backend-comment-reactions",
+    schemaVersion: "vela.skill.v1",
+    version: "0.1.0",
+    name: "Backend comment reactions",
+    description: "Add persisted comment-level reaction state across Conduit backend, database model, API route, and frontend comment display.",
+    match: {
+      intents: ["backend.add_comment_reaction"],
+      entities: ["Comment"],
+      layers: ["backend", "db", "frontend"],
+      examples: ["评论支持点赞", "给评论增加 like count", "comment likes"],
+      keywords: ["comment", "comments", "like", "likes", "reaction", "评论", "点赞"]
+    },
+    clarificationSlots: [
+      {
+        name: "reactionType",
+        question: "评论需要支持哪种互动？",
+        required: true,
+        defaultValue: "like"
+      },
+      {
+        name: "authRequired",
+        question: "点赞评论是否需要登录？",
+        required: true,
+        defaultValue: "需要登录"
+      }
+    ],
+    dslSchema: { schemaVersion: "vela.dsl.v1", jsonSchema: dslJsonSchema },
+    contextStrategy: {
+      likelyFileGlobs: [
+        "backend/controllers/comments.js",
+        "backend/routes/articles/comments.js",
+        "backend/models/Comment.js",
+        "backend/migrations/20220129141319-create-comment.js",
+        "frontend/src/components/CommentList/CommentList.jsx",
+        "frontend/src/services/getComments.js"
+      ],
+      symbolHints: ["Comment", "allComments", "createComment", "deleteComment", "CommentList"],
+      routeHints: ["/api/articles/:slug/comments"],
+      searchTerms: ["comments", "commentId", "Comment", "deleteComment"],
+      excludeGlobs: ["node_modules/**", "package-lock.json"],
+      evidenceRequired: true
+    },
+    planTemplate: [
+      {
+        title: "Locate existing comment API, model, and route ownership",
+        layer: "backend",
+        fileRoles: ["comment_controller", "comment_route"]
+      },
+      {
+        title: "Extend persisted comment reaction state without fake client data",
+        layer: "db",
+        fileRoles: ["comment_model", "comment_migration"]
+      },
+      {
+        title: "Expose comment reaction fields through the existing comments response",
+        layer: "backend",
+        fileRoles: ["comment_controller"]
+      },
+      {
+        title: "Render and update comment reaction state in the comment list UI",
+        layer: "frontend",
+        fileRoles: ["comment_list", "comment_service"]
+      }
+    ],
+    changePolicy: {
+      allowedFileGlobs: ["backend/**", "frontend/src/**"],
+      forbiddenFileGlobs: ["node_modules/**", "package.json", "package-lock.json", "frontend/package.json", "backend/package.json"],
+      maxFilesChanged: 8,
+      requireHumanApprovalWhen: ["package manifest touched"]
+    },
+    verify: commonFullStackVerify
   }
 ] satisfies SkillDefinition[];
 
@@ -314,7 +392,7 @@ export function matchSkill(dsl: RequirementDsl, skills: SkillDefinition[] = getP
   const parsedDsl = RequirementDslSchema.parse(dsl);
   const matches = skills
     .map((skill) => scoreSkill(skill, parsedDsl))
-    .filter((match) => match.score > 0)
+    .filter(isViableSkillMatch)
     .sort((left, right) => right.score - left.score);
 
   const best = matches[0];
@@ -323,6 +401,10 @@ export function matchSkill(dsl: RequirementDsl, skills: SkillDefinition[] = getP
   }
 
   return best;
+}
+
+function isViableSkillMatch(match: SkillMatch): boolean {
+  return match.reasons.some((reason) => reason.startsWith("intent:")) && match.reasons.some((reason) => reason.startsWith("entity:"));
 }
 
 function scoreSkill(skill: SkillDefinition, dsl: RequirementDsl): SkillMatch {

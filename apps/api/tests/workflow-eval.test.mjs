@@ -16,6 +16,30 @@ describe("competition workflow evaluator", () => {
     expect(result).toEqual({ status: "passed", issues: [] });
   });
 
+  it("accepts the backend/system L2 comment likes case only when backend and frontend evidence are present", () => {
+    const result = evaluateWorkflowSnapshot({
+      workflowCase: competitionWorkflowCases.find((workflowCase) => workflowCase.id === "l2-comment-likes"),
+      snapshot: fullStackCommentSnapshot()
+    });
+
+    expect(result).toEqual({ status: "passed", issues: [] });
+  });
+
+  it("rejects the backend/system L2 case when backend evidence is missing", () => {
+    const snapshot = fullStackCommentSnapshot();
+    snapshot.evidence.plannedFiles = ["frontend/src/components/CommentList/CommentList.jsx"];
+    snapshot.evidence.changedFiles = ["frontend/src/components/CommentList/CommentList.jsx"];
+    snapshot.diff.files = ["frontend/src/components/CommentList/CommentList.jsx"];
+
+    const result = evaluateWorkflowSnapshot({
+      workflowCase: competitionWorkflowCases.find((workflowCase) => workflowCase.id === "l2-comment-likes"),
+      snapshot
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues).toContain("expected file not planned or changed: backend/controllers/comments.js");
+  });
+
   it("rejects a thin wrapper snapshot that only has logs and a final stage", () => {
     const result = evaluateWorkflowSnapshot({
       workflowCase: competitionWorkflowCases[0],
@@ -107,6 +131,52 @@ function fullSnapshot() {
     verify: {
       status: "passed",
       commands: [{ command: "npm run build -w frontend", status: "passed" }]
+    },
+    pr: { status: "ready", url: null }
+  };
+}
+
+function fullStackCommentSnapshot() {
+  const files = [
+    "backend/controllers/comments.js",
+    "backend/models/Comment.js",
+    "backend/migrations/20220129141319-create-comment.js",
+    "frontend/src/components/CommentList/CommentList.jsx"
+  ];
+  return {
+    task: { stage: "pr_ready" },
+    artifacts: [
+      { kind: "requirement" },
+      { kind: "dsl" },
+      { kind: "skill_match" },
+      { kind: "context_manifest" },
+      { kind: "delivery_plan" },
+      { kind: "opencode_execution" },
+      { kind: "change_artifact" },
+      { kind: "verify_report" }
+    ],
+    plan: {
+      goal: "评论支持点赞",
+      files,
+      steps: ["扩展评论模型和 API", "更新评论列表展示点赞状态"],
+      verifyCommands: ["npm run test", "npm run build -w frontend"]
+    },
+    evidence: {
+      contextFiles: files,
+      plannedFiles: files,
+      changedFiles: files
+    },
+    diff: {
+      files,
+      source: "change_artifact",
+      unifiedDiff: "diff --git a/backend/controllers/comments.js b/backend/controllers/comments.js\n+likesCount"
+    },
+    verify: {
+      status: "passed",
+      commands: [
+        { command: "npm run test", status: "passed" },
+        { command: "npm run build -w frontend", status: "passed" }
+      ]
     },
     pr: { status: "ready", url: null }
   };

@@ -21,6 +21,17 @@ export const competitionWorkflowCases = [
     level: "L2",
     requirement: "在个人主页新增 About Me Tab，展示用户 bio；bio 为空时展示稳定空状态。",
     expectedFiles: ["frontend/src/routes/Profile/Profile.jsx"]
+  },
+  {
+    id: "l2-comment-likes",
+    level: "L2",
+    requirement: "给文章评论增加点赞功能：登录用户可以点赞评论，评论响应和评论列表都展示点赞状态和点赞数量。",
+    expectedFiles: [
+      "backend/controllers/comments.js",
+      "backend/models/Comment.js",
+      "backend/migrations/20220129141319-create-comment.js",
+      "frontend/src/components/CommentList/CommentList.jsx"
+    ]
   }
 ];
 

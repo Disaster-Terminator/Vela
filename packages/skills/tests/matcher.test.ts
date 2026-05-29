@@ -8,20 +8,20 @@ import {
 } from "../src/index.js";
 
 describe("P0 skill registry and matcher", () => {
-  it("loads the three frozen P0 skills as valid declarative definitions", () => {
+  it("loads the frozen P0 skills as valid declarative definitions", () => {
     const skills = getP0Skills();
 
     expect(skills.map((skill) => skill.id)).toEqual([
       "frontend-display-derived-field",
       "frontend-highlight-list-items",
-      "frontend-add-tab"
+      "frontend-add-tab",
+      "backend-comment-reactions"
     ]);
 
     for (const skill of skills) {
       expect(SkillDefinitionSchema.safeParse(skill).success).toBe(true);
       expect(skill.runtimeInstructions).toContain("# ");
       expect(skill.contextStrategy.evidenceRequired).toBe(true);
-      expect(skill.verify.commands).toContainEqual({ command: "npm run test", required: false });
       expect(skill.verify.commands).toContainEqual({ command: "npm run build -w frontend", required: true });
     }
   });
@@ -32,7 +32,8 @@ describe("P0 skill registry and matcher", () => {
     expect(packages.map((skill) => skill.id)).toEqual([
       "frontend-display-derived-field",
       "frontend-highlight-list-items",
-      "frontend-add-tab"
+      "frontend-add-tab",
+      "backend-comment-reactions"
     ]);
     expect(packages[0]?.runtimeInstructions).toContain("Display derived frontend metadata");
   });
@@ -76,6 +77,45 @@ describe("P0 skill registry and matcher", () => {
     });
 
     expect(match.skill.id).toBe("frontend-highlight-list-items");
+  });
+
+  it("matches comment likes to the backend comment reactions skill", () => {
+    const match = matchSkill({
+      schemaVersion: "vela.dsl.v1",
+      intent: "backend.add_comment_reaction",
+      entity: "Comment",
+      layers: ["backend", "db", "frontend"],
+      surfaces: [
+        { kind: "comment_api", route: "/api/articles/:slug/comments", componentHint: "comments controller" },
+        { kind: "comment_list", componentHint: "CommentList" }
+      ],
+      fields: [
+        { name: "liked", source: "persisted:CommentReaction.userId" },
+        { name: "likesCount", source: "persisted:CommentReaction.count" }
+      ],
+      constraints: { backendChange: true, persistence: true, fakeDataAllowed: false },
+      acceptanceCriteria: ["评论支持点赞"],
+      verify: { commands: ["npm run test"] }
+    });
+
+    expect(match.skill.id).toBe("backend-comment-reactions");
+    expect(match.reasons).toEqual(expect.arrayContaining(["intent:backend.add_comment_reaction", "entity:Comment", "layers:backend,db,frontend"]));
+  });
+
+  it("does not match a skill on intent alone when the entity is wrong", () => {
+    expect(() =>
+      matchSkill({
+        schemaVersion: "vela.dsl.v1",
+        intent: "backend.add_comment_reaction",
+        entity: "Article",
+        layers: ["frontend"],
+        surfaces: [{ kind: "article_detail", componentHint: "Article" }],
+        fields: [{ name: "likesCount", source: "derived:Article" }],
+        constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+        acceptanceCriteria: ["文章展示点赞数量"],
+        verify: { commands: ["npm run test"] }
+      })
+    ).toThrow(/No matching skill/);
   });
 
   it("throws when no registered skill matches the DSL", () => {

@@ -40,6 +40,23 @@ const p0SkillDsls: Record<string, RequirementDsl> = {
     constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
     acceptanceCriteria: ["个人主页新增 About Me Tab", "bio 为空时展示空状态"],
     verify: { commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }] }
+  },
+  "backend-comment-reactions": {
+    schemaVersion: "vela.dsl.v1",
+    intent: "backend.add_comment_reaction",
+    entity: "Comment",
+    layers: ["backend", "db", "frontend"],
+    surfaces: [
+      { kind: "comment_api", route: "/api/articles/:slug/comments", componentHint: "comments controller" },
+      { kind: "comment_list", componentHint: "CommentList" }
+    ],
+    fields: [
+      { name: "liked", source: "persisted:CommentReaction.userId" },
+      { name: "likesCount", source: "persisted:CommentReaction.count" }
+    ],
+    constraints: { backendChange: true, persistence: true, fakeDataAllowed: false },
+    acceptanceCriteria: ["评论支持登录用户点赞", "评论响应包含点赞状态和数量"],
+    verify: { commands: [{ command: "npm run test", required: true }, { command: "npm run build -w frontend", required: true }] }
   }
 };
 
@@ -55,7 +72,13 @@ const p0SkillFileShas = {
   "frontend/src/services/getTags.js": "get-tags-sha",
   "frontend/src/routes/Profile/Profile.jsx": "profile-sha",
   "frontend/src/routes/Profile/ProfileArticles.jsx": "profile-articles-sha",
-  "frontend/src/routes/Profile/ProfileFavArticles.jsx": "profile-favorites-sha"
+  "frontend/src/routes/Profile/ProfileFavArticles.jsx": "profile-favorites-sha",
+  "backend/controllers/comments.js": "comments-controller-sha",
+  "backend/routes/articles/comments.js": "comments-route-sha",
+  "backend/models/Comment.js": "comment-model-sha",
+  "backend/migrations/20220129141319-create-comment.js": "comment-migration-sha",
+  "frontend/src/components/CommentList/CommentList.jsx": "comment-list-sha",
+  "frontend/src/services/getComments.js": "get-comments-sha"
 };
 
 function p0Skill(id: string): SkillDefinition {
@@ -116,7 +139,8 @@ describe("P0 artifact builders", () => {
   it.each([
     ["frontend-display-derived-field", "frontend/src/routes/Article/Article.jsx", "article_detail"],
     ["frontend-highlight-list-items", "frontend/src/components/PopularTags/PopularTags.jsx", "popular_tags"],
-    ["frontend-add-tab", "frontend/src/routes/Profile/Profile.jsx", "profile_page"]
+    ["frontend-add-tab", "frontend/src/routes/Profile/Profile.jsx", "profile_page"],
+    ["backend-comment-reactions", "backend/controllers/comments.js", "comment_controller"]
   ])("builds a skill-driven context manifest for %s", (skillId, primaryPath, primaryRole) => {
     const manifest = buildSkillContextManifest({
       repo: "conduit",
@@ -134,10 +158,12 @@ describe("P0 artifact builders", () => {
     });
     expect(manifest.files.every((file) => file.path.includes("/") && file.sha.length > 0)).toBe(true);
     expect(manifest.missingEvidence).toEqual([]);
-    expect(manifest.rejectedCandidates).toContainEqual({
-      path: "backend/**",
-      reason: "forbidden by skill change policy"
-    });
+    if (!skillId.startsWith("backend-")) {
+      expect(manifest.rejectedCandidates).toContainEqual({
+        path: "backend/**",
+        reason: "forbidden by skill change policy"
+      });
+    }
   });
 
   it("keeps P0 Conduit candidate paths aligned to the current sandbox layout", () => {
@@ -169,9 +195,29 @@ describe("P0 artifact builders", () => {
       "frontend/src/routes/Profile/ProfileFavArticles.jsx"
     ]);
     expect(profileManifest.missingEvidence).toEqual([]);
+
+    const commentManifest = buildSkillContextManifest({
+      repo: "conduit",
+      baseSha: "base-sha",
+      skill: p0Skill("backend-comment-reactions"),
+      dsl: p0SkillDsls["backend-comment-reactions"],
+      fileShas: p0SkillFileShas
+    });
+    expect(commentManifest.files.map((file) => file.path)).toEqual([
+      "backend/controllers/comments.js",
+      "backend/routes/articles/comments.js",
+      "backend/models/Comment.js",
+      "backend/migrations/20220129141319-create-comment.js",
+      "frontend/src/components/CommentList/CommentList.jsx",
+      "frontend/src/services/getComments.js"
+    ]);
+    expect(commentManifest.rejectedCandidates).not.toContainEqual({
+      path: "backend/**",
+      reason: "DSL constraints backendChange=false"
+    });
   });
 
-  it.each(["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab"])(
+  it.each(["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab", "backend-comment-reactions"])(
     "builds a skill-driven delivery plan for %s from manifest evidence",
     (skillId) => {
       const skill = p0Skill(skillId);
@@ -192,7 +238,9 @@ describe("P0 artifact builders", () => {
       expect(plan.files).toEqual(manifest.files.map((file) => file.path));
       expect(plan.steps).toEqual(skill.planTemplate.map((step) => step.title));
       expect(plan.verifyCommands).toEqual(skill.verify.commands);
-      expect(plan.outOfScope).toContain("backend changes outside the selected skill policy");
+      if (!skillId.startsWith("backend-")) {
+        expect(plan.outOfScope).toContain("backend changes outside the selected skill policy");
+      }
       expect(plan.risks).toContain("Context evidence may be incomplete if expected Conduit files are missing");
     }
   );
@@ -211,6 +259,7 @@ describe("P0 artifact builders", () => {
       "frontend/src/components/PopularTags/PopularTags.jsx"
     ],
     ["Profile About tab", "frontend-add-tab", p0SkillDsls["frontend-add-tab"], "frontend/src/routes/Profile/Profile.jsx"],
+    ["Comment likes", "backend-comment-reactions", p0SkillDsls["backend-comment-reactions"], "backend/controllers/comments.js"],
     [
       "article preview",
       "frontend-display-derived-field",
@@ -247,6 +296,7 @@ describe("P0 artifact builders", () => {
         ["Article detail", "frontend-display-derived-field", p0SkillDsls["frontend-display-derived-field"]],
         ["Popular Tags", "frontend-highlight-list-items", p0SkillDsls["frontend-highlight-list-items"]],
         ["Profile About tab", "frontend-add-tab", p0SkillDsls["frontend-add-tab"]],
+        ["Comment likes", "backend-comment-reactions", p0SkillDsls["backend-comment-reactions"]],
         [
           "article preview",
           "frontend-display-derived-field",
@@ -368,7 +418,13 @@ function createConduitWorktreeFixture(options: { omit?: string[] } = {}): string
     "frontend/src/services/getTags.js": "export async function getTags(){return [];}\n",
     "frontend/src/routes/Profile/Profile.jsx": "export default function Profile(){return null;}\n",
     "frontend/src/routes/Profile/ProfileArticles.jsx": "export function ProfileArticles(){return null;}\n",
-    "frontend/src/routes/Profile/ProfileFavArticles.jsx": "export function ProfileFavArticles(){return null;}\n"
+    "frontend/src/routes/Profile/ProfileFavArticles.jsx": "export function ProfileFavArticles(){return null;}\n",
+    "backend/controllers/comments.js": "exports.allComments = async function allComments(){};\n",
+    "backend/routes/articles/comments.js": "const router = require('express').Router(); module.exports = router;\n",
+    "backend/models/Comment.js": "module.exports = (sequelize, DataTypes) => sequelize.define('Comment', { body: DataTypes.STRING });\n",
+    "backend/migrations/20220129141319-create-comment.js": "module.exports = { up: async () => {}, down: async () => {} };\n",
+    "frontend/src/components/CommentList/CommentList.jsx": "export function CommentList(){return null;}\n",
+    "frontend/src/services/getComments.js": "export async function getComments(){return [];}\n"
   };
   const omitted = new Set(options.omit ?? []);
   for (const [path, contents] of Object.entries(files)) {

@@ -311,6 +311,48 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("routes comment likes to the backend comment reactions DSL fallback", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "给文章评论增加点赞功能，评论列表展示点赞状态和点赞数量" }
+    });
+    const taskId = created.json().task.id;
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload).toMatchObject({
+      intent: "backend.add_comment_reaction",
+      entity: "Comment",
+      layers: ["backend", "db", "frontend"],
+      constraints: { backendChange: true, persistence: true, fakeDataAllowed: false }
+    });
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "skill_match").payload.skillId).toBe(
+      "backend-comment-reactions"
+    );
+    await app.close();
+  });
+
+  it("keeps explicit word-count fallback ahead of ambiguous comment-like text", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "把文章评论的点赞数量提示放到字数统计旁边" }
+    });
+    const taskId = created.json().task.id;
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload).toMatchObject({
+      intent: "frontend.display_derived_field",
+      entity: "Article",
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false }
+    });
+    await app.close();
+  });
+
   it("keeps DSL fallback diagnostics out of the user transcript while showing clarification questions", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

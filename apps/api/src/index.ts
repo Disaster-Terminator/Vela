@@ -2698,6 +2698,44 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     { command: "npm run test", required: false },
     { command: "npm run build -w frontend", required: true }
   ];
+  const fullStackVerifyCommands = [
+    { command: "npm run test", required: true },
+    { command: "npm run build -w frontend", required: true }
+  ];
+
+  if (/字数|阅读时间|word count|reading time/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_derived_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+      fields: [{ name: "wordCount", source: "derived:Article.body" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["正文下方展示字数"],
+      verify: { commands: frontendVerifyCommands }
+    };
+  }
+
+  if (/评论|comment/i.test(rawRequirement) && /点赞|like|likes|reaction|互动/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "backend.add_comment_reaction",
+      entity: "Comment",
+      layers: ["backend", "db", "frontend"],
+      surfaces: [
+        { kind: "comment_api", route: "/api/articles/:slug/comments", componentHint: "comments controller" },
+        { kind: "comment_list", componentHint: "CommentList" }
+      ],
+      fields: [
+        { name: "liked", source: "persisted:CommentReaction.userId" },
+        { name: "likesCount", source: "persisted:CommentReaction.count" }
+      ],
+      constraints: { backendChange: true, persistence: true, fakeDataAllowed: false },
+      acceptanceCriteria: ["评论支持登录用户点赞", "评论响应包含点赞状态和数量", "评论列表展示点赞状态"],
+      verify: { commands: fullStackVerifyCommands }
+    };
+  }
 
   if (/Popular Tags|标签|Tags/i.test(rawRequirement)) {
     return {

@@ -174,6 +174,44 @@ const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
       reason: "renders the favorited articles profile tab content",
       confidence: 0.7
     }
+  ],
+  "backend-comment-reactions": [
+    {
+      path: "backend/controllers/comments.js",
+      role: "comment_controller",
+      reason: "owns list/create/delete behavior for article comments and response shaping",
+      confidence: 0.95
+    },
+    {
+      path: "backend/routes/articles/comments.js",
+      role: "comment_route",
+      reason: "registers the article comment API routes that reaction endpoints should stay near",
+      confidence: 0.85
+    },
+    {
+      path: "backend/models/Comment.js",
+      role: "comment_model",
+      reason: "defines the persisted Comment model that reaction state extends",
+      confidence: 0.85
+    },
+    {
+      path: "backend/migrations/20220129141319-create-comment.js",
+      role: "comment_migration",
+      reason: "defines the comment persistence shape and database migration context",
+      confidence: 0.8
+    },
+    {
+      path: "frontend/src/components/CommentList/CommentList.jsx",
+      role: "comment_list",
+      reason: "renders comments and owns comment-level actions in the article UI",
+      confidence: 0.75
+    },
+    {
+      path: "frontend/src/services/getComments.js",
+      role: "comment_service",
+      reason: "loads comment response data consumed by the frontend comment list",
+      confidence: 0.6
+    }
   ]
 };
 
