@@ -42,6 +42,7 @@ import {
   buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff
 } from "@vela/artifacts";
 import {
+  buildVelaArtifactWorkspace,
   buildStagePermissionRules,
   buildVelaExecutionPrompt,
   buildVelaPlanningPrompt,
@@ -638,6 +639,15 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     return { artifacts: artifactsForTask(storage, task.id) };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    return artifactGatesForTask(storage, task.id);
   });
 
   app.post<{
@@ -1621,6 +1631,62 @@ function artifactsForTask(storage: SqliteStorage, taskId: string) {
         payload: stored?.payload
       };
     });
+}
+
+type PublicArtifactGateStatus = "pending" | "ready" | "stale";
+
+const requiredArtifactGates: readonly ArtifactKind[] = [
+  "requirement",
+  "context_manifest",
+  "delivery_plan",
+  "change_artifact",
+  "verify_report"
+];
+
+function artifactGatesForTask(storage: SqliteStorage, taskId: string) {
+  return {
+    schemaVersion: "vela.artifact_gates.v1",
+    taskId,
+    sessionContinuity: "same_primary_session",
+    artifactWorkspace: buildVelaArtifactWorkspace(taskId),
+    gates: artifactOrder.map((kind) => artifactGateForKind(storage, taskId, kind))
+  };
+}
+
+function artifactGateForKind(storage: SqliteStorage, taskId: string, kind: ArtifactKind) {
+  const record = currentArtifactRecord(storage, taskId, kind);
+  const status: PublicArtifactGateStatus = record ? (record.status === "current" ? "ready" : "stale") : "pending";
+  return {
+    kind,
+    label: artifactGateLabel(kind),
+    required: requiredArtifactGates.includes(kind),
+    ready: status === "ready",
+    status,
+    ...(record ? { artifactId: record.id, version: record.version } : {})
+  };
+}
+
+function artifactGateLabel(kind: ArtifactKind): string {
+  switch (kind) {
+    case "requirement":
+      return "需求";
+    case "dsl":
+      return "任务结构";
+    case "skill_match":
+      return "方法论";
+    case "context_manifest":
+      return "上下文证据";
+    case "delivery_plan":
+      return "交付计划";
+    case "opencode_execution":
+      return "执行会话";
+    case "change_artifact":
+      return "文件改动";
+    case "verify_report":
+      return "验收记录";
+    case "pr_artifact":
+      return "PR";
+  }
 }
 
 function snapshotForTask(storage: SqliteStorage, task: Task, options: { executionActive?: boolean } = {}) {
@@ -3412,7 +3478,7 @@ function createDefaultOpenCodeRunTask(
       worktreePath: binding.worktree.path,
       fetch: options.fetch
     });
-    const dirtyWorktree = git(binding.worktree.path, "status", "--porcelain");
+    const dirtyWorktree = gitStatusExcludingVelaArtifacts(binding.worktree.path);
     if (dirtyWorktree.trim()) {
       throw new Error("runtime worktree has uncommitted changes before OpenCode execution");
     }
@@ -3634,10 +3700,16 @@ function hashText(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+const velaSessionArtifactPathspec = ":(exclude).vela/tasks/**";
+
+function gitStatusExcludingVelaArtifacts(cwd: string): string {
+  return git(cwd, "status", "--porcelain", "--", ".", velaSessionArtifactPathspec);
+}
+
 function gitDiffIncludingUntracked(cwd: string): { diffStat: string; fullDiff: string } {
-  const trackedStat = git(cwd, "diff", "--stat");
-  const trackedDiff = git(cwd, "diff", "--");
-  const untrackedPaths = git(cwd, "ls-files", "--others", "--exclude-standard")
+  const trackedStat = git(cwd, "diff", "--stat", "--", ".", velaSessionArtifactPathspec);
+  const trackedDiff = git(cwd, "diff", "--", ".", velaSessionArtifactPathspec);
+  const untrackedPaths = git(cwd, "ls-files", "--others", "--exclude-standard", "--", ".", velaSessionArtifactPathspec)
     .split("\n")
     .filter((path) => path.length > 0)
     .sort();

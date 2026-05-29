@@ -29,6 +29,22 @@ const readOnlyRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "todowrite", pattern: "*", action: "deny" }
 ]);
 
+const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
+  { permission: "read", pattern: "*", action: "allow" },
+  { permission: "glob", pattern: "*", action: "allow" },
+  { permission: "grep", pattern: "*", action: "allow" },
+  { permission: "list", pattern: "*", action: "allow" },
+  { permission: "lsp", pattern: "*", action: "allow" },
+  { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
+  { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
+  { permission: "edit", pattern: "*", action: "deny" },
+  { permission: "write", pattern: "*", action: "deny" },
+  { permission: "bash", pattern: "*", action: "deny" },
+  { permission: "external_directory", pattern: "*", action: "deny" },
+  { permission: "task", pattern: "*", action: "deny" },
+  { permission: "todowrite", pattern: "*", action: "deny" }
+]);
+
 const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "edit", pattern: "*", action: "allow" },
   { permission: "write", pattern: "*", action: "allow" },
@@ -57,9 +73,9 @@ export const openCodePermissionProfiles: Readonly<Record<OpenCodeStage, OpenCode
   }),
   planning: Object.freeze({
     stage: "planning",
-    label: "Read-only delivery planning",
-    intent: "Let OpenCode reason about the implementation plan inside the same session while keeping the worktree unchanged.",
-    rules: readOnlyRules
+    label: "Artifact-only delivery planning",
+    intent: "Let OpenCode reason about the implementation plan inside the same session and write only Vela task artifact documents.",
+    rules: planningRules
   }),
   execution: Object.freeze({
     stage: "execution",

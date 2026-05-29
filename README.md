@@ -6,7 +6,7 @@ The core product boundary is:
 
 ```txt
 Vela owns the delivery protocol.
-OpenCode is an execution backend.
+OpenCode owns the primary task session and runtime shell.
 ```
 
 P0 is a single execution-agent workflow with multi-stage logical agents:
@@ -28,7 +28,38 @@ PR: backend Octokit
 Frontend: Vela-owned Codex Web-like shell with public OSS primitives
 ```
 
-OpenCode is not exposed to the frontend. Frontend code uses only Vela API types and never imports OpenCode SDK/types or stores GitHub tokens.
+OpenCode raw server/session refs are not product state. Frontend code uses Vela
+API gates for task lifecycle, artifact state, verification, PR handoff, and
+protected shell entry; it never stores GitHub tokens.
+
+## Artifact Boundary
+
+Artifact has two layers:
+
+```txt
+OpenCode primary session produces readable task documents.
+Vela indexes, versions, gates, verifies, and hands off those artifacts.
+```
+
+Planning may write only task-scoped session documents under
+`.vela/tasks/<taskId>/`:
+
+```txt
+.vela/tasks/<taskId>/plan.md
+.vela/tasks/<taskId>/context.md
+.vela/tasks/<taskId>/questions.md
+.vela/tasks/<taskId>/evidence.md
+```
+
+These files are OMO/Superpowers-style working artifacts for humans and the next
+stage of the same OpenCode session. They are not product source changes, so the
+execution dirty check and change audit exclude `.vela/tasks/**`. Vela's durable
+checkpoint remains the versioned artifact record chain:
+`requirement -> dsl -> skill_match -> context_manifest -> delivery_plan ->
+opencode_execution -> change_artifact -> verify_report -> pr_artifact`.
+
+The OpenCode shell can consume `GET /api/tasks/:id/artifact-gates` to show the
+current gates without inventing another planner/runtime context.
 
 ## Workspace
 

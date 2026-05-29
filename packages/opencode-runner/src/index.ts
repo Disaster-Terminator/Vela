@@ -17,8 +17,10 @@ export {
   type PermissionRule
 } from "./permission-profiles.js";
 export {
+  buildVelaArtifactWorkspace,
   buildVelaExecutionPrompt,
   buildVelaPlanningPrompt,
+  type VelaArtifactWorkspace,
   type PromptAsyncInput,
   type PromptDelivery,
   type VelaExecutionPromptInput,

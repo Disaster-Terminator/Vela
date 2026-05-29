@@ -287,6 +287,46 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("returns OMO-style artifact gates for the bound task session", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计，放在正文下方；正文为空时显示 0 字，预计 0 分钟。" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "waiting_user");
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-gates` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      schemaVersion: "vela.artifact_gates.v1",
+      taskId,
+      sessionContinuity: "same_primary_session",
+      artifactWorkspace: {
+        root: `.vela/tasks/${taskId}`,
+        files: {
+          plan: `.vela/tasks/${taskId}/plan.md`,
+          context: `.vela/tasks/${taskId}/context.md`,
+          evidence: `.vela/tasks/${taskId}/evidence.md`
+        }
+      },
+      gates: expect.arrayContaining([
+        expect.objectContaining({ kind: "requirement", status: "ready", ready: true, required: true }),
+        expect.objectContaining({ kind: "context_manifest", status: "ready", ready: true, required: true }),
+        expect.objectContaining({ kind: "delivery_plan", status: "ready", ready: true, required: true }),
+        expect.objectContaining({ kind: "change_artifact", status: "pending", ready: false, required: true }),
+        expect.objectContaining({ kind: "verify_report", status: "pending", ready: false, required: true })
+      ])
+    });
+    await app.close();
+  });
+
   it("falls back explicitly when the model adapter DSL draft is invalid", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -2519,6 +2559,76 @@ describe("Vela API", () => {
     expect(opencodeRequests.some((request) => new URL(request).pathname === "/session")).toBe(true);
     expect(opencodeRequests.some((request) => request.includes("/event?"))).toBe(true);
     expect(opencodeRequests.filter((request) => request.includes("/session/status")).length).toBe(3);
+    await app.close();
+  });
+
+  it("ignores Vela session artifact documents when checking and diffing execution changes", async () => {
+    const worktree = createGitWorktreeFixture();
+    let statusPolls = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        },
+        runtime: {
+          ...runtimeBindingForTask(task.id, now).runtime,
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_with_artifacts",
+            serverUrl: "http://opencode.test"
+          }
+        }
+      }),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        if (requestPath === "/session") {
+          throw new Error("bound session should be reused");
+        }
+        if (requestUrl.endsWith("/event?directory=" + encodeURIComponent(worktree))) {
+          return opencodeEventStream([]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          expect(String(init?.body)).toContain("Execution contract");
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'artifact ignored'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          statusPolls += 1;
+          return new Response(JSON.stringify(statusPolls === 1 ? { ses_with_artifacts: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+    mkdirSync(join(worktree, ".vela/tasks", taskId), { recursive: true });
+    writeFileSync(join(worktree, ".vela/tasks", taskId, "plan.md"), "# Plan\n\nEvidence from planning session.\n");
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
+
+    expect(response.statusCode, response.body).toBe(202);
+    expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(diff.json().unifiedDiff).not.toContain(".vela/tasks");
     await app.close();
   });
 

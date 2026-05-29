@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutionContract, RequirementDsl } from "@vela/core";
 import {
+  buildVelaArtifactWorkspace,
   buildStagePermissionRules,
   buildVelaExecutionPrompt,
   buildVelaPlanningPrompt,
@@ -587,6 +588,14 @@ describe("OpenCode runner adapter", () => {
   it("derives read-only and execution permission overlays", () => {
     expect(buildStagePermissionRules("context")).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
     expect(buildStagePermissionRules("planning")).toContainEqual({ permission: "bash", pattern: "*", action: "deny" });
+    expect(buildStagePermissionRules("planning")).toEqual(
+      expect.arrayContaining([
+        { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
+        { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
+        { permission: "write", pattern: "*", action: "deny" },
+        { permission: "edit", pattern: "*", action: "deny" }
+      ])
+    );
     expect(buildStagePermissionRules("execution")).toEqual(
       expect.arrayContaining([
         { permission: "edit", pattern: "*", action: "allow" },
@@ -697,11 +706,28 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.system).toContain("planning-only");
     expect(prompt.parts).toHaveLength(1);
     expect(prompt.parts[0]).toMatchObject({ type: "text" });
-    expect(prompt.parts[0]?.text).toContain("不要修改文件");
+    expect(prompt.parts[0]?.text).toContain("不要修改产品源码");
+    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/plan.md");
+    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/context.md");
+    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/evidence.md");
+    expect(prompt.parts[0]?.text).toContain("只允许写入上述 artifact workspace");
     expect(prompt.parts[0]?.text).toContain("实际调查当前仓库上下文");
     expect(prompt.parts[0]?.text).toContain("Question 工具");
     expect(prompt.parts[0]?.text).toContain("预计修改文件");
     expect(prompt.parts[0]?.text).toContain("用户需求：全量审查这个作业");
+  });
+
+  it("builds a safe task-scoped artifact workspace path", () => {
+    expect(buildVelaArtifactWorkspace("task-1")).toEqual({
+      root: ".vela/tasks/task-1",
+      files: {
+        plan: ".vela/tasks/task-1/plan.md",
+        context: ".vela/tasks/task-1/context.md",
+        questions: ".vela/tasks/task-1/questions.md",
+        evidence: ".vela/tasks/task-1/evidence.md"
+      }
+    });
+    expect(buildVelaArtifactWorkspace("../bad task")).toMatchObject({ root: ".vela/tasks/bad-task" });
   });
 
   it("resolves execution to the bound primary session unless the binding is pending", async () => {
