@@ -74,7 +74,7 @@ describe("runtime dev launcher", () => {
     });
   });
 
-  it("exposes the vendored OpenCode shell by default when the web shell is requested", () => {
+  it("exposes the OpenCode app as the task-detail shell when the Vela web entry is requested", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-shell-"));
     const repo = join(root, "conduit");
     mkdirSync(repo);
@@ -94,7 +94,7 @@ describe("runtime dev launcher", () => {
     });
   });
 
-  it("uses the configured OpenCode shell app port for the default web shell", () => {
+  it("uses the configured OpenCode app port for task-detail shell redirects", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-shell-port-"));
     const repo = join(root, "conduit");
     mkdirSync(repo);

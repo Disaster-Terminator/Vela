@@ -44,6 +44,7 @@ import {
 import {
   buildStagePermissionRules,
   buildVelaExecutionPrompt,
+  buildVelaPlanningPrompt,
   createOpenCodeHttpClient,
   isPendingOpenCodeSessionRef,
   resolveOpenCodeExecutionSession,
@@ -53,6 +54,7 @@ import {
   type OpenCodeHttpClient,
   type OpenCodePermissionRequest,
   type OpenCodeQuestionRequest,
+  type OpenCodeSessionRef,
   type PromptDelivery,
   type OpenCodeSessionStatus,
   type VelaOpenCodeEvent
@@ -208,6 +210,10 @@ export type RunTaskResult = {
 };
 
 export type RuntimeAdapter = {
+  startPlanning?(
+    binding: TaskRuntimeBinding,
+    input: { task: Task; requirement: string }
+  ): Promise<{ primarySessionRef?: OpenCodeSessionRef } | void>;
   steer(binding: TaskRuntimeBinding, message: string, delivery?: PromptDelivery): Promise<void>;
   abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
   kill?(binding: TaskRuntimeBinding): Promise<void>;
@@ -316,6 +322,25 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       subtype: "agent_progress",
       message: "正在理解需求，判断是否需要澄清。"
     });
+    const earlyRuntimeBinding = options.runtimeAdapter?.startPlanning ? bindRuntimeForTask(storage, options, task, rawRequirement) : undefined;
+    if (earlyRuntimeBinding && options.runtimeAdapter?.startPlanning) {
+      const planningTask = storage.updateTaskStage(task.id, "clarifying", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", planningTask.stage, { reason: "opencode_planning_started" });
+      appendEvent(storage, task.id, "message_received", planningTask.stage, {
+        subtype: "agent_progress",
+        message: "已进入 OpenCode 任务会话，我会先检查仓库上下文，再给出计划或提出关键问题。"
+      });
+      void startRuntimePlanning(planningTask, rawRequirement, earlyRuntimeBinding).catch((error) => {
+        const latestTask = storage.getTask(task.id);
+        const message = error instanceof Error ? error.message : String(error);
+        if (latestTask && latestTask.stage !== "failed" && latestTask.stage !== "cancelled" && latestTask.stage !== "pr_created") {
+          storage.updateTaskStage(task.id, "failed", new Date().toISOString());
+        }
+        appendEvent(storage, task.id, "error", "failed", { code: "opencode_planning_failed", message });
+      });
+      return;
+    }
+
     const initialDslResolution = await resolveRequirementDsl(rawRequirement, options, { storage, taskId: task.id });
     if (initialDslResolution.source !== "model") {
       appendEvent(storage, task.id, "message_received", "created", {
@@ -384,6 +409,28 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
       appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "runtime_bound" });
     }
+  }
+
+  async function startRuntimePlanning(task: Task, requirement: string, binding: TaskRuntimeBinding): Promise<void> {
+    const planned = await options.runtimeAdapter?.startPlanning?.(binding, { task, requirement });
+    if (planned?.primarySessionRef) {
+      storage.updateRuntimeBinding(task.id, {
+        runtime: {
+          ...binding.runtime,
+          status: "ready",
+          primarySessionRef: planned.primarySessionRef
+        },
+        updatedAt: new Date().toISOString()
+      });
+      appendEvent(storage, task.id, "runtime_event", task.stage, {
+        subtype: "runtime.session_bound",
+        message: "OpenCode primary session is ready for Vela planning."
+      });
+    }
+    appendEvent(storage, task.id, "runtime_event", task.stage, {
+      subtype: "runtime.planning_prompt_sent",
+      message: "OpenCode is investigating the repository and preparing a plan in the primary session."
+    });
   }
 
   app.post<{ Body: { requirement?: string; requireRuntime?: boolean } }>("/api/tasks", async (request, reply) => {

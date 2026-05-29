@@ -81,7 +81,9 @@ GitHub CLI/OAuth 凭据，不需要在 Vela 里保存 GitHub token。
 
 `pnpm dev`/`dev:runtime --web` 会同时启动 Vela Web、runtime API、OpenCode
 server，并默认启动 Vela 内置的 vendored OpenCode app shell。Vela task
-运行态会跳到这个 OpenCode shell，而不是旧版自研运行控制台。
+运行态会跳到这个 OpenCode shell，而不是旧版自研运行控制台。产品入口仍然是
+Vela Home（默认 `http://127.0.0.1:5173`）；OpenCode app 端口（默认
+`5174`）只作为任务详情运行态，由创建任务后的受保护路由打开，不应直接当主页使用。
 
 如果默认端口被占用，显式指定 API/Web/OpenCode shell 端口：
 

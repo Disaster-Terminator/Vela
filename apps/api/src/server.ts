@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
-import { createOpenCodeHttpClient } from "@vela/opencode-runner";
+import { buildStagePermissionRules, buildVelaPlanningPrompt, createOpenCodeHttpClient, resolveOpenCodeExecutionSession } from "@vela/opencode-runner";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
 import { buildApiApp, type BuildApiAppOptions, type RuntimeStatusMode, type RuntimeStatusReport } from "./index.js";
 
@@ -172,6 +172,28 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   }
 
   return {
+    async startPlanning(binding, { task, requirement }) {
+      const client = clientFor(binding);
+      const sessionResolution = await resolveOpenCodeExecutionSession({
+        primarySessionRef: binding.runtime.primarySessionRef,
+        serverUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
+        createSession: () =>
+          client.createSession({
+            title: task.title,
+            agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
+            permission: buildStagePermissionRules("planning")
+          })
+      });
+      await client.promptAsync(
+        sessionResolution.session.id,
+        buildVelaPlanningPrompt({
+          taskId: task.id,
+          requirement,
+          agent: env.VELA_OPENCODE_AGENT?.trim() || "build"
+        })
+      );
+      return { primarySessionRef: sessionResolution.primarySessionRef };
+    },
     async steer(binding, message, delivery = "deferred") {
       await clientFor(binding).prompt(binding.runtime.primarySessionRef.rawId, {
         agent: env.VELA_OPENCODE_AGENT?.trim() || "build",

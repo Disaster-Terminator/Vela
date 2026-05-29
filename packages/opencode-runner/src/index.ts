@@ -18,9 +18,11 @@ export {
 } from "./permission-profiles.js";
 export {
   buildVelaExecutionPrompt,
+  buildVelaPlanningPrompt,
   type PromptAsyncInput,
   type PromptDelivery,
-  type VelaExecutionPromptInput
+  type VelaExecutionPromptInput,
+  type VelaPlanningPromptInput
 } from "./prompt-packet.js";
 export {
   isPendingOpenCodeSessionRef,

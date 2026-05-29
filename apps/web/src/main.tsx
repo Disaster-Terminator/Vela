@@ -137,6 +137,7 @@ function TaskRunRoute() {
   const params = useParams();
   const taskId = params.taskId ? decodeURIComponent(params.taskId) : "";
   const [error, setError] = useState<unknown>(null);
+  const [statusText, setStatusText] = useState("正在准备 OpenCode 任务会话...");
 
   useEffect(() => {
     if (!taskId) {
@@ -144,22 +145,39 @@ function TaskRunRoute() {
     }
 
     let cancelled = false;
-    void api
-      .getTaskShellTarget(taskId)
-      .then((target) => {
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const openWhenReady = async () => {
+      try {
+        const target = await api.getTaskShellTarget(taskId);
         if (cancelled) {
           return;
         }
+        if (!target.sessionBound) {
+          setStatusText("OpenCode 正在创建任务会话，马上进入计划页...");
+          retryTimer = setTimeout(() => void openWhenReady(), 700);
+          return;
+        }
         window.location.assign(target.href);
-      })
-      .catch((cause) => {
+      } catch (cause) {
         if (!cancelled) {
+          if (isRetryableTaskShellTargetError(cause)) {
+            setStatusText("OpenCode 正在绑定任务工作区，马上进入计划页...");
+            retryTimer = setTimeout(() => void openWhenReady(), 700);
+            return;
+          }
           setError(cause);
         }
-      });
+      }
+    };
+
+    void openWhenReady();
 
     return () => {
       cancelled = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
     };
   }, [taskId]);
 
@@ -178,9 +196,21 @@ function TaskRunRoute() {
 
   return (
     <main className="route-state" data-route-state="task-shell-loading">
-      <h1>正在打开 OpenCode 运行界面...</h1>
+      <h1>{statusText}</h1>
     </main>
   );
+}
+
+function isRetryableTaskShellTargetError(error: unknown): boolean {
+  if (!(error instanceof VelaApiError) || error.status !== 409) {
+    return false;
+  }
+  try {
+    const body = JSON.parse(error.body) as { code?: unknown };
+    return body.code === "TASK_RUNTIME_NOT_BOUND";
+  } catch {
+    return error.body.includes("TASK_RUNTIME_NOT_BOUND");
+  }
 }
 
 function browserTaskViewStorage(): TaskViewStorage | null {

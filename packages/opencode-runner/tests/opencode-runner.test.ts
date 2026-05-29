@@ -3,6 +3,7 @@ import type { ExecutionContract, RequirementDsl } from "@vela/core";
 import {
   buildStagePermissionRules,
   buildVelaExecutionPrompt,
+  buildVelaPlanningPrompt,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
   isPendingOpenCodeSessionRef,
@@ -684,6 +685,23 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]?.text).toContain("Delivery plan: null");
     expect(prompt.parts[0]?.text).toContain("DSL:");
     expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
+  });
+
+  it("builds a planning-only prompt for the bound primary OpenCode session", () => {
+    const prompt = buildVelaPlanningPrompt({
+      taskId: "task-1",
+      requirement: "全量审查这个作业"
+    });
+
+    expect(prompt.agent).toBe("build");
+    expect(prompt.system).toContain("planning-only");
+    expect(prompt.parts).toHaveLength(1);
+    expect(prompt.parts[0]).toMatchObject({ type: "text" });
+    expect(prompt.parts[0]?.text).toContain("不要修改文件");
+    expect(prompt.parts[0]?.text).toContain("实际调查当前仓库上下文");
+    expect(prompt.parts[0]?.text).toContain("Question 工具");
+    expect(prompt.parts[0]?.text).toContain("预计修改文件");
+    expect(prompt.parts[0]?.text).toContain("用户需求：全量审查这个作业");
   });
 
   it("resolves execution to the bound primary session unless the binding is pending", async () => {

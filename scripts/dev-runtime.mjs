@@ -404,7 +404,7 @@ async function main(argv, env = process.env) {
   if (args.web) {
     const webEnv = buildWebDevEnv(args, runtimeEnv);
     const webPort = webEnv.VELA_WEB_PORT ?? "5173";
-    console.log(`Starting Vela web on http://127.0.0.1:${webPort}`);
+    console.log(`Starting Vela home on http://127.0.0.1:${webPort}`);
     console.log(`Web API proxy: ${webEnv.VELA_API_PROXY_TARGET}`);
     const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort], {
       cwd: projectRoot,
@@ -418,8 +418,13 @@ async function main(argv, env = process.env) {
   if (shouldStartOpenCodeApp(args, runtimeEnv)) {
     const appEnv = buildOpenCodeAppDevEnv(args, runtimeEnv);
     const appProcess = buildOpenCodeAppDevProcess(args, runtimeEnv);
-    console.log(`Starting ${appProcess.kind === "vendored" ? "vendored " : ""}OpenCode app on http://127.0.0.1:${appProcess.port}`);
+    console.log(
+      `Starting ${appProcess.kind === "vendored" ? "vendored " : ""}OpenCode app task shell on http://127.0.0.1:${appProcess.port}`
+    );
     console.log(`OpenCode app server target: ${appEnv.VITE_OPENCODE_SERVER_HOST}:${appEnv.VITE_OPENCODE_SERVER_PORT}`);
+    if (args.web) {
+      console.log("Use the Vela home URL first; the OpenCode app URL is opened by task detail routes after task creation.");
+    }
     const appChild = spawn(appProcess.command, appProcess.args, {
       cwd: appProcess.cwd,
       env: appEnv,

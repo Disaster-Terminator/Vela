@@ -3178,6 +3178,76 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("starts same-session OpenCode planning for runtime-created tasks before local Vela planning", async () => {
+    let planningCall:
+      | {
+          bindingSession: string;
+          requirement: string;
+          taskStage: string;
+        }
+      | undefined;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      opencodeAppUrl: "http://127.0.0.1:5174/",
+      bindRuntime: ({ task, now }) => pendingRuntimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        async startPlanning(binding, { task, requirement }) {
+          planningCall = {
+            bindingSession: binding.runtime.primarySessionRef.rawId,
+            requirement,
+            taskStage: task.stage
+          };
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_planning"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "全量审查这个作业" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const shellTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(planningCall).toEqual({
+      bindingSession: `pending-${taskId}`,
+      requirement: "全量审查这个作业",
+      taskStage: "clarifying"
+    });
+    expect(snapshot.json().plan).toBeNull();
+    expect(snapshot.json().artifacts).toEqual([]);
+    expect(shellTarget.json()).toMatchObject({
+      mode: "opencode_app",
+      runtimeStatus: "ready",
+      sessionBound: true
+    });
+    expect(JSON.stringify(shellTarget.json())).not.toContain("ses_planning");
+    expect(events.json().events.some((event: { payload?: { reason?: string } }) => event.payload?.reason === "opencode_planning_started")).toBe(
+      true
+    );
+    expect(
+      events
+        .json()
+        .events.some((event: { payload?: { subtype?: string } }) => event.payload?.subtype === "runtime.planning_prompt_sent")
+    ).toBe(true);
+    await app.close();
+  });
+
   it("redirects the protected product shell opener to the bound OpenCode app session", async () => {
     let worktreePath = "";
     const app = buildApiApp({
