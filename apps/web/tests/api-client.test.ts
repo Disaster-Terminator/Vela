@@ -25,6 +25,28 @@ describe("Vela API client", () => {
     expect(calls[0].init?.method).toBe("GET");
   });
 
+  it("loads the protected task shell target instead of constructing OpenCode URLs in the web app", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(
+      jsonFetch(calls, {
+        schemaVersion: "vela.task_shell_target.v1",
+        taskId: "task/1",
+        mode: "opencode_app",
+        href: "/api/tasks/task%2F1/shell-open",
+        runtimeStatus: "executing",
+        sessionBound: true
+      })
+    );
+
+    const target = await client.getTaskShellTarget("task/1");
+
+    expect(target.mode).toBe("opencode_app");
+    expect(target.href).toBe("/api/tasks/task%2F1/shell-open");
+    expect(calls[0].input).toBe("/api/tasks/task%2F1/shell-target");
+    expect(calls[0].init?.method).toBe("GET");
+    expect(JSON.stringify(target)).not.toContain("ses_");
+  });
+
   it("loads recent tasks from Vela API", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const client = createVelaApiClient(jsonFetch(calls, { tasks: [{ id: "task-1", title: "Add word count", stage: "created" }], total: 12 }));

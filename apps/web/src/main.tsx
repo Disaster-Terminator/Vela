@@ -23,6 +23,7 @@ function App() {
       <Routes>
         <Route path="/" element={<HomeRoute />} />
         <Route path="/tasks/:taskId" element={<TaskRoute />} />
+        <Route path="/tasks/:taskId/run" element={<TaskRunRoute />} />
       </Routes>
     </BrowserRouter>
   );
@@ -111,7 +112,7 @@ function HomeRoute() {
       onCreateTask={async (requirement) => {
         await assertRuntimeReadyForTaskCreation();
         const response = await api.createTask(requirement);
-        navigate(`/tasks/${encodeURIComponent(response.task.id)}`);
+        navigate(taskRunPath(response.task.id));
       }}
       onArchiveTask={async (taskId) => {
         await api.archiveTask(taskId);
@@ -124,6 +125,61 @@ function HomeRoute() {
         await loadTasks(taskView, () => false);
       }}
     />
+  );
+}
+
+function taskRunPath(taskId: string): string {
+  return `/tasks/${encodeURIComponent(taskId)}/run`;
+}
+
+function TaskRunRoute() {
+  const navigate = useNavigate();
+  const params = useParams();
+  const taskId = params.taskId ? decodeURIComponent(params.taskId) : "";
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!taskId) {
+      return;
+    }
+
+    let cancelled = false;
+    void api
+      .getTaskShellTarget(taskId)
+      .then((target) => {
+        if (cancelled) {
+          return;
+        }
+        window.location.assign(target.href);
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(cause);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId]);
+
+  if (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    return (
+      <main className="route-state" data-route-state="task-shell-unavailable">
+        <h1>无法打开 OpenCode 运行界面</h1>
+        <p>{errorMessage}</p>
+        <button type="button" onClick={() => navigate(`/tasks/${encodeURIComponent(taskId)}`, { replace: true })}>
+          打开旧版任务摘要
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <main className="route-state" data-route-state="task-shell-loading">
+      <h1>正在打开 OpenCode 运行界面...</h1>
+    </main>
   );
 }
 
@@ -161,6 +217,13 @@ function TaskRoute() {
   }, [refresh]);
 
   const model = useMemo<TaskPageViewModel | null>(() => (snapshot ? taskPageViewModelFromSnapshot(snapshot) : null), [snapshot]);
+
+  useEffect(() => {
+    if (!model || model.task.id !== taskId || !shouldOpenTaskInShell(model)) {
+      return;
+    }
+    navigate(taskRunPath(model.task.id), { replace: true });
+  }, [model, navigate, taskId]);
 
   const recreateRuntimeTask = useCallback(
     async (requirement: string) => {
@@ -271,6 +334,14 @@ function TaskRoute() {
     );
   }
 
+  if (shouldOpenTaskInShell(model)) {
+    return (
+      <main className="route-state" data-route-state="task-shell-redirecting">
+        <h1>正在打开 OpenCode 运行界面...</h1>
+      </main>
+    );
+  }
+
   return (
     <TaskPage
       model={model}
@@ -346,6 +417,13 @@ function formatTaskActionError(error: unknown): string {
 
 function shouldPoll(stage: TaskPageViewModel["task"]["stage"]): boolean {
   return !["waiting_user", "diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(stage);
+}
+
+function shouldOpenTaskInShell(model: TaskPageViewModel): boolean {
+  if (model.runtimeNotice) {
+    return false;
+  }
+  return !["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(model.task.stage);
 }
 
 const root = document.querySelector<HTMLDivElement>("#app");

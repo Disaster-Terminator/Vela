@@ -74,6 +74,17 @@ export const TaskStateSchema = z.object({
 
 export type TaskState = z.infer<typeof TaskStateSchema>;
 
+export const TaskShellTargetSchema = z.object({
+  schemaVersion: z.literal("vela.task_shell_target.v1"),
+  taskId: z.string().min(1),
+  mode: z.enum(["vela_shell", "opencode_app"]),
+  href: z.string().min(1),
+  runtimeStatus: z.string().min(1),
+  sessionBound: z.boolean()
+});
+
+export type TaskShellTarget = z.infer<typeof TaskShellTargetSchema>;
+
 export const TaskSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),

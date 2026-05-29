@@ -18,6 +18,7 @@ import {
   type Task,
   type TaskEvent,
   type TaskRuntimeBinding,
+  type TaskShellTarget,
   type VerifyReport,
   isInternalRuntimeMessage,
   runtimeTimelineFromEvents
@@ -44,6 +45,7 @@ import {
   buildStagePermissionRules,
   buildVelaExecutionPrompt,
   createOpenCodeHttpClient,
+  isPendingOpenCodeSessionRef,
   resolveOpenCodeExecutionSession,
   subscribeOpenCodeEvents,
   translateOpenCodeEvent,
@@ -496,6 +498,50 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         binding
       })
     };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/shell-target", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) {
+      return reply.code(409).send({ error: "task runtime is not bound", code: "TASK_RUNTIME_NOT_BOUND" });
+    }
+
+    return buildTaskShellTarget(task.id, binding);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/shell-open", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) {
+      return reply.code(409).send({ error: "task runtime is not bound", code: "TASK_RUNTIME_NOT_BOUND" });
+    }
+
+    const serverUrl = binding.runtime.primarySessionRef.serverUrl ?? binding.runtime.serverProcessRef?.serverUrl;
+    if (!serverUrl) {
+      return reply.code(409).send({ error: "task runtime binding has no OpenCode server URL", code: "TASK_RUNTIME_SERVER_MISSING" });
+    }
+
+    const target = openCodeShellTarget({
+      taskId: task.id,
+      appUrl: options.opencodeAppUrl,
+      serverUrl,
+      binding
+    });
+
+    if (!target.appUrl) {
+      return reply.code(409).send({ error: "OpenCode app URL is not configured", code: "OPENCODE_APP_URL_MISSING" });
+    }
+
+    return reply.redirect(target.href);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
@@ -1622,7 +1668,7 @@ function openCodeShellTarget(input: {
   binding: TaskRuntimeBinding;
 }) {
   const sessionId = input.binding.runtime.primarySessionRef.rawId;
-  const sessionBound = !sessionId.startsWith("pending-");
+  const sessionBound = !isPendingOpenCodeSessionRef(input.binding.runtime.primarySessionRef);
   const routePath = `/${openCodeRouteSlug(input.binding.worktree.path)}/session${sessionBound ? `/${encodeURIComponent(sessionId)}` : ""}`;
   const appUrl = normalizeOptionalUrl(input.appUrl);
 
@@ -1636,6 +1682,17 @@ function openCodeShellTarget(input: {
     sessionBound,
     runtimeStatus: input.binding.runtime.status,
     ownership: input.binding.runtime.ownership
+  };
+}
+
+function buildTaskShellTarget(taskId: string, binding: TaskRuntimeBinding): TaskShellTarget {
+  return {
+    schemaVersion: "vela.task_shell_target.v1",
+    taskId,
+    mode: "opencode_app",
+    href: `/api/tasks/${encodeURIComponent(taskId)}/shell-open`,
+    runtimeStatus: binding.runtime.status,
+    sessionBound: !isPendingOpenCodeSessionRef(binding.runtime.primarySessionRef)
   };
 }
 

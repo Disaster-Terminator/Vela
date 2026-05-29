@@ -202,6 +202,14 @@ const homeExampleTasks = [
   "在 Profile 页面新增 About Me 标签页，展示用户简介。"
 ];
 
+function taskListHref(task: TaskListItemDto, taskView: "active" | "archived"): string {
+  const taskPath = `/tasks/${encodeURIComponent(task.id)}`;
+  if (taskView === "archived" || task.archivedAt || completedStages.has(task.stage)) {
+    return taskPath;
+  }
+  return `${taskPath}/run`;
+}
+
 export function HomePage({
   tasks = [],
   taskTotal,
@@ -519,7 +527,7 @@ export function HomePage({
             {visibleTasks.length > 0 ? (
               visibleTasks.map((task) => (
                 <div key={task.id} className="recent-task-row" data-archive-pending={archivePendingIds.has(task.id) ? "true" : "false"}>
-                  <a href={`/tasks/${encodeURIComponent(task.id)}`} className="recent-task-link">
+                  <a href={taskListHref(task, taskView)} className="recent-task-link">
                     <span>
                       <strong>{task.title}</strong>
                       <small>

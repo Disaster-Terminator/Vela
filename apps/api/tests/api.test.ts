@@ -3055,6 +3055,66 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("returns a product shell target without raw OpenCode refs", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: false,
+      opencodeAppUrl: "http://127.0.0.1:5174/",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "executing");
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      schemaVersion: "vela.task_shell_target.v1",
+      taskId,
+      mode: "opencode_app",
+      href: `/api/tasks/${taskId}/shell-open`,
+      runtimeStatus: "executing",
+      sessionBound: true
+    });
+    expect(JSON.stringify(response.json())).not.toContain("ses_primary_secret");
+    expect(JSON.stringify(response.json())).not.toContain("127.0.0.1:4096");
+    expect(JSON.stringify(response.json())).not.toContain("/tmp/vela-api-default-runner-");
+    await app.close();
+  });
+
+  it("redirects the protected product shell opener to the bound OpenCode app session", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: false,
+      opencodeAppUrl: "http://127.0.0.1:5174/",
+      bindRuntime: ({ task, now }) => {
+        const binding = runtimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "executing");
+    const routePath = `/${base64UrlEncode(worktreePath)}/session/ses_primary_secret`;
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-open` });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(`http://127.0.0.1:5174${routePath}`);
+    await app.close();
+  });
+
   it("creates a PR artifact from a pr_ready task and returns the existing PR on retry", async () => {
     const createPrCalls: string[] = [];
     const root = mkdtempSync(join(tmpdir(), "vela-api-delivery-memory-"));

@@ -35,10 +35,20 @@ export type RuntimeStatusResponse = {
   missing?: string[];
 };
 
+export type TaskShellTargetResponse = {
+  schemaVersion: "vela.task_shell_target.v1";
+  taskId: string;
+  mode: "vela_shell" | "opencode_app";
+  href: string;
+  runtimeStatus: string;
+  sessionBound: boolean;
+};
+
 export type VelaApiClient = {
   getRuntimeStatus(): Promise<RuntimeStatusResponse>;
   listTasks(view?: "active" | "archived"): Promise<ListTasksResponse>;
   createTask(requirement: string): Promise<CreateTaskResponse>;
+  getTaskShellTarget(taskId: string): Promise<TaskShellTargetResponse>;
   getSnapshot(taskId: string): Promise<TaskSnapshotDto>;
   archiveTask(taskId: string): Promise<TaskActionResponse>;
   unarchiveTask(taskId: string): Promise<TaskActionResponse>;
@@ -83,6 +93,9 @@ export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient
         method: "POST",
         body: { requirement, requireRuntime: true }
       });
+    },
+    getTaskShellTarget(taskId: string) {
+      return requestJson(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}/shell-target`, { method: "GET" });
     },
     getSnapshot(taskId: string) {
       return requestJson(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" });
