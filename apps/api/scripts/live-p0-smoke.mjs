@@ -177,6 +177,10 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
 
     const permission = pendingPermission(snapshot);
     if (permission) {
+      const unsafeReason = unsafeAutoPermissionReason(permission);
+      if (unsafeReason) {
+        throw new Error(`Refusing to auto-approve permission ${permission.id}: ${unsafeReason}. Answer it in the UI after review.`);
+      }
       if (!permissionReply) {
         throw new Error(
           `Task is waiting for permission ${permission.id}; rerun with --permission-reply once|always|reject or answer it in the UI.`
@@ -238,6 +242,19 @@ function preferredAnswer(item) {
 function pendingPermission(snapshot) {
   const permissions = Array.isArray(snapshot?.permissions) ? snapshot.permissions : [];
   return permissions[0] ?? null;
+}
+
+function unsafeAutoPermissionReason(permission) {
+  const text = [permission.title, permission.command, permission.risk, ...(Array.isArray(permission.patterns) ? permission.patterns : [])]
+    .filter((value) => typeof value === "string")
+    .join("\n");
+  if (/\b(?:npm|pnpm|yarn)\s+(?:install|i|add)\b/i.test(text)) {
+    return "dependency installation is outside the task execution policy";
+  }
+  if (/\bpackage(?:-lock)?\.json\b|\bpnpm-lock\.yaml\b|\byarn\.lock\b/i.test(text)) {
+    return "package manifest or lockfile changes require explicit human review";
+  }
+  return null;
 }
 
 function assertRuntimeConfigured(snapshot) {

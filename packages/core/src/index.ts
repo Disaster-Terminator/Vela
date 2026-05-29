@@ -233,10 +233,11 @@ function runtimeTimelineItemFromRuntimeEvent(event: TaskEvent): RuntimeTimelineI
     const command = sanitizeRuntimeCommand(firstPayloadString(event.payload, "command"));
     const filePath = sanitizeRuntimeFilePath(firstPayloadString(event.payload, "filePath"));
     const title = firstPayloadString(event.payload, "title") ?? command ?? filePath ?? firstPayloadString(event.payload, "tool") ?? "Tool";
+    const displayTitle = sanitizeRuntimeFilePath(title) ?? sanitizeRuntimeCommand(title) ?? title;
     return {
       id: event.id,
       kind: "tool",
-      title: sanitizeRuntimeCommand(title) ?? title,
+      title: displayTitle,
       operationKey: runtimeOperationKey(firstPayloadString(event.payload, "toolCallId")),
       tool: firstPayloadString(event.payload, "tool"),
       command,
@@ -329,14 +330,17 @@ function sanitizeRuntimeCommand(command: string | undefined): string | undefined
   if (!command) {
     return undefined;
   }
-  return command.replace(/^cd\s+(\S*\/)?\.vela\/worktrees\/[^\s]+\s+&&\s+/i, "").replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "");
+  return command.replace(/^cd\s+(\S*\/)?\.vela\/worktrees(?:-[^/\s]+)?\/[^\s]+\s+&&\s+/i, "").replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "");
 }
 
 function sanitizeRuntimeFilePath(filePath: string | undefined): string | undefined {
   if (!filePath) {
     return undefined;
   }
-  const relativeWorktreePath = filePath.match(/(?:^|\/)\.vela\/worktrees\/[^/]+\/(.+)$/)?.[1];
+  if (/(?:^|\/)\.vela\/worktrees(?:-[^/]+)?\/[^/]+\/?$/.test(filePath)) {
+    return ".";
+  }
+  const relativeWorktreePath = filePath.match(/(?:^|\/)\.vela\/worktrees(?:-[^/]+)?\/[^/]+\/(.+)$/)?.[1];
   if (relativeWorktreePath) {
     return relativeWorktreePath;
   }

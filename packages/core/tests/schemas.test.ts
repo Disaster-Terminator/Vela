@@ -213,6 +213,7 @@ describe("P0 core schemas", () => {
           subtype: "runtime.tool.completed",
           opencodeEventType: "message.part.updated",
           tool: "read",
+          title: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx",
           filePath: "/tmp/provider-internal/output.txt",
           status: "completed"
         }
@@ -279,7 +280,7 @@ describe("P0 core schemas", () => {
       expect.objectContaining({
         id: "event-internal-file",
         kind: "tool",
-        title: "read",
+        title: "frontend/src/Profile.jsx",
         tool: "read",
         filePath: undefined,
         status: "completed"

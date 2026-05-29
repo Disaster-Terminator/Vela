@@ -913,12 +913,31 @@ describe("Vela API", () => {
         }
       }
     });
+    const internalPrompt = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: "/tmp/vela-worktree",
+        payload: {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              sessionID: "ses_1",
+              type: "text",
+              text: "You are executing a Vela PM-to-PR task in the configured git worktree.\n\nExecution contract: {...}\n\nDelivery plan: {...}"
+            }
+          }
+        }
+      }
+    });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const stream = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/stream` });
     const transcriptText = JSON.stringify(snapshot.json().transcript);
+    const snapshotText = JSON.stringify(snapshot.json());
 
     expect(response.statusCode).toBe(202);
     expect(noise.statusCode).toBe(202);
+    expect(internalPrompt.statusCode).toBe(202);
     expect(snapshot.json().events).toContainEqual(
       expect.objectContaining({
         type: "runtime_event",
@@ -949,6 +968,8 @@ describe("Vela API", () => {
     expect(JSON.stringify(snapshot.json().runtimeTimeline)).not.toContain("runtime.session.status");
     expect(transcriptText).toContain("message.part.updated bash pnpm test");
     expect(transcriptText).not.toContain("runtime.session.status");
+    expect(snapshotText).not.toContain("You are executing a Vela PM-to-PR task");
+    expect(snapshotText).not.toContain("Execution contract");
     expect(stream.body).toContain("event: runtime_event");
     expect(stream.body).toContain("runtime.tool.completed");
     await app.close();
@@ -2872,6 +2893,40 @@ describe("Vela API", () => {
       expect.objectContaining({ id: attempts[0]?.id, status: "failed" }),
       expect.objectContaining({ id: attempts[1]?.id, status: "completed" })
     ]);
+  });
+
+  it("records partial worktree diff when execution fails after edits", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => {
+        writeFileSync(join(binding.worktree.path, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'partial diff'};\n");
+        throw new Error("session timed out while verifier was still running");
+      }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "failed");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("failed");
+    expect(snapshot.json().diff).toMatchObject({
+      files: ["frontend/src/routes/Article/Article.jsx"],
+      source: "change_artifact"
+    });
+    expect(snapshot.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
+    expect(snapshot.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "artifact_recorded",
+          stage: "failed",
+          payload: expect.objectContaining({ kind: "change_artifact", reason: "execution_failed_partial_diff" })
+        })
+      ])
+    );
+    await app.close();
   });
 
   it("composes a web-safe task snapshot with diff, logs, verify status, PR controls, and no raw runtime refs", async () => {

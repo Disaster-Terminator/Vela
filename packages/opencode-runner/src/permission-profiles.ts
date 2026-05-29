@@ -32,6 +32,11 @@ const readOnlyRules: ReadonlyArray<PermissionRule> = Object.freeze([
 const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "edit", pattern: "*", action: "allow" },
   { permission: "write", pattern: "*", action: "allow" },
+  { permission: "bash", pattern: "npm install*", action: "deny" },
+  { permission: "bash", pattern: "npm i *", action: "deny" },
+  { permission: "bash", pattern: "npm add *", action: "deny" },
+  { permission: "bash", pattern: "pnpm install*", action: "deny" },
+  { permission: "bash", pattern: "pnpm add *", action: "deny" },
   { permission: "bash", pattern: "npm run *", action: "allow" },
   { permission: "bash", pattern: "pnpm *", action: "allow" },
   { permission: "bash", pattern: "git status*", action: "allow" },

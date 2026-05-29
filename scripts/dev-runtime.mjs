@@ -63,12 +63,13 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   if (!existsSync(repoPath)) {
     throw new Error(`Sandbox repo does not exist: ${repoPath}`);
   }
+  const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
 
   return {
     ...env,
     VELA_PROJECT_ROOT: env.VELA_PROJECT_ROOT ?? root,
     VELA_REQUIRE_RUNTIME: "1",
-    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? ".vela/dev.db", root),
+    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `.vela/dev-${apiPort}.db`, root),
     VELA_SANDBOX_REPO_PATH: repoPath,
     VELA_WORKTREE_ROOT: runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/worktrees",
     VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096",
@@ -76,7 +77,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     ...(runtimeArgs.opencodeApp || runtimeArgs.opencodeAppPort || env.VELA_OPENCODE_APP_URL
       ? { VELA_OPENCODE_APP_URL: env.VELA_OPENCODE_APP_URL ?? `http://127.0.0.1:${runtimeArgs.opencodeAppPort ?? "5174"}` }
       : {}),
-    VELA_API_PORT: runtimeArgs.port ?? env.VELA_API_PORT ?? "8787",
+    VELA_API_PORT: apiPort,
     ...(runtimeArgs.prepare || env.VELA_WORKTREE_PREPARE_COMMAND
       ? { VELA_WORKTREE_PREPARE_COMMAND: runtimeArgs.prepare ?? env.VELA_WORKTREE_PREPARE_COMMAND }
       : {}),

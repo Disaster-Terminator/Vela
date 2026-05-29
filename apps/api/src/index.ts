@@ -18,6 +18,7 @@ import {
   type TaskEvent,
   type TaskRuntimeBinding,
   type VerifyReport,
+  isInternalRuntimeMessage,
   runtimeTimelineFromEvents
 } from "@vela/core";
 import { validateRequirementDsl } from "@vela/dsl";
@@ -2179,7 +2180,7 @@ function logLineForEvent(event: TaskEvent): string {
       event.stage,
       event.payload.opencodeEventType ?? event.payload.subtype,
       event.payload.tool,
-      event.payload.command ?? event.payload.filePath ?? event.payload.title ?? event.payload.status ?? event.payload.message
+      publicRuntimeEventLogDetail(event.payload)
     ]
       .filter(Boolean)
       .join(" ");
@@ -2208,7 +2209,7 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "artifact_recorded") {
-    return pickPayload(event.payload, ["artifactId", "kind", "status", "selectedFiles", "plannedFiles"]);
+    return pickPayload(event.payload, ["artifactId", "kind", "status", "selectedFiles", "plannedFiles", "reason"]);
   }
 
   if (event.type === "permission_requested") {
@@ -2220,26 +2221,29 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
   }
 
   if (event.type === "runtime_event") {
-    return pickPayload(event.payload, [
-      "subtype",
-      "opencodeEventType",
-      "toolCallId",
-      "tool",
-      "title",
-      "command",
-      "filePath",
-      "input",
-      "structured",
-      "content",
-      "provider",
-      "status",
-      "error",
-      "operation",
-      "attempt",
-      "currentAttemptId",
-      "questionId",
-      "message"
-    ]);
+    const message = typeof event.payload.message === "string" && !isInternalRuntimeMessage(event.payload.message) ? event.payload.message : undefined;
+    return sanitizePublicRuntimePayload({
+      ...pickPayload(event.payload, [
+        "subtype",
+        "opencodeEventType",
+        "toolCallId",
+        "tool",
+        "title",
+        "command",
+        "filePath",
+        "input",
+        "structured",
+        "content",
+        "provider",
+        "status",
+        "error",
+        "operation",
+        "attempt",
+        "currentAttemptId",
+        "questionId"
+      ]),
+      ...(message ? { message } : {})
+    });
   }
 
   if (event.type === "verification_completed") {
@@ -2259,6 +2263,57 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
 
 function pickPayload(payload: Record<string, unknown>, keys: string[]): Record<string, unknown> {
   return Object.fromEntries(keys.filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]]));
+}
+
+function publicRuntimeEventLogDetail(payload: Record<string, unknown>): string | undefined {
+  const command = publicRuntimeCommand(typeof payload.command === "string" ? payload.command : undefined);
+  const filePath = publicRuntimeFilePath(typeof payload.filePath === "string" ? payload.filePath : undefined);
+  const title =
+    publicRuntimeFilePath(typeof payload.title === "string" ? payload.title : undefined) ??
+    publicRuntimeCommand(typeof payload.title === "string" ? payload.title : undefined) ??
+    (typeof payload.title === "string" ? payload.title : undefined);
+  const message = typeof payload.message === "string" && !isInternalRuntimeMessage(payload.message) ? payload.message : undefined;
+  return command ?? filePath ?? title ?? (typeof payload.status === "string" ? payload.status : undefined) ?? message;
+}
+
+function sanitizePublicRuntimePayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const sanitized = { ...payload };
+  if (typeof sanitized.command === "string") {
+    sanitized.command = publicRuntimeCommand(sanitized.command);
+  }
+  if (typeof sanitized.filePath === "string") {
+    const filePath = publicRuntimeFilePath(sanitized.filePath);
+    if (filePath) {
+      sanitized.filePath = filePath;
+    } else {
+      delete sanitized.filePath;
+    }
+  }
+  if (typeof sanitized.title === "string") {
+    sanitized.title = publicRuntimeFilePath(sanitized.title) ?? publicRuntimeCommand(sanitized.title) ?? sanitized.title;
+  }
+  return sanitized;
+}
+
+function publicRuntimeCommand(command: string | undefined): string | undefined {
+  if (!command) {
+    return undefined;
+  }
+  return command.replace(/^cd\s+(\S*\/)?\.vela\/worktrees(?:-[^/\s]+)?\/[^\s]+\s+&&\s+/i, "").replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "");
+}
+
+function publicRuntimeFilePath(filePath: string | undefined): string | undefined {
+  if (!filePath) {
+    return undefined;
+  }
+  if (/(?:^|\/)\.vela\/worktrees(?:-[^/]+)?\/[^/]+\/?$/.test(filePath)) {
+    return ".";
+  }
+  const relativeWorktreePath = filePath.match(/(?:^|\/)\.vela\/worktrees(?:-[^/]+)?\/[^/]+\/(.+)$/)?.[1];
+  if (relativeWorktreePath) {
+    return relativeWorktreePath;
+  }
+  return filePath.startsWith("/") ? undefined : filePath;
 }
 
 function stringArrayPayload(value: unknown): string[] {
@@ -2487,6 +2542,11 @@ function appendTranslatedOpenCodeEvent(
   }
 
   if (translated.type === "runtime_event") {
+    if (translated.eventType === "transcript.assistant" && typeof translated.payload.message === "string") {
+      if (isInternalRuntimeMessage(translated.payload.message)) {
+        return {};
+      }
+    }
     appendEvent(storage, task.id, "runtime_event", task.stage, {
       subtype: translated.eventType,
       currentAttemptId,
@@ -3004,7 +3064,16 @@ async function runExecutionInBackground(input: {
     });
     updateRuntimeStatus(input.storage, input.task.id, "completed");
   } catch (error) {
+    const partialChangeRecord = savePartialChangeArtifactAfterExecutionError(input.storage, input.task, input.binding, input.executionContract);
     const failedTask = input.storage.updateTaskStage(input.task.id, "failed", new Date().toISOString());
+    if (partialChangeRecord) {
+      appendEvent(input.storage, input.task.id, "artifact_recorded", failedTask.stage, {
+        artifactId: partialChangeRecord.record.id,
+        kind: "change_artifact",
+        status: partialChangeRecord.record.status,
+        reason: "execution_failed_partial_diff"
+      });
+    }
     input.storage.updateExecutionRun(input.executionRunId, {
       status: "failed",
       completedAt: new Date().toISOString(),
@@ -3016,6 +3085,31 @@ async function runExecutionInBackground(input: {
     });
     appendEvent(input.storage, input.task.id, "stage_transitioned", failedTask.stage, { reason: "execution_failed" });
     updateRuntimeStatus(input.storage, input.task.id, "failed");
+  }
+}
+
+function savePartialChangeArtifactAfterExecutionError(
+  storage: SqliteStorage,
+  task: Task,
+  binding: TaskRuntimeBinding,
+  executionContract: ExecutionContract
+) {
+  try {
+    const diffStat = git(binding.worktree.path, "diff", "--stat");
+    const fullDiff = git(binding.worktree.path, "diff", "--");
+    if (!diffStat.trim() && !fullDiff.trim()) {
+      return undefined;
+    }
+    const changeArtifact = buildAuditedChangeArtifactFromDiff({
+      baseSha: binding.worktree.baseSha,
+      headSha: hashText(fullDiff || diffStat || binding.worktree.baseSha),
+      diffStat,
+      fullDiff,
+      skillPolicy: executionContract.skillPolicy
+    });
+    return storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: changeArtifact });
+  } catch {
+    return undefined;
   }
 }
 

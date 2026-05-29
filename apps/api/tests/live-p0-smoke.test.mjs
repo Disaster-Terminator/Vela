@@ -161,6 +161,35 @@ describe("live P0 smoke operator helper", () => {
     expect(runtimeQuestionAnswers(question)).toEqual([["Article"], ["显示 0 字"]]);
   });
 
+  it("does not auto-approve dependency installation permissions", async () => {
+    const fetchImpl = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      const method = init?.method ?? "GET";
+      if (path === "/api/tasks" && method === "POST") {
+        return jsonResponse({ task: { id: "task-1", stage: "executing" } }, 201);
+      }
+      if (path === "/api/tasks/task-1/snapshot") {
+        return jsonResponse({
+          ...snapshot("executing", false),
+          permissions: [
+            {
+              id: "perm-install",
+              title: "bash",
+              command: "npm install --save-dev jsdom",
+              risk: "changes package.json and package-lock.json",
+              patterns: ["npm install --save-dev jsdom"]
+            }
+          ]
+        });
+      }
+      throw new Error(`unexpected request ${method} ${path}`);
+    };
+
+    await expect(
+      runLiveP0Smoke({ apiBaseUrl: "http://api.test", fetchImpl, permissionReply: "once", intervalMs: 1 })
+    ).rejects.toThrow(/Refusing to auto-approve permission perm-install/);
+  });
+
   it("parses opt-in PR and runtime-answer flags", () => {
     expect(parseLiveSmokeArgs(["--api", "http://api.test", "--create-pr", "--auto-runtime-questions", "--force-existing-task", "--permission-reply", "once"])).toMatchObject({
       apiBaseUrl: "http://api.test",
