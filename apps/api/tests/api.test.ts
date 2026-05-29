@@ -314,6 +314,7 @@ describe("Vela API", () => {
         files: {
           plan: `.vela/tasks/${taskId}/plan.md`,
           context: `.vela/tasks/${taskId}/context.md`,
+          questions: `.vela/tasks/${taskId}/questions.md`,
           evidence: `.vela/tasks/${taskId}/evidence.md`
         }
       },

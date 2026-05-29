@@ -92,6 +92,12 @@ around that session instead of creating a separate planner runtime. Skill-based
 clarification question selection also lives in `@vela/orchestrator`, so API
 controllers do not directly own skill matcher policy.
 
+The durable artifact contract is specified in
+`docs/architecture/vela-artifact-workflow-contract.md`. The short version is
+that `.vela/tasks/<taskId>/{plan,context,questions,evidence}.md` are
+session-native working documents, and Vela projects them into typed artifact
+records only for gates, verifier input, and PR handoff.
+
 Plan acceptance is also a gate, not a second run control. Before API starts
 execution, `@vela/orchestrator` validates the delivery plan for concrete target
 files, selected context evidence for every target file, DSL acceptance criteria,

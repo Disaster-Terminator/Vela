@@ -22,6 +22,12 @@ export type VelaArtifactGates = {
   gates: VelaArtifactGate[]
 }
 
+export type VelaArtifactWorkspaceEntry = {
+  key: string
+  label: string
+  path: string
+}
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export async function fetchVelaArtifactGates(
@@ -47,4 +53,23 @@ export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {
     total: required.length,
     pendingRequired: required.filter((gate) => !gate.ready).map((gate) => gate.label),
   }
+}
+
+const artifactWorkspaceLabels: Record<string, string> = {
+  plan: "计划",
+  context: "上下文",
+  questions: "问题",
+  evidence: "证据",
+}
+
+export function artifactWorkspaceEntries(gates: Pick<VelaArtifactGates, "artifactWorkspace">): VelaArtifactWorkspaceEntry[] {
+  const files = gates.artifactWorkspace?.files
+  if (!files) return []
+  return Object.entries(files)
+    .filter(([, path]) => Boolean(path))
+    .map(([key, path]) => ({
+      key,
+      label: artifactWorkspaceLabels[key] ?? key,
+      path,
+    }))
 }

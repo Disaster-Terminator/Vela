@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { artifactGateSummary, fetchVelaArtifactGates } from "./vela-api"
+import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
   it("fetches artifact gates from the task-bound Vela API base URL", async () => {
@@ -56,5 +56,26 @@ describe("Vela artifact gate API", () => {
       total: 2,
       pendingRequired: ["交付计划"],
     })
+  })
+
+  it("maps artifact workspace files into user-readable shell entries", () => {
+    expect(
+      artifactWorkspaceEntries({
+        artifactWorkspace: {
+          root: ".vela/tasks/task-1",
+          files: {
+            plan: ".vela/tasks/task-1/plan.md",
+            context: ".vela/tasks/task-1/context.md",
+            questions: ".vela/tasks/task-1/questions.md",
+            evidence: ".vela/tasks/task-1/evidence.md",
+          },
+        },
+      }),
+    ).toEqual([
+      { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" },
+      { key: "context", label: "上下文", path: ".vela/tasks/task-1/context.md" },
+      { key: "questions", label: "问题", path: ".vela/tasks/task-1/questions.md" },
+      { key: "evidence", label: "证据", path: ".vela/tasks/task-1/evidence.md" },
+    ])
   })
 })

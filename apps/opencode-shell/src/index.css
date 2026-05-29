@@ -112,6 +112,58 @@
     color: var(--text-strong);
   }
 
+  [data-vela-artifact-workspace] {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    border-left: 1px solid var(--border-weak-base);
+    padding-left: 10px;
+  }
+
+  [data-vela-artifact-workspace-label] {
+    font-size: var(--font-size-x-small);
+    line-height: 1;
+    color: var(--text-weak);
+  }
+
+  [data-vela-artifact-workspace-files] {
+    display: flex;
+    min-width: 0;
+    max-width: 300px;
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  [data-vela-artifact-workspace-files]::-webkit-scrollbar {
+    display: none;
+  }
+
+  [data-vela-artifact-path] {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--border-weak-base);
+    border-radius: 999px;
+    padding: 3px 7px;
+    font-size: var(--font-size-x-small);
+    line-height: 1;
+    color: var(--text-weak);
+    background: var(--surface-raised-base);
+  }
+
+  [data-vela-artifact-path] code {
+    max-width: 128px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-family-mono);
+    color: var(--text-strong);
+  }
+
   [data-component="getting-started"] {
     container-type: inline-size;
     container-name: getting-started;
