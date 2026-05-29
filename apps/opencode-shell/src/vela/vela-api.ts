@@ -6,6 +6,7 @@ export type VelaArtifactGate = {
   required: boolean
   ready: boolean
   status: VelaArtifactGateStatus
+  source?: "artifact_record" | "artifact_workspace"
   artifactId?: string
   version?: number
 }
@@ -30,6 +31,7 @@ export async function fetchVelaArtifactGates(
 ): Promise<VelaArtifactGates | undefined> {
   const base = velaApiUrl.replace(/\/+$/, "")
   try {
+    await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates/sync`, { method: "POST" })
     const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates`, { method: "GET" })
     if (!response.ok) return undefined
     return (await response.json()) as VelaArtifactGates

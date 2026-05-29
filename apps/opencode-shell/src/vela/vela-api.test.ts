@@ -4,8 +4,11 @@ import { artifactGateSummary, fetchVelaArtifactGates } from "./vela-api"
 describe("Vela artifact gate API", () => {
   it("fetches artifact gates from the task-bound Vela API base URL", async () => {
     const calls: string[] = []
-    const result = await fetchVelaArtifactGates("http://vela.test/", "task/1", async (input) => {
-      calls.push(String(input))
+    const result = await fetchVelaArtifactGates("http://vela.test/", "task/1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
+      if (init?.method === "POST") {
+        return new Response(null, { status: 204 })
+      }
       return new Response(
         JSON.stringify({
           schemaVersion: "vela.artifact_gates.v1",
@@ -17,7 +20,10 @@ describe("Vela artifact gate API", () => {
       )
     })
 
-    expect(calls).toEqual(["http://vela.test/api/tasks/task%2F1/artifact-gates"])
+    expect(calls).toEqual([
+      "POST http://vela.test/api/tasks/task%2F1/artifact-gates/sync",
+      "GET http://vela.test/api/tasks/task%2F1/artifact-gates",
+    ])
     expect(result?.gates).toHaveLength(1)
   })
 

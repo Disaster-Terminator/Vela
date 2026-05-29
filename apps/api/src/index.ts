@@ -2,8 +2,8 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type ArtifactKind,
@@ -652,6 +652,21 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return reply.header("access-control-allow-origin", "*").send(artifactGatesForTask(storage, task.id));
   });
 
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates/sync", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const result = await syncPlanningArtifactsFromWorkspace(storage, options, task);
+    return reply.header("access-control-allow-origin", "*").send({
+      schemaVersion: "vela.artifact_gates_sync.v1",
+      taskId: task.id,
+      synced: result.synced,
+      task: result.task
+    });
+  });
+
   app.post<{
     Params: { id: string };
     Body: { answers?: Array<{ slot?: string; value?: unknown }> };
@@ -804,10 +819,12 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   }
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
-    const task = storage.getTask(request.params.id);
+    let task = storage.getTask(request.params.id);
     if (!task) {
       return taskNotFound(reply);
     }
+    const synced = await syncPlanningArtifactsFromWorkspace(storage, options, task);
+    task = synced.task;
 
     let nextState;
     try {
@@ -1664,6 +1681,7 @@ function artifactGateForKind(storage: SqliteStorage, taskId: string, kind: Artif
     required: requiredArtifactGates.includes(kind),
     ready: status === "ready",
     status,
+    ...(record ? { source: artifactGateSource(storage, record.id) } : {}),
     ...(record ? { artifactId: record.id, version: record.version } : {})
   };
 }
@@ -1689,6 +1707,289 @@ function artifactGateLabel(kind: ArtifactKind): string {
     case "pr_artifact":
       return "PR";
   }
+}
+
+function artifactGateSource(storage: SqliteStorage, artifactId: string): "artifact_workspace" | "artifact_record" {
+  const artifact = storage.getArtifact(artifactId);
+  return artifact?.path.startsWith(".vela/tasks/") ? "artifact_workspace" : "artifact_record";
+}
+
+async function syncPlanningArtifactsFromWorkspace(
+  storage: SqliteStorage,
+  options: BuildApiAppOptions,
+  task: Task
+): Promise<{ synced: boolean; task: Task }> {
+  if (currentArtifactRecord(storage, task.id, "context_manifest") && currentArtifactRecord(storage, task.id, "delivery_plan")) {
+    return { synced: false, task };
+  }
+
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding) {
+    return { synced: false, task };
+  }
+
+  const workspace = buildVelaArtifactWorkspace(task.id);
+  const planText = readWorkspaceArtifactText(binding.worktree.path, workspace.files.plan);
+  if (!planText?.trim()) {
+    return { synced: false, task };
+  }
+
+  const contextText = readWorkspaceArtifactText(binding.worktree.path, workspace.files.context) ?? "";
+  const evidenceText = readWorkspaceArtifactText(binding.worktree.path, workspace.files.evidence) ?? "";
+  const rawRequirement = rawRequirementForTask(storage, task) ?? task.title;
+  const existingRequirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
+  const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl") ?? (await finalizeRequirementDsl(rawRequirement, options));
+  const requirement = existingRequirement ?? buildRequirementArtifact(rawRequirement, dsl);
+  const planningArtifacts = buildVelaPlanningArtifactsFromWorktree({
+    requirement,
+    dsl,
+    binding
+  });
+  const selectedWorkspacePaths = extractWorkspacePathsFromMarkdown([planText, contextText, evidenceText].join("\n"));
+  const contextManifest = withWorkspaceSelectedFiles(planningArtifacts.contextManifest, binding, selectedWorkspacePaths);
+  const deliveryPlan = deliveryPlanFromWorkspaceMarkdown(planText, planningArtifacts.deliveryPlan, contextManifest, dsl);
+
+  const requirementRecord =
+    currentArtifactRecord(storage, task.id, "requirement") ??
+    storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement }).record;
+  if (!currentArtifactRecord(storage, task.id, "dsl")) {
+    storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
+  }
+  if (!currentArtifactRecord(storage, task.id, "skill_match")) {
+    storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: planningArtifacts.skillMatch });
+  }
+
+  let contextRecord = currentArtifactRecord(storage, task.id, "context_manifest");
+  if (!contextRecord) {
+    contextRecord = storage.saveArtifact({
+      taskId: task.id,
+      kind: "context_manifest",
+      path: workspace.files.context,
+      payload: contextManifest
+    }).record;
+    appendEvent(storage, task.id, "artifact_recorded", "context_ready", {
+      artifactId: contextRecord.id,
+      kind: "context_manifest",
+      status: contextRecord.status,
+      source: "artifact_workspace",
+      selectedFiles: contextManifest.files.map((file) => file.path)
+    });
+  }
+
+  let planRecord = currentArtifactRecord(storage, task.id, "delivery_plan");
+  if (!planRecord) {
+    planRecord = storage.saveArtifact({
+      taskId: task.id,
+      kind: "delivery_plan",
+      path: workspace.files.plan,
+      payload: deliveryPlan
+    }).record;
+    appendEvent(storage, task.id, "artifact_recorded", "plan_ready", {
+      artifactId: planRecord.id,
+      kind: "delivery_plan",
+      status: planRecord.status,
+      source: "artifact_workspace",
+      plannedFiles: deliveryPlan.files
+    });
+  }
+
+  const canPromoteToWaitingUser = [
+    "created",
+    "clarifying",
+    "requirement_ready",
+    "dsl_ready",
+    "skill_matched",
+    "context_ready",
+    "plan_ready"
+  ].includes(task.stage);
+  const updatedTask = canPromoteToWaitingUser ? storage.updateTaskStage(task.id, "waiting_user", new Date().toISOString()) : task;
+  if (canPromoteToWaitingUser) {
+    appendEvent(storage, task.id, "stage_transitioned", "waiting_user", {
+      reason: "artifact_workspace_synced",
+      requirementArtifactId: requirementRecord.id,
+      contextArtifactId: contextRecord.id,
+      planArtifactId: planRecord.id
+    });
+  }
+
+  return { synced: true, task: updatedTask };
+}
+
+function rawRequirementForTask(storage: SqliteStorage, task: Task): string | undefined {
+  const requirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
+  if (requirement?.rawRequirement.trim()) {
+    return requirement.rawRequirement.trim();
+  }
+  for (const event of storage.listEvents(task.id)) {
+    const raw = typeof event.payload.requirement === "string" ? event.payload.requirement.trim() : "";
+    if (raw) return raw;
+  }
+  return undefined;
+}
+
+function readWorkspaceArtifactText(worktreePath: string, relativePath: string): string | undefined {
+  const absolutePath = safeWorkspacePath(worktreePath, relativePath);
+  if (!absolutePath || !existsSync(absolutePath)) {
+    return undefined;
+  }
+  try {
+    return readFileSync(absolutePath, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function safeWorkspacePath(worktreePath: string, relativePath: string): string | undefined {
+  const root = resolvePath(worktreePath);
+  const absolutePath = resolvePath(root, relativePath);
+  const rel = relative(root, absolutePath);
+  if (!rel || rel.startsWith("..") || rel.startsWith("/")) {
+    return undefined;
+  }
+  return absolutePath;
+}
+
+function extractWorkspacePathsFromMarkdown(markdown: string): string[] {
+  const candidates = new Set<string>();
+  const codeSpanPattern = /`([^`\n]+)`/g;
+  for (const match of markdown.matchAll(codeSpanPattern)) {
+    collectPathCandidate(candidates, match[1] ?? "");
+  }
+  const inlinePathPattern = /(?:^|[\s([{])((?:frontend|backend|src|app|apps|packages)\/[A-Za-z0-9._@/+:-]+)/gm;
+  for (const match of markdown.matchAll(inlinePathPattern)) {
+    collectPathCandidate(candidates, match[1] ?? "");
+  }
+  return [...candidates];
+}
+
+function collectPathCandidate(candidates: Set<string>, value: string): void {
+  const path = value.trim().replace(/[),.;:]+$/g, "");
+  if (!isConcreteWorkspaceFilePath(path)) {
+    return;
+  }
+  candidates.add(path);
+}
+
+function isConcreteWorkspaceFilePath(path: string): boolean {
+  return (
+    path.includes("/") &&
+    !path.startsWith("/") &&
+    !path.startsWith(".vela/") &&
+    !path.includes("..") &&
+    !path.includes("*") &&
+    /\.[A-Za-z0-9]+$/.test(path)
+  );
+}
+
+function withWorkspaceSelectedFiles(
+  contextManifest: ContextManifest,
+  binding: TaskRuntimeBinding,
+  selectedPaths: string[]
+): ContextManifest {
+  const existing = new Map(contextManifest.files.map((file) => [file.path, file]));
+  for (const path of selectedPaths) {
+    if (existing.has(path)) {
+      continue;
+    }
+    existing.set(path, {
+      path,
+      role: "workspace_plan_target",
+      reason: "Selected by the OpenCode planning artifact in the same Vela task session.",
+      sha: workspaceFileSha(binding.worktree.path, path),
+      selectedBy: "opencode_artifact_workspace",
+      confidence: 0.85
+    });
+  }
+  return {
+    ...contextManifest,
+    files: [...existing.values()],
+    unknowns: uniqueStrings([
+      ...contextManifest.unknowns,
+      ...selectedPaths.filter((path) => !existsSync(safeWorkspacePath(binding.worktree.path, path) ?? "")).map((path) => `Planned file is not present yet: ${path}`)
+    ])
+  };
+}
+
+function workspaceFileSha(worktreePath: string, path: string): string {
+  const absolutePath = safeWorkspacePath(worktreePath, path);
+  if (!absolutePath || !existsSync(absolutePath)) {
+    return `missing:${hashText(path).slice(0, 16)}`;
+  }
+  try {
+    return hashText(readFileSync(absolutePath, "utf8"));
+  } catch {
+    return `unreadable:${hashText(path).slice(0, 16)}`;
+  }
+}
+
+function deliveryPlanFromWorkspaceMarkdown(
+  markdown: string,
+  fallback: DeliveryPlan,
+  contextManifest: ContextManifest,
+  dsl: RequirementDsl
+): DeliveryPlan {
+  const steps = extractMarkdownBulletsFromSection(markdown, ["实施步骤", "执行步骤", "步骤", "Plan", "Implementation"]);
+  const verifyCommands = extractVerifyCommands(markdown);
+  return {
+    ...fallback,
+    files: contextManifest.files.map((file) => file.path),
+    steps: steps.length > 0 ? steps : fallback.steps,
+    verifyCommands: verifyCommands.length > 0 ? verifyCommands : dsl.verify.commands,
+    risks: uniqueStrings([...fallback.risks, "计划来自同一个 OpenCode primary session 写入的 Vela artifact workspace。"])
+  };
+}
+
+function extractMarkdownBulletsFromSection(markdown: string, headings: string[]): string[] {
+  const section = markdownSection(markdown, headings);
+  const source = section || markdown;
+  return source
+    .split(/\r?\n/)
+    .map((line) => /^\s*(?:[-*]|\d+[.)])\s+(.+?)\s*$/.exec(line)?.[1]?.trim())
+    .filter((line): line is string => Boolean(line && !isConcreteWorkspaceFilePath(stripMarkdownCode(line)) && !looksLikeCommand(stripMarkdownCode(line))))
+    .slice(0, 12);
+}
+
+function extractVerifyCommands(markdown: string): DeliveryPlan["verifyCommands"] {
+  const section = markdownSection(markdown, ["验证方式", "验证", "Verification", "Testing"]);
+  const source = section || markdown;
+  const commands = new Set<string>();
+  for (const match of source.matchAll(/`([^`\n]+)`/g)) {
+    const command = (match[1] ?? "").trim();
+    if (looksLikeCommand(command)) {
+      commands.add(command);
+    }
+  }
+  return [...commands].map((command) => ({ command, required: true }));
+}
+
+function markdownSection(markdown: string, headings: string[]): string {
+  const lines = markdown.split(/\r?\n/);
+  const normalizedHeadings = headings.map((heading) => heading.toLowerCase());
+  let collecting = false;
+  const selected: string[] = [];
+  for (const line of lines) {
+    const headingMatch = /^\s{0,3}#{1,6}\s+(.+?)\s*$/.exec(line);
+    if (headingMatch) {
+      const heading = stripMarkdownCode(headingMatch[1] ?? "").toLowerCase();
+      if (collecting) {
+        break;
+      }
+      collecting = normalizedHeadings.some((candidate) => heading.includes(candidate));
+      continue;
+    }
+    if (collecting) {
+      selected.push(line);
+    }
+  }
+  return selected.join("\n").trim();
+}
+
+function stripMarkdownCode(value: string): string {
+  return value.replace(/`([^`]+)`/g, "$1").trim();
+}
+
+function looksLikeCommand(value: string): boolean {
+  return /^(pnpm|npm|yarn|bun|uv|python|pytest|vitest|cargo|go|make)\b/.test(value.trim());
 }
 
 function snapshotForTask(storage: SqliteStorage, task: Task, options: { executionActive?: boolean } = {}) {

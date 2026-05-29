@@ -3359,6 +3359,106 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("imports same-session OpenCode planning artifacts from the task artifact workspace before plan acceptance", async () => {
+    let worktreePath = "";
+    let executionStarted = false;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      },
+      runTask: async ({ binding, executionContract }) => {
+        executionStarted = true;
+        expect(executionContract.artifacts.plan?.id).toBeTruthy();
+        return {
+          logs: ["executed from workspace plan"],
+          changeArtifact: {
+            schemaVersion: "vela.change.v1",
+            baseSha: binding.worktree.baseSha,
+            headSha: "head",
+            filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+            diffSummary: "modified Article.jsx",
+            patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+workspace plan execution",
+            forbiddenFilesTouched: [],
+            riskFlags: [],
+            auditStatus: "passed"
+          },
+          verifyReport: {
+            schemaVersion: "vela.verify.v1",
+            commands: [{ command: "npm run build -w frontend", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+            status: "passed"
+          }
+        };
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 在 Article 页面根据 body 计算字数。",
+        "- 在正文附近展示预计阅读时间。",
+        "",
+        "## 验证方式",
+        "- `npm run build -w frontend`"
+      ].join("\n")
+    );
+    writeFileSync(join(artifactDir, "context.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
+    writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
+
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const gates = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-gates` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json()).toMatchObject({ schemaVersion: "vela.artifact_gates_sync.v1", taskId, synced: true });
+    expect(gates.statusCode).toBe(200);
+    expect(gates.json().gates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "context_manifest", ready: true, source: "artifact_workspace" }),
+        expect.objectContaining({ kind: "delivery_plan", ready: true, source: "artifact_workspace" })
+      ])
+    );
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toContain("frontend/src/routes/Article/Article.jsx");
+    expect(snapshot.json().plan.steps).toContain("在 Article 页面根据 body 计算字数。");
+    expect(accepted.statusCode, accepted.body).toBe(202);
+    expect(executionStarted).toBe(true);
+    await app.close();
+  });
+
   it("redirects the protected product shell opener to the bound OpenCode app session", async () => {
     let worktreePath = "";
     const app = buildApiApp({
