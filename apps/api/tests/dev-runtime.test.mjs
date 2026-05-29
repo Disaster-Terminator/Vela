@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildOpenCodeAppDevProcess,
   buildOpenCodeAppDevEnv,
   buildRuntimeDevEnv,
   buildWebDevEnv,
@@ -71,6 +72,47 @@ describe("runtime dev launcher", () => {
     });
   });
 
+  it("exposes the vendored OpenCode shell by default when the web shell is requested", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-shell-"));
+    const repo = join(root, "conduit");
+    mkdirSync(repo);
+
+    const env = buildRuntimeDevEnv(
+      {
+        repo,
+        web: true
+      },
+      {},
+      root
+    );
+
+    expect(env).toMatchObject({
+      VELA_EXPOSE_OPENCODE_SHELL: "1",
+      VELA_OPENCODE_APP_URL: "http://127.0.0.1:5174"
+    });
+  });
+
+  it("uses the configured OpenCode shell app port for the default web shell", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-shell-port-"));
+    const repo = join(root, "conduit");
+    mkdirSync(repo);
+
+    const env = buildRuntimeDevEnv(
+      {
+        repo,
+        web: true,
+        opencodeAppPort: "5188"
+      },
+      {},
+      root
+    );
+
+    expect(env).toMatchObject({
+      VELA_EXPOSE_OPENCODE_SHELL: "1",
+      VELA_OPENCODE_APP_URL: "http://127.0.0.1:5188"
+    });
+  });
+
   it("requires an explicit or environment-provided sandbox repo", () => {
     expect(() => buildRuntimeDevEnv({}, {}, tmpdir())).toThrow(/Missing sandbox repo/);
   });
@@ -121,6 +163,25 @@ describe("runtime dev launcher", () => {
       VELA_OPENCODE_APP_URL: "http://127.0.0.1:5175"
     });
     expect(appEnv).not.toHaveProperty("VELA_GITHUB_TOKEN");
+  });
+
+  it("starts the vendored OpenCode shell app unless an external app checkout is requested", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-shell-process-"));
+
+    expect(buildOpenCodeAppDevProcess({ web: true, opencodeAppPort: "5188" }, {}, root)).toMatchObject({
+      kind: "vendored",
+      command: "pnpm",
+      args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--host", "127.0.0.1", "--port", "5188"],
+      cwd: root,
+      port: "5188"
+    });
+
+    expect(buildOpenCodeAppDevProcess({ opencodeApp: "../opencode", opencodeAppPort: "5199" }, {}, root)).toMatchObject({
+      kind: "external",
+      command: "bun",
+      cwd: join(root, "../opencode"),
+      port: "5199"
+    });
   });
 
   it("does not pass local secrets into the Vite dev process env", () => {

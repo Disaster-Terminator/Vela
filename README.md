@@ -79,21 +79,28 @@ VELA_GITHUB_PR_PROVIDER=gh
 `.env.example`。`VELA_GITHUB_PR_PROVIDER=gh` 表示创建 PR 时复用本机
 GitHub CLI/OAuth 凭据，不需要在 Vela 里保存 GitHub token。
 
-如果默认端口被占用，显式指定 API/Web 端口：
+`pnpm dev`/`dev:runtime --web` 会同时启动 Vela Web、runtime API、OpenCode
+server，并默认启动 Vela 内置的 vendored OpenCode app shell。Vela task
+运行态会跳到这个 OpenCode shell，而不是旧版自研运行控制台。
+
+如果默认端口被占用，显式指定 API/Web/OpenCode shell 端口：
 
 ```bash
-pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --opencode http://127.0.0.1:4096 --port 8792 --web --web-port 5175
+pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --opencode http://127.0.0.1:4096 --port 8792 --web --web-port 5175 --opencode-app-port 5176
 ```
 
-双终端模式仍然支持，但第二个终端必须把 Web 代理指向第一终端的
-runtime API；否则 5173 会连到错误的 chat-only API，历史任务会缺少
+多终端模式仍然支持，但 API 进程必须暴露 OpenCode shell URL，Web 代理必须
+指向这个 runtime API；否则 Web 会连到错误的 chat-only API，历史任务会缺少
 runtime binding。
 
 ```bash
 # terminal 1: runtime-required API
-pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096
+pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --opencode http://127.0.0.1:4096 --opencode-app-port 5174
 
-# terminal 2: Vite proxy must match terminal 1 API port
+# terminal 2: vendored OpenCode app shell
+pnpm --filter @vela/opencode-shell exec vite --host 127.0.0.1 --port 5174
+
+# terminal 3: Vite proxy must match terminal 1 API port
 VELA_API_PROXY_TARGET=http://127.0.0.1:8787 pnpm --filter @vela/web dev
 ```
 
