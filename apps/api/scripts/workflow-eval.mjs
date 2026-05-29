@@ -109,6 +109,8 @@ export async function runCompetitionWorkflowEval({
       ...evaluation,
       taskId: smoke.taskId,
       stage: smoke.stage,
+      prStatus: snapshot.pr?.status ?? "not_ready",
+      prUrl: typeof snapshot.pr?.url === "string" ? snapshot.pr.url : null,
       caseId: workflowCase.id,
       level: workflowCase.level
     });
@@ -212,7 +214,9 @@ export function formatCompetitionWorkflowEvalSummary(summary) {
     "Vela competition workflow eval",
     `ok: ${summary.ok}`,
     `api: ${summary.apiBaseUrl}`,
-    ...summary.results.map((result) => `${result.level} ${result.caseId}: ${result.status} task=${result.taskId} stage=${result.stage}`)
+    ...summary.results.map((result) =>
+      `${result.level} ${result.caseId}: ${result.status} task=${result.taskId} stage=${result.stage} pr=${result.prStatus ?? "unknown"}`
+    )
   ].join("\n");
 }
 

@@ -3,7 +3,8 @@ import {
   competitionWorkflowCases,
   evaluateWorkflowSnapshot,
   formatCompetitionWorkflowEvalSummary,
-  parseWorkflowEvalArgs
+  parseWorkflowEvalArgs,
+  runCompetitionWorkflowEval
 } from "../scripts/workflow-eval.mjs";
 
 describe("competition workflow evaluator", () => {
@@ -125,6 +126,34 @@ describe("competition workflow evaluator", () => {
       })
     ).toContain("L1 l1-article-word-count: passed");
   });
+
+  it("runs all competition cases through explicit PR creation and reports PR evidence", async () => {
+    const fetchImpl = createWorkflowEvalFetch();
+
+    const summary = await runCompetitionWorkflowEval({
+      apiBaseUrl: "http://api.test",
+      caseId: "all",
+      createPr: true,
+      intervalMs: 1,
+      fetchImpl
+    });
+
+    expect(summary.results.map((result) => result.caseId)).toEqual(competitionWorkflowCases.map((workflowCase) => workflowCase.id));
+    expect(summary.results).toEqual(
+      competitionWorkflowCases.map((workflowCase, index) =>
+        expect.objectContaining({
+          caseId: workflowCase.id,
+          level: workflowCase.level,
+          status: "passed",
+          stage: "pr_created",
+          prStatus: "created",
+          prUrl: `https://example.test/pr/${index + 1}`
+        })
+      )
+    );
+    expect(formatCompetitionWorkflowEvalSummary(summary)).toContain("pr=created");
+    expect(fetchImpl.calls.filter((call) => call.endsWith("/pr")).length).toBe(competitionWorkflowCases.length);
+  });
 });
 
 function fullSnapshot() {
@@ -208,4 +237,70 @@ function fullStackCommentSnapshot() {
     },
     pr: { status: "ready", url: null }
   };
+}
+
+function createWorkflowEvalFetch() {
+  const tasks = new Map();
+  let nextTaskNumber = 1;
+  const calls = [];
+
+  const fetchImpl = async (url, init = {}) => {
+    const requestUrl = new URL(String(url));
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${requestUrl.pathname}`);
+
+    if (method === "POST" && requestUrl.pathname === "/api/tasks") {
+      const body = JSON.parse(String(init.body ?? "{}"));
+      const workflowCase = competitionWorkflowCases.find((candidate) => candidate.requirement === body.requirement);
+      const taskNumber = nextTaskNumber++;
+      const taskId = `task-${taskNumber}`;
+      tasks.set(taskId, { workflowCase, prCreated: false, prUrl: `https://example.test/pr/${taskNumber}` });
+      return jsonResponse({ task: { id: taskId, title: workflowCase?.id ?? taskId, stage: "pr_ready" } }, 201);
+    }
+
+    const taskMatch = requestUrl.pathname.match(/^\/api\/tasks\/([^/]+)(?:\/(.+))?$/);
+    if (!taskMatch) {
+      throw new Error(`unexpected request ${method} ${requestUrl.pathname}`);
+    }
+    const taskId = decodeURIComponent(taskMatch[1]);
+    const suffix = taskMatch[2] ?? "";
+    const state = tasks.get(taskId);
+    if (!state) {
+      throw new Error(`unknown task ${taskId}`);
+    }
+
+    if (method === "POST" && suffix === "pr") {
+      state.prCreated = true;
+      return jsonResponse({ task: { id: taskId, title: state.workflowCase.id, stage: "pr_created" }, pr: { status: "created", url: state.prUrl } });
+    }
+
+    if (method === "GET" && suffix === "snapshot") {
+      return jsonResponse(snapshotForWorkflowCase(state.workflowCase, state.prCreated, state.prUrl));
+    }
+
+    throw new Error(`unexpected request ${method} ${requestUrl.pathname}`);
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
+
+function snapshotForWorkflowCase(workflowCase, prCreated, prUrl) {
+  const snapshot = workflowCase.id === "l2-comment-likes" ? fullStackCommentSnapshot() : fullSnapshot();
+  snapshot.task = { stage: prCreated ? "pr_created" : "pr_ready" };
+  snapshot.artifacts = prCreated ? [...snapshot.artifacts, { kind: "pr_artifact" }] : snapshot.artifacts;
+  snapshot.pr = prCreated ? { status: "created", url: prUrl } : { status: "ready", url: null };
+
+  if (workflowCase.id !== "l2-comment-likes") {
+    snapshot.plan.files = workflowCase.expectedFiles;
+    snapshot.evidence.contextFiles = workflowCase.expectedFiles;
+    snapshot.evidence.plannedFiles = workflowCase.expectedFiles;
+    snapshot.evidence.changedFiles = workflowCase.expectedFiles;
+    snapshot.diff.files = workflowCase.expectedFiles;
+  }
+
+  return snapshot;
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }

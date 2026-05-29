@@ -90,6 +90,7 @@ import { ProjectDragOverlay, SortableProject, type ProjectSidebarContext } from 
 import { SidebarContent } from "./layout/sidebar-shell"
 
 const USE_NEW_DESIGN = import.meta.env.VITE_OPENCODE_CHANNEL !== "prod"
+const SHOW_DEBUG_BAR = import.meta.env.DEV && import.meta.env.VITE_VELA_SHOW_DEBUG_BAR === "true"
 
 export default function Layout(props: ParentProps) {
   const [store, setStore, , ready] = persisted(
@@ -2378,7 +2379,7 @@ export default function Layout(props: ParentProps) {
             {props.children}
           </Show>
         </main>
-        {import.meta.env.DEV && <DebugBar />}
+        {SHOW_DEBUG_BAR && <DebugBar />}
         <Toast.Region />
       </div>
     )
@@ -2532,7 +2533,7 @@ export default function Layout(props: ParentProps) {
             </div>
           </div>
         </div>
-        {import.meta.env.DEV && <DebugBar />}
+        {SHOW_DEBUG_BAR && <DebugBar />}
       </div>
       <Toast.Region />
     </div>
