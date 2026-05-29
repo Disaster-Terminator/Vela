@@ -99,6 +99,14 @@ verifier commands, and internal prompt leakage. A failed gate keeps the task in
 `waiting_user` and records a product error event; a passed gate still starts the
 same bound OpenCode primary session immediately.
 
+Verification remains Vela-owned even though the OpenCode primary session may use
+the plan's verifier commands as acceptance context. If the primary session starts
+running a configured final verifier command, Vela treats that as a workflow
+boundary: it stops the OpenCode session, records the policy stop, collects the
+worktree diff, and runs the configured verifier itself. This prevents the agent
+from spinning on dependency/environment diagnosis until a generic runtime
+timeout while preserving the one-session lineage for the actual implementation.
+
 ## Product Topology
 
 The product route is same-origin full-page shell, not iframe-first embedding:

@@ -3228,6 +3228,7 @@ function startOpenCodeEventBridge(input: {
   binding: TaskRuntimeBinding;
   serverUrl: string;
   fetch?: typeof fetch;
+  onTranslatedEvent?: (event: VelaOpenCodeEvent) => void;
 }) {
   const abortController = new AbortController();
   const done = (async () => {
@@ -3247,7 +3248,9 @@ function startOpenCodeEventBridge(input: {
           continue;
         }
 
-        appendTranslatedOpenCodeEvent(input.storage, input.task, translateOpenCodeEvent(event));
+        const translated = translateOpenCodeEvent(event);
+        appendTranslatedOpenCodeEvent(input.storage, input.task, translated);
+        input.onTranslatedEvent?.(translated);
       }
     } catch (error) {
       if (abortController.signal.aborted || isAbortError(error)) {
@@ -3267,6 +3270,67 @@ function startOpenCodeEventBridge(input: {
     },
     done
   };
+}
+
+type ExecutionWorkflowStop = {
+  code: "vela_verifier_command_reached";
+  message: string;
+  command: string;
+  evidence?: string;
+};
+
+function createExecutionWorkflowStopPolicy(commands: RequirementDsl["verify"]["commands"]) {
+  const verifierCommands = new Set(commands.map((command) => normalizeVerifierCommandText(commandText(command))));
+  let stop: ExecutionWorkflowStop | undefined;
+
+  return {
+    observe(event: VelaOpenCodeEvent): ExecutionWorkflowStop | undefined {
+      if (stop || event.type !== "runtime_event" || event.eventType !== "runtime.tool.completed") {
+        return undefined;
+      }
+      const command = typeof event.payload.command === "string" ? normalizeVerifierCommandText(event.payload.command) : undefined;
+      if (!command || !verifierCommands.has(command)) {
+        return undefined;
+      }
+
+      stop = {
+        code: "vela_verifier_command_reached",
+        command,
+        message: "OpenCode reached a Vela-owned verifier command; Vela is stopping the agent session and running the verifier itself.",
+        ...runtimeToolEvidence(event.payload)
+      };
+      return stop;
+    },
+    current(): ExecutionWorkflowStop | undefined {
+      return stop;
+    }
+  };
+}
+
+function commandText(command: RequirementDsl["verify"]["commands"][number]): string {
+  return typeof command === "string" ? command : command.command;
+}
+
+function normalizeVerifierCommandText(command: string): string {
+  return command
+    .replace(/^cd\s+(\S*\/)?\.vela\/worktrees(?:-[^/\s]+)?\/[^\s]+\s+&&\s+/i, "")
+    .replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function runtimeToolEvidence(payload: Record<string, unknown>): { evidence?: string } {
+  const content = Array.isArray(payload.content) ? payload.content : [];
+  const evidence = content
+    .map((entry) => (isRecord(entry) && typeof entry.text === "string" ? entry.text : undefined))
+    .filter((entry): entry is string => Boolean(entry))
+    .join("\n")
+    .trim();
+  return evidence ? { evidence: evidence.slice(0, 500) } : {};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -3357,15 +3421,29 @@ function createDefaultOpenCodeRunTask(
     const logs = [`opencode session: ${sessionId}`, `opencode session source: ${sessionResolution.source}`, `opencode server: ${serverUrl}`];
     const contextManifest = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
     const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
+    const workflowStopPolicy = createExecutionWorkflowStopPolicy(dsl.verify.commands);
     const eventBridge = startOpenCodeEventBridge({
       storage,
       task,
       binding: activeBinding,
       serverUrl,
-      fetch: options.fetch
+      fetch: options.fetch,
+      onTranslatedEvent: (event) => {
+        const stop = workflowStopPolicy.observe(event);
+        if (!stop) {
+          return;
+        }
+        appendEvent(storage, task.id, "runtime_event", task.stage, {
+          subtype: "runtime.workflow_policy_stop",
+          code: stop.code,
+          message: stop.message,
+          command: stop.command,
+          evidence: stop.evidence
+        });
+      }
     });
 
-    let pollResult: { status: OpenCodeSessionStatus; polls: number };
+    let pollResult: { status: OpenCodeSessionStatus; polls: number; earlyStop?: ExecutionWorkflowStop };
     try {
       await runWithRetry("prompt_async", async () => {
         const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "prompt_async" });
@@ -3393,9 +3471,13 @@ function createDefaultOpenCodeRunTask(
           getSessionStatus: () => runWithRetry("session_status", () => client.getSessionStatus())
         },
         sessionId,
-        { timeoutMs, pollMs }
+        { timeoutMs, pollMs, earlyStop: workflowStopPolicy.current }
       );
       logs.push(`opencode status: ${pollResult.status.type}`, `opencode polls: ${pollResult.polls}`);
+      if (pollResult.earlyStop) {
+        logs.push(`opencode early stop: ${pollResult.earlyStop.code}`, `opencode early stop command: ${pollResult.earlyStop.command}`);
+        await runWithRetry("abort", () => client.abort(sessionId));
+      }
     } finally {
       await eventBridge.stop();
     }
@@ -3460,8 +3542,8 @@ function formatUnknownError(error: unknown): string {
 async function waitForOpenCodeSessionIdle(
   client: Pick<OpenCodeHttpClient, "getSessionStatus">,
   sessionId: string,
-  options: { timeoutMs: number; pollMs: number }
-): Promise<{ status: OpenCodeSessionStatus; polls: number }> {
+  options: { timeoutMs: number; pollMs: number; earlyStop?: () => ExecutionWorkflowStop | undefined }
+): Promise<{ status: OpenCodeSessionStatus; polls: number; earlyStop?: ExecutionWorkflowStop }> {
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0 ? options.timeoutMs : 300000;
   const pollMs = Number.isFinite(options.pollMs) && options.pollMs > 0 ? options.pollMs : 1000;
   const deadline = Date.now() + timeoutMs;
@@ -3474,6 +3556,10 @@ async function waitForOpenCodeSessionIdle(
     const status = statusMap[sessionId];
     if (status) {
       observedSession = true;
+    }
+    const earlyStop = options.earlyStop?.();
+    if (earlyStop) {
+      return { status: status ?? { type: "idle" }, polls, earlyStop };
     }
     if (!status && observedSession) {
       return { status: { type: "idle" }, polls };

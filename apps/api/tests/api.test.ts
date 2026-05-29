@@ -2573,6 +2573,96 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("stops OpenCode early when it enters Vela-owned verifier commands", async () => {
+    const worktree = createGitWorktreeFixture();
+    const opencodeRequests: string[] = [];
+    let abortCalled = false;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...pendingRuntimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        opencodeRequests.push(requestUrl);
+        if (requestPath === "/session") {
+          return new Response(JSON.stringify({ id: "ses_verifier_loop", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'verified by vela'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/event?")) {
+          return opencodeEventStream([
+            {
+              type: "session.next.tool.success",
+              properties: {
+                sessionID: "ses_verifier_loop",
+                callID: "call_verify_test",
+                name: "bash",
+                input: { command: "npm run test" },
+                structured: { exitCode: 1 },
+                content: [{ type: "text", text: "Cannot find package 'jsdom'" }],
+                provider: "local"
+              }
+            }
+          ]);
+        }
+        if (requestUrl.includes("/session/status")) {
+          return new Response(JSON.stringify({ ses_verifier_loop: { type: "busy" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/abort")) {
+          abortCalled = true;
+          return new Response(JSON.stringify(true), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: (command) =>
+        command === "npm run test"
+          ? { exitCode: 1, stdout: "", stderr: "Cannot find package 'jsdom'" }
+          : { exitCode: 0, stdout: "build ok", stderr: "" }
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(abortCalled).toBe(true);
+    expect(snapshot.json().verify).toMatchObject({
+      status: "passed",
+      commands: [
+        { command: "npm run test", required: false, status: "not_configured" },
+        { command: "npm run build -w frontend", required: true, status: "passed" }
+      ]
+    });
+    expect(snapshot.json().logs.lines.join("\n")).toContain("runtime.workflow_policy_stop");
+    expect(opencodeRequests.some((request) => request.includes("/session/ses_verifier_loop/abort"))).toBe(true);
+    await app.close();
+  });
+
   it("retries transient OpenCode create, prompt, and status failures before completing the task", async () => {
     const worktree = createGitWorktreeFixture();
     const attempts = { create: 0, prompt: 0, status: 0 };
