@@ -103,12 +103,41 @@ pnpm dev
 ```txt
 VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
 VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096
+VELA_OPENCODE_PROFILE_ROOT=.vela/opencode
+VELA_OPENCODE_MODEL=litellm-cloud/doubao-seed-2.0-lite
+VELA_OPENCODE_FALLBACK_MODEL=volcano/doubao-seed-2.0-lite
 VELA_GITHUB_PR_PROVIDER=gh
 ```
 
 `.env` 是本机文件，已被 `.gitignore` 排除；不要把 API key 写进
 `.env.example`。`VELA_GITHUB_PR_PROVIDER=gh` 表示创建 PR 时复用本机
 GitHub CLI/OAuth 凭据，不需要在 Vela 里保存 GitHub token。
+
+Vela 启动的 OpenCode server 默认使用仓库内 `.vela/opencode` 作为独立
+OpenCode profile，并设置独立的 XDG config/data/state/cache。这样任务运行态
+不会读取或污染用户自己的 `~/.config/opencode`。模型配置使用 OpenCode 原生
+`provider/model` 引用：优先模型写在 `VELA_OPENCODE_MODEL`，当该 provider
+请求失败时会重试 `VELA_OPENCODE_FALLBACK_MODEL`。provider API key 应写入
+Vela 自己的 OpenCode profile secret file，不要放进前端 env 或提交文件。
+
+本机第一次联调可用一次性同步脚本从已有 OpenCode profile 复制 provider
+模板，并把当前轮换后的上游 key 写入 Vela profile：
+
+```bash
+node scripts/sync-opencode-profile.mjs \
+  --source-config-dir <host-opencode-config-dir> \
+  --authority-env <local-authority-env-file> \
+  --authority-env-key <source-key-name> \
+  --providers litellm-cloud,volcano \
+  --direct-provider volcano \
+  --default-model litellm-cloud/doubao-seed-2.0-lite \
+  --fallback-model volcano/doubao-seed-2.0-lite \
+  --host-config-dir <host-opencode-config-dir>
+```
+
+这个脚本是一次性 bootstrap/轮换工具；Vela 运行时不会持久引用
+`--authority-env` 或 `--authority-env-key`，也不会把这些 source-only 名称写入
+OpenCode config。
 
 `pnpm dev`/`dev:runtime --web` 会同时启动 Vela Web、runtime API、OpenCode
 server，并默认启动 Vela 内置的 vendored OpenCode app shell。Vela task

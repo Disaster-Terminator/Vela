@@ -50,7 +50,11 @@ describe("OpenCode runner adapter", () => {
     });
 
     const session = await client.createSession({ title: "Task root" });
-    await client.promptAsync(session.id, { agent: "build", parts: [{ type: "text", text: "Run" }] });
+    await client.promptAsync(session.id, {
+      agent: "build",
+      model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
+      parts: [{ type: "text", text: "Run" }]
+    });
     const status = await client.getSessionStatus();
     await client.abort(session.id);
     const diff = await client.getDiff(session.id);
@@ -75,6 +79,7 @@ describe("OpenCode runner adapter", () => {
     ).toBe(true);
     expect(requests[1]?.body).toEqual({
       agent: "build",
+      model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
       parts: [{ type: "text", text: "Run" }]
     });
   });

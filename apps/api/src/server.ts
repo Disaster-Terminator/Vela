@@ -3,7 +3,17 @@ import { dirname, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
-import { buildStagePermissionRules, buildVelaPlanningPrompt, createOpenCodeHttpClient, resolveOpenCodeExecutionSession } from "@vela/opencode-runner";
+import {
+  buildStagePermissionRules,
+  buildVelaPlanningPrompt,
+  createOpenCodeHttpClient,
+  parseOpenCodeModelRef,
+  resolveOpenCodeExecutionSession,
+  toOpenCodeSessionModelRef,
+  type OpenCodeHttpClient,
+  type OpenCodePromptModelRef,
+  type PromptAsyncInput
+} from "@vela/opencode-runner";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
 import { buildApiApp, type BuildApiAppOptions, type RuntimeStatusMode, type RuntimeStatusReport } from "./index.js";
 
@@ -163,6 +173,8 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
     return undefined;
   }
   const configuredServerUrl = serverUrl;
+  const configuredModel = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL) ?? parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL);
+  const configuredFallbackModel = distinctOpenCodeFallbackModel(configuredModel, parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL));
 
   function clientFor(binding: TaskRuntimeBinding) {
     return createOpenCodeHttpClient({
@@ -174,29 +186,37 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   return {
     async startPlanning(binding, { task, requirement }) {
       const client = clientFor(binding);
+      let planningModel = configuredModel;
       const sessionResolution = await resolveOpenCodeExecutionSession({
         primarySessionRef: binding.runtime.primarySessionRef,
         serverUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
         createSession: () =>
-          client.createSession({
-            title: task.title,
-            agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
-            permission: buildStagePermissionRules("planning")
-          })
+          createOpenCodeSessionWithModelFallback(
+            client,
+            {
+              title: task.title,
+              agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
+              permission: buildStagePermissionRules("planning")
+            },
+            configuredModel,
+            configuredFallbackModel,
+            (model) => {
+              planningModel = model;
+            }
+          )
       });
-      await client.promptAsync(
-        sessionResolution.session.id,
-        buildVelaPlanningPrompt({
-          taskId: task.id,
-          requirement,
-          agent: env.VELA_OPENCODE_AGENT?.trim() || "build"
-        })
-      );
+      const prompt = buildVelaPlanningPrompt({
+        taskId: task.id,
+        requirement,
+        agent: env.VELA_OPENCODE_AGENT?.trim() || "build"
+      });
+      await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel);
       return { primarySessionRef: sessionResolution.primarySessionRef };
     },
     async steer(binding, message, delivery = "deferred") {
       await clientFor(binding).prompt(binding.runtime.primarySessionRef.rawId, {
         agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
+        ...(configuredModel ? { model: configuredModel } : {}),
         parts: [{ type: "text", text: message }]
       }, delivery);
     },
@@ -222,6 +242,54 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
       await clientFor(binding).rejectQuestion(binding.runtime.primarySessionRef.rawId, questionId);
     }
   };
+}
+
+function distinctOpenCodeFallbackModel(
+  primary: OpenCodePromptModelRef | undefined,
+  fallback: OpenCodePromptModelRef | undefined
+): OpenCodePromptModelRef | undefined {
+  if (!fallback) {
+    return undefined;
+  }
+  if (!primary) {
+    return fallback;
+  }
+  return primary.providerID === fallback.providerID && primary.modelID === fallback.modelID ? undefined : fallback;
+}
+
+async function createOpenCodeSessionWithModelFallback(
+  client: OpenCodeHttpClient,
+  input: Parameters<OpenCodeHttpClient["createSession"]>[0],
+  primaryModel: OpenCodePromptModelRef | undefined,
+  fallbackModel: OpenCodePromptModelRef | undefined,
+  onFallback?: (model: OpenCodePromptModelRef, error: unknown) => void
+) {
+  try {
+    return await client.createSession({ ...input, model: toOpenCodeSessionModelRef(primaryModel) });
+  } catch (error) {
+    if (!fallbackModel) {
+      throw error;
+    }
+    onFallback?.(fallbackModel, error);
+    return client.createSession({ ...input, model: toOpenCodeSessionModelRef(fallbackModel) });
+  }
+}
+
+async function promptAsyncWithOpenCodeModelFallback(
+  client: OpenCodeHttpClient,
+  sessionId: string,
+  input: PromptAsyncInput,
+  primaryModel: OpenCodePromptModelRef | undefined,
+  fallbackModel: OpenCodePromptModelRef | undefined
+) {
+  try {
+    await client.promptAsync(sessionId, primaryModel ? { ...input, model: primaryModel } : input);
+  } catch (error) {
+    if (!fallbackModel) {
+      throw error;
+    }
+    await client.promptAsync(sessionId, { ...input, model: fallbackModel });
+  }
 }
 
 function ensureDatabaseDirectory(databasePath: string): void {

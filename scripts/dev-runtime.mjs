@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,7 +67,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
   const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
 
-  return {
+  return buildVelaOpenCodeProfileEnv({
     ...env,
     VELA_PROJECT_ROOT: env.VELA_PROJECT_ROOT ?? root,
     VELA_REQUIRE_RUNTIME: "1",
@@ -85,6 +86,26 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     ...(runtimeArgs.agent || env.VELA_OPENCODE_AGENT
       ? { VELA_OPENCODE_AGENT: runtimeArgs.agent ?? env.VELA_OPENCODE_AGENT }
       : {})
+  }, root);
+}
+
+/**
+ * @param {Record<string, string | undefined>} [env]
+ * @param {string} [root]
+ */
+export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoot) {
+  const profileRoot = resolvePath(env.VELA_OPENCODE_PROFILE_ROOT ?? ".vela/opencode", root);
+  const xdgRoot = resolve(profileRoot, "xdg");
+  const xdgConfigHome = resolve(xdgRoot, "config");
+  return {
+    ...env,
+    VELA_OPENCODE_PROFILE_ROOT: profileRoot,
+    XDG_CONFIG_HOME: xdgConfigHome,
+    XDG_DATA_HOME: resolve(xdgRoot, "data"),
+    XDG_STATE_HOME: resolve(xdgRoot, "state"),
+    XDG_CACHE_HOME: resolve(xdgRoot, "cache"),
+    OPENCODE_CONFIG_DIR: resolve(xdgConfigHome, "opencode"),
+    OPENCODE_DISABLE_PROJECT_CONFIG: env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "true"
   };
 }
 
@@ -184,6 +205,22 @@ export function shouldExposeOpenCodeApp(args, env = process.env) {
 }
 
 /**
+ * @param {string | undefined} startPort
+ * @param {{ attempts?: number; isPortAvailable?: (port: number) => Promise<boolean> }} [deps]
+ */
+export async function findAvailableLoopbackPort(startPort, deps = {}) {
+  const start = Number(startPort ?? "8787");
+  const attempts = Math.max(1, deps.attempts ?? 10);
+  for (let offset = 0; offset < attempts; offset += 1) {
+    const port = start + offset;
+    if (await (deps.isPortAvailable ?? isLoopbackPortAvailable)(port)) {
+      return String(port);
+    }
+  }
+  throw new Error(`No available loopback port found from ${start} after ${attempts} attempts`);
+}
+
+/**
  * @param {DevRuntimeArgs} [args]
  * @param {Record<string, string | undefined>} [env]
  * @param {string} [root]
@@ -216,9 +253,10 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
  * @param {{ fetch?: typeof fetch; spawn?: typeof spawn; sleep?: (ms: number) => Promise<void>; log?: (message: string) => void; root?: string; probeTimeoutMs?: number }} [deps]
  */
 export async function ensureOpenCodeServer(env, deps = {}) {
+  const managedEnv = buildVelaOpenCodeProfileEnv(env, deps.root ?? projectRoot);
   const serverUrl = env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096";
   const probeTimeoutMs = deps.probeTimeoutMs ?? 1000;
-  if (await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
+  if (env.VELA_OPENCODE_ATTACH_EXISTING === "1" && await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
     return { url: serverUrl, managed: false, child: undefined };
   }
 
@@ -228,29 +266,51 @@ export async function ensureOpenCodeServer(env, deps = {}) {
   }
 
   const errors = [];
-  for (const command of openCodeServerCommandCandidates(env, deps.root ?? projectRoot)) {
-    try {
-      deps.log?.(`OpenCode server unavailable at ${serverUrl}; starting ${command} serve.`);
-      const child = (deps.spawn ?? spawn)(command, ["serve", "--hostname", url.hostname, "--port", url.port || "4096"], {
-        cwd: env.VELA_SANDBOX_REPO_PATH ?? projectRoot,
-        env,
-        detached: canUseProcessGroups(),
-        stdio: "inherit"
-      });
+  for (const candidateUrl of openCodeServerUrlCandidates(env, serverUrl)) {
+    const candidate = new URL(candidateUrl);
+    if (await probeOpenCodeServer(candidateUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
+      errors.push(`${candidateUrl}: existing OpenCode server is reachable; set VELA_OPENCODE_ATTACH_EXISTING=1 to reuse it`);
+      continue;
+    }
+    for (const command of openCodeServerCommandCandidates(env, deps.root ?? projectRoot)) {
+      try {
+        deps.log?.(`OpenCode server unavailable at ${candidateUrl}; starting ${command} serve.`);
+        const child = (deps.spawn ?? spawn)(command, ["serve", "--hostname", candidate.hostname, "--port", candidate.port || "4096"], {
+          cwd: managedEnv.VELA_SANDBOX_REPO_PATH ?? projectRoot,
+          env: { ...managedEnv, VELA_OPENCODE_SERVER_URL: candidateUrl },
+          detached: canUseProcessGroups(),
+          stdio: "inherit"
+        });
 
-      await waitForOpenCodeServer(serverUrl, {
-        child,
-        fetch: deps.fetch ?? fetch,
-        sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
-        probeTimeoutMs
-      });
-      return { url: serverUrl, managed: true, child, command };
-    } catch (error) {
-      errors.push(`${command}: ${formatError(error)}`);
+        await waitForOpenCodeServer(candidateUrl, {
+          child,
+          fetch: deps.fetch ?? fetch,
+          sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+          probeTimeoutMs
+        });
+        return { url: candidateUrl, managed: true, child, command };
+      } catch (error) {
+        errors.push(`${candidateUrl} ${command}: ${formatError(error)}`);
+      }
     }
   }
 
   throw new Error(`OpenCode server could not be started for ${serverUrl}. Tried ${errors.join("; ")}`);
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} serverUrl
+ */
+function openCodeServerUrlCandidates(env, serverUrl) {
+  const url = new URL(serverUrl);
+  const start = Number(url.port || env.VELA_OPENCODE_PORT_START || "4096");
+  const attempts = Math.max(1, Number(env.VELA_OPENCODE_PORT_ATTEMPTS ?? "10"));
+  return Array.from({ length: attempts }, (_, index) => {
+    const candidate = new URL(url.toString());
+    candidate.port = String(start + index);
+    return candidate.toString().replace(/\/$/, "");
+  });
 }
 
 /**
@@ -299,6 +359,20 @@ async function probeOpenCodeServer(serverUrl, fetchImpl, timeoutMs = 1000) {
 }
 
 /**
+ * @param {number} port
+ */
+async function isLoopbackPortAvailable(port) {
+  return new Promise((resolvePort) => {
+    const server = createServer();
+    server.once("error", () => resolvePort(false));
+    server.once("listening", () => {
+      server.close(() => resolvePort(true));
+    });
+    server.listen(port, "127.0.0.1");
+  });
+}
+
+/**
  * @param {string} serverUrl
  * @param {{ child?: { once?: Function; kill?: Function }; fetch: typeof fetch; sleep: (ms: number) => Promise<void>; probeTimeoutMs?: number }} deps
  */
@@ -316,6 +390,10 @@ async function waitForOpenCodeServer(serverUrl, deps) {
       throw childFailure;
     }
     if (await probeOpenCodeServer(serverUrl, deps.fetch, deps.probeTimeoutMs ?? 1000)) {
+      await deps.sleep(50);
+      if (childFailure) {
+        throw childFailure;
+      }
       return;
     }
     await deps.sleep(250);
@@ -403,13 +481,25 @@ async function main(argv, env = process.env) {
     return;
   }
 
-  const runtimeEnv = buildRuntimeDevEnv(args, loadLocalDevEnv(projectRoot, env));
+  let runtimeEnv = buildRuntimeDevEnv(args, loadLocalDevEnv(projectRoot, env));
+  const apiPort = await findAvailableLoopbackPort(runtimeEnv.VELA_API_PORT, {
+    attempts: Number(runtimeEnv.VELA_API_PORT_ATTEMPTS ?? "10")
+  });
+  if (apiPort !== runtimeEnv.VELA_API_PORT) {
+    console.log(`Vela API port ${runtimeEnv.VELA_API_PORT} is in use; using ${apiPort}.`);
+    runtimeEnv = { ...runtimeEnv, VELA_API_PORT: apiPort };
+  }
   console.log(`Starting Vela API on http://127.0.0.1:${runtimeEnv.VELA_API_PORT}`);
   console.log(`Sandbox repo: ${runtimeEnv.VELA_SANDBOX_REPO_PATH}`);
-  console.log(`OpenCode server: ${runtimeEnv.VELA_OPENCODE_SERVER_URL}`);
 
   const children = [];
   const opencodeServer = await ensureOpenCodeServer(runtimeEnv, { log: console.log });
+  if (opencodeServer.url !== runtimeEnv.VELA_OPENCODE_SERVER_URL) {
+    console.log(`OpenCode server: ${opencodeServer.url} (managed fallback from ${runtimeEnv.VELA_OPENCODE_SERVER_URL})`);
+  } else {
+    console.log(`OpenCode server: ${runtimeEnv.VELA_OPENCODE_SERVER_URL}`);
+  }
+  runtimeEnv = { ...runtimeEnv, VELA_OPENCODE_SERVER_URL: opencodeServer.url };
   if (opencodeServer.child) {
     children.push(opencodeServer.child);
   }

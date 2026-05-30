@@ -172,7 +172,8 @@ describe("API server environment", () => {
 
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
-      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097"
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
 
@@ -228,7 +229,8 @@ describe("API server environment", () => {
 
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
-      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097"
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
 
@@ -247,11 +249,60 @@ describe("API server environment", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe("http://127.0.0.1:4097/session/ses_primary/prompt_async");
     expect(requests[0]?.directory).toBe(encodeURIComponent(binding.worktree.path));
-    const body = JSON.parse(requests[0]?.body ?? "{}") as { parts?: Array<{ text?: string }> };
+    const body = JSON.parse(requests[0]?.body ?? "{}") as {
+      model?: { providerID?: string; modelID?: string };
+      parts?: Array<{ text?: string }>;
+    };
+    expect(body.model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
     expect(body.parts?.[0]?.text).toContain("你正在 Vela 的计划阶段工作");
     expect(body.parts?.[0]?.text).toContain("先理解需求，再实际调查当前仓库上下文");
     expect(body.parts?.[0]?.text).toContain("Question 工具");
     expect(body.parts?.[0]?.text).toContain("用户需求：全量审查这个作业");
+  });
+
+  it("falls back to the configured secondary OpenCode model when planning prompt dispatch fails", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        const body = typeof init?.body === "string" ? init.body : undefined;
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body,
+          directory: request.headers.get("x-opencode-directory")
+        });
+        const parsed = body ? JSON.parse(body) : {};
+        if (parsed.model?.providerID === "litellm-cloud") {
+          return new Response("primary model unavailable", { status: 502 });
+        }
+        return new Response(null, { status: 204 });
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite"
+    });
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "clarifying",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    expect(requests).toHaveLength(2);
+    expect(JSON.parse(requests[0]?.body ?? "{}").model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
+    expect(JSON.parse(requests[1]?.body ?? "{}").model).toEqual({ providerID: "volcano", modelID: "doubao-seed-2.0-lite" });
   });
 
   it("starts a real HTTP server for browser clients", async () => {

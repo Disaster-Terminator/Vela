@@ -6,7 +6,7 @@ import {
   type OpenCodeStage,
   type PermissionRule
 } from "./permission-profiles.js";
-import type { PromptAsyncInput, PromptDelivery } from "./prompt-packet.js";
+import type { OpenCodeSessionModelRef, PromptAsyncInput, PromptDelivery } from "./prompt-packet.js";
 
 export {
   buildStagePermissionRules,
@@ -20,6 +20,10 @@ export {
   buildVelaArtifactWorkspace,
   buildVelaExecutionPrompt,
   buildVelaPlanningPrompt,
+  parseOpenCodeModelRef,
+  toOpenCodeSessionModelRef,
+  type OpenCodePromptModelRef,
+  type OpenCodeSessionModelRef,
   type VelaArtifactWorkspace,
   type PromptAsyncInput,
   type PromptDelivery,
@@ -98,7 +102,7 @@ export type OpenCodeSdkTransport = {
     title?: string;
     parentID?: string;
     agent?: string;
-    model?: string;
+    model?: OpenCodeSessionModelRef;
     permission?: PermissionRule[];
   }): Promise<OpenCodeSession>;
   prompt?(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
@@ -197,7 +201,7 @@ export type OpenCodeHttpClient = {
     title?: string;
     parentID?: string;
     agent?: string;
-    model?: string;
+    model?: OpenCodeSessionModelRef;
     permission?: PermissionRule[];
   }): Promise<OpenCodeSession>;
   prompt(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;

@@ -48,14 +48,18 @@ import {
   buildVelaPlanningPrompt,
   createOpenCodeHttpClient,
   isPendingOpenCodeSessionRef,
+  parseOpenCodeModelRef,
   resolveOpenCodeExecutionSession,
   subscribeOpenCodeEvents,
+  toOpenCodeSessionModelRef,
   translateOpenCodeEvent,
   type OpenCodeGlobalEvent,
   type OpenCodeHttpClient,
   type OpenCodePermissionRequest,
   type OpenCodeQuestionRequest,
   type OpenCodeSessionRef,
+  type OpenCodePromptModelRef,
+  type PromptAsyncInput,
   type PromptDelivery,
   type OpenCodeSessionStatus,
   type VelaOpenCodeEvent
@@ -3803,6 +3807,60 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function withOpenCodePromptModel(input: PromptAsyncInput, model: OpenCodePromptModelRef | undefined): PromptAsyncInput {
+  return model ? { ...input, model } : input;
+}
+
+function distinctOpenCodeFallbackModel(
+  primary: OpenCodePromptModelRef | undefined,
+  fallback: OpenCodePromptModelRef | undefined
+): OpenCodePromptModelRef | undefined {
+  if (!fallback) {
+    return undefined;
+  }
+  if (!primary) {
+    return fallback;
+  }
+  return primary.providerID === fallback.providerID && primary.modelID === fallback.modelID ? undefined : fallback;
+}
+
+async function createOpenCodeSessionWithModelFallback(
+  client: OpenCodeHttpClient,
+  input: Parameters<OpenCodeHttpClient["createSession"]>[0],
+  primaryModel: OpenCodePromptModelRef | undefined,
+  fallbackModel: OpenCodePromptModelRef | undefined,
+  onFallback?: (model: OpenCodePromptModelRef, error: unknown) => void
+) {
+  try {
+    return await client.createSession({ ...input, model: toOpenCodeSessionModelRef(primaryModel) });
+  } catch (error) {
+    if (!fallbackModel) {
+      throw error;
+    }
+    onFallback?.(fallbackModel, error);
+    return client.createSession({ ...input, model: toOpenCodeSessionModelRef(fallbackModel) });
+  }
+}
+
+async function promptAsyncWithOpenCodeModelFallback(
+  client: OpenCodeHttpClient,
+  sessionId: string,
+  input: PromptAsyncInput,
+  primaryModel: OpenCodePromptModelRef | undefined,
+  fallbackModel: OpenCodePromptModelRef | undefined,
+  onFallback?: (model: OpenCodePromptModelRef, error: unknown) => void
+) {
+  try {
+    await client.promptAsync(sessionId, withOpenCodePromptModel(input, primaryModel));
+  } catch (error) {
+    if (!fallbackModel) {
+      throw error;
+    }
+    onFallback?.(fallbackModel, error);
+    await client.promptAsync(sessionId, withOpenCodePromptModel(input, fallbackModel));
+  }
+}
+
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
@@ -3828,6 +3886,8 @@ function createDefaultOpenCodeRunTask(
   const timeoutMs = Number(env.VELA_OPENCODE_RUN_TIMEOUT_MS ?? env.VELA_OPENCODE_RUN_WAIT_MS ?? "300000");
   const pollMs = Number(env.VELA_OPENCODE_RUN_POLL_MS ?? "1000");
   const retryPolicy = parseOpenCodeRetryPolicy(env);
+  const configuredModel = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL) ?? parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL);
+  const configuredFallbackModel = distinctOpenCodeFallbackModel(configuredModel, parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL));
 
   return async ({ task, binding, executionContract, dsl }) => {
     const client = createOpenCodeHttpClient({
@@ -3851,16 +3911,29 @@ function createDefaultOpenCodeRunTask(
           });
         }
       });
+    let executionModel = configuredModel;
     const sessionResolution = await resolveOpenCodeExecutionSession({
       primarySessionRef: binding.runtime.primarySessionRef,
       serverUrl,
       createSession: () =>
         runWithRetry("create_session", () =>
-          client.createSession({
-            title: `Vela execution ${task.id}`,
-            agent: "build",
-            permission: buildStagePermissionRules("execution")
-          })
+          createOpenCodeSessionWithModelFallback(
+            client,
+            {
+              title: `Vela execution ${task.id}`,
+              agent: "build",
+              permission: buildStagePermissionRules("execution")
+            },
+            configuredModel,
+            configuredFallbackModel,
+            (model, error) => {
+              executionModel = model;
+              appendEvent(storage, task.id, "runtime_event", task.stage, {
+                subtype: "runtime.model_fallback",
+                message: `OpenCode create_session fell back to ${model.providerID}/${model.modelID}: ${formatUnknownError(error)}`
+              });
+            }
+          )
         )
     });
     const session = sessionResolution.session;
@@ -3921,7 +3994,8 @@ function createDefaultOpenCodeRunTask(
           throw new Error("prompt dispatch already in progress");
         }
         try {
-          await client.promptAsync(
+          await promptAsyncWithOpenCodeModelFallback(
+            client,
             sessionId,
             buildVelaExecutionPrompt({
               taskId: task.id,
@@ -3929,7 +4003,15 @@ function createDefaultOpenCodeRunTask(
               contextManifest,
               deliveryPlan,
               dsl
-            })
+            }),
+            executionModel,
+            configuredFallbackModel,
+            (model, error) => {
+              appendEvent(storage, task.id, "runtime_event", task.stage, {
+                subtype: "runtime.model_fallback",
+                message: `OpenCode prompt_async fell back to ${model.providerID}/${model.modelID}: ${formatUnknownError(error)}`
+              });
+            }
           );
         } finally {
           reservation.release();

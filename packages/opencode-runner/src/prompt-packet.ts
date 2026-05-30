@@ -1,12 +1,42 @@
 import type { ContextManifest, DeliveryPlan, ExecutionContract, RequirementDsl } from "@vela/core";
 
 export type PromptAsyncInput = {
-  model?: string;
+  model?: OpenCodePromptModelRef;
   agent?: string;
   noReply?: boolean;
   system?: string;
   parts: Array<Record<string, unknown>>;
 };
+
+export type OpenCodePromptModelRef = {
+  providerID: string;
+  modelID: string;
+};
+
+export type OpenCodeSessionModelRef = {
+  providerID: string;
+  id: string;
+  variant?: string;
+};
+
+export function parseOpenCodeModelRef(value: string | undefined): OpenCodePromptModelRef | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const slash = trimmed.indexOf("/");
+  if (slash <= 0 || slash >= trimmed.length - 1) {
+    throw new Error(`Invalid OpenCode model reference: ${trimmed}`);
+  }
+  return {
+    providerID: trimmed.slice(0, slash),
+    modelID: trimmed.slice(slash + 1)
+  };
+}
+
+export function toOpenCodeSessionModelRef(model: OpenCodePromptModelRef | undefined): OpenCodeSessionModelRef | undefined {
+  return model ? { providerID: model.providerID, id: model.modelID } : undefined;
+}
 
 export type PromptDelivery = "deferred" | "immediate";
 

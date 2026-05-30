@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
@@ -9,12 +9,14 @@ import {
   buildRuntimeDevEnv,
   buildWebDevEnv,
   ensureOpenCodeServer,
+  findAvailableLoopbackPort,
   loadLocalDevEnv,
   openCodeServerCommandCandidates,
   parseDevRuntimeArgs,
   shouldExposeOpenCodeApp,
   shouldStartOpenCodeApp
 } from "../../../scripts/dev-runtime.mjs";
+import { syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
 
 describe("runtime dev launcher", () => {
   it("parses explicit runtime dev arguments", () => {
@@ -72,6 +74,87 @@ describe("runtime dev launcher", () => {
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
       VELA_API_PORT: "8788"
     });
+  });
+
+  it("isolates Vela-managed OpenCode profile state under the project", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-"));
+    const repo = join(root, "conduit");
+    mkdirSync(repo);
+
+    const env = buildRuntimeDevEnv(
+      {
+        repo
+      },
+      {},
+      root
+    );
+
+    expect(env).toMatchObject({
+      VELA_OPENCODE_PROFILE_ROOT: join(root, ".vela/opencode"),
+      XDG_CONFIG_HOME: join(root, ".vela/opencode/xdg/config"),
+      XDG_DATA_HOME: join(root, ".vela/opencode/xdg/data"),
+      XDG_STATE_HOME: join(root, ".vela/opencode/xdg/state"),
+      XDG_CACHE_HOME: join(root, ".vela/opencode/xdg/cache"),
+      OPENCODE_CONFIG_DIR: join(root, ".vela/opencode/xdg/config/opencode"),
+      OPENCODE_DISABLE_PROJECT_CONFIG: "true"
+    });
+    expect(JSON.stringify(env)).not.toContain("/home/raystorm/gateway/litellm/.env");
+    expect(JSON.stringify(env)).not.toContain("VOLCANO_ARK_API_KEY");
+  });
+
+  it("bootstraps a Vela-owned OpenCode profile without persisting source secret names", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-"));
+    const sourceConfigDir = join(root, "source-opencode");
+    const targetProfileRoot = join(root, ".vela/opencode");
+    const authorityEnv = join(root, "authority.env");
+    const envPath = join(root, ".env");
+    mkdirSync(sourceConfigDir, { recursive: true });
+    writeFileSync(
+      join(sourceConfigDir, "opencode.json"),
+      JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          metered: {
+            name: "Metered",
+            options: { apiKey: "{file:.metered_key}" },
+            models: { "fast-model": { name: "Fast Model" } }
+          },
+          direct: {
+            name: "Direct",
+            options: { apiKey: "{file:.direct_key}" },
+            models: { "fallback-model": { name: "Fallback Model" } }
+          },
+          unrelated: {
+            name: "Unrelated"
+          }
+        }
+      })
+    );
+    writeFileSync(join(sourceConfigDir, ".metered_key"), "metered-secret\n");
+    writeFileSync(authorityEnv, "ROTATED_SOURCE_KEY=direct-secret\n");
+
+    const result = syncOpenCodeProfile({
+      root,
+      sourceConfigDir,
+      authorityEnv,
+      authorityEnvKey: "ROTATED_SOURCE_KEY",
+      targetProfileRoot,
+      envPath,
+      providers: ["metered", "direct"],
+      directProvider: "direct",
+      defaultModel: "metered/fast-model",
+      fallbackModel: "direct/fallback-model"
+    });
+
+    const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
+    expect(Object.keys(config.provider)).toEqual(["metered", "direct"]);
+    expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.metered_key"), "utf8")).toBe("metered-secret\n");
+    expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.direct_key"), "utf8")).toBe("direct-secret\n");
+    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_PROFILE_ROOT=.vela/opencode");
+    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_MODEL=metered/fast-model");
+    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_FALLBACK_MODEL=direct/fallback-model");
+    expect(JSON.stringify(config)).not.toContain("ROTATED_SOURCE_KEY");
+    expect(JSON.stringify(config)).not.toContain(authorityEnv);
   });
 
   it("exposes the OpenCode app as the task-detail shell when the Vela web entry is requested", () => {
@@ -150,6 +233,15 @@ describe("runtime dev launcher", () => {
       VELA_API_PROXY_TARGET: "http://127.0.0.1:8788",
       VELA_WEB_PORT: "5174"
     });
+  });
+
+  it("selects the next API port when the preferred loopback port is unavailable", async () => {
+    await expect(
+      findAvailableLoopbackPort("8787", {
+        attempts: 3,
+        isPortAvailable: async (port) => port === 8789
+      })
+    ).resolves.toBe("8789");
   });
 
   it("builds an OpenCode app dev env that points the app at the managed OpenCode server", () => {
@@ -245,9 +337,84 @@ describe("runtime dev launcher", () => {
       expect.objectContaining({
         command: "opencode",
         args: ["serve", "--hostname", "127.0.0.1", "--port", "4096"],
-        options: expect.objectContaining({ cwd: "/repo", detached: process.platform !== "win32" })
+        options: expect.objectContaining({
+          cwd: "/repo",
+          detached: process.platform !== "win32",
+          env: expect.objectContaining({
+            OPENCODE_CONFIG_DIR: expect.stringContaining(".vela/opencode/xdg/config/opencode"),
+            OPENCODE_DISABLE_PROJECT_CONFIG: "true"
+          })
+        })
       })
     ]);
+  });
+
+  it("uses the next loopback port when an unreachable configured port is already occupied", async () => {
+    const spawned = [];
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_PORT_ATTEMPTS: "2",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        fetch: async (url) => {
+          if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097"))) {
+            return new Response("{}", { status: 200 });
+          }
+          throw new TypeError("fetch failed");
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          if (args.includes("4096")) {
+            queueMicrotask(() => child.emit("exit", 1, null));
+          }
+          return child;
+        },
+        sleep: async () => {},
+        probeTimeoutMs: 1
+      }
+    );
+
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4097", managed: true });
+    expect(spawned.map((entry) => entry.args.at(-1))).toContain("4097");
+    expect(spawned.at(-1)?.options.env.VELA_OPENCODE_SERVER_URL).toBe("http://127.0.0.1:4097");
+  });
+
+  it("skips a reachable loopback server unless explicit attach is enabled", async () => {
+    const spawned = [];
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_PORT_ATTEMPTS: "2",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        fetch: async (url) => {
+          if (String(url).includes(":4096/")) {
+            return new Response("{}", { status: 200 });
+          }
+          if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097"))) {
+            return new Response("{}", { status: 200 });
+          }
+          throw new TypeError("fetch failed");
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          return child;
+        },
+        sleep: async () => {}
+      }
+    );
+
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4097", managed: true });
+    expect(spawned.map((entry) => entry.args.at(-1))).toEqual(["4097"]);
   });
 
   it("continues probing when an OpenCode readiness request hangs", async () => {

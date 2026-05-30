@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+/**
+ * @typedef {{
+ *   sourceConfigDir?: string;
+ *   authorityEnv?: string;
+ *   authorityEnvKey?: string;
+ *   targetProfileRoot?: string;
+ *   envPath?: string;
+ *   providers?: string[];
+ *   directProvider?: string;
+ *   defaultModel?: string;
+ *   fallbackModel?: string;
+ *   hostConfigDir?: string;
+ *   help?: boolean;
+ * }} SyncArgs
+ */
+
+/**
+ * @param {string[]} argv
+ * @returns {SyncArgs}
+ */
+export function parseSyncArgs(argv) {
+  const tokens = argv ?? [];
+  const valueAfter = (flag) => {
+    const index = tokens.indexOf(flag);
+    return index >= 0 ? tokens[index + 1] : undefined;
+  };
+  return {
+    help: tokens.includes("--help") || tokens.includes("-h"),
+    sourceConfigDir: valueAfter("--source-config-dir"),
+    authorityEnv: valueAfter("--authority-env"),
+    authorityEnvKey: valueAfter("--authority-env-key"),
+    targetProfileRoot: valueAfter("--target-profile-root"),
+    envPath: valueAfter("--env"),
+    providers: splitCsv(valueAfter("--providers")),
+    directProvider: valueAfter("--direct-provider"),
+    defaultModel: valueAfter("--default-model"),
+    fallbackModel: valueAfter("--fallback-model"),
+    hostConfigDir: valueAfter("--host-config-dir")
+  };
+}
+
+/**
+ * One-time profile bootstrap. It copies provider config from an existing
+ * OpenCode profile into Vela's own profile, then writes local-only secret files.
+ *
+ * The source env path and source key name are intentionally CLI inputs. Vela
+ * runtime code must not keep a durable dependency on either.
+ *
+ * @param {SyncArgs & { root?: string }} input
+ */
+export function syncOpenCodeProfile(input) {
+  const root = input.root ?? projectRoot;
+  const sourceConfigDir = requirePath(input.sourceConfigDir, "Missing --source-config-dir", root);
+  const authorityEnv = requirePath(input.authorityEnv, "Missing --authority-env", root);
+  const authorityEnvKey = requireString(input.authorityEnvKey, "Missing --authority-env-key");
+  const targetProfileRoot = resolvePath(input.targetProfileRoot ?? ".vela/opencode", root);
+  const envPath = resolvePath(input.envPath ?? ".env", root);
+  const providers = input.providers?.filter(Boolean) ?? [];
+  if (providers.length === 0) {
+    throw new Error("Missing --providers <provider-id>[,<provider-id>...]");
+  }
+  const directProvider = requireString(input.directProvider, "Missing --direct-provider");
+  const defaultModel = requireString(input.defaultModel, "Missing --default-model");
+  const fallbackModel = requireString(input.fallbackModel, "Missing --fallback-model");
+
+  const sourceConfigPath = join(sourceConfigDir, "opencode.json");
+  const sourceConfig = readJson(sourceConfigPath);
+  const targetConfigDir = join(targetProfileRoot, "xdg/config/opencode");
+  mkdirSync(targetConfigDir, { recursive: true });
+
+  const targetConfig = buildProfileConfig(sourceConfig, providers);
+  writeFileSync(join(targetConfigDir, "opencode.json"), `${JSON.stringify(targetConfig, null, 2)}\n`, "utf8");
+
+  for (const providerID of providers) {
+    const provider = targetConfig.provider?.[providerID];
+    if (!isRecord(provider)) {
+      continue;
+    }
+    const keyFile = extractFileToken(provider.options?.apiKey);
+    if (!keyFile) {
+      continue;
+    }
+    const targetKeyPath = join(targetConfigDir, keyFile);
+    if (providerID === directProvider) {
+      const authorityValue = readEnvFile(authorityEnv)[authorityEnvKey];
+      if (!authorityValue) {
+        throw new Error(`Missing ${authorityEnvKey} in authority env file`);
+      }
+      writeSecretFile(targetKeyPath, authorityValue);
+      if (input.hostConfigDir) {
+        writeSecretFile(join(resolvePath(input.hostConfigDir, root), keyFile), authorityValue);
+      }
+      continue;
+    }
+
+    const sourceKeyPath = join(sourceConfigDir, keyFile);
+    if (existsSync(sourceKeyPath)) {
+      mkdirSync(dirname(targetKeyPath), { recursive: true });
+      copyFileSync(sourceKeyPath, targetKeyPath);
+    }
+  }
+
+  updateEnvFile(envPath, {
+    VELA_OPENCODE_PROFILE_ROOT: relativeEnvPath(targetProfileRoot, root),
+    VELA_OPENCODE_MODEL: defaultModel,
+    VELA_OPENCODE_FALLBACK_MODEL: fallbackModel
+  });
+
+  return {
+    targetConfigPath: join(targetConfigDir, "opencode.json"),
+    targetProfileRoot,
+    envPath,
+    providers
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} sourceConfig
+ * @param {string[]} providers
+ */
+export function buildProfileConfig(sourceConfig, providers) {
+  const sourceProviders = isRecord(sourceConfig.provider) ? sourceConfig.provider : {};
+  const provider = {};
+  for (const providerID of providers) {
+    const value = sourceProviders[providerID];
+    if (!isRecord(value)) {
+      throw new Error(`Provider not found in source OpenCode config: ${providerID}`);
+    }
+    provider[providerID] = value;
+  }
+  return {
+    ...(typeof sourceConfig.$schema === "string" ? { $schema: sourceConfig.$schema } : {}),
+    provider
+  };
+}
+
+/**
+ * @param {string} filePath
+ */
+export function readEnvFile(filePath) {
+  const values = {};
+  for (const rawLine of readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    const equals = line.indexOf("=");
+    if (equals <= 0) {
+      continue;
+    }
+    values[line.slice(0, equals).trim()] = unquoteEnvValue(line.slice(equals + 1).trim());
+  }
+  return values;
+}
+
+/**
+ * @param {string} value
+ */
+export function extractFileToken(value) {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return value.match(/^\{file:([^}]+)\}$/)?.[1]?.trim();
+}
+
+function writeSecretFile(filePath, value) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, `${value.replace(/\r?\n$/, "")}\n`, { encoding: "utf8", mode: 0o600 });
+  chmodSync(filePath, 0o600);
+}
+
+/**
+ * @param {string} filePath
+ * @param {Record<string, string>} updates
+ */
+function updateEnvFile(filePath, updates) {
+  const existing = existsSync(filePath) ? readFileSync(filePath, "utf8").split(/\r?\n/) : [];
+  const seen = new Set();
+  const lines = existing.map((line) => {
+    const key = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/)?.[1];
+    if (key && Object.prototype.hasOwnProperty.call(updates, key)) {
+      seen.add(key);
+      return `${key}=${updates[key]}`;
+    }
+    return line;
+  });
+  for (const [key, value] of Object.entries(updates)) {
+    if (!seen.has(key)) {
+      lines.push(`${key}=${value}`);
+    }
+  }
+  const compact = lines.filter((line, index) => line.length > 0 || index < lines.length - 1);
+  writeFileSync(filePath, `${compact.join("\n").replace(/\n*$/, "")}\n`, "utf8");
+}
+
+function relativeEnvPath(value, root) {
+  return value.startsWith(`${root}/`) ? value.slice(root.length + 1) : value;
+}
+
+function requirePath(value, message, root) {
+  return resolvePath(requireString(value, message), root);
+}
+
+function requireString(value, message) {
+  if (!value?.trim()) {
+    throw new Error(message);
+  }
+  return value.trim();
+}
+
+function resolvePath(value, root) {
+  return isAbsolute(value) ? value : resolve(root, value);
+}
+
+function readJson(filePath) {
+  return JSON.parse(readFileSync(filePath, "utf8"));
+}
+
+function splitCsv(value) {
+  return value?.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function unquoteEnvValue(value) {
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+function isRecord(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function usage() {
+  return [
+    "Usage:",
+    "  node scripts/sync-opencode-profile.mjs \\",
+    "    --source-config-dir <opencode-config-dir> \\",
+    "    --authority-env <env-file> \\",
+    "    --authority-env-key <source-key-name> \\",
+    "    --providers <primary-provider>,<fallback-provider> \\",
+    "    --direct-provider <fallback-provider> \\",
+    "    --default-model <provider/model> \\",
+    "    --fallback-model <provider/model> \\",
+    "    [--target-profile-root .vela/opencode] [--env .env] [--host-config-dir <opencode-config-dir>]"
+  ].join("\n");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = parseSyncArgs(process.argv.slice(2));
+  if (args.help) {
+    console.log(usage());
+    process.exit(0);
+  }
+  const result = syncOpenCodeProfile(args);
+  console.log(`Synced Vela OpenCode profile: ${result.targetConfigPath}`);
+}
