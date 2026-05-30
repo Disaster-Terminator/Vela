@@ -299,6 +299,10 @@ export default function Page() {
   const openReviewPanel = () => {
     if (!view().reviewPanel.opened()) view().reviewPanel.open()
   }
+  const openArtifactsPanel = () => {
+    openReviewPanel()
+    void tabs().open("artifact")
+  }
 
   const info = createMemo(() => (params.id ? sync.session.get(params.id) : undefined))
   const isChildSession = createMemo(() => !!info()?.parentID)
@@ -1740,7 +1744,7 @@ export default function Page() {
           </Tabs>
         </Show>
 
-        <VelaGateRail taskId={velaTaskId()} apiUrl={velaApiUrl()} />
+        <VelaGateRail taskId={velaTaskId()} apiUrl={velaApiUrl()} onOpenArtifacts={openArtifactsPanel} />
 
         <div
           classList={{
@@ -1843,6 +1847,7 @@ export default function Page() {
           focusReviewDiff={focusReviewDiff}
           reviewSnap={ui.reviewSnap}
           size={size}
+          velaArtifact={{ taskId: velaTaskId(), apiUrl: velaApiUrl() }}
         />
       </div>
 

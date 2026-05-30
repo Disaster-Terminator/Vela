@@ -27,6 +27,7 @@ import { FileTabContent } from "@/pages/session/file-tabs"
 import { createOpenSessionFileTab, createSessionTabs, getTabReorderIndex, type Sizing } from "@/pages/session/helpers"
 import { setSessionHandoff } from "@/pages/session/handoff"
 import { useSessionLayout } from "@/pages/session/session-layout"
+import { VelaArtifactPanel } from "@/vela/vela-artifact-panel"
 
 type RenderDiff = (SnapshotFileDiff & { file: string }) | VcsFileDiff
 
@@ -46,6 +47,7 @@ export function SessionSidePanel(props: {
   focusReviewDiff: (path: string) => void
   reviewSnap: boolean
   size: Sizing
+  velaArtifact?: { taskId?: string; apiUrl?: string }
 }) {
   const layout = useLayout()
   const platform = usePlatform()
@@ -66,6 +68,7 @@ export function SessionSidePanel(props: {
   )
 
   const reviewOpen = createMemo(() => isDesktop() && view().reviewPanel.opened())
+  const artifactsAvailable = createMemo(() => !!props.velaArtifact?.taskId && !!props.velaArtifact?.apiUrl)
   const fileOpen = createMemo(() => isDesktop() && shown() && layout.fileTree.opened())
   const open = createMemo(() => reviewOpen() || fileOpen())
   const reviewTab = createMemo(() => isDesktop())
@@ -143,8 +146,10 @@ export function SessionSidePanel(props: {
     normalizeTab,
     review: reviewTab,
     hasReview: props.canReview,
+    artifacts: artifactsAvailable,
   })
   const contextOpen = tabState.contextOpen
+  const artifactsOpen = tabState.artifactsOpen
   const openedTabs = tabState.openedTabs
   const activeTab = tabState.activeTab
   const activeFileTab = tabState.activeFileTab
@@ -286,6 +291,31 @@ export function SessionSidePanel(props: {
                             </div>
                           </Tabs.Trigger>
                         </Show>
+                        <Show when={artifactsAvailable() || artifactsOpen()}>
+                          <Tabs.Trigger
+                            value="artifact"
+                            closeButton={
+                              <TooltipKeybind
+                                title={language.t("common.closeTab")}
+                                keybind={command.keybind("tab.close")}
+                                placement="bottom"
+                                gutter={10}
+                              >
+                                <IconButton
+                                  icon="close-small"
+                                  variant="ghost"
+                                  class="h-5 w-5"
+                                  onClick={() => tabs().close("artifact")}
+                                  aria-label={language.t("common.closeTab")}
+                                />
+                              </TooltipKeybind>
+                            }
+                            hideCloseButton
+                            onMiddleClick={() => tabs().close("artifact")}
+                          >
+                            <div>产物</div>
+                          </Tabs.Trigger>
+                        </Show>
                         <SortableProvider ids={openedTabs()}>
                           <For each={openedTabs()}>{(tab) => <SortableTab tab={tab} onTabClose={tabs().close} />}</For>
                         </SortableProvider>
@@ -337,6 +367,17 @@ export function SessionSidePanel(props: {
                           <div class="relative pt-2 flex-1 min-h-0 overflow-hidden">
                             <SessionContextTab />
                           </div>
+                        </Show>
+                      </Tabs.Content>
+                    </Show>
+
+                    <Show when={artifactsAvailable() || artifactsOpen()}>
+                      <Tabs.Content value="artifact" class="flex flex-col h-full overflow-hidden contain-strict">
+                        <Show when={activeTab() === "artifact"}>
+                          <VelaArtifactPanel
+                            taskId={props.velaArtifact?.taskId}
+                            apiUrl={props.velaArtifact?.apiUrl}
+                          />
                         </Show>
                       </Tabs.Content>
                     </Show>

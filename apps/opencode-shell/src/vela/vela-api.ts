@@ -28,6 +28,18 @@ export type VelaArtifactWorkspaceEntry = {
   path: string
 }
 
+export type VelaArtifactWorkspaceFile = VelaArtifactWorkspaceEntry & {
+  content: string
+}
+
+export type VelaArtifactWorkspace = {
+  schemaVersion: "vela.artifact_workspace.v1"
+  taskId: string
+  sessionContinuity: "same_primary_session"
+  root: string
+  files: VelaArtifactWorkspaceFile[]
+}
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export async function fetchVelaArtifactGates(
@@ -41,6 +53,24 @@ export async function fetchVelaArtifactGates(
     const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates`, { method: "GET" })
     if (!response.ok) return undefined
     return (await response.json()) as VelaArtifactGates
+  } catch {
+    return undefined
+  }
+}
+
+export async function fetchVelaArtifactWorkspace(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<VelaArtifactWorkspace | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  try {
+    await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates/sync`, { method: "POST" })
+    const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-workspace`, {
+      method: "GET",
+    })
+    if (!response.ok) return undefined
+    return (await response.json()) as VelaArtifactWorkspace
   } catch {
     return undefined
   }

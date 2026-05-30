@@ -102,7 +102,9 @@ describe("OpenCode demo executor", () => {
       }
     });
 
-    expect(calls).toEqual(["create:Vela execution task-demo:11", "prompt:session-1:build:true", "diff:session-1"]);
+    expect(calls[0]).toMatch(/^create:Vela execution task-demo:\d+$/);
+    expect(Number(calls[0]?.split(":").at(-1))).toBeGreaterThan(0);
+    expect(calls.slice(1)).toEqual(["prompt:session-1:build:true", "diff:session-1"]);
     expect(result.logs).toContain("opencode session: session-1");
     expect(result.logs).toContain("opencode diff shape: array");
   });

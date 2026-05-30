@@ -3460,6 +3460,66 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("returns same-session artifact workspace markdown for OpenCode shell drill-down", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_artifact_workspace"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(join(artifactDir, "plan.md"), "# 交付计划\n\n- 修改 `frontend/src/routes/Article/Article.jsx`\n");
+    writeFileSync(join(artifactDir, "context.md"), "- 已读取 `frontend/src/routes/Article/Article.jsx`\n");
+    writeFileSync(join(artifactDir, "questions.md"), "无阻塞问题。\n");
+    writeFileSync(join(artifactDir, "evidence.md"), "OpenCode primary session 检查了文章详情页。\n");
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-workspace` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["access-control-allow-origin"]).toBe("*");
+    expect(response.json()).toMatchObject({
+      schemaVersion: "vela.artifact_workspace.v1",
+      taskId,
+      sessionContinuity: "same_primary_session",
+      root: `.vela/tasks/${taskId}`,
+      files: [
+        expect.objectContaining({ key: "plan", label: "计划", path: `.vela/tasks/${taskId}/plan.md`, content: expect.stringContaining("# 交付计划") }),
+        expect.objectContaining({ key: "context", label: "上下文", path: `.vela/tasks/${taskId}/context.md`, content: expect.stringContaining("已读取") }),
+        expect.objectContaining({ key: "questions", label: "问题", path: `.vela/tasks/${taskId}/questions.md`, content: "无阻塞问题。\n" }),
+        expect.objectContaining({ key: "evidence", label: "证据", path: `.vela/tasks/${taskId}/evidence.md`, content: expect.stringContaining("primary session") })
+      ]
+    });
+    expect(JSON.stringify(response.json())).not.toContain("ses_artifact_workspace");
+    await app.close();
+  });
+
   it("redirects the protected product shell opener to the bound OpenCode app session", async () => {
     let worktreePath = "";
     const app = buildApiApp({

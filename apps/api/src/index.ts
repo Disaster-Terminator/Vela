@@ -667,6 +667,17 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     });
   });
 
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-workspace", async (request, reply) => {
+    let task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const synced = await syncPlanningArtifactsFromWorkspace(storage, options, task);
+    task = synced.task;
+    return reply.header("access-control-allow-origin", "*").send(artifactWorkspaceForTask(storage, task));
+  });
+
   app.post<{
     Params: { id: string };
     Body: { answers?: Array<{ slot?: string; value?: unknown }> };
@@ -1670,6 +1681,39 @@ function artifactGatesForTask(storage: SqliteStorage, taskId: string) {
     artifactWorkspace: buildVelaArtifactWorkspace(taskId),
     gates: artifactOrder.map((kind) => artifactGateForKind(storage, taskId, kind))
   };
+}
+
+function artifactWorkspaceForTask(storage: SqliteStorage, task: Task) {
+  const workspace = buildVelaArtifactWorkspace(task.id);
+  const binding = storage.getRuntimeBinding(task.id);
+  const files = Object.entries(workspace.files).map(([key, path]) => ({
+    key,
+    label: artifactWorkspaceFileLabel(key),
+    path,
+    content: binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : ""
+  }));
+  return {
+    schemaVersion: "vela.artifact_workspace.v1",
+    taskId: task.id,
+    sessionContinuity: "same_primary_session",
+    root: workspace.root,
+    files
+  };
+}
+
+function artifactWorkspaceFileLabel(key: string): string {
+  switch (key) {
+    case "plan":
+      return "计划";
+    case "context":
+      return "上下文";
+    case "questions":
+      return "问题";
+    case "evidence":
+      return "证据";
+    default:
+      return key;
+  }
 }
 
 function artifactGateForKind(storage: SqliteStorage, taskId: string, kind: ArtifactKind) {

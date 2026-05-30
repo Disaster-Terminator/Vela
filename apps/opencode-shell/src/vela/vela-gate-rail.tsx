@@ -1,7 +1,7 @@
 import { createMemo, createResource, For, Show } from "solid-js"
 import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates } from "./vela-api"
 
-export function VelaGateRail(props: { taskId?: string; apiUrl?: string }) {
+export function VelaGateRail(props: { taskId?: string; apiUrl?: string; onOpenArtifacts?: () => void }) {
   const source = createMemo(() => {
     if (!props.taskId || !props.apiUrl) return
     return { taskId: props.taskId, apiUrl: props.apiUrl }
@@ -36,7 +36,12 @@ export function VelaGateRail(props: { taskId?: string; apiUrl?: string }) {
             </For>
           </div>
           <Show when={workspaceEntries().length > 0}>
-            <div data-vela-artifact-workspace title={workspaceEntries().map((entry) => `${entry.label}: ${entry.path}`).join("\n")}>
+            <button
+              type="button"
+              data-vela-artifact-workspace
+              title={workspaceEntries().map((entry) => `${entry.label}: ${entry.path}`).join("\n")}
+              onClick={props.onOpenArtifacts}
+            >
               <span data-vela-artifact-workspace-label>产物</span>
               <div data-vela-artifact-workspace-files>
                 <For each={workspaceEntries()}>
@@ -48,7 +53,7 @@ export function VelaGateRail(props: { taskId?: string; apiUrl?: string }) {
                   )}
                 </For>
               </div>
-            </div>
+            </button>
           </Show>
         </section>
       )}

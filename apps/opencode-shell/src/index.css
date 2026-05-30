@@ -119,6 +119,24 @@
     gap: 6px;
     border-left: 1px solid var(--border-weak-base);
     padding-left: 10px;
+    text-align: left;
+  }
+
+  button[data-vela-artifact-workspace] {
+    appearance: none;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  button[data-vela-artifact-workspace]:focus-visible {
+    outline: 1px solid var(--border-focus);
+    outline-offset: 3px;
+    border-radius: 999px;
   }
 
   [data-vela-artifact-workspace-label] {
