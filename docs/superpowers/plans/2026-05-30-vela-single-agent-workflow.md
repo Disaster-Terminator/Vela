@@ -106,17 +106,25 @@ Vela 单 agent 任务协议必须包含：
 
 ### 4. 工具面和安全边界
 
-不能通过隐藏工具来实现规划安全。模型看不到真实工具，会退化成聊天机器人。
+不能把规划做成第二个 Vela planner runtime；但同一个 OpenCode
+primary session 内仍然需要阶段权限。OMO 能让模型听话，关键不是更长的
+prompt，而是 prompt + permission/hook/gate 共同形成硬边界。
 
 P0 策略：
 
-- 让 OpenCode agent 保留正常 read/search/edit/write/bash 工具面。
-- 用 OpenCode permission 控制危险命令。
-- 用 plugin `tool.execute.before` 做 Vela-specific guard。
-- artifact 文件写入允许 `.vela/tasks/<taskId>/**/*.md`。
-- 业务源码修改允许发生，但必须被 scenario / plan / evidence / verifier 约束。
+- 同一个 OpenCode primary session 先进入 planning profile。
+- planning profile 允许 read/search/list/lsp，并只允许写
+  `.vela/tasks/<taskId>/**/*.md` artifact。
+- planning profile 禁止产品源码 edit/write、bash、task/todowrite 和外部目录。
+- plan accept 前，Vela 检查 artifact gate、计划质量、行为测试契约，以及
+  planning 阶段是否污染产品文件。
+- 只有 plan accept 通过后，Vela 才把同一个 OpenCode session 升级到
+  execution profile。
+- execution profile 允许正常 edit/write 和受控 bash，同时继续 deny/ask
+  危险命令、外部目录和嵌套 agent。
 
-规划阶段不再是“只许写 artifact，不许改代码”的独立 runtime。单 agent 任务工作流的重点是让 agent 自己先计划再实现，而不是 Vela 强制多阶段切上下文。
+这不是两个上下文，也不是另起 planner/executor。它是一个 session 的阶段化
+权限边界：先强制产出计划和证据，再允许实现。
 
 ### 5. UI 运行态
 
@@ -221,22 +229,26 @@ API 不再拥有 planning prompt-packet runtime。
 - artifact 文件不进入业务 diff。
 - 不要求生成 `context.md` / `questions.md`；问题交互以 OpenCode 原生机制为准。
 
-### M4：真实工具面修复
+### M4：阶段权限和执行升级
 
-目标：避免 agent 因工具不可见退化。
+目标：避免 agent 在规划阶段直接改产品代码，同时避免计划通过后仍被困在
+artifact-only 权限里。
 
 工作：
 
-- 检查并修正 OpenCode agent permission/tools 配置。
-- 不再把 `write` / `Bash` 从模型可见工具面中移除。
-- 对危险 bash、外部目录、敏感文件用 permission/hook 约束。
-- 增加测试覆盖：模型请求可用工具时不会出现 unavailable tool。
+- 检查并修正 OpenCode agent permission 配置。
+- task/planning profile 只允许 `.vela/tasks/**` artifact 写入。
+- execution profile 允许正常产品文件 edit/write 和受控 bash。
+- plan accept 前阻止 planning session 已经修改产品文件的任务进入执行。
+- 复用已有 OpenCode primary session 执行时，先 PATCH session permission 到
+  execution profile，再发送 execution prompt。
 
 验收：
 
-- L2 任务中 agent 能真实读文件、改文件、运行命令。
-- 不再出现 `Model tried to call unavailable tool 'write'` 或 `Bash`。
-- 危险命令仍能被 ask/deny。
+- planning 阶段不能修改产品文件或运行 shell。
+- plan accept 前如发现产品文件 dirty，任务保持 waiting_user 并返回明确错误。
+- 复用 primary session 的执行路径先升级权限，再发送执行 prompt。
+- 新建 execution session 仍直接使用 execution profile。
 
 ### M5：任务页运行态产品化
 

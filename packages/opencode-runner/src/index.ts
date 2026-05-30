@@ -204,6 +204,7 @@ export type OpenCodeHttpClient = {
     model?: OpenCodeSessionModelRef;
     permission?: PermissionRule[];
   }): Promise<OpenCodeSession>;
+  updateSessionPermission(sessionId: string, permission: PermissionRule[]): Promise<void>;
   prompt(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
@@ -233,6 +234,12 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
       return requestJson<OpenCodeSession>(fetchImpl, withDirectory(baseUrl, "/session", options.worktreePath), {
         method: "POST",
         body: JSON.stringify(removeUndefined(input))
+      });
+    },
+    async updateSessionPermission(sessionId, permission) {
+      await requestJson<unknown>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}`, options.worktreePath), {
+        method: "PATCH",
+        body: JSON.stringify({ permission })
       });
     },
     async promptAsync(sessionId, input) {

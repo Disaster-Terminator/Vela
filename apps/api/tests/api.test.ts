@@ -2410,6 +2410,14 @@ describe("Vela API", () => {
         if (requestPath === "/session") {
           throw new Error("default runner should reuse the bound primary session");
         }
+        if (requestPath === "/session/ses_bound_primary" && init?.method === "PATCH") {
+          const body = JSON.parse(String(init.body)) as { permission?: Array<{ permission: string; pattern: string; action: string }> };
+          expect(body.permission).toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
+          return new Response(JSON.stringify({ id: "ses_bound_primary" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
         if (requestUrl.endsWith("/event?directory=" + encodeURIComponent(worktree))) {
           return opencodeEventStream([
             {
@@ -2596,6 +2604,12 @@ describe("Vela API", () => {
         const requestPath = new URL(requestUrl).pathname;
         if (requestPath === "/session") {
           throw new Error("bound session should be reused");
+        }
+        if (requestPath === "/session/ses_with_artifacts" && init?.method === "PATCH") {
+          return new Response(JSON.stringify({ id: "ses_with_artifacts" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
         }
         if (requestUrl.endsWith("/event?directory=" + encodeURIComponent(worktree))) {
           return opencodeEventStream([]);
@@ -3502,6 +3516,7 @@ describe("Vela API", () => {
         "- 在正文附近展示预计阅读时间。",
         "",
         "## 验证方式",
+        "- `npm run test`",
         "- `npm run build -w frontend`"
       ].join("\n")
     );
@@ -3527,6 +3542,82 @@ describe("Vela API", () => {
     expect(snapshot.json().plan.steps).toContain("在 Article 页面根据 body 计算字数。");
     expect(accepted.statusCode, accepted.body).toBe(202);
     expect(executionStarted).toBe(true);
+    await app.close();
+  });
+
+  it("rejects plan acceptance when the planning session already modified product files", async () => {
+    let worktreePath = "";
+    let executionStarted = false;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_dirty_planning"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      },
+      runTask: async () => {
+        executionStarted = true;
+        throw new Error("execution must not start when planning dirtied product files");
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 在 Article 页面根据 body 计算字数。",
+        "",
+        "## 验证方式",
+        "- `npm run test`"
+      ].join("\n")
+    );
+    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
+    writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
+    writeFileSync(join(worktreePath, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'modified too early'};\n");
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(synced.statusCode).toBe(200);
+    expect(accepted.statusCode).toBe(409);
+    expect(accepted.json()).toMatchObject({
+      error: "planning session modified product files before plan acceptance",
+      dirtyFiles: expect.arrayContaining(["frontend/src/routes/Article/Article.jsx"])
+    });
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(JSON.stringify(events.json())).toContain("planning_modified_product_files");
+    expect(executionStarted).toBe(false);
     await app.close();
   });
 

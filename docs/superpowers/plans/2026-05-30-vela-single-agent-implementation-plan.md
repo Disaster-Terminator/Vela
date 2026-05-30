@@ -50,18 +50,20 @@ Real surface:
 
 - A seeded worktree containing `.vela/tasks/<id>/plan.md` can be synced into `delivery_plan` and `context_manifest` artifacts.
 
-### S3: Tool Surface Does Not Hide Normal Tools
+### S3: Same Session Uses Phase Permissions, Not A Separate Planner Runtime
 
-Pass condition: the active single-agent profile does not deny or remove normal `write`, `edit`, or `bash` tool availability. Dangerous operations are constrained by permission rules and future hooks, not by making the model call unavailable tools.
+Pass condition: the active single-agent flow starts in a planning profile that can inspect the repository and write only Vela artifacts, rejects product-file mutations before plan acceptance, and upgrades the same bound OpenCode primary session to the execution profile before sending the execution prompt.
 
 Automated test surface:
 
-- `packages/opencode-runner/tests/opencode-runner.test.ts`: Vela single-agent task workflow/session permission profile no longer has planning-stage `write/edit/bash` denial for the primary task flow.
-- `apps/api/tests/server.test.ts`: `createSession` receives the single-agent permission profile, not the old artifact-only planning profile.
+- `packages/opencode-runner/tests/opencode-runner.test.ts`: task/planning profile allows read/search and `.vela/tasks/**` writes, but denies product edit/write, bash, nested task, and todowrite.
+- `packages/opencode-runner/tests/opencode-runner.test.ts`: HTTP client can PATCH an existing session permission before execution prompting.
+- `apps/api/tests/api.test.ts`: plan acceptance fails if the planning session dirtied product files.
+- `apps/api/tests/api.test.ts`: a reused bound primary session receives execution permissions before execution prompting.
 
 Real surface:
 
-- Live or fake OpenCode execution should not fail with unavailable `write` or `Bash` because of Vela's profile.
+- A live OpenCode task cannot silently skip planning by editing product files before plan acceptance; execution uses the same session after permission upgrade.
 
 ### S4: Task Shell Has A Non-Intrusive Home Return
 
@@ -205,7 +207,7 @@ Tests:
 - Sync succeeds with `plan.md` plus optional evidence.
 - Sync does not require or read `context.md` / `questions.md`.
 
-### M4: Tool Surface Profile
+### M4: Phase Permission Profile
 
 Files:
 
@@ -215,17 +217,18 @@ Files:
 
 Actions:
 
-1. Add or rename a profile for the active single-agent task session, for example `task`.
-2. Keep `write` and `edit` available.
-3. Keep `bash` available enough that the model does not call an unavailable tool.
-4. Continue denying or asking for dangerous commands and external directories.
-5. Leave hook-based path policy as a future enhancement unless a minimal hook already exists.
+1. Use the `task` profile as the planning profile for the same OpenCode primary session.
+2. Allow read/search/list/lsp in planning.
+3. Allow artifact writes only under `.vela/tasks/**`.
+4. Deny planning-stage product edit/write, bash, nested task, todowrite, and external directories.
+5. Use the `execution` profile after plan acceptance; do not create a second planner/executor runtime.
+6. PATCH a reused bound session to execution permissions before sending the execution prompt.
 
 Tests:
 
-- Single-agent profile does not contain `write:* deny`, `edit:* deny`, or `bash:* deny`.
-- Dangerous dependency install commands remain deny/ask.
-- API uses the single-agent profile.
+- Planning profile contains artifact-only write allowances and broad product write denials.
+- Existing bound session is upgraded to execution permissions before execution prompt.
+- Newly created execution session still starts with execution permissions.
 
 ### M5: Non-Intrusive Return To Home
 

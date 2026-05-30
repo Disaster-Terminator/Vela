@@ -142,6 +142,60 @@ describe("OpenCode runner adapter", () => {
     expect(diff).toEqual([{ path: "README.md" }]);
   });
 
+  it("keeps the task planning profile read-mostly and only allows Vela artifact writes", () => {
+    const rules = buildStagePermissionRules("task");
+
+    expect(rules).toEqual(
+      expect.arrayContaining([
+        { permission: "read", pattern: "*", action: "allow" },
+        { permission: "glob", pattern: "*", action: "allow" },
+        { permission: "grep", pattern: "*", action: "allow" },
+        { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
+        { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
+        { permission: "edit", pattern: "*", action: "deny" },
+        { permission: "write", pattern: "*", action: "deny" },
+        { permission: "bash", pattern: "*", action: "deny" },
+        { permission: "task", pattern: "*", action: "deny" },
+        { permission: "todowrite", pattern: "*", action: "deny" }
+      ])
+    );
+    expect(rules).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
+    expect(rules).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
+  });
+
+  it("updates an existing primary session to execution permissions before sending execution prompts", async () => {
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const request = new Request(url, init);
+      const text = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
+      calls.push({
+        url: request.url,
+        method: request.method,
+        body: text ? JSON.parse(text) : undefined
+      });
+      return request.url.includes("/session/ses_bound/prompt_async")
+        ? new Response(null, { status: 204 })
+        : jsonResponse({ id: "ses_bound" });
+    });
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch,
+      sdkFactory: false
+    });
+
+    await client.updateSessionPermission("ses_bound", buildStagePermissionRules("execution"));
+    await client.promptAsync("ses_bound", { agent: "build", parts: [{ type: "text", text: "Execute" }] });
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "PATCH http://127.0.0.1:4096/session/ses_bound?directory=%2Ftmp%2Fvela-worktree",
+      "POST http://127.0.0.1:4096/session/ses_bound/prompt_async?directory=%2Ftmp%2Fvela-worktree"
+    ]);
+    expect(calls[0]?.body).toMatchObject({
+      permission: expect.arrayContaining([{ permission: "edit", pattern: "*", action: "allow" }])
+    });
+  });
+
   it("routes session and prompt calls through the task worktree directory", async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("/session") && init?.method === "POST") {
@@ -594,13 +648,16 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("context")).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
     expect(buildStagePermissionRules("task")).toEqual(
       expect.arrayContaining([
-        { permission: "write", pattern: "*", action: "allow" },
-        { permission: "edit", pattern: "*", action: "allow" },
-        { permission: "bash", pattern: "npm install*", action: "deny" },
-        { permission: "bash", pattern: "git push*", action: "ask" }
+        { permission: "read", pattern: "*", action: "allow" },
+        { permission: "edit", pattern: "*", action: "deny" },
+        { permission: "write", pattern: "*", action: "deny" },
+        { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
+        { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
+        { permission: "bash", pattern: "*", action: "deny" }
       ])
     );
-    expect(buildStagePermissionRules("task")).not.toContainEqual({ permission: "bash", pattern: "*", action: "deny" });
+    expect(buildStagePermissionRules("task")).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
+    expect(buildStagePermissionRules("task")).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
     expect(buildStagePermissionRules("execution")).toEqual(
       expect.arrayContaining([
         { permission: "edit", pattern: "*", action: "allow" },

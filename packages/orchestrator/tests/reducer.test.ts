@@ -290,6 +290,25 @@ describe("Vela stage reducer", () => {
     );
   });
 
+  it("rejects plans that only list build or syntax checks instead of a behavior test contract", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["在 Article 详情组件中派生字数", "在正文下方渲染统计信息"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run build -w frontend", required: true }],
+        risks: []
+      },
+      dsl: articleDsl,
+      contextManifest: contextManifestFor(["frontend/src/routes/Article/Article.jsx"])
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.map((issue) => issue.code)).toContain("missing_behavior_test_contract");
+  });
+
   it("rejects plans when any target file lacks selected context evidence", () => {
     const result = validateVelaPlanQuality({
       plan: {

@@ -6,6 +6,7 @@ export type PlanQualityIssueCode =
   | "missing_context_evidence"
   | "missing_acceptance_criteria"
   | "missing_verify_commands"
+  | "missing_behavior_test_contract"
   | "internal_prompt_leak"
   | "non_concrete_target_file";
 
@@ -67,6 +68,11 @@ export function validateVelaPlanQuality(input: ValidateVelaPlanQualityInput): Pl
 
   if (plan.verifyCommands.length === 0 || plan.verifyCommands.some((command) => commandText(command).trim().length === 0)) {
     issues.push({ code: "missing_verify_commands", message: "Delivery plan must include concrete verifier commands." });
+  } else if (!hasBehaviorTestContract(plan.verifyCommands.map(commandText))) {
+    issues.push({
+      code: "missing_behavior_test_contract",
+      message: "Delivery plan must include a behavior-level test command or an explicit test-infrastructure exemption; build/lint/syntax checks alone are not enough."
+    });
   }
 
   const userFacingText = [
@@ -85,6 +91,20 @@ export function validateVelaPlanQuality(input: ValidateVelaPlanQualityInput): Pl
 
 function commandText(command: DeliveryPlan["verifyCommands"][number]): string {
   return typeof command === "string" ? command : command.command;
+}
+
+function hasBehaviorTestContract(commands: string[]): boolean {
+  return commands.some((command) => {
+    const normalized = command.trim().toLowerCase();
+    return (
+      /\b(?:test|vitest|jest|playwright|cypress|pytest)\b/.test(normalized) ||
+      /\bgo\s+test\b/.test(normalized) ||
+      /\bcargo\s+test\b/.test(normalized) ||
+      /\bmvn\s+test\b/.test(normalized) ||
+      /\bgradle\s+test\b/.test(normalized) ||
+      /\bbun\s+test\b/.test(normalized)
+    );
+  });
 }
 
 function isNonConcreteTargetFile(file: string): boolean {

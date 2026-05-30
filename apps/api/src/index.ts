@@ -873,6 +873,18 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       });
     }
 
+    const dirtyProductFiles = dirtyProductFilesForPlanAcceptance(storage, task);
+    if (dirtyProductFiles.length > 0) {
+      appendEvent(storage, task.id, "error", task.stage, {
+        code: "planning_modified_product_files",
+        dirtyFiles: dirtyProductFiles
+      });
+      return reply.code(409).send({
+        error: "planning session modified product files before plan acceptance",
+        dirtyFiles: dirtyProductFiles
+      });
+    }
+
     const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "plan_accepted" });
     return startTaskExecution(updatedTask, reply);
@@ -3958,9 +3970,16 @@ function createDefaultOpenCodeRunTask(
     });
     const session = sessionResolution.session;
     if (sessionResolution.source === "bound_primary") {
+      await runWithRetry("session_update_permission", () =>
+        client.updateSessionPermission(session.id, buildStagePermissionRules("execution"))
+      );
       appendEvent(storage, task.id, "runtime_event", task.stage, {
         subtype: "runtime.session_reused",
         message: "Reusing bound OpenCode primary session for execution."
+      });
+      appendEvent(storage, task.id, "runtime_event", task.stage, {
+        subtype: "runtime.permission_profile_updated",
+        message: "OpenCode primary session permissions upgraded for execution."
       });
     }
     if (sessionResolution.source === "created_from_pending") {
@@ -4166,6 +4185,30 @@ const velaSessionArtifactPathspec = ":(exclude).vela/tasks/**";
 
 function gitStatusExcludingVelaArtifacts(cwd: string): string {
   return git(cwd, "status", "--porcelain", "--", ".", velaSessionArtifactPathspec);
+}
+
+function dirtyProductFilesForPlanAcceptance(storage: SqliteStorage, task: Task): string[] {
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding || binding.runtime.status !== "ready") {
+    return [];
+  }
+  return gitStatusExcludingVelaArtifacts(binding.worktree.path)
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.length > 0)
+    .flatMap(gitStatusLinePaths)
+    .filter((path) => path.length > 0);
+}
+
+function gitStatusLinePaths(line: string): string[] {
+  const pathText = line.replace(/^[ MADRCUT?!]{1,2}\s+/, "").trim();
+  if (!pathText) {
+    return [];
+  }
+  return pathText
+    .split(" -> ")
+    .map((path) => path.trim())
+    .filter((path) => path.length > 0);
 }
 
 function gitDiffIncludingUntracked(cwd: string): { diffStat: string; fullDiff: string } {
