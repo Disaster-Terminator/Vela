@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
 import {
@@ -175,6 +176,10 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   const configuredServerUrl = serverUrl;
   const configuredModel = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL) ?? parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL);
   const configuredFallbackModel = distinctOpenCodeFallbackModel(configuredModel, parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL));
+  const promptVerify = {
+    timeoutMs: parseNonNegativeInt(env.VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS, 420_000),
+    intervalMs: parseNonNegativeInt(env.VELA_OPENCODE_PROMPT_VERIFY_INTERVAL_MS, 2_000)
+  };
 
   function clientFor(binding: TaskRuntimeBinding) {
     return createOpenCodeHttpClient({
@@ -210,7 +215,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
         requirement,
         agent: env.VELA_OPENCODE_AGENT?.trim() || "build"
       });
-      await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel);
+      await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel, promptVerify);
       return { primarySessionRef: sessionResolution.primarySessionRef };
     },
     async steer(binding, message, delivery = "deferred") {
@@ -280,16 +285,66 @@ async function promptAsyncWithOpenCodeModelFallback(
   sessionId: string,
   input: PromptAsyncInput,
   primaryModel: OpenCodePromptModelRef | undefined,
-  fallbackModel: OpenCodePromptModelRef | undefined
+  fallbackModel: OpenCodePromptModelRef | undefined,
+  verify: { timeoutMs: number; intervalMs: number }
 ) {
   try {
     await client.promptAsync(sessionId, primaryModel ? { ...input, model: primaryModel } : input);
+    await verifyPlanningPromptResult(client, sessionId, verify);
   } catch (error) {
     if (!fallbackModel) {
       throw error;
     }
+    await client.abort(sessionId).catch(() => false);
     await client.promptAsync(sessionId, { ...input, model: fallbackModel });
+    await verifyPlanningPromptResult(client, sessionId, verify);
   }
+}
+
+async function verifyPlanningPromptResult(client: OpenCodeHttpClient, sessionId: string, verify: { timeoutMs: number; intervalMs: number }) {
+  if (verify.timeoutMs <= 0) {
+    return;
+  }
+  const deadline = Date.now() + verify.timeoutMs;
+  while (Date.now() <= deadline) {
+    const status = await client.getSessionStatus().catch(() => undefined);
+    const sessionStatus = status?.[sessionId];
+    let messageReadError: unknown;
+    const messages = await client.getSessionMessages(sessionId).catch((error) => {
+      messageReadError = error;
+      return undefined;
+    });
+    if (!Array.isArray(messages)) {
+      if (sessionStatus?.type === "idle") {
+        throw new Error(`OpenCode planning prompt messages were unavailable after completion: ${formatUnknownError(messageReadError)}`);
+      }
+      await sleep(Math.min(verify.intervalMs, Math.max(0, deadline - Date.now())));
+      continue;
+    }
+    const assistant = [...messages].reverse().find((message) => message.info?.role === "assistant");
+    if (assistant && hasVisibleMessageContent(assistant.parts)) {
+      return;
+    }
+    if (assistant && sessionStatus?.type === "idle") {
+      throw new Error("OpenCode planning prompt completed with an empty assistant response.");
+    }
+    await sleep(Math.min(verify.intervalMs, Math.max(0, deadline - Date.now())));
+  }
+  throw new Error("OpenCode planning prompt did not produce an assistant response before timeout.");
+}
+
+function hasVisibleMessageContent(parts: unknown[] | undefined): boolean {
+  return Array.isArray(parts) && parts.some((part) => {
+    if (!part || typeof part !== "object") {
+      return false;
+    }
+    const value = part as { text?: unknown; content?: unknown };
+    return (typeof value.text === "string" && value.text.trim().length > 0) || (typeof value.content === "string" && value.content.trim().length > 0);
+  });
+}
+
+function formatUnknownError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function ensureDatabaseDirectory(databasePath: string): void {
@@ -303,6 +358,11 @@ function ensureDatabaseDirectory(databasePath: string): void {
 function parsePort(value: string | undefined, fallback: number): number {
   const port = Number(value);
   return Number.isInteger(port) && port >= 0 ? port : fallback;
+}
+
+function parseNonNegativeInt(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
 function runPrepareCommand(command: string, cwd: string, env: ApiServerEnv): void {

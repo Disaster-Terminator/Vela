@@ -2319,6 +2319,7 @@ describe("Vela API", () => {
   it("does not cancel a task that finishes while abort is in flight", async () => {
     let finishExecution: (() => void) | undefined;
     let releaseAbort: (() => void) | undefined;
+    let abortCalls = 0;
     const app = buildApiApp({
       databasePath: ":memory:",
       clarificationGate: true,
@@ -2349,6 +2350,10 @@ describe("Vela API", () => {
       runtimeAdapter: {
         steer: async () => undefined,
         abort: async () => {
+          abortCalls += 1;
+          if (abortCalls === 1) {
+            return true;
+          }
           await new Promise<void>((resolve) => {
             releaseAbort = resolve;
           });
@@ -2464,6 +2469,108 @@ describe("Vela API", () => {
     expect(response.statusCode).toBe(202);
     expect(opencodeRequests.map((request) => new URL(request).pathname)).not.toContain("/session");
     expect(snapshot.json().logs.lines.join("\n")).toContain("runtime.session_reused");
+    await app.close();
+  });
+
+  it("falls back when bound OpenCode execution records an async assistant model error", async () => {
+    const worktree = createGitWorktreeFixture();
+    const promptBodies: Array<{ model?: { providerID?: string; modelID?: string } }> = [];
+    let promptCount = 0;
+    let statusPolls = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+        VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...runtimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        },
+        runtime: {
+          ...runtimeBindingForTask(task.id, now).runtime,
+          primarySessionRef: {
+            provider: "opencode",
+            rawId: "ses_bound_async_error",
+            serverUrl: "http://opencode.test"
+          }
+        }
+      }),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        if (requestPath === "/session/ses_bound_async_error" && init?.method === "PATCH") {
+          return new Response(JSON.stringify({ id: "ses_bound_async_error" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.endsWith("/event?directory=" + encodeURIComponent(worktree))) {
+          return opencodeEventStream([]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          promptCount += 1;
+          const body = JSON.parse(String(init?.body ?? "{}")) as { model?: { providerID?: string; modelID?: string } };
+          promptBodies.push(body);
+          if (promptCount === 2) {
+            writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'fallback execution'};\n");
+          }
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          statusPolls += 1;
+          return new Response(JSON.stringify(statusPolls === 1 || statusPolls === 3 ? { ses_bound_async_error: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/session/ses_bound_async_error/message")) {
+          return new Response(
+            JSON.stringify(
+              promptCount === 1
+                ? [
+                    {
+                      info: {
+                        role: "assistant",
+                        providerID: "litellm-cloud",
+                        modelID: "doubao-seed-2.0-lite",
+                        error: { data: { message: "Authentication Error, Invalid proxy server token passed." } }
+                      },
+                      parts: []
+                    }
+                  ]
+                : [{ info: { role: "assistant", providerID: "volcano", modelID: "doubao-seed-2.0-lite" }, parts: [{ type: "text", text: "已修改文件" }] }]
+            ),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "pr_ready");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode, response.body).toBe(202);
+    expect(promptBodies.map((body) => body.model)).toEqual([
+      { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
+      { providerID: "volcano", modelID: "doubao-seed-2.0-lite" }
+    ]);
+    expect(snapshot.json().logs.lines.join("\n")).toContain("OpenCode execution fell back to volcano/doubao-seed-2.0-lite");
     await app.close();
   });
 
@@ -3447,6 +3554,7 @@ describe("Vela API", () => {
   it("imports same-session OpenCode planning artifacts from the task artifact workspace before plan acceptance", async () => {
     let worktreePath = "";
     let executionStarted = false;
+    let abortCount = 0;
     const app = buildApiApp({
       databasePath: ":memory:",
       clarificationGate: true,
@@ -3466,6 +3574,7 @@ describe("Vela API", () => {
         },
         async steer() {},
         async abort() {
+          abortCount += 1;
           return true;
         },
         async respondPermission() {}
@@ -3542,6 +3651,159 @@ describe("Vela API", () => {
     expect(snapshot.json().plan.steps).toContain("在 Article 页面根据 body 计算字数。");
     expect(accepted.statusCode, accepted.body).toBe(202);
     expect(executionStarted).toBe(true);
+    expect(abortCount).toBe(1);
+    await app.close();
+  });
+
+  it("does not hang plan acceptance when the OpenCode planning abort stalls", async () => {
+    let worktreePath = "";
+    let abortEntered = false;
+    let executionStarted = false;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: { VELA_OPENCODE_PLAN_ACCEPT_ABORT_TIMEOUT_MS: "1" },
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_stalled_abort_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          abortEntered = true;
+          return new Promise<boolean>(() => {});
+        },
+        async respondPermission() {}
+      },
+      runTask: async ({ binding }) => {
+        executionStarted = true;
+        return {
+          logs: ["executed after bounded planning abort wait"],
+          changeArtifact: {
+            schemaVersion: "vela.change.v1",
+            baseSha: binding.worktree.baseSha,
+            headSha: "head",
+            filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+            diffSummary: "modified Article.jsx",
+            patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+bounded abort",
+            forbiddenFilesTouched: [],
+            riskFlags: [],
+            auditStatus: "passed"
+          },
+          verifyReport: {
+            schemaVersion: "vela.verify.v1",
+            commands: [{ command: "npm run test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+            status: "passed"
+          }
+        };
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article body surface.\n");
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 在 Article 页面计算字数和阅读时间。",
+        "",
+        "## 验证方式",
+        "- `npm run test`"
+      ].join("\n")
+    );
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(accepted.statusCode, accepted.body).toBe(202);
+    expect(abortEntered).toBe(true);
+    expect(executionStarted).toBe(true);
+    expect(JSON.stringify(events.json())).toContain("runtime.planning_abort_timeout");
+    await app.close();
+  });
+
+  it("syncs same-session planning artifacts during snapshot polling", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 在 Article 页面根据 body 计算字数。",
+        "",
+        "## 验证方式",
+        "- `npm run test`"
+      ].join("\n")
+    );
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toContain("frontend/src/routes/Article/Article.jsx");
+    expect(snapshot.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(
+      expect.arrayContaining(["context_manifest", "delivery_plan"])
+    );
     await app.close();
   });
 

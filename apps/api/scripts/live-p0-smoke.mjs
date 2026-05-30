@@ -61,33 +61,7 @@ export async function runLiveP0Smoke({
   const id = requireString(task?.id, "task.id");
   const existingTaskRequiresGuard = Boolean(taskId && !forceExistingTask);
 
-  let snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
-  if (snapshot.task?.stage === "clarifying") {
-    assertRuntimeConfigured(snapshot);
-    const question = activeClarificationQuestion(snapshot);
-    if (!question) {
-      throw new Error("Task is clarifying but no Vela clarification question is present in the snapshot.");
-    }
-    assertMayMutateExistingTask(existingTaskRequiresGuard, "answer clarification");
-    await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/clarifications`, {
-      answers: clarificationAnswers(question)
-    });
-    snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
-  }
-
-  if (snapshot.task?.stage === "waiting_user") {
-    assertMayMutateExistingTask(existingTaskRequiresGuard, "accept plan");
-    await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/plan/accept`);
-    snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
-  }
-
-  if (snapshot.task?.stage === "executing" && snapshot.controls?.canRun) {
-    assertRuntimeConfigured(snapshot);
-    assertMayMutateExistingTask(existingTaskRequiresGuard, "run task");
-    await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/run`);
-  }
-
-  snapshot = await waitForTaskProgress({
+  let snapshot = await waitForTaskProgress({
     fetchImpl,
     baseUrl,
     taskId: id,
@@ -175,6 +149,18 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
       return snapshot;
     }
 
+    if (stage === "clarifying") {
+      assertRuntimeConfigured(snapshot);
+      const question = activeClarificationQuestion(snapshot);
+      if (question) {
+        assertMayMutateExistingTask(existingTaskRequiresGuard, "answer clarification");
+        await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(taskId)}/clarifications`, {
+          answers: clarificationAnswers(question)
+        });
+        continue;
+      }
+    }
+
     const permission = pendingPermission(snapshot);
     if (permission) {
       const unsafeReason = unsafeAutoPermissionReason(permission);
@@ -191,6 +177,7 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
         permissionId: permission.id,
         reply: permissionReply
       });
+      continue;
     }
 
     const question = activeRuntimeQuestion(snapshot);
@@ -203,6 +190,20 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
         questionId: question.questionId,
         answers: runtimeQuestionAnswers(question)
       });
+      continue;
+    }
+
+    if (stage === "waiting_user") {
+      assertMayMutateExistingTask(existingTaskRequiresGuard, "accept plan");
+      await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(taskId)}/plan/accept`);
+      continue;
+    }
+
+    if (stage === "executing" && snapshot.controls?.canRun) {
+      assertRuntimeConfigured(snapshot);
+      assertMayMutateExistingTask(existingTaskRequiresGuard, "run task");
+      await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(taskId)}/run`);
+      continue;
     }
 
     await sleep(Math.min(intervalMs, Math.max(0, deadline - Date.now())));

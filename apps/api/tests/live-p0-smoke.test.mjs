@@ -106,7 +106,6 @@ describe("live P0 smoke operator helper", () => {
       "GET /api/tasks/task-1/snapshot",
       "POST /api/tasks/task-1/plan/accept",
       "GET /api/tasks/task-1/snapshot",
-      "GET /api/tasks/task-1/snapshot",
       "POST /api/tasks/task-1/pr",
       "GET /api/tasks/task-1/snapshot"
     ]);
@@ -114,6 +113,44 @@ describe("live P0 smoke operator helper", () => {
     expect(summary.diff.files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
     expect(summary.pr.url).toBe("https://example.test/pr/1");
     expect(formatLiveP0SmokeSummary(summary)).toContain("Vela live P0 smoke");
+  });
+
+  it("waits while OpenCode is still planning in the clarifying stage", async () => {
+    /** @type {string[]} */
+    const calls = [];
+    let snapshotCount = 0;
+    let stage = "clarifying";
+    /** @type {typeof fetch} */
+    const fetchImpl = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      const method = init?.method ?? "GET";
+      calls.push(`${method} ${path}`);
+      if (path === "/api/tasks" && method === "POST") {
+        return jsonResponse({ task: { id: "task-1", stage } }, 201);
+      }
+      if (path === "/api/tasks/task-1/snapshot") {
+        snapshotCount += 1;
+        if (snapshotCount >= 3 && stage === "clarifying") {
+          stage = "waiting_user";
+        }
+        return jsonResponse({
+          ...snapshot(stage, false),
+          transcript: stage === "clarifying" ? [] : snapshot(stage, false).transcript,
+          controls: { canAcceptPlan: stage === "waiting_user" }
+        });
+      }
+      if (path === "/api/tasks/task-1/plan/accept" && method === "POST") {
+        stage = "pr_ready";
+        return jsonResponse({ task: { id: "task-1", stage } });
+      }
+      throw new Error(`unexpected request ${method} ${path}`);
+    };
+
+    const summary = await runLiveP0Smoke({ apiBaseUrl: "http://api.test", fetchImpl, intervalMs: 1 });
+
+    expect(summary.stage).toBe("pr_ready");
+    expect(calls).toContain("POST /api/tasks/task-1/plan/accept");
+    expect(calls.filter((call) => call === "GET /api/tasks/task-1/snapshot").length).toBeGreaterThanOrEqual(3);
   });
 
   it("refuses to mutate an existing task unless explicitly forced", async () => {

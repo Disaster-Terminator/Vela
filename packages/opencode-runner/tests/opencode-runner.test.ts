@@ -772,6 +772,10 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.system).toContain(".vela/tasks/task-1/plan.md");
     expect(prompt.system).toContain(".vela/tasks/task-1/evidence.md");
     expect(prompt.system).toContain("使用 OpenCode 原生工具探索当前仓库");
+    expect(prompt.system).toContain("当前只处于规划阶段");
+    expect(prompt.system).toContain("严禁修改产品源码");
+    expect(prompt.system).toContain("只允许读取仓库、提出 OpenCode Question、以及写入 .vela/tasks/**");
+    expect(prompt.system).toContain("写完 plan 后停止，等待用户确认");
     expect(prompt.system).toContain("OpenCode 原生 Question");
     expect(prompt.system).toContain("RED -> GREEN -> SURFACE");
     expect(prompt.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
@@ -785,7 +789,7 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/evidence.md");
     expect(prompt.parts[0]?.text).not.toContain("context.md");
     expect(prompt.parts[0]?.text).not.toContain("questions.md");
-    expect(prompt.parts[0]?.text).not.toContain("不要修改产品源码");
+    expect(prompt.parts[0]?.text).not.toContain("严禁修改产品源码");
     expect(prompt.parts[0]?.text).toBe("全量审查这个作业");
   });
 

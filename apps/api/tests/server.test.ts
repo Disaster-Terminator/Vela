@@ -173,7 +173,8 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite"
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
 
@@ -230,7 +231,8 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite"
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
 
@@ -246,10 +248,11 @@ describe("API server environment", () => {
     });
 
     expect(planned?.primarySessionRef?.rawId).toBe("ses_primary");
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.url).toBe("http://127.0.0.1:4097/session/ses_primary/prompt_async");
-    expect(requests[0]?.directory).toBe(encodeURIComponent(binding.worktree.path));
-    const body = JSON.parse(requests[0]?.body ?? "{}") as {
+    const promptRequests = requests.filter((request) => request.url.includes("/prompt_async"));
+    expect(promptRequests).toHaveLength(1);
+    expect(promptRequests[0]?.url).toBe("http://127.0.0.1:4097/session/ses_primary/prompt_async");
+    expect(promptRequests[0]?.directory).toBe(encodeURIComponent(binding.worktree.path));
+    const body = JSON.parse(promptRequests[0]?.body ?? "{}") as {
       model?: { providerID?: string; modelID?: string };
       system?: string;
       parts?: Array<{ text?: string }>;
@@ -292,6 +295,77 @@ describe("API server environment", () => {
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
       VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
+    });
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "clarifying",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    const promptRequests = requests.filter((request) => request.url.includes("/prompt_async"));
+    expect(promptRequests).toHaveLength(2);
+    expect(JSON.parse(promptRequests[0]?.body ?? "{}").model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
+    expect(JSON.parse(promptRequests[1]?.body ?? "{}").model).toEqual({ providerID: "volcano", modelID: "doubao-seed-2.0-lite" });
+  });
+
+  it("falls back when OpenCode accepts a planning prompt but records an empty assistant response", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    let promptCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        const body = typeof init?.body === "string" ? init.body : undefined;
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body,
+          directory: request.headers.get("x-opencode-directory")
+        });
+
+        if (request.url.includes("/session/ses_primary/prompt_async")) {
+          promptCount += 1;
+          return new Response(null, { status: 204 });
+        }
+        if (request.url.includes("/session/status")) {
+          return new Response(JSON.stringify({ ses_primary: { type: "idle" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (request.url.includes("/session/ses_primary/message")) {
+          return new Response(
+            JSON.stringify(
+              promptCount === 1
+                ? [
+                    { info: { role: "user" }, parts: [{ type: "text", text: "全量审查这个作业" }] },
+                    { info: { role: "assistant" }, parts: [] }
+                  ]
+                : [
+                    { info: { role: "user" }, parts: [{ type: "text", text: "全量审查这个作业" }] },
+                    { info: { role: "assistant" }, parts: [{ type: "text", text: "计划：先读上下文，再写测试。" }] }
+                  ]
+            ),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        throw new Error(`unexpected request ${request.method} ${request.url}`);
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
       VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
@@ -307,9 +381,148 @@ describe("API server environment", () => {
       requirement: "全量审查这个作业"
     });
 
-    expect(requests).toHaveLength(2);
-    expect(JSON.parse(requests[0]?.body ?? "{}").model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
-    expect(JSON.parse(requests[1]?.body ?? "{}").model).toEqual({ providerID: "volcano", modelID: "doubao-seed-2.0-lite" });
+    const promptRequests = requests.filter((request) => request.url.includes("/prompt_async"));
+    expect(promptRequests).toHaveLength(2);
+    expect(JSON.parse(promptRequests[0]?.body ?? "{}").model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
+    expect(JSON.parse(promptRequests[1]?.body ?? "{}").model).toEqual({ providerID: "volcano", modelID: "doubao-seed-2.0-lite" });
+    expect(requests.some((request) => request.url.includes("/session/ses_primary/message"))).toBe(true);
+  });
+
+  it("falls back when OpenCode accepts a planning prompt but session messages are unavailable after completion", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    let promptCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        const body = typeof init?.body === "string" ? init.body : undefined;
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body,
+          directory: request.headers.get("x-opencode-directory")
+        });
+
+        if (request.url.includes("/session/ses_primary/prompt_async")) {
+          promptCount += 1;
+          return new Response(null, { status: 204 });
+        }
+        if (request.url.includes("/session/ses_primary/abort")) {
+          return new Response(JSON.stringify(true), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (request.url.includes("/session/status")) {
+          return new Response(JSON.stringify({ ses_primary: { type: "idle" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (request.url.includes("/session/ses_primary/message")) {
+          if (promptCount === 1) {
+            return new Response("message read failed", { status: 502 });
+          }
+          return new Response(JSON.stringify([{ info: { role: "assistant" }, parts: [{ type: "text", text: "计划：先读上下文，再写测试。" }] }]), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        throw new Error(`unexpected request ${request.method} ${request.url}`);
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite"
+    });
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "clarifying",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    const promptRequests = requests.filter((request) => request.url.includes("/prompt_async"));
+    expect(promptRequests).toHaveLength(2);
+    expect(requests.some((request) => request.url.includes("/session/ses_primary/abort"))).toBe(true);
+    expect(JSON.parse(promptRequests[1]?.body ?? "{}").model).toEqual({ providerID: "volcano", modelID: "doubao-seed-2.0-lite" });
+  });
+
+  it("aborts a stuck primary planning turn before sending the fallback prompt", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    let promptCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        const body = typeof init?.body === "string" ? init.body : undefined;
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body,
+          directory: request.headers.get("x-opencode-directory")
+        });
+
+        if (request.url.includes("/session/ses_primary/prompt_async")) {
+          promptCount += 1;
+          return new Response(null, { status: 204 });
+        }
+        if (request.url.includes("/session/ses_primary/abort")) {
+          return new Response(JSON.stringify(true), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (request.url.includes("/session/status")) {
+          return new Response(JSON.stringify({ ses_primary: promptCount === 1 ? { type: "busy" } : { type: "idle" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (request.url.includes("/session/ses_primary/message")) {
+          return new Response(
+            JSON.stringify(
+              promptCount === 1
+                ? [{ info: { role: "user" }, parts: [{ type: "text", text: "全量审查这个作业" }] }]
+                : [{ info: { role: "assistant" }, parts: [{ type: "text", text: "计划：先读上下文，再写测试。" }] }]
+            ),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        throw new Error(`unexpected request ${request.method} ${request.url}`);
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "1",
+      VELA_OPENCODE_PROMPT_VERIFY_INTERVAL_MS: "0"
+    });
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "clarifying",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    const promptRequests = requests.filter((request) => request.url.includes("/prompt_async"));
+    expect(promptRequests).toHaveLength(2);
+    const abortIndex = requests.findIndex((request) => request.url.includes("/session/ses_primary/abort"));
+    expect(abortIndex).toBeGreaterThanOrEqual(0);
+    expect(abortIndex).toBeLessThan(requests.findLastIndex((request) => request.url.includes("/prompt_async")));
+    expect(JSON.parse(promptRequests[1]?.body ?? "{}").model).toEqual({ providerID: "volcano", modelID: "doubao-seed-2.0-lite" });
   });
 
   it("starts a real HTTP server for browser clients", async () => {

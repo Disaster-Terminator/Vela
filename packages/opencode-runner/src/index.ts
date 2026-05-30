@@ -83,6 +83,14 @@ export type OpenCodeSession = {
 
 export type OpenCodeSessionStatus = { type: "idle" } | { type: "busy" } | { type: "retry"; attempt: number; message: string; next: number };
 export type OpenCodeSessionStatusMap = Record<string, OpenCodeSessionStatus>;
+export type OpenCodeSessionMessage = {
+  info?: {
+    role?: string;
+    [key: string]: unknown;
+  };
+  parts?: unknown[];
+  [key: string]: unknown;
+};
 
 export type OpenCodeHttpClientOptions = {
   baseUrl: string;
@@ -207,6 +215,7 @@ export type OpenCodeHttpClient = {
   updateSessionPermission(sessionId: string, permission: PermissionRule[]): Promise<void>;
   prompt(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
+  getSessionMessages(sessionId: string): Promise<OpenCodeSessionMessage[]>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   listPermissions(): Promise<OpenCodePermissionRequest[]>;
   listQuestions(): Promise<OpenCodeQuestionRequest[]>;
@@ -276,6 +285,11 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         return;
       }
       throw new Error(`OpenCode request failed ${response.status}: ${withDirectory(baseUrl, `/api/session/${sessionId}/prompt`, options.worktreePath)}`);
+    },
+    async getSessionMessages(sessionId) {
+      return requestJson<OpenCodeSessionMessage[]>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/message`, options.worktreePath), {
+        method: "GET"
+      });
     },
     async getSessionStatus() {
       if (sdk) {

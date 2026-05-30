@@ -57,6 +57,7 @@ import {
   type OpenCodeHttpClient,
   type OpenCodePermissionRequest,
   type OpenCodeQuestionRequest,
+  type OpenCodeSessionMessage,
   type OpenCodeSessionRef,
   type OpenCodePromptModelRef,
   type PromptAsyncInput,
@@ -519,7 +520,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     }
 
     await reconcileRuntimeBlockingInteractions(storage, options, task);
-    const latestTask = storage.getTask(task.id) ?? task;
+    let latestTask = storage.getTask(task.id) ?? task;
+    const synced = await syncPlanningArtifactsFromWorkspace(storage, options, latestTask);
+    latestTask = synced.task;
     return snapshotForTask(storage, latestTask, { executionActive: activeExecutions.has(task.id) });
   });
 
@@ -884,6 +887,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         dirtyFiles: dirtyProductFiles
       });
     }
+
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    await abortPlanningTurnBeforeExecution(storage, options, task, runtimeBinding);
 
     const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "plan_accepted" });
@@ -3843,6 +3849,33 @@ function withOpenCodePromptModel(input: PromptAsyncInput, model: OpenCodePromptM
   return model ? { ...input, model } : input;
 }
 
+async function latestOpenCodeAssistantErrorForModel(
+  client: OpenCodeHttpClient,
+  sessionId: string,
+  model: OpenCodePromptModelRef | undefined
+): Promise<string | undefined> {
+  const messages = await client.getSessionMessages(sessionId).catch(() => undefined);
+  if (!Array.isArray(messages)) {
+    return undefined;
+  }
+  return assistantErrorForModel(messages, model);
+}
+
+function assistantErrorForModel(messages: OpenCodeSessionMessage[], model: OpenCodePromptModelRef | undefined): string | undefined {
+  const assistant = [...messages].reverse().find((message) => message.info?.role === "assistant");
+  const info = assistant?.info;
+  if (!info || !isRecord(info.error)) {
+    return undefined;
+  }
+  const providerID = typeof info.providerID === "string" ? info.providerID : undefined;
+  const modelID = typeof info.modelID === "string" ? info.modelID : undefined;
+  if (model && providerID && modelID && (providerID !== model.providerID || modelID !== model.modelID)) {
+    return undefined;
+  }
+  const data = isRecord(info.error.data) ? info.error.data : undefined;
+  return typeof data?.message === "string" ? data.message : formatUnknownError(info.error);
+}
+
 function distinctOpenCodeFallbackModel(
   primary: OpenCodePromptModelRef | undefined,
   fallback: OpenCodePromptModelRef | undefined
@@ -3902,6 +3935,49 @@ function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: Art
     .listArtifactRecords(taskId, kind)
     .filter((artifact) => artifact.status === "current")
     .sort((left, right) => right.version - left.version)[0];
+}
+
+async function abortPlanningTurnBeforeExecution(
+  storage: SqliteStorage,
+  options: BuildApiAppOptions,
+  task: Task,
+  runtimeBinding: TaskRuntimeBinding | undefined
+) {
+  if (!runtimeBinding || !options.runtimeAdapter) {
+    return;
+  }
+
+  const timeoutMs = parseBoundedAbortTimeoutMs((options.githubEnv ?? process.env).VELA_OPENCODE_PLAN_ACCEPT_ABORT_TIMEOUT_MS);
+  const abortResult = options.runtimeAdapter.abort(runtimeBinding).then(
+    () => ({ status: "completed" as const }),
+    (error) => ({ status: "failed" as const, error })
+  );
+  const timeoutResult = sleep(timeoutMs).then(() => ({ status: "timeout" as const }));
+  const result = await Promise.race([abortResult, timeoutResult]);
+
+  if (result.status === "failed") {
+    appendEvent(storage, task.id, "runtime_event", task.stage, {
+      subtype: "runtime.planning_abort_failed",
+      message: formatUnknownError(result.error)
+    });
+  }
+  if (result.status === "timeout") {
+    appendEvent(storage, task.id, "runtime_event", task.stage, {
+      subtype: "runtime.planning_abort_timeout",
+      message: `OpenCode planning abort did not finish within ${timeoutMs}ms; continuing with execution.`
+    });
+  }
+}
+
+function parseBoundedAbortTimeoutMs(rawValue: string | undefined): number {
+  if (rawValue === undefined || rawValue.trim() === "") {
+    return 1500;
+  }
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return 1500;
+  }
+  return Math.min(parsed, 10_000);
 }
 
 function createDefaultOpenCodeRunTask(
@@ -4003,6 +4079,13 @@ function createDefaultOpenCodeRunTask(
     const logs = [`opencode session: ${sessionId}`, `opencode session source: ${sessionResolution.source}`, `opencode server: ${serverUrl}`];
     const contextManifest = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
     const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
+    const executionPrompt = buildVelaExecutionPrompt({
+      taskId: task.id,
+      executionContract,
+      contextManifest,
+      deliveryPlan,
+      dsl
+    });
     const workflowStopPolicy = createExecutionWorkflowStopPolicy(dsl.verify.commands);
     const eventBridge = startOpenCodeEventBridge({
       storage,
@@ -4036,16 +4119,11 @@ function createDefaultOpenCodeRunTask(
           await promptAsyncWithOpenCodeModelFallback(
             client,
             sessionId,
-            buildVelaExecutionPrompt({
-              taskId: task.id,
-              executionContract,
-              contextManifest,
-              deliveryPlan,
-              dsl
-            }),
+            executionPrompt,
             executionModel,
             configuredFallbackModel,
             (model, error) => {
+              executionModel = model;
               appendEvent(storage, task.id, "runtime_event", task.stage, {
                 subtype: "runtime.model_fallback",
                 message: `OpenCode prompt_async fell back to ${model.providerID}/${model.modelID}: ${formatUnknownError(error)}`
@@ -4068,6 +4146,34 @@ function createDefaultOpenCodeRunTask(
       if (pollResult.earlyStop) {
         logs.push(`opencode early stop: ${pollResult.earlyStop.code}`, `opencode early stop command: ${pollResult.earlyStop.command}`);
         await runWithRetry("abort", () => client.abort(sessionId));
+      }
+
+      const asyncModelError = await latestOpenCodeAssistantErrorForModel(client, sessionId, executionModel);
+      if (asyncModelError && configuredFallbackModel && executionModel !== configuredFallbackModel) {
+        executionModel = configuredFallbackModel;
+        appendEvent(storage, task.id, "runtime_event", task.stage, {
+          subtype: "runtime.model_fallback",
+          message: `OpenCode execution fell back to ${configuredFallbackModel.providerID}/${configuredFallbackModel.modelID}: ${asyncModelError}`
+        });
+        await runWithRetry("prompt_async", async () => {
+          const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "prompt_async" });
+          if (!reservation) {
+            throw new Error("prompt dispatch already in progress");
+          }
+          try {
+            await client.promptAsync(sessionId, withOpenCodePromptModel(executionPrompt, configuredFallbackModel));
+          } finally {
+            reservation.release();
+          }
+        });
+        pollResult = await waitForOpenCodeSessionIdle(
+          {
+            getSessionStatus: () => runWithRetry("session_status", () => client.getSessionStatus())
+          },
+          sessionId,
+          { timeoutMs, pollMs, earlyStop: workflowStopPolicy.current }
+        );
+        logs.push(`opencode fallback status: ${pollResult.status.type}`, `opencode fallback polls: ${pollResult.polls}`);
       }
     } finally {
       await eventBridge.stop();
