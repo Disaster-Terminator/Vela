@@ -42,13 +42,45 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
 
 test("Vela task shell hides OpenCode project chrome and keeps a Vela return link", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
-  await page.goto("/?vela_task_id=task-1&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173", {
-    waitUntil: "domcontentloaded",
+  await page.route("http://vela.test/api/tasks/task-1/artifact-gates**", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 200,
+        headers: { "access-control-allow-origin": "*" },
+        json: { schemaVersion: "vela.artifact_gates_sync.v1", taskId: "task-1", synced: true },
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion: "vela.artifact_gates.v1",
+        taskId: "task-1",
+        sessionContinuity: "same_primary_session",
+        artifactWorkspace: {
+          root: ".vela/tasks/task-1",
+          files: {
+            notepad: ".vela/tasks/task-1/notepad.md",
+            plan: ".vela/tasks/task-1/plan.md",
+            evidence: ".vela/tasks/task-1/evidence.md",
+          },
+        },
+        gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],
+      },
+    })
   })
+  await page.goto(
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?vela_task_id=task-1&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
+    {
+      waitUntil: "domcontentloaded",
+    },
+  )
 
   await expect(page.getByRole("link", { name: "返回 Vela" })).toBeVisible()
   await expect(page.locator("[data-component='sidebar-nav-desktop']")).toHaveCount(0)
   await expect(page.locator("[data-component='sidebar-nav-mobile']")).toHaveCount(0)
   await expect(page.locator("a[href='/'] use[href='#opencode-v2-icon-grid-plus']")).toHaveCount(0)
   await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
+  await expect(page.locator("[data-vela-gate-rail]")).toHaveCount(0)
 })

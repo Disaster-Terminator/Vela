@@ -592,15 +592,15 @@ describe("OpenCode runner adapter", () => {
 
   it("derives read-only and execution permission overlays", () => {
     expect(buildStagePermissionRules("context")).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
-    expect(buildStagePermissionRules("planning")).toContainEqual({ permission: "bash", pattern: "*", action: "deny" });
-    expect(buildStagePermissionRules("planning")).toEqual(
+    expect(buildStagePermissionRules("task")).toEqual(
       expect.arrayContaining([
-        { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
-        { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
-        { permission: "write", pattern: "*", action: "deny" },
-        { permission: "edit", pattern: "*", action: "deny" }
+        { permission: "write", pattern: "*", action: "allow" },
+        { permission: "edit", pattern: "*", action: "allow" },
+        { permission: "bash", pattern: "npm install*", action: "deny" },
+        { permission: "bash", pattern: "git push*", action: "ask" }
       ])
     );
+    expect(buildStagePermissionRules("task")).not.toContainEqual({ permission: "bash", pattern: "*", action: "deny" });
     expect(buildStagePermissionRules("execution")).toEqual(
       expect.arrayContaining([
         { permission: "edit", pattern: "*", action: "allow" },
@@ -613,9 +613,9 @@ describe("OpenCode runner adapter", () => {
   });
 
   it("exposes named permission profiles without leaking mutable rule arrays", () => {
-    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["context", "execution", "planning"]);
+    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["context", "execution", "task"]);
     expect(openCodePermissionProfiles.context.intent).toContain("without editing files");
-    expect(openCodePermissionProfiles.planning.intent).toContain("same session");
+    expect(openCodePermissionProfiles.task.intent).toContain("one OpenCode primary session");
     expect(openCodePermissionProfiles.execution.intent).toContain("ask before risky shell operations");
     expect(Object.isFrozen(openCodePermissionProfiles.execution.rules)).toBe(true);
     expect(openCodePermissionProfiles.execution.rules).toEqual(
@@ -701,24 +701,29 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
   });
 
-  it("builds a planning-only prompt for the bound primary OpenCode session", () => {
+  it("builds a single-agent task workflow prompt for the bound primary OpenCode session", () => {
     const prompt = buildVelaPlanningPrompt({
       taskId: "task-1",
       requirement: "全量审查这个作业"
     });
 
     expect(prompt.agent).toBe("build");
-    expect(prompt.system).toContain("planning-only");
+    expect(prompt.system).toContain("single primary task runtime");
     expect(prompt.parts).toHaveLength(1);
     expect(prompt.parts[0]).toMatchObject({ type: "text" });
-    expect(prompt.parts[0]?.text).toContain("不要修改产品源码");
+    expect(prompt.parts[0]?.text).toContain("<vela-task-workflow>");
+    expect(prompt.parts[0]?.text).toContain("单 agent 任务工作流");
+    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/notepad.md");
     expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/plan.md");
-    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/context.md");
     expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/evidence.md");
-    expect(prompt.parts[0]?.text).toContain("只允许写入上述 artifact workspace");
-    expect(prompt.parts[0]?.text).toContain("实际调查当前仓库上下文");
-    expect(prompt.parts[0]?.text).toContain("Question 工具");
-    expect(prompt.parts[0]?.text).toContain("预计修改文件");
+    expect(prompt.parts[0]?.text).not.toContain("context.md");
+    expect(prompt.parts[0]?.text).not.toContain("questions.md");
+    expect(prompt.parts[0]?.text).not.toContain("不要修改产品源码");
+    expect(prompt.parts[0]?.text).toContain("使用 OpenCode 原生工具探索当前仓库");
+    expect(prompt.parts[0]?.text).toContain("OpenCode 原生 Question");
+    expect(prompt.parts[0]?.text).toContain("RED -> GREEN -> SURFACE");
+    expect(prompt.parts[0]?.text).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
+    expect(prompt.parts[0]?.text).toContain("新增或更新覆盖用户需求的行为测试");
     expect(prompt.parts[0]?.text).toContain("用户需求：全量审查这个作业");
   });
 
@@ -726,9 +731,8 @@ describe("OpenCode runner adapter", () => {
     expect(buildVelaArtifactWorkspace("task-1")).toEqual({
       root: ".vela/tasks/task-1",
       files: {
+        notepad: ".vela/tasks/task-1/notepad.md",
         plan: ".vela/tasks/task-1/plan.md",
-        context: ".vela/tasks/task-1/context.md",
-        questions: ".vela/tasks/task-1/questions.md",
         evidence: ".vela/tasks/task-1/evidence.md"
       }
     });

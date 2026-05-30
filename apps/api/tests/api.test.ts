@@ -287,7 +287,7 @@ describe("Vela API", () => {
     await app.close();
   });
 
-  it("returns OMO-style artifact gates for the bound task session", async () => {
+  it("returns readable artifact gates for the bound task session", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",
       clarificationGate: true,
@@ -312,9 +312,8 @@ describe("Vela API", () => {
       artifactWorkspace: {
         root: `.vela/tasks/${taskId}`,
         files: {
+          notepad: `.vela/tasks/${taskId}/notepad.md`,
           plan: `.vela/tasks/${taskId}/plan.md`,
-          context: `.vela/tasks/${taskId}/context.md`,
-          questions: `.vela/tasks/${taskId}/questions.md`,
           evidence: `.vela/tasks/${taskId}/evidence.md`
         }
       },
@@ -3506,7 +3505,7 @@ describe("Vela API", () => {
         "- `npm run build -w frontend`"
       ].join("\n")
     );
-    writeFileSync(join(artifactDir, "context.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
+    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
     writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
 
     const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
@@ -3567,8 +3566,7 @@ describe("Vela API", () => {
     const artifactDir = join(worktreePath, ".vela/tasks", taskId);
     mkdirSync(artifactDir, { recursive: true });
     writeFileSync(join(artifactDir, "plan.md"), "# 交付计划\n\n- 修改 `frontend/src/routes/Article/Article.jsx`\n");
-    writeFileSync(join(artifactDir, "context.md"), "- 已读取 `frontend/src/routes/Article/Article.jsx`\n");
-    writeFileSync(join(artifactDir, "questions.md"), "无阻塞问题。\n");
+    writeFileSync(join(artifactDir, "notepad.md"), "- 已读取 `frontend/src/routes/Article/Article.jsx`\n");
     writeFileSync(join(artifactDir, "evidence.md"), "OpenCode primary session 检查了文章详情页。\n");
 
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-workspace` });
@@ -3581,9 +3579,8 @@ describe("Vela API", () => {
       sessionContinuity: "same_primary_session",
       root: `.vela/tasks/${taskId}`,
       files: [
+        expect.objectContaining({ key: "notepad", label: "工作记录", path: `.vela/tasks/${taskId}/notepad.md`, content: expect.stringContaining("已读取") }),
         expect.objectContaining({ key: "plan", label: "计划", path: `.vela/tasks/${taskId}/plan.md`, content: expect.stringContaining("# 交付计划") }),
-        expect.objectContaining({ key: "context", label: "上下文", path: `.vela/tasks/${taskId}/context.md`, content: expect.stringContaining("已读取") }),
-        expect.objectContaining({ key: "questions", label: "问题", path: `.vela/tasks/${taskId}/questions.md`, content: "无阻塞问题。\n" }),
         expect.objectContaining({ key: "evidence", label: "证据", path: `.vela/tasks/${taskId}/evidence.md`, content: expect.stringContaining("primary session") })
       ]
     });

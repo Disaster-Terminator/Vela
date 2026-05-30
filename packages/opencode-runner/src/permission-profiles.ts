@@ -1,4 +1,4 @@
-export type OpenCodeStage = "context" | "planning" | "execution";
+export type OpenCodeStage = "context" | "task" | "execution";
 
 export type PermissionAction = "allow" | "deny" | "ask";
 
@@ -21,22 +21,6 @@ const readOnlyRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "grep", pattern: "*", action: "allow" },
   { permission: "list", pattern: "*", action: "allow" },
   { permission: "lsp", pattern: "*", action: "allow" },
-  { permission: "edit", pattern: "*", action: "deny" },
-  { permission: "write", pattern: "*", action: "deny" },
-  { permission: "bash", pattern: "*", action: "deny" },
-  { permission: "external_directory", pattern: "*", action: "deny" },
-  { permission: "task", pattern: "*", action: "deny" },
-  { permission: "todowrite", pattern: "*", action: "deny" }
-]);
-
-const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
-  { permission: "read", pattern: "*", action: "allow" },
-  { permission: "glob", pattern: "*", action: "allow" },
-  { permission: "grep", pattern: "*", action: "allow" },
-  { permission: "list", pattern: "*", action: "allow" },
-  { permission: "lsp", pattern: "*", action: "allow" },
-  { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
-  { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
   { permission: "edit", pattern: "*", action: "deny" },
   { permission: "write", pattern: "*", action: "deny" },
   { permission: "bash", pattern: "*", action: "deny" },
@@ -71,11 +55,11 @@ export const openCodePermissionProfiles: Readonly<Record<OpenCodeStage, OpenCode
     intent: "Let OpenCode inspect the task worktree without editing files, running shell commands, or spawning nested agents.",
     rules: readOnlyRules
   }),
-  planning: Object.freeze({
-    stage: "planning",
-    label: "Artifact-only delivery planning",
-    intent: "Let OpenCode reason about the implementation plan inside the same session and write only Vela task artifact documents.",
-    rules: planningRules
+  task: Object.freeze({
+    stage: "task",
+    label: "Single-agent Vela task session",
+    intent: "Let one OpenCode primary session explore, ask, plan, edit, and verify under Vela's single-agent task workflow while permissions guard risky operations.",
+    rules: executionRules
   }),
   execution: Object.freeze({
     stage: "execution",

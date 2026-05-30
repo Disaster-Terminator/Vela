@@ -41,6 +41,19 @@ describe("competition workflow evaluator", () => {
     expect(result).toEqual({ status: "passed", issues: [] });
   });
 
+  it("rejects the backend/system L2 case when verifier evidence lacks demand-level tests", () => {
+    const snapshot = fullStackCommentSnapshot();
+    snapshot.verify.commands = [{ command: "npm run build -w frontend", required: true, status: "passed" }];
+
+    const result = evaluateWorkflowSnapshot({
+      workflowCase: competitionWorkflowCases.find((workflowCase) => workflowCase.id === "l2-comment-likes"),
+      snapshot
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues).toContain("missing demand-level verifier command matching: npm run test");
+  });
+
   it("rejects snapshots without any required passed verifier command", () => {
     const snapshot = fullSnapshot();
     snapshot.verify.commands = [{ command: "npm run test", required: false, status: "not_configured" }];

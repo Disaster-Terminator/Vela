@@ -64,17 +64,15 @@ describe("Vela artifact gate API", () => {
         artifactWorkspace: {
           root: ".vela/tasks/task-1",
           files: {
+            notepad: ".vela/tasks/task-1/notepad.md",
             plan: ".vela/tasks/task-1/plan.md",
-            context: ".vela/tasks/task-1/context.md",
-            questions: ".vela/tasks/task-1/questions.md",
             evidence: ".vela/tasks/task-1/evidence.md",
           },
         },
       }),
     ).toEqual([
+      { key: "notepad", label: "工作记录", path: ".vela/tasks/task-1/notepad.md" },
       { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" },
-      { key: "context", label: "上下文", path: ".vela/tasks/task-1/context.md" },
-      { key: "questions", label: "问题", path: ".vela/tasks/task-1/questions.md" },
       { key: "evidence", label: "证据", path: ".vela/tasks/task-1/evidence.md" },
     ])
   })
@@ -93,8 +91,8 @@ describe("Vela artifact gate API", () => {
           sessionContinuity: "same_primary_session",
           root: ".vela/tasks/task-1",
           files: [
+            { key: "notepad", label: "工作记录", path: ".vela/tasks/task-1/notepad.md", content: "- Article.jsx\n" },
             { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md", content: "# 交付计划\n" },
-            { key: "context", label: "上下文", path: ".vela/tasks/task-1/context.md", content: "- Article.jsx\n" },
           ],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -106,8 +104,8 @@ describe("Vela artifact gate API", () => {
       "GET http://vela.test/api/tasks/task-1/artifact-workspace",
     ])
     expect(result?.files.map((file) => `${file.label}:${file.path}`)).toEqual([
+      "工作记录:.vela/tasks/task-1/notepad.md",
       "计划:.vela/tasks/task-1/plan.md",
-      "上下文:.vela/tasks/task-1/context.md",
     ])
     expect(JSON.stringify(result)).not.toContain("provider")
   })

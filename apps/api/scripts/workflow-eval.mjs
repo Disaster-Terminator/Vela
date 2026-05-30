@@ -26,6 +26,7 @@ export const competitionWorkflowCases = [
     id: "l2-comment-likes",
     level: "L2",
     requirement: "给文章评论增加点赞功能：登录用户可以点赞评论，评论响应和评论列表都展示点赞状态和点赞数量。",
+    requiredVerifierCommands: ["npm run test"],
     expectedFiles: [
       "backend/controllers/comments.js",
       "backend/models/Comment.js",
@@ -194,6 +195,11 @@ export function evaluateWorkflowSnapshot({ workflowCase, snapshot, requireCreate
   ) {
     issues.push("missing passed verifier commands");
   }
+  for (const requiredVerifierCommand of workflowCase.requiredVerifierCommands ?? []) {
+    if (!verifyCommands.some((command) => commandText(command).includes(requiredVerifierCommand))) {
+      issues.push(`missing demand-level verifier command matching: ${requiredVerifierCommand}`);
+    }
+  }
 
   const pr = snapshot.pr ?? {};
   if (!["ready", "created"].includes(String(pr.status ?? ""))) {
@@ -255,6 +261,10 @@ function arrayOfStrings(value) {
 
 function containsInternalPromptText(text) {
   return /\byou are\b|system prompt|developer message|internal prompt|execute only the accepted delivery plan/i.test(text);
+}
+
+function commandText(command) {
+  return typeof command?.command === "string" ? command.command : "";
 }
 
 function normalizePermissionReply(value) {

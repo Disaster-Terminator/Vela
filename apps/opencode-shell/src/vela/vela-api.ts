@@ -86,9 +86,8 @@ export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {
 }
 
 const artifactWorkspaceLabels: Record<string, string> = {
+  notepad: "工作记录",
   plan: "计划",
-  context: "上下文",
-  questions: "问题",
   evidence: "证据",
 }
 

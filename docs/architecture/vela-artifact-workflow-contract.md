@@ -25,9 +25,8 @@ Every task has a session-local artifact workspace inside its task worktree:
 
 ```txt
 .vela/tasks/<taskId>/
+  notepad.md
   plan.md
-  context.md
-  questions.md
   evidence.md
 ```
 
@@ -37,10 +36,15 @@ Superpowers:
 
 - `plan.md`: user-facing delivery plan with target files, steps, verification,
   risks, and confirmation points.
-- `context.md`: files and modules inspected before planning, with reasons.
-- `questions.md`: blocking clarification questions and how each answer changes
-  the implementation boundary.
-- `evidence.md`: notes proving the plan is grounded in repository context.
+- `notepad.md`: durable working memory with inspected files, findings,
+  scenarios, current plan, todos, decisions, and learnings.
+- `evidence.md`: notes proving the plan and implementation are grounded in
+  repository context, demand-level tests, real surface checks, verifier results,
+  and PR handoff evidence.
+
+Vela does not require `context.md` or `questions.md` as P0 artifacts. Blocking
+questions should use OpenCode-native question, permission, or steering
+mechanisms; their decisions can be summarized in `notepad.md` and `plan.md`.
 
 The workspace is ignored by execution diff collection. Artifact files are
 workflow evidence, not product code changes.
@@ -92,7 +96,14 @@ A plan artifact is acceptable only when it is user-facing and grounded:
 - concrete workspace-relative file paths;
 - evidence that the agent inspected relevant context;
 - implementation steps that map to the selected files;
+- demand-level behavior tests for testable production changes, including
+  RED/GREEN evidence where practical;
 - verifier commands that Vela can run independently;
+- syntax checks, lint, or build output may support the evidence but must not be
+  the only proof for a testable behavior change;
+- explicit exemption notes when the repository has no viable test surface,
+  including what test entrypoints were checked and what real-surface validation
+  replaced them;
 - no prompt leakage such as "You are..." instructions, execution JSON, or raw
   system/developer scaffolding.
 

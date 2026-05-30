@@ -272,6 +272,7 @@ export default function Page() {
   const desktopReviewOpen = createMemo(() => isDesktop() && view().reviewPanel.opened() && !isV2NewSessionPage())
   const desktopFileTreeOpen = createMemo(() => isDesktop() && layout.fileTree.opened() && !isV2NewSessionPage())
   const desktopSidePanelOpen = createMemo(() => desktopReviewOpen() || desktopFileTreeOpen())
+  const showVelaGateRail = createMemo(() => import.meta.env.DEV && import.meta.env.VITE_VELA_SHOW_GATE_RAIL === "true")
   const sessionPanelWidth = createMemo(() => {
     if (!desktopSidePanelOpen()) return "100%"
     if (desktopReviewOpen()) return `${layout.session.width()}px`
@@ -1744,7 +1745,9 @@ export default function Page() {
           </Tabs>
         </Show>
 
-        <VelaGateRail taskId={velaTaskId()} apiUrl={velaApiUrl()} onOpenArtifacts={openArtifactsPanel} />
+        <Show when={showVelaGateRail()}>
+          <VelaGateRail taskId={velaTaskId()} apiUrl={velaApiUrl()} onOpenArtifacts={openArtifactsPanel} />
+        </Show>
 
         <div
           classList={{
