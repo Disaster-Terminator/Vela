@@ -25,6 +25,7 @@ import { displayName, getProjectAvatarSource, projectForSession } from "@/pages/
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { StatusPopover } from "./status-popover"
 import { SDKProvider } from "@/context/sdk"
+import { resolveVelaShell } from "@/utils/vela-launch"
 
 type TauriDesktopWindow = {
   startDragging?: () => Promise<void>
@@ -224,6 +225,14 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
             const serverSync = useServerSync()
             const navigate = useNavigate()
             const homeMatch = useMatch(() => "/")
+            const velaShell = createMemo(() =>
+              resolveVelaShell({
+                params: new URLSearchParams(location.search),
+                showOpenCodeChrome: import.meta.env.DEV && import.meta.env.VITE_VELA_SHOW_OPENCODE_CHROME === "true",
+              }),
+            )
+            const openCodeChrome = () => velaShell().showOpenCodeChrome
+            const velaHomeHref = () => velaShell().velaHomeUrl ?? "/"
 
             const newSessionHref = () => {
               if (params.dir) return `/${params.dir}/session`
@@ -408,19 +417,33 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                   "pl-4": !mac(),
                 }}
               >
-                <ChannelIndicator />
-                <Show when={windows() || linux()}>
+                <Show
+                  when={velaShell().active}
+                  fallback={<ChannelIndicator />}
+                >
+                  <a
+                    href={velaHomeHref()}
+                    class="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-12-medium text-text-strong hover:bg-surface-raised-base-active transition-colors"
+                    aria-label="返回 Vela"
+                  >
+                    <Icon name="arrow-left" size="small" />
+                    <span>Vela</span>
+                  </a>
+                </Show>
+                <Show when={openCodeChrome() && (windows() || linux())}>
                   <WindowsAppMenu command={command} platform={platform} variant="v2" />
                 </Show>
-                <IconButtonV2
-                  variant="ghost-muted"
-                  size="large"
-                  as="a"
-                  href="/"
-                  class="!w-9"
-                  icon={<IconV2 name="grid-plus" />}
-                  state={!!homeMatch() ? "pressed" : undefined}
-                />
+                <Show when={openCodeChrome()}>
+                  <IconButtonV2
+                    variant="ghost-muted"
+                    size="large"
+                    as="a"
+                    href="/"
+                    class="!w-9"
+                    icon={<IconV2 name="grid-plus" />}
+                    state={!!homeMatch() ? "pressed" : undefined}
+                  />
+                </Show>
 
                 <div class="flex min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
                   <div class="flex min-w-0 flex-row items-center gap-1.5 overflow-hidden">
@@ -445,16 +468,18 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                   <Show
                     when={creating() && params.dir}
                     fallback={
-                      <IconButtonV2
-                        type="button"
-                        variant="ghost-muted"
-                        size="large"
-                        class="shrink-0"
-                        icon={<IconV2 name="plus" />}
-                        as="a"
-                        href={newSessionHref()}
-                        aria-label={language.t("command.session.new")}
-                      />
+                      <Show when={openCodeChrome()}>
+                        <IconButtonV2
+                          type="button"
+                          variant="ghost-muted"
+                          size="large"
+                          class="shrink-0"
+                          icon={<IconV2 name="plus" />}
+                          as="a"
+                          href={newSessionHref()}
+                          aria-label={language.t("command.session.new")}
+                        />
+                      </Show>
                     }
                   >
                     <NewSessionTabItem
@@ -465,7 +490,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                   </Show>
                   <div class="min-w-0 flex-1" />
                 </div>
-                <Show when={currentSessionTab()?.dir} keyed>
+                <Show when={openCodeChrome() && currentSessionTab()?.dir} keyed>
                   {(dir) => (
                     <SDKProvider directory={dir}>
                       <Tooltip placement="bottom" value={language.t("status.popover.trigger")}>

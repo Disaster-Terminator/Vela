@@ -132,6 +132,15 @@ function taskRunPath(taskId: string): string {
   return `/tasks/${encodeURIComponent(taskId)}/run`;
 }
 
+function withVelaHomeUrl(href: string): string {
+  const isAbsolute = /^https?:\/\//i.test(href);
+  const url = new URL(href, window.location.href);
+  if (!url.searchParams.has("vela_home_url")) {
+    url.searchParams.set("vela_home_url", window.location.origin);
+  }
+  return isAbsolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
+}
+
 function TaskRunRoute() {
   const navigate = useNavigate();
   const params = useParams();
@@ -158,7 +167,7 @@ function TaskRunRoute() {
           retryTimer = setTimeout(() => void openWhenReady(), 700);
           return;
         }
-        window.location.assign(target.href);
+        window.location.assign(withVelaHomeUrl(target.href));
       } catch (cause) {
         if (!cancelled) {
           if (isRetryableTaskShellTargetError(cause)) {

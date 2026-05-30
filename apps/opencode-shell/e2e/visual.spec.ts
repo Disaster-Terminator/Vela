@@ -39,3 +39,16 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
   expect(metrics.projectRect?.y).toBeGreaterThan(60)
   expect(metrics.newSessionRect?.x).toBeGreaterThan(1000)
 })
+
+test("Vela task shell hides OpenCode project chrome and keeps a Vela return link", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1152 })
+  await page.goto("/?vela_task_id=task-1&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173", {
+    waitUntil: "domcontentloaded",
+  })
+
+  await expect(page.getByRole("link", { name: "返回 Vela" })).toBeVisible()
+  await expect(page.locator("[data-component='sidebar-nav-desktop']")).toHaveCount(0)
+  await expect(page.locator("[data-component='sidebar-nav-mobile']")).toHaveCount(0)
+  await expect(page.locator("a[href='/'] use[href='#opencode-v2-icon-grid-plus']")).toHaveCount(0)
+  await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
+})

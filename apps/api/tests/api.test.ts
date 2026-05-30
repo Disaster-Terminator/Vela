@@ -2384,7 +2384,7 @@ describe("Vela API", () => {
       clarificationGate: true,
       githubEnv: {
         VELA_OPENCODE_SERVER_URL: "http://opencode.test",
-        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "10",
         VELA_OPENCODE_RUN_POLL_MS: "1"
       },
       bindRuntime: ({ task, now }) => ({
@@ -2874,6 +2874,77 @@ describe("Vela API", () => {
         expect.objectContaining({
           type: "runtime_event",
           payload: expect.objectContaining({ subtype: "runtime.retry", operation: "session_status", attempt: 1 })
+        })
+      ])
+    );
+    await app.close();
+  });
+
+  it("fails default OpenCode execution when the assistant produces no worktree diff", async () => {
+    const worktree = createGitWorktreeFixture();
+    let statusPolls = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...pendingRuntimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        if (requestPath === "/session") {
+          return new Response(JSON.stringify({ id: "ses_no_diff", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/event?")) {
+          return opencodeEventStream([]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          statusPolls += 1;
+          return new Response(JSON.stringify(statusPolls === 1 ? { ses_no_diff: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "failed");
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(snapshot.json().task.stage).toBe("failed");
+    expect(snapshot.json().logs.lines.join("\n")).toContain("execution_no_diff");
+    expect(snapshot.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).not.toContain("change_artifact");
+    expect(events.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "error",
+          stage: "failed",
+          payload: expect.objectContaining({ code: "execution_failed", message: expect.stringContaining("execution_no_diff") })
         })
       ])
     );
@@ -3541,7 +3612,10 @@ describe("Vela API", () => {
     await waitForTaskStage(app, taskId, "executing");
     const routePath = `/${base64UrlEncode(worktreePath)}/session/ses_primary_secret`;
 
-    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-open` });
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/tasks/${taskId}/shell-open?vela_home_url=${encodeURIComponent("http://127.0.0.1:5173")}`
+    });
 
     expect(response.statusCode).toBe(302);
     const location = new URL(String(response.headers.location));
@@ -3549,6 +3623,7 @@ describe("Vela API", () => {
     expect(location.searchParams.get("server_url")).toBe("http://127.0.0.1:4096");
     expect(location.searchParams.get("vela_task_id")).toBe(taskId);
     expect(location.searchParams.get("vela_api_url")).toBe("http://localhost:80");
+    expect(location.searchParams.get("vela_home_url")).toBe("http://127.0.0.1:5173");
     await app.close();
   });
 

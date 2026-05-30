@@ -548,7 +548,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         appUrl: options.opencodeAppUrl,
         serverUrl,
         binding,
-        velaApiUrl: requestOrigin(request)
+        velaApiUrl: requestOrigin(request),
+        velaHomeUrl: requestQueryParam(request, "vela_home_url")
       })
     };
   });
@@ -588,7 +589,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       appUrl: options.opencodeAppUrl,
       serverUrl,
       binding,
-      velaApiUrl: requestOrigin(request)
+      velaApiUrl: requestOrigin(request),
+      velaHomeUrl: requestQueryParam(request, "vela_home_url")
     });
 
     if (!target.appUrl) {
@@ -2130,6 +2132,7 @@ function openCodeShellTarget(input: {
   appUrl?: string;
   serverUrl: string;
   velaApiUrl?: string;
+  velaHomeUrl?: string;
   binding: TaskRuntimeBinding;
 }) {
   const sessionId = input.binding.runtime.primarySessionRef.rawId;
@@ -2144,7 +2147,12 @@ function openCodeShellTarget(input: {
     appUrl,
     serverUrl: input.serverUrl,
     routePath,
-    href: withOpenCodeLaunchParams(baseHref, { serverUrl: input.serverUrl, taskId: input.taskId, velaApiUrl: input.velaApiUrl }),
+    href: withOpenCodeLaunchParams(baseHref, {
+      serverUrl: input.serverUrl,
+      taskId: input.taskId,
+      velaApiUrl: input.velaApiUrl,
+      velaHomeUrl: input.velaHomeUrl
+    }),
     sessionBound,
     runtimeStatus: input.binding.runtime.status,
     ownership: input.binding.runtime.ownership
@@ -2170,7 +2178,10 @@ function normalizeOptionalUrl(value: string | undefined): string | null {
   return trimmed.replace(/\/+$/, "");
 }
 
-function withOpenCodeLaunchParams(href: string, input: { serverUrl: string; taskId: string; velaApiUrl?: string }): string {
+function withOpenCodeLaunchParams(
+  href: string,
+  input: { serverUrl: string; taskId: string; velaApiUrl?: string; velaHomeUrl?: string }
+): string {
   const isAbsolute = /^https?:\/\//.test(href);
   const url = new URL(href, "http://vela.local");
   url.searchParams.set("server_url", input.serverUrl);
@@ -2178,12 +2189,23 @@ function withOpenCodeLaunchParams(href: string, input: { serverUrl: string; task
   if (input.velaApiUrl) {
     url.searchParams.set("vela_api_url", input.velaApiUrl);
   }
+  if (input.velaHomeUrl) {
+    url.searchParams.set("vela_home_url", input.velaHomeUrl);
+  }
   return isAbsolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
 }
 
 function requestOrigin(request: { protocol: string; headers: { host?: string | string[] } }): string | undefined {
   const host = Array.isArray(request.headers.host) ? request.headers.host[0] : request.headers.host;
   return host ? `${request.protocol}://${host}` : undefined;
+}
+
+function requestQueryParam(request: { query?: unknown }, key: string): string | undefined {
+  if (!request.query || typeof request.query !== "object") {
+    return undefined;
+  }
+  const value = (request.query as Record<string, unknown>)[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 function openCodeRouteSlug(directory: string): string {
@@ -4036,6 +4058,9 @@ function createDefaultOpenCodeRunTask(
 
     await runWithRetry("diff", () => client.getDiff(sessionId));
     const { diffStat, fullDiff } = gitDiffIncludingUntracked(activeBinding.worktree.path);
+    if (!diffStat.trim() && !fullDiff.trim()) {
+      throw new Error("execution_no_diff: OpenCode completed without worktree changes; the assistant must edit files with tools, not only answer with code in chat");
+    }
     const changeArtifact = buildAuditedChangeArtifactFromDiff({
       baseSha: activeBinding.worktree.baseSha,
       headSha: hashText(fullDiff || diffStat || activeBinding.worktree.baseSha),

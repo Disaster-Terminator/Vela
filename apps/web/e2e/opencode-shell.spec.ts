@@ -39,7 +39,7 @@ test("Vela home remains the entry, then created tasks enter the protected OpenCo
   await page.getByPlaceholder("描述任务").fill("文章详情页新增字数统计");
   await page.getByRole("button", { name: "开始任务" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/opencode-shell-fixture\\?task=${taskId}$`));
+  await expect(page).toHaveURL(new RegExp(`/opencode-shell-fixture\\?task=${taskId}&vela_home_url=http%3A%2F%2F127\\.0\\.0\\.1%3A5173$`));
   expect(shellTargetRequests).toBeGreaterThan(1);
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(page.locator('[data-question-wizard="true"]')).toHaveCount(0);
