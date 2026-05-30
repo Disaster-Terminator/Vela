@@ -251,17 +251,20 @@ describe("API server environment", () => {
     expect(requests[0]?.directory).toBe(encodeURIComponent(binding.worktree.path));
     const body = JSON.parse(requests[0]?.body ?? "{}") as {
       model?: { providerID?: string; modelID?: string };
+      system?: string;
       parts?: Array<{ text?: string }>;
     };
     expect(body.model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
-    expect(body.parts?.[0]?.text).toContain("你正在 Vela 的单 agent 任务工作流");
-    expect(body.parts?.[0]?.text).toContain("使用 OpenCode 原生工具探索当前仓库");
-    expect(body.parts?.[0]?.text).toContain("OpenCode 原生 Question");
-    expect(body.parts?.[0]?.text).toContain("新增或更新覆盖用户需求的行为测试");
-    expect(body.parts?.[0]?.text).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
-    expect(body.parts?.[0]?.text).toContain("notepad.md");
+    expect(body.system).toContain("你正在 Vela 的单 agent 任务工作流");
+    expect(body.system).toContain("使用 OpenCode 原生工具探索当前仓库");
+    expect(body.system).toContain("OpenCode 原生 Question");
+    expect(body.system).toContain("新增或更新覆盖用户需求的行为测试");
+    expect(body.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
+    expect(body.system).toContain("notepad.md");
+    expect(body.parts?.[0]?.text).not.toContain("你正在 Vela 的单 agent 任务工作流");
+    expect(body.parts?.[0]?.text).not.toContain("notepad.md");
     expect(body.parts?.[0]?.text).not.toContain("questions.md");
-    expect(body.parts?.[0]?.text).toContain("用户需求：全量审查这个作业");
+    expect(body.parts?.[0]?.text).toBe("全量审查这个作业");
   });
 
   it("falls back to the configured secondary OpenCode model when planning prompt dispatch fails", async () => {

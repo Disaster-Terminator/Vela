@@ -146,7 +146,6 @@ function TaskRunRoute() {
   const params = useParams();
   const taskId = params.taskId ? decodeURIComponent(params.taskId) : "";
   const [error, setError] = useState<unknown>(null);
-  const [statusText, setStatusText] = useState("正在准备 OpenCode 任务会话...");
 
   useEffect(() => {
     if (!taskId) {
@@ -163,7 +162,6 @@ function TaskRunRoute() {
           return;
         }
         if (!target.sessionBound) {
-          setStatusText("OpenCode 正在创建任务会话，马上进入计划页...");
           retryTimer = setTimeout(() => void openWhenReady(), 700);
           return;
         }
@@ -171,7 +169,6 @@ function TaskRunRoute() {
       } catch (cause) {
         if (!cancelled) {
           if (isRetryableTaskShellTargetError(cause)) {
-            setStatusText("OpenCode 正在绑定任务工作区，马上进入计划页...");
             retryTimer = setTimeout(() => void openWhenReady(), 700);
             return;
           }
@@ -204,8 +201,8 @@ function TaskRunRoute() {
   }
 
   return (
-    <main className="route-state" data-route-state="task-shell-loading">
-      <h1>{statusText}</h1>
+    <main className="route-state route-state-loading" data-route-state="task-shell-loading" aria-label="正在打开任务运行界面">
+      <div className="route-loading-spinner" data-loading-spinner aria-hidden="true" />
     </main>
   );
 }

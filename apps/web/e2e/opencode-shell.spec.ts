@@ -44,3 +44,37 @@ test("Vela home remains the entry, then created tasks enter the protected OpenCo
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(page.locator('[data-question-wizard="true"]')).toHaveCount(0);
 });
+
+test("task shell handoff shows only a centered loading animation while waiting for OpenCode", async ({ page }) => {
+  const taskId = "delayed-opencode-shell-fixture";
+  let releaseShellTarget: (() => void) | undefined;
+  const shellTargetReady = new Promise<void>((resolve) => {
+    releaseShellTarget = resolve;
+  });
+
+  await page.route(`**/api/tasks/${taskId}/shell-target`, async (route) => {
+    await shellTargetReady;
+    await route.fulfill({
+      json: {
+        schemaVersion: "vela.task_shell_target.v1",
+        taskId,
+        mode: "opencode_app",
+        href: `/opencode-shell-fixture?task=${taskId}`,
+        runtimeStatus: "executing",
+        sessionBound: true
+      }
+    });
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${taskId}/run`);
+
+  const loadingState = page.locator('[data-route-state="task-shell-loading"]');
+  await expect(loadingState).toBeVisible();
+  await expect(loadingState.locator("[data-loading-spinner]")).toBeVisible();
+  await expect(loadingState).not.toContainText("OpenCode");
+  await expect(loadingState).not.toContainText("正在");
+  await expect(loadingState).not.toContainText("任务会话");
+
+  releaseShellTarget?.();
+  await expect(page).toHaveURL(new RegExp(`/opencode-shell-fixture\\?task=${taskId}&vela_home_url=http%3A%2F%2F127\\.0\\.0\\.1%3A5173$`));
+});

@@ -709,22 +709,27 @@ describe("OpenCode runner adapter", () => {
 
     expect(prompt.agent).toBe("build");
     expect(prompt.system).toContain("single primary task runtime");
+    expect(prompt.system).toContain("<vela-task-workflow>");
+    expect(prompt.system).toContain("单 agent 任务工作流");
+    expect(prompt.system).toContain(".vela/tasks/task-1/notepad.md");
+    expect(prompt.system).toContain(".vela/tasks/task-1/plan.md");
+    expect(prompt.system).toContain(".vela/tasks/task-1/evidence.md");
+    expect(prompt.system).toContain("使用 OpenCode 原生工具探索当前仓库");
+    expect(prompt.system).toContain("OpenCode 原生 Question");
+    expect(prompt.system).toContain("RED -> GREEN -> SURFACE");
+    expect(prompt.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
+    expect(prompt.system).toContain("新增或更新覆盖用户需求的行为测试");
     expect(prompt.parts).toHaveLength(1);
     expect(prompt.parts[0]).toMatchObject({ type: "text" });
-    expect(prompt.parts[0]?.text).toContain("<vela-task-workflow>");
-    expect(prompt.parts[0]?.text).toContain("单 agent 任务工作流");
-    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/notepad.md");
-    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/plan.md");
-    expect(prompt.parts[0]?.text).toContain(".vela/tasks/task-1/evidence.md");
+    expect(prompt.parts[0]?.text).not.toContain("<vela-task-workflow>");
+    expect(prompt.parts[0]?.text).not.toContain("单 agent 任务工作流");
+    expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/notepad.md");
+    expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/plan.md");
+    expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/evidence.md");
     expect(prompt.parts[0]?.text).not.toContain("context.md");
     expect(prompt.parts[0]?.text).not.toContain("questions.md");
     expect(prompt.parts[0]?.text).not.toContain("不要修改产品源码");
-    expect(prompt.parts[0]?.text).toContain("使用 OpenCode 原生工具探索当前仓库");
-    expect(prompt.parts[0]?.text).toContain("OpenCode 原生 Question");
-    expect(prompt.parts[0]?.text).toContain("RED -> GREEN -> SURFACE");
-    expect(prompt.parts[0]?.text).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
-    expect(prompt.parts[0]?.text).toContain("新增或更新覆盖用户需求的行为测试");
-    expect(prompt.parts[0]?.text).toContain("用户需求：全量审查这个作业");
+    expect(prompt.parts[0]?.text).toBe("全量审查这个作业");
   });
 
   it("builds a safe task-scoped artifact workspace path", () => {

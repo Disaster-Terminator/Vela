@@ -225,7 +225,7 @@ test("home starter card fills the composer and shows submit feedback before navi
   await expect.poll(() => capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
 
   releaseCreateTask?.();
-  await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+  await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/run$`));
 });
 
 test("create PR shows pending feedback and updates to the created PR state", async ({ page }) => {
