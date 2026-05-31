@@ -68,6 +68,17 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
       },
     })
   })
+  await page.route("http://vela.test/api/tasks/task-1/snapshot", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        task: { id: "task-1", stage: "waiting_user" },
+        plan: { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] },
+        blockingInteraction: null,
+      },
+    })
+  })
   await page.goto(
     "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?vela_task_id=task-1&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
     {
@@ -80,5 +91,6 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect(page.locator("[data-component='sidebar-nav-mobile']")).toHaveCount(0)
   await expect(page.locator("a[href='/'] use[href='#opencode-v2-icon-grid-plus']")).toHaveCount(0)
   await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
+  await expect(page.getByRole("button", { name: "执行计划" })).toBeVisible()
   await expect(page.locator("[data-vela-gate-rail]")).toHaveCount(0)
 })
