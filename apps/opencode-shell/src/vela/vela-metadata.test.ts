@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildVelaTraceAnchor, formatVelaTraceClipboard } from "./vela-metadata"
+import { buildVelaTraceAnchor, formatVelaTraceClipboard, formatVelaTraceLabel } from "./vela-metadata"
 
 describe("Vela task metadata", () => {
   it("builds a low-intrusion trace anchor from task shell launch context", () => {
@@ -31,5 +31,16 @@ describe("Vela task metadata", () => {
 
     expect(anchor).toEqual({ id: "task-1", taskId: "task-1", sessionId: undefined })
     expect(formatVelaTraceClipboard(anchor)).toBe("vela_trace=task-1")
+  })
+
+  it("formats a compact visible label without runtime URLs", () => {
+    const anchor = buildVelaTraceAnchor({
+      taskId: "2dafb260-8696-45e7-a08a-59f5468be268",
+      sessionId: "ses_182a5f59effeiTeA09ii8jXa2o",
+      apiUrl: "http://127.0.0.1:8787",
+      serverUrl: "http://127.0.0.1:4096",
+    })
+
+    expect(formatVelaTraceLabel(anchor)).toBe("task 2dafb260 · ses 182a5f59")
   })
 })

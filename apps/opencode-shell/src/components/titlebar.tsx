@@ -26,6 +26,7 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import { StatusPopover } from "./status-popover"
 import { SDKProvider } from "@/context/sdk"
 import { resolveVelaShell } from "@/utils/vela-launch"
+import { buildVelaTraceAnchor, formatVelaTraceLabel } from "@/vela/vela-metadata"
 
 type TauriDesktopWindow = {
   startDragging?: () => Promise<void>
@@ -232,6 +233,12 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
             )
             const openCodeChrome = () => velaShell().showOpenCodeChrome
             const velaHomeHref = () => velaShell().velaHomeUrl ?? "/"
+            const velaTraceAnchor = createMemo(() =>
+              buildVelaTraceAnchor({
+                taskId: velaShell().velaTaskId,
+                sessionId: params.id,
+              }),
+            )
 
             const newSessionHref = () => {
               if (params.dir) return `/${params.dir}/session`
@@ -428,6 +435,17 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                     <Icon name="arrow-left" size="small" />
                     <span>Vela</span>
                   </a>
+                </Show>
+                <Show when={velaTraceAnchor()}>
+                  {(anchor) => (
+                    <span
+                      data-vela-task-metadata
+                      class="hidden sm:inline-flex max-w-[240px] shrink-0 items-center truncate rounded-md border border-border-weak-base px-2 py-1 text-11-regular text-text-weaker"
+                      title={anchor().id}
+                    >
+                      {formatVelaTraceLabel(anchor())}
+                    </span>
+                  )}
                 </Show>
                 <Show when={openCodeChrome() && (windows() || linux())}>
                   <WindowsAppMenu command={command} platform={platform} variant="v2" />

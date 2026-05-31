@@ -3443,6 +3443,25 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     };
   }
 
+  if (/(cover\s*image|coverImage|封面图|封面图片|图片\s*URL|image\s*URL)/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "article.add_persisted_field",
+      entity: "Article",
+      layers: ["backend", "db", "frontend"],
+      surfaces: [
+        { kind: "article_api", route: "/api/articles", componentHint: "articles controller" },
+        { kind: "article_editor", componentHint: "ArticleEditorForm" },
+        { kind: "article_preview", componentHint: "ArticlesPreview" },
+        { kind: "article_detail", route: "/article/:slug", componentHint: "Article" }
+      ],
+      fields: [{ name: "coverImage", source: "persisted:Article.coverImage" }],
+      constraints: { backendChange: true, persistence: true, fakeDataAllowed: false },
+      acceptanceCriteria: ["文章接口持久化 coverImage", "新建和编辑文章表单支持封面图 URL", "列表卡片和详情页展示封面图"],
+      verify: { commands: fullStackVerifyCommands }
+    };
+  }
+
   if (/Popular Tags|标签|Tags/i.test(rawRequirement)) {
     return {
       schemaVersion: "vela.dsl.v1",

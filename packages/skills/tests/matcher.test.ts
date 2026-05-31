@@ -15,6 +15,7 @@ describe("P0 skill registry and matcher", () => {
       "frontend-display-derived-field",
       "frontend-highlight-list-items",
       "frontend-add-tab",
+      "article-persisted-field",
       "backend-comment-reactions"
     ]);
 
@@ -33,6 +34,7 @@ describe("P0 skill registry and matcher", () => {
       "frontend-display-derived-field",
       "frontend-highlight-list-items",
       "frontend-add-tab",
+      "article-persisted-field",
       "backend-comment-reactions"
     ]);
     expect(packages[0]?.runtimeInstructions).toContain("Display derived frontend metadata");
@@ -100,6 +102,29 @@ describe("P0 skill registry and matcher", () => {
 
     expect(match.skill.id).toBe("backend-comment-reactions");
     expect(match.reasons).toEqual(expect.arrayContaining(["intent:backend.add_comment_reaction", "entity:Comment", "layers:backend,db,frontend"]));
+  });
+
+  it("matches persisted Article fields to the full-stack Article field skill", () => {
+    const match = matchSkill({
+      schemaVersion: "vela.dsl.v1",
+      intent: "article.add_persisted_field",
+      entity: "Article",
+      layers: ["backend", "db", "frontend"],
+      surfaces: [
+        { kind: "article_api", route: "/api/articles", componentHint: "articles controller" },
+        { kind: "article_editor", componentHint: "ArticleEditorForm" },
+        { kind: "article_preview", componentHint: "ArticlesPreview" },
+        { kind: "article_detail", route: "/article/:slug", componentHint: "Article" }
+      ],
+      fields: [{ name: "coverImage", source: "persisted:Article.coverImage" }],
+      constraints: { backendChange: true, persistence: true, fakeDataAllowed: false },
+      acceptanceCriteria: ["Article supports persisted cover image URLs"],
+      verify: { commands: ["npm run test"] }
+    });
+
+    expect(match.skill.id).toBe("article-persisted-field");
+    expect(match.skill.changePolicy.allowedFileGlobs).toEqual(expect.arrayContaining(["backend/**", "frontend/src/**"]));
+    expect(match.reasons).toEqual(expect.arrayContaining(["intent:article.add_persisted_field", "entity:Article", "layers:backend,db,frontend"]));
   });
 
   it("does not match a skill on intent alone when the entity is wrong", () => {

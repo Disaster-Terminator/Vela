@@ -128,6 +128,8 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect(page.locator("a[href='/'] use[href='#opencode-v2-icon-grid-plus']")).toHaveCount(0)
   await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
   await expect(page.locator("[data-vela-trace-id='task-1']")).toHaveCount(1)
+  await expect(page.locator("[data-vela-task-metadata]")).toHaveText("task task-1")
+  await expect(page.locator("[data-vela-task-metadata]")).not.toContainText("127.0.0.1")
   await expect(page.locator("[data-vela-metadata]")).toHaveCount(0)
   const executePlan = page.getByRole("button", { name: "执行计划" })
   await expect(executePlan).toBeVisible()

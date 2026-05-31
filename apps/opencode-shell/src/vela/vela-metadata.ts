@@ -33,3 +33,18 @@ export function buildVelaTraceAnchor(input: VelaMetadataInput): VelaTraceAnchor 
 export function formatVelaTraceClipboard(anchor: VelaTraceAnchor | undefined): string {
   return anchor ? `vela_trace=${anchor.id}` : ""
 }
+
+export function formatVelaTraceLabel(anchor: VelaTraceAnchor | undefined): string {
+  if (!anchor) return ""
+  const task = shortId(anchor.taskId)
+  const session = anchor.sessionId ? shortSessionId(anchor.sessionId) : undefined
+  return session ? `task ${task} · ses ${session}` : `task ${task}`
+}
+
+function shortId(value: string): string {
+  return value.trim().slice(0, 8)
+}
+
+function shortSessionId(value: string): string {
+  return value.trim().replace(/^ses_/, "").slice(0, 8)
+}

@@ -92,7 +92,13 @@ const commonFullStackVerify = {
 const dslJsonSchema = { type: "object", required: RequirementDslSchema.keyof().options };
 
 const bundledSkillPackagesRoot = new URL("../registry/", import.meta.url);
-const bundledP0SkillIds = ["frontend-display-derived-field", "frontend-highlight-list-items", "frontend-add-tab", "backend-comment-reactions"];
+const bundledP0SkillIds = [
+  "frontend-display-derived-field",
+  "frontend-highlight-list-items",
+  "frontend-add-tab",
+  "article-persisted-field",
+  "backend-comment-reactions"
+];
 
 export type SkillPackageLoadOptions = {
   rootUrl?: URL;
@@ -304,6 +310,67 @@ const fallbackP0Skills = [
       requireHumanApprovalWhen: ["backend user model changed"]
     },
     verify: commonFrontendVerify
+  },
+  {
+    id: "article-persisted-field",
+    schemaVersion: "vela.skill.v1",
+    version: "0.1.0",
+    name: "Article persisted field",
+    description: "Add a persisted Article field across the Conduit backend model, database migration, article API, editor form, preview card, and detail page.",
+    match: {
+      intents: ["article.add_persisted_field"],
+      entities: ["Article"],
+      layers: ["backend", "db", "frontend"],
+      examples: ["Article 模型新增 coverImage 字段", "文章新增持久化封面图 URL"],
+      keywords: ["Article", "coverImage", "封面图", "字段", "persisted"]
+    },
+    clarificationSlots: [],
+    dslSchema: { schemaVersion: "vela.dsl.v1", jsonSchema: dslJsonSchema },
+    contextStrategy: {
+      likelyFileGlobs: [
+        "backend/models/Article.js",
+        "backend/controllers/articles.js",
+        "backend/migrations/*article*.js",
+        "frontend/src/services/setArticle.js",
+        "frontend/src/components/ArticleEditorForm/ArticleEditorForm.jsx",
+        "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx",
+        "frontend/src/routes/Article/Article.jsx"
+      ],
+      symbolHints: ["Article", "createArticle", "updateArticle", "ArticleEditorForm", "ArticlesPreview"],
+      routeHints: ["/api/articles", "/article/:slug"],
+      searchTerms: ["Article", "title", "description", "body", "tagList", "coverImage"],
+      excludeGlobs: ["node_modules/**", "package.json", "package-lock.json", "frontend/package.json", "backend/package.json"],
+      evidenceRequired: true
+    },
+    planTemplate: [
+      {
+        title: "Locate Article model, migration, and article controller ownership",
+        layer: "backend",
+        fileRoles: ["article_model", "article_migration", "article_controller"]
+      },
+      {
+        title: "Persist the new Article field through backend create and update flows",
+        layer: "db",
+        fileRoles: ["article_model", "article_migration"]
+      },
+      {
+        title: "Pass the persisted Article field through the editor form and service payload",
+        layer: "frontend",
+        fileRoles: ["article_editor", "article_service"]
+      },
+      {
+        title: "Render the persisted Article field on preview and detail surfaces",
+        layer: "frontend",
+        fileRoles: ["article_preview", "article_detail"]
+      }
+    ],
+    changePolicy: {
+      allowedFileGlobs: ["backend/**", "frontend/src/**"],
+      forbiddenFileGlobs: ["node_modules/**", "package.json", "package-lock.json", "frontend/package.json", "backend/package.json"],
+      maxFilesChanged: 8,
+      requireHumanApprovalWhen: ["package manifest touched"]
+    },
+    verify: commonFullStackVerify
   },
   {
     id: "backend-comment-reactions",

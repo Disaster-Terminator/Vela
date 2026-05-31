@@ -404,6 +404,31 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("routes Article cover image persistence to a full-stack persisted-field skill", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "Article 模型加 coverImage 字段，新建/编辑文章表单支持输入 URL，列表卡片和详情页展示封面图" }
+    });
+    const taskId = created.json().task.id;
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    const dsl = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl").payload;
+
+    expect(dsl).toMatchObject({
+      intent: "article.add_persisted_field",
+      entity: "Article",
+      layers: ["backend", "db", "frontend"],
+      fields: [{ name: "coverImage", source: "persisted:Article.coverImage" }],
+      constraints: { backendChange: true, persistence: true, fakeDataAllowed: false }
+    });
+    expect(artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "skill_match").payload.skillId).toBe(
+      "article-persisted-field"
+    );
+    await app.close();
+  });
+
   it("keeps explicit word-count fallback ahead of ambiguous comment-like text", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
 
