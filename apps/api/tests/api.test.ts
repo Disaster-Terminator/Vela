@@ -3924,6 +3924,82 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("promotes a complete workspace plan when the ready marker is omitted", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan_without_marker"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "Article 模型加 coverImage 字段，新建和编辑表单支持输入 URL，列表卡片和详情页展示封面图" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 任务计划：Article 模型 coverImage 字段",
+        "",
+        "## 文件改动清单",
+        "- `backend/models/Article.js`：新增 `coverImage` 字段。",
+        "- `backend/controllers/articles.js`：创建和更新文章时读写 `coverImage`。",
+        "- `frontend/src/components/ArticleEditorForm/ArticleEditorForm.jsx`：新增封面图 URL 输入。",
+        "- `frontend/src/components/ArticlesPreview/ArticlesPreview.jsx`：列表卡片展示封面图。",
+        "- `frontend/src/routes/Article/Article.jsx`：详情页展示封面图。",
+        "",
+        "## 实施步骤",
+        "- 扩展 Article 数据模型和接口字段。",
+        "- 打通编辑表单提交和详情读取。",
+        "- 在列表卡片和详情页条件渲染封面图。",
+        "",
+        "## 验证方式",
+        "- `npm run test`",
+        "- `npm run build -w frontend`",
+        "- 新建文章时输入封面 URL，提交后列表和详情显示图片。",
+        "",
+        "## 风险边界",
+        "- 不引入图片上传能力，仅支持外部 URL。"
+      ].join("\n")
+    );
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toEqual(
+      expect.arrayContaining([
+        "backend/models/Article.js",
+        "frontend/src/components/ArticleEditorForm/ArticleEditorForm.jsx",
+        "frontend/src/components/ArticlesPreview/ArticlesPreview.jsx",
+        "frontend/src/routes/Article/Article.jsx"
+      ])
+    );
+    await app.close();
+  });
+
   it("does not promote a partially written workspace plan before the ready marker", async () => {
     let worktreePath = "";
     const app = buildApiApp({

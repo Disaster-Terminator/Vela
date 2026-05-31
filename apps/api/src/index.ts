@@ -3252,7 +3252,23 @@ function mapPermissionReply(input: { decision?: "allow" | "deny"; reply?: Runtim
 }
 
 function isWorkspacePlanReady(markdown: string): boolean {
-  return markdown.includes(planReadyMarker);
+  if (markdown.includes(planReadyMarker)) {
+    return true;
+  }
+  return isWorkspacePlanStructurallyComplete(markdown);
+}
+
+function isWorkspacePlanStructurallyComplete(markdown: string): boolean {
+  const targetFiles = extractWorkspacePathsFromMarkdown(markdown);
+  const implementationSteps = extractMarkdownBulletsFromSection(markdown, ["实施步骤", "执行步骤", "步骤", "Plan", "Implementation"]);
+  const verification = markdownSection(markdown, ["验证方式", "验证", "Verification", "Testing"]);
+  const risks = markdownSection(markdown, ["风险", "风险边界", "Risks"]);
+  return targetFiles.length > 0 && implementationSteps.length > 0 && hasVerificationContent(verification) && risks.trim().length > 0;
+}
+
+function hasVerificationContent(markdown: string): boolean {
+  const text = markdown.trim();
+  return text.length > 0 && /(?:test|测试|验证|验收|build|lint|手动|场景|playwright|vitest|jest|pytest)/i.test(text);
 }
 
 function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: ArtifactKind): T | undefined {
