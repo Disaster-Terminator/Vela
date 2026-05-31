@@ -1,0 +1,69 @@
+# Vela OpenCode Profile Configuration
+
+## Boundary
+
+Vela owns the OpenCode profile root and runtime lifecycle. OpenCode owns the
+provider, model, and credential format inside that profile.
+
+```txt
+Vela:
+  .vela/opencode profile root
+  managed vs attached server lifecycle
+  task -> worktree -> OpenCode session binding
+  workflow artifacts, verification, and PR gates
+
+OpenCode:
+  opencode.json
+  provider/model definitions
+  apiKey references such as {env:...} and {file:...}
+  provider connection and custom provider UI
+```
+
+Do not add another Vela-specific provider credential format. If a provider can
+be represented by OpenCode's `opencode.json`, represent it there.
+
+## Effective Local Paths
+
+`pnpm run dev:runtime` calls `buildVelaOpenCodeProfileEnv()` and redirects
+OpenCode into the Vela-owned profile:
+
+```txt
+VELA_OPENCODE_PROFILE_ROOT=.vela/opencode
+XDG_CONFIG_HOME=.vela/opencode/xdg/config
+XDG_DATA_HOME=.vela/opencode/xdg/data
+XDG_STATE_HOME=.vela/opencode/xdg/state
+XDG_CACHE_HOME=.vela/opencode/xdg/cache
+OPENCODE_CONFIG_DIR=.vela/opencode/xdg/config/opencode
+OPENCODE_DISABLE_PROJECT_CONFIG=true
+```
+
+The default provider config is therefore:
+
+```txt
+.vela/opencode/xdg/config/opencode/opencode.json
+```
+
+Provider key files referenced with `{file:...}` are resolved from that same
+directory unless OpenCode is given an absolute path.
+
+## Diagnostics
+
+Use:
+
+```bash
+pnpm run opencode:doctor
+```
+
+The doctor prints the effective profile path, config path, provider IDs, model
+IDs, base URLs, and key fingerprints. It never prints full secret values.
+
+## Import And Refresh
+
+`scripts/sync-opencode-profile.mjs` is an explicit import/refresh helper, not a
+runtime configuration dependency. It may copy provider definitions and key file
+contents from an existing OpenCode profile into Vela's isolated profile, but
+after import the source profile is not read at runtime.
+
+If a key rotates, refresh the Vela profile or update it through the OpenCode
+configuration surface. Do not hardcode source machine paths or source key names
+into Vela runtime code.

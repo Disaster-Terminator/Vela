@@ -16,6 +16,7 @@ import {
   shouldExposeOpenCodeApp,
   shouldStartOpenCodeApp
 } from "../../../scripts/dev-runtime.mjs";
+import { inspectOpenCodeProfile, formatOpenCodeProfileInspection } from "../../../scripts/opencode-profile.mjs";
 import { syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
 
 describe("runtime dev launcher", () => {
@@ -155,6 +156,106 @@ describe("runtime dev launcher", () => {
     expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_FALLBACK_MODEL=direct/fallback-model");
     expect(JSON.stringify(config)).not.toContain("ROTATED_SOURCE_KEY");
     expect(JSON.stringify(config)).not.toContain(authorityEnv);
+  });
+
+  it("rejects imported OpenCode key file references that escape the config directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-escape-"));
+    const sourceConfigDir = join(root, "source-opencode");
+    const targetProfileRoot = join(root, ".vela/opencode");
+    const authorityEnv = join(root, "authority.env");
+    mkdirSync(sourceConfigDir, { recursive: true });
+    writeFileSync(
+      join(sourceConfigDir, "opencode.json"),
+      JSON.stringify({
+        provider: {
+          metered: {
+            name: "Metered",
+            options: { apiKey: "{file:../escaped_key}" },
+            models: { "fast-model": { name: "Fast Model" } }
+          }
+        }
+      })
+    );
+    writeFileSync(authorityEnv, "ROTATED_SOURCE_KEY=direct-secret\n");
+
+    expect(() =>
+      syncOpenCodeProfile({
+        root,
+        sourceConfigDir,
+        authorityEnv,
+        authorityEnvKey: "ROTATED_SOURCE_KEY",
+        targetProfileRoot,
+        providers: ["metered"],
+        directProvider: "metered",
+        defaultModel: "metered/fast-model",
+        fallbackModel: "metered/fast-model"
+      })
+    ).toThrow(/must stay inside OpenCode config directory/);
+  });
+
+  it("inspects an OpenCode profile without exposing secret contents", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-doctor-"));
+    const configDir = join(root, ".vela/opencode/xdg/config/opencode");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          metered: {
+            name: "Metered",
+            options: {
+              apiKey: "{file:.metered_key}",
+              baseURL: "http://localhost:4010/v1"
+            },
+            models: {
+              "fast-model": { name: "Fast Model" }
+            }
+          },
+          envmetered: {
+            name: "Env Metered",
+            env: ["METERED_API_KEY"],
+            options: {
+              apiKey: "{env:METERED_API_KEY}",
+              baseURL: "https://example.test/v1"
+            },
+            models: {
+              "env-model": { name: "Env Model" }
+            }
+          }
+        }
+      })
+    );
+    writeFileSync(join(configDir, ".metered_key"), "metered-secret\n");
+
+    const report = inspectOpenCodeProfile({ root });
+    const rendered = formatOpenCodeProfileInspection(report);
+
+    expect(report.configDir).toBe(configDir);
+    expect(report.providers).toEqual([
+      expect.objectContaining({
+        id: "metered",
+        name: "Metered",
+        baseURL: "http://localhost:4010/v1",
+        apiKeyRef: "{file:.metered_key}",
+        keyFile: ".metered_key",
+        keyExists: true,
+        keyBytes: 14,
+        keyTail: "cret",
+        models: ["fast-model"]
+      }),
+      expect.objectContaining({
+        id: "envmetered",
+        name: "Env Metered",
+        apiKeyRef: "{env:METERED_API_KEY}",
+        envRefs: ["METERED_API_KEY"],
+        models: ["env-model"]
+      })
+    ]);
+    expect(rendered).toContain("provider metered");
+    expect(rendered).toContain("sha256=");
+    expect(rendered).toContain("tail=cret");
+    expect(rendered).not.toContain("metered-secret");
   });
 
   it("exposes the OpenCode app as the task-detail shell when the Vela web entry is requested", () => {

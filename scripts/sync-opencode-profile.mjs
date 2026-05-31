@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -47,7 +47,7 @@ export function parseSyncArgs(argv) {
 }
 
 /**
- * One-time profile bootstrap. It copies provider config from an existing
+ * Explicit profile import/refresh. It copies provider config from an existing
  * OpenCode profile into Vela's own profile, then writes local-only secret files.
  *
  * The source env path and source key name are intentionally CLI inputs. Vela
@@ -87,7 +87,7 @@ export function syncOpenCodeProfile(input) {
     if (!keyFile) {
       continue;
     }
-    const targetKeyPath = join(targetConfigDir, keyFile);
+    const targetKeyPath = resolveSecretFileInConfigDir(targetConfigDir, keyFile);
     if (providerID === directProvider) {
       const authorityValue = readEnvFile(authorityEnv)[authorityEnvKey];
       if (!authorityValue) {
@@ -95,12 +95,12 @@ export function syncOpenCodeProfile(input) {
       }
       writeSecretFile(targetKeyPath, authorityValue);
       if (input.hostConfigDir) {
-        writeSecretFile(join(resolvePath(input.hostConfigDir, root), keyFile), authorityValue);
+        writeSecretFile(resolveSecretFileInConfigDir(resolvePath(input.hostConfigDir, root), keyFile), authorityValue);
       }
       continue;
     }
 
-    const sourceKeyPath = join(sourceConfigDir, keyFile);
+    const sourceKeyPath = resolveSecretFileInConfigDir(sourceConfigDir, keyFile);
     if (existsSync(sourceKeyPath)) {
       mkdirSync(dirname(targetKeyPath), { recursive: true });
       copyFileSync(sourceKeyPath, targetKeyPath);
@@ -176,6 +176,16 @@ function writeSecretFile(filePath, value) {
   chmodSync(filePath, 0o600);
 }
 
+function resolveSecretFileInConfigDir(configDir, keyFile) {
+  const base = resolve(configDir);
+  const candidate = isAbsolute(keyFile) ? resolve(keyFile) : resolve(base, keyFile);
+  const rel = relative(base, candidate);
+  if (rel.startsWith("..") || isAbsolute(rel)) {
+    throw new Error(`OpenCode key file reference must stay inside OpenCode config directory: ${keyFile}`);
+  }
+  return candidate;
+}
+
 /**
  * @param {string} filePath
  * @param {Record<string, string>} updates
@@ -249,7 +259,10 @@ function usage() {
     "    --direct-provider <fallback-provider> \\",
     "    --default-model <provider/model> \\",
     "    --fallback-model <provider/model> \\",
-    "    [--target-profile-root .vela/opencode] [--env .env] [--host-config-dir <opencode-config-dir>]"
+    "    [--target-profile-root .vela/opencode] [--env .env] [--host-config-dir <opencode-config-dir>]",
+    "",
+    "This is an explicit import/refresh helper. OpenCode still owns provider/model/key config at runtime.",
+    "Run `pnpm run opencode:doctor` to inspect the effective Vela-owned OpenCode profile."
   ].join("\n");
 }
 
@@ -261,4 +274,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   }
   const result = syncOpenCodeProfile(args);
   console.log(`Synced Vela OpenCode profile: ${result.targetConfigPath}`);
+  console.log("Inspect it with: pnpm run opencode:doctor");
 }
