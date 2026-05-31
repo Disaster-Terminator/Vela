@@ -196,11 +196,22 @@ export default function Page() {
   const prompt = usePrompt()
   const comments = useComments()
   const terminal = useTerminal()
-  const [searchParams, setSearchParams] = useSearchParams<{ prompt?: string; vela_task_id?: string; task?: string; vela_api_url?: string }>()
+  const [searchParams, setSearchParams] = useSearchParams<{
+    prompt?: string
+    vela_task_id?: string
+    task?: string
+    vela_api_url?: string
+    vela_home_url?: string
+    server_url?: string
+    vela_debug_chrome?: string
+  }>()
   const location = useLocation()
   const { params, sessionKey, tabs, view } = useSessionLayout()
   const velaTaskId = createMemo(() => searchParams.vela_task_id || searchParams.task)
   const velaApiUrl = createMemo(() => searchParams.vela_api_url)
+  const velaHomeUrl = createMemo(() => searchParams.vela_home_url)
+  const velaServerUrl = createMemo(() => searchParams.server_url)
+  const velaDebugChrome = createMemo(() => searchParams.vela_debug_chrome)
 
   createEffect(() => {
     if (!prompt.ready()) return
@@ -1746,7 +1757,16 @@ export default function Page() {
         </Show>
 
         <Show when={showVelaGateRail()}>
-          <VelaGateRail taskId={velaTaskId()} apiUrl={velaApiUrl()} onOpenArtifacts={openArtifactsPanel} />
+          <VelaGateRail
+            taskId={velaTaskId()}
+            sessionId={params.id}
+            routeDir={params.dir}
+            apiUrl={velaApiUrl()}
+            homeUrl={velaHomeUrl()}
+            serverUrl={velaServerUrl()}
+            debugChrome={velaDebugChrome()}
+            onOpenArtifacts={openArtifactsPanel}
+          />
         </Show>
 
         <div

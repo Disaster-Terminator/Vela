@@ -13,7 +13,7 @@
     "dev": "vite",
     "build": "vite build",
     "e2e": "playwright test",
-    "test": "vitest run --environment node src/utils/vela-launch.test.ts src/vela/vela-api.test.ts src/pages/session/helpers-tabs.test.ts",
+    "test": "vitest run --environment node src/utils/vela-launch.test.ts src/vela/vela-api.test.ts src/vela/vela-metadata.test.ts src/pages/session/helpers-tabs.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "license": "MIT",

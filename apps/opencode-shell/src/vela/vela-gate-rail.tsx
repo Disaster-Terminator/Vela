@@ -1,11 +1,15 @@
-import { createMemo, createResource, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates } from "./vela-api"
+import { buildVelaMetadataEntries, formatVelaMetadataClipboard, type VelaMetadataInput } from "./vela-metadata"
 
-export function VelaGateRail(props: { taskId?: string; apiUrl?: string; onOpenArtifacts?: () => void }) {
+export function VelaGateRail(
+  props: { taskId?: string; apiUrl?: string; onOpenArtifacts?: () => void } & VelaMetadataInput,
+) {
   const source = createMemo(() => {
     if (!props.taskId || !props.apiUrl) return
     return { taskId: props.taskId, apiUrl: props.apiUrl }
   })
+  const [copied, setCopied] = createSignal(false)
   const [gates] = createResource(source, (input) => fetchVelaArtifactGates(input.apiUrl, input.taskId))
   const summary = createMemo(() => {
     const value = gates()
@@ -15,6 +19,26 @@ export function VelaGateRail(props: { taskId?: string; apiUrl?: string; onOpenAr
     const value = gates()
     return value ? artifactWorkspaceEntries(value) : []
   })
+  const metadata = createMemo(() =>
+    buildVelaMetadataEntries({
+      taskId: props.taskId,
+      sessionId: props.sessionId,
+      routeDir: props.routeDir,
+      apiUrl: props.apiUrl,
+      homeUrl: props.homeUrl,
+      serverUrl: props.serverUrl,
+      debugChrome: props.debugChrome,
+    }),
+  )
+
+  function copyMetadata() {
+    const text = formatVelaMetadataClipboard(metadata())
+    if (!text) return
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1200)
+    })
+  }
 
   return (
     <Show when={gates()}>
@@ -54,6 +78,27 @@ export function VelaGateRail(props: { taskId?: string; apiUrl?: string; onOpenAr
                 </For>
               </div>
             </button>
+          </Show>
+          <Show when={metadata().length > 0}>
+            <details data-vela-metadata>
+              <summary>元数据</summary>
+              <div data-vela-metadata-panel>
+                <div data-vela-metadata-actions>
+                  <span>任务调试信息</span>
+                  <button type="button" onClick={copyMetadata}>
+                    {copied() ? "已复制" : "复制"}
+                  </button>
+                </div>
+                <For each={metadata()}>
+                  {(entry) => (
+                    <div data-vela-metadata-row data-key={entry.key}>
+                      <span>{entry.label}</span>
+                      <code title={entry.value}>{entry.value}</code>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </details>
           </Show>
         </section>
       )}
