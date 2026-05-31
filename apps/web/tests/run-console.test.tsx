@@ -129,6 +129,25 @@ describe("Vela React run console", () => {
     expect(archiveCalls).toEqual([]);
   });
 
+  it("routes completed active runtime tasks through the OpenCode shell", () => {
+    const html = renderToStaticMarkup(
+      <HomePage
+        tasks={[
+          {
+            id: "task-pr-ready",
+            title: "最后编辑时间任务",
+            stage: "pr_ready",
+            createdAt: "2026-05-23T00:00:00.000Z",
+            updatedAt: "2026-05-23T00:00:00.000Z"
+          }
+        ]}
+      />
+    );
+
+    expect(html).toContain('href="/tasks/task-pr-ready/run"');
+    expect(html).not.toContain('href="/tasks/task-pr-ready"');
+  });
+
   it("renders archived tasks in the archive view with an unarchive hover action", () => {
     const html = renderToStaticMarkup(
       <HomePage

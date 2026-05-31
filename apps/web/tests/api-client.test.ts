@@ -4,11 +4,23 @@ import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type FetchLike 
 describe("Vela API client", () => {
   it("creates tasks through the Vela API and leaves navigation to the app shell", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
-    const client = createVelaApiClient(jsonFetch(calls, { task: { id: "task-1" } }));
+    const client = createVelaApiClient(
+      jsonFetch(calls, {
+        task: {
+          id: "task-1",
+          title: "文章详情页新增字数统计",
+          stage: "created",
+          createdAt: "2026-05-31T00:00:00.000Z",
+          updatedAt: "2026-05-31T00:00:00.000Z",
+          archivedAt: null
+        }
+      })
+    );
 
     const response = await client.createTask("文章详情页新增字数统计");
 
     expect(response.task.id).toBe("task-1");
+    expect(response.task.title).toBe("文章详情页新增字数统计");
     expect(calls[0].input).toBe("/api/tasks");
     expect(calls[0].init?.method).toBe("POST");
     expect(calls[0].init?.body).toBe(JSON.stringify({ requirement: "文章详情页新增字数统计", requireRuntime: true }));

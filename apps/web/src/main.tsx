@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "r
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type RuntimeStatusResponse, type TaskListItemDto } from "./apiClient.js";
+import { forgetPendingCreatedTask, mergePendingCreatedTasks, rememberPendingCreatedTask, type HomePendingTaskStorage } from "./homePendingTasks.js";
 import { rememberTaskView, taskViewFromSearchParams, type TaskViewStorage } from "./homeViewPreference.js";
 import { HomePage, TaskPage } from "./runConsole.js";
 import {
@@ -61,8 +62,9 @@ function HomeRoute() {
     try {
       const response = await api.listTasks(view);
       if (!cancelled() && taskViewRef.current === view) {
-        setTasks(response.tasks);
-        setTaskTotal(response.total);
+        const merged = view === "active" ? mergePendingCreatedTasks(response.tasks, response.total, browserPendingTaskStorage()) : response;
+        setTasks(merged.tasks);
+        setTaskTotal(merged.total);
         setTasksLoaded(true);
       }
     } catch {
@@ -112,10 +114,25 @@ function HomeRoute() {
       onCreateTask={async (requirement) => {
         await assertRuntimeReadyForTaskCreation();
         const response = await api.createTask(requirement);
+        rememberPendingCreatedTask(response.task, browserPendingTaskStorage());
+        if (taskViewRef.current === "active") {
+          const alreadyVisible = tasks.some((task) => task.id === response.task.id);
+          setTasks((current) => {
+            if (current.some((task) => task.id === response.task.id)) {
+              return current;
+            }
+            return [response.task, ...current];
+          });
+          if (!alreadyVisible) {
+            setTaskTotal((current) => current + 1);
+          }
+          setTasksLoaded(true);
+        }
         navigate(taskRunPath(response.task.id));
       }}
       onArchiveTask={async (taskId) => {
         await api.archiveTask(taskId);
+        forgetPendingCreatedTask(taskId, browserPendingTaskStorage());
         setTasks((current) => current.filter((task) => task.id !== taskId));
         await loadTasks(taskView, () => false);
       }}
@@ -222,6 +239,14 @@ function isRetryableTaskShellTargetError(error: unknown): boolean {
 function browserTaskViewStorage(): TaskViewStorage | null {
   try {
     return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function browserPendingTaskStorage(): HomePendingTaskStorage | null {
+  try {
+    return window.sessionStorage;
   } catch {
     return null;
   }

@@ -274,7 +274,18 @@ async function setupApiRoutes(page: Page): Promise<RouteCounters> {
     }
     if (request.method() === "POST") {
       homeCreateRequests += 1;
-      await route.fulfill({ json: { task: { id: "created-from-test" } } });
+      await route.fulfill({
+        json: {
+          task: {
+            id: "created-from-test",
+            title: "Voice task fixture",
+            stage: "created",
+            createdAt: "2026-05-31T00:00:00.000Z",
+            updatedAt: "2026-05-31T00:00:00.000Z",
+            archivedAt: null
+          }
+        }
+      });
       return;
     }
     await route.fallback();

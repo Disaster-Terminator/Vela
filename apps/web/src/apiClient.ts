@@ -3,9 +3,7 @@ import type { TaskSnapshotDto } from "./index.js";
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type CreateTaskResponse = {
-  task: {
-    id: string;
-  };
+  task: TaskListItemDto;
 };
 
 export type TaskListItemDto = {

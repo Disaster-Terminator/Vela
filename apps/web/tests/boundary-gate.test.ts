@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const sourceFiles = [
   "src/apiClient.ts",
+  "src/homePendingTasks.ts",
   "src/homeViewPreference.ts",
   "src/index.ts",
   "src/main.tsx",

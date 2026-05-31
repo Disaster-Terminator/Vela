@@ -204,7 +204,7 @@ const homeExampleTasks = [
 
 function taskListHref(task: TaskListItemDto, taskView: "active" | "archived"): string {
   const taskPath = `/tasks/${encodeURIComponent(task.id)}`;
-  if (taskView === "archived" || task.archivedAt || completedStages.has(task.stage)) {
+  if (taskView === "archived" || task.archivedAt) {
     return taskPath;
   }
   return `${taskPath}/run`;
