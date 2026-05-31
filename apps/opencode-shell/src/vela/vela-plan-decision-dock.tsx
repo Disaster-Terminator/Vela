@@ -1,5 +1,5 @@
-import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
-import { executeVelaPlan, fetchVelaPlanDecision } from "./vela-api"
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { executeVelaPlan, fetchVelaPlanDecision, type VelaPlanDecision } from "./vela-api"
 
 export function VelaPlanDecisionDock(props: {
   taskId?: string
@@ -12,9 +12,10 @@ export function VelaPlanDecisionDock(props: {
     if (!props.taskId || !props.apiUrl) return
     return { taskId: props.taskId, apiUrl: props.apiUrl, refreshKey: props.refreshKey }
   })
-  const [decision, { refetch }] = createResource(source, (input) => fetchVelaPlanDecision(input.apiUrl, input.taskId))
+  const [decision, setDecision] = createSignal<VelaPlanDecision>()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string>()
+  let requestSeq = 0
 
   const canExecute = createMemo(() => Boolean(decision()?.canExecutePlan))
   const shouldPollDecision = createMemo(() => {
@@ -22,11 +23,28 @@ export function VelaPlanDecisionDock(props: {
     return !stage || ["created", "clarifying", "requirement_ready", "dsl_ready", "skill_matched", "context_ready", "plan_ready", "waiting_user"].includes(stage)
   })
 
+  async function refreshDecision() {
+    const input = source()
+    if (!input) {
+      requestSeq += 1
+      setDecision(undefined)
+      return
+    }
+    const seq = ++requestSeq
+    const next = await fetchVelaPlanDecision(input.apiUrl, input.taskId)
+    if (seq === requestSeq) setDecision(next)
+  }
+
+  createEffect(() => {
+    source()
+    void refreshDecision()
+  })
+
   createEffect(() => {
     const input = source()
     if (!input || canExecute() || !shouldPollDecision()) return
     const interval = window.setInterval(() => {
-      void refetch()
+      void refreshDecision()
     }, 2500)
     onCleanup(() => window.clearInterval(interval))
   })
@@ -40,11 +58,11 @@ export function VelaPlanDecisionDock(props: {
     setBusy(false)
     if (!result?.accepted) {
       setError("执行入口暂不可用，请稍后重试。")
-      void refetch()
+      void refreshDecision()
       return
     }
     props.onExecuted?.()
-    void refetch()
+    void refreshDecision()
   }
 
   return (

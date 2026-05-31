@@ -304,3 +304,79 @@ test("Vela execute-plan dock does not resize the prompt dock when it appears", a
   const afterHeight = (await promptDock.boundingBox())?.height ?? 0
   expect(afterHeight).toBeCloseTo(stableHeight, 1)
 })
+
+test("Vela execute-plan decision loading does not blank the OpenCode shell", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1152 })
+
+  await page.route("http://vela.test/api/tasks/task-slow-decision/artifact-gates**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion:
+          route.request().method() === "POST" ? "vela.artifact_gates_sync.v1" : "vela.artifact_gates.v1",
+        taskId: "task-slow-decision",
+        sessionContinuity: "same_primary_session",
+        gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-slow-decision/snapshot", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        task: { id: "task-slow-decision", stage: "plan_ready" },
+        plan: null,
+        blockingInteraction: null,
+      },
+    })
+  })
+
+  await page.goto(
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-slow-decision&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
+    { waitUntil: "domcontentloaded" },
+  )
+
+  await expect(page.locator('[data-component="session-prompt-dock"]')).toBeVisible({ timeout: 1000 })
+  await expect(page.locator(".h-dvh.w-screen.flex.flex-col.items-center.justify-center.bg-background-base")).toHaveCount(0)
+})
+
+test("Vela artifact gate loading does not blank the OpenCode shell", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1152 })
+
+  await page.route("http://vela.test/api/tasks/task-slow-gates/artifact-gates**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion:
+          route.request().method() === "POST" ? "vela.artifact_gates_sync.v1" : "vela.artifact_gates.v1",
+        taskId: "task-slow-gates",
+        sessionContinuity: "same_primary_session",
+        gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-slow-gates/snapshot", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        task: { id: "task-slow-gates", stage: "plan_ready" },
+        plan: null,
+        blockingInteraction: null,
+      },
+    })
+  })
+
+  await page.goto(
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-slow-gates&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
+    { waitUntil: "domcontentloaded" },
+  )
+
+  await expect(page.locator('[data-component="session-prompt-dock"]')).toBeVisible({ timeout: 1000 })
+  await expect(page.locator(".h-dvh.w-screen.flex.flex-col.items-center.justify-center.bg-background-base")).toHaveCount(0)
+})
