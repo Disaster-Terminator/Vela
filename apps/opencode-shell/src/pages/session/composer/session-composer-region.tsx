@@ -213,13 +213,6 @@ export function SessionComposerRegion(props: {
             </>
           }
         >
-          <VelaPlanDecisionDock
-            taskId={props.velaWorkflow?.taskId}
-            apiUrl={props.velaWorkflow?.apiUrl}
-            refreshKey={props.velaWorkflow?.refreshKey}
-            onExecuted={props.onResponseSubmit}
-            onRefine={() => promptInputEl?.focus()}
-          />
           <Show when={showComposer()}>
             <Show when={dock()}>
               <div
@@ -268,6 +261,15 @@ export function SessionComposerRegion(props: {
                 "margin-top": `${-lift()}px`,
               }}
             >
+              <div class="pointer-events-auto absolute inset-x-0 bottom-full z-20">
+                <VelaPlanDecisionDock
+                  taskId={props.velaWorkflow?.taskId}
+                  apiUrl={props.velaWorkflow?.apiUrl}
+                  refreshKey={props.velaWorkflow?.refreshKey}
+                  onExecuted={props.onResponseSubmit}
+                  onRefine={() => promptInputEl?.focus()}
+                />
+              </div>
               <Show when={props.followup?.items.length}>
                 <SessionFollowupDock
                   items={props.followup!.items}

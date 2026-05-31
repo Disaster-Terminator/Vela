@@ -251,3 +251,56 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
   expect(await promptDockHandle.evaluate((node) => node.isConnected)).toBe(true)
   expect(await promptDock.evaluate((node, stableNode) => node === stableNode, promptDockHandle)).toBe(true)
 })
+
+test("Vela execute-plan dock does not resize the prompt dock when it appears", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1152 })
+  let snapshotRequests = 0
+
+  await page.route("http://vela.test/api/tasks/task-delayed-plan/artifact-gates**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion:
+          route.request().method() === "POST" ? "vela.artifact_gates_sync.v1" : "vela.artifact_gates.v1",
+        taskId: "task-delayed-plan",
+        sessionContinuity: "same_primary_session",
+        gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-delayed-plan/snapshot", async (route) => {
+    snapshotRequests += 1
+    const ready = snapshotRequests >= 2
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        task: { id: "task-delayed-plan", stage: ready ? "waiting_user" : "plan_ready" },
+        plan: ready ? { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] } : null,
+        blockingInteraction: null,
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-delayed-plan/execute-plan", async (route) => {
+    await route.fulfill({
+      status: 202,
+      headers: { "access-control-allow-origin": "*" },
+      json: { accepted: true },
+    })
+  })
+
+  await page.goto(
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-delayed-plan&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
+    { waitUntil: "domcontentloaded" },
+  )
+
+  const promptDock = page.locator('[data-component="session-prompt-dock"]')
+  await expect(promptDock).toBeVisible()
+  await expect(page.getByRole("button", { name: "执行计划" })).toHaveCount(0)
+  const stableHeight = (await promptDock.boundingBox())?.height ?? 0
+
+  await expect(page.getByRole("button", { name: "执行计划" })).toBeVisible()
+  const afterHeight = (await promptDock.boundingBox())?.height ?? 0
+  expect(afterHeight).toBeCloseTo(stableHeight, 1)
+})
