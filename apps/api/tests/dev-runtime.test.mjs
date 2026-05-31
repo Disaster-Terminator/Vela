@@ -10,6 +10,7 @@ import {
   buildRuntimeDevEnv,
   buildWebDevEnv,
   devRuntimeStatePath,
+  ensureLoopbackPortAvailableForDev,
   ensureOpenCodeServer,
   findAvailableLoopbackPort,
   loadLocalDevEnv,
@@ -72,6 +73,7 @@ describe("runtime dev launcher", () => {
 
     const killed = [];
     const result = stopRecordedDevRuntime(root, {
+      isOwnedProcess: () => true,
       kill: (pid, signal) => {
         killed.push({ pid, signal });
       }
@@ -81,6 +83,23 @@ describe("runtime dev launcher", () => {
     expect(killed).toEqual(expectedPids.map((pid) => ({ pid, signal: "SIGTERM" })));
     expect(result).toMatchObject({ missing: false });
     expect(result.stopped.map((entry) => entry.pid)).toEqual([333, 222, 111]);
+  });
+
+  it("does not stop recorded pids that no longer look Vela-owned", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-state-unowned-"));
+    mkdirSync(join(root, ".vela"), { recursive: true });
+    writeFileSync(devRuntimeStatePath(root), JSON.stringify({ schemaVersion: 1, parentPid: 111, children: [{ pid: 222 }] }));
+
+    const killed = [];
+    const result = stopRecordedDevRuntime(root, {
+      isOwnedProcess: () => false,
+      kill: (pid, signal) => {
+        killed.push({ pid, signal });
+      }
+    });
+
+    expect(killed).toEqual([]);
+    expect(result.skipped.map((entry) => entry.pid)).toEqual([222, 111]);
   });
 
   it("builds runtime-required API env without hardcoding a machine path", () => {
@@ -386,6 +405,37 @@ describe("runtime dev launcher", () => {
     ).resolves.toBe("8787");
   });
 
+  it("stops Vela-owned listeners before using a dev port", async () => {
+    let available = false;
+    const killed = [];
+    const result = await ensureLoopbackPortAvailableForDev("8787", {
+      label: "Vela API",
+      isPortAvailable: async () => available,
+      listenerPids: () => [1234, 5678],
+      isOwnedProcess: (pid) => pid === 1234,
+      kill: (pid, signal) => {
+        killed.push({ pid, signal });
+        available = true;
+      },
+      sleep: async () => {}
+    });
+
+    const expectedPid = process.platform === "win32" ? 1234 : -1234;
+    expect(result).toMatchObject({ port: "8787" });
+    expect(killed).toEqual([{ pid: expectedPid, signal: "SIGTERM" }]);
+  });
+
+  it("refuses to stop non-Vela-owned listeners on a dev port", async () => {
+    await expect(
+      ensureLoopbackPortAvailableForDev("8787", {
+        label: "Vela API",
+        isPortAvailable: async () => false,
+        listenerPids: () => [1234],
+        isOwnedProcess: () => false
+      })
+    ).rejects.toThrow("non-Vela-owned process");
+  });
+
   it("can still find an alternate loopback port for callers that explicitly opt into fallback", async () => {
     await expect(
       findAvailableLoopbackPort("8787", {
@@ -507,6 +557,8 @@ describe("runtime dev launcher", () => {
           child.kill = () => true;
           return child;
         },
+        listenerPids: () => [],
+        isPortAvailable: async () => false,
         sleep: async () => {}
       }
     );
@@ -588,12 +640,80 @@ describe("runtime dev launcher", () => {
           child.kill = () => true;
           return child;
         },
+        listenerPids: () => [],
+        isPortAvailable: async () => false,
         sleep: async () => {}
       }
     );
 
     expect(result).toMatchObject({ url: "http://127.0.0.1:4097", managed: true });
     expect(spawned.map((entry) => entry.args.at(-1))).toEqual(["4097"]);
+  });
+
+  it("attaches to an explicit existing OpenCode server without taking ownership", async () => {
+    const spawned = [];
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4098",
+        VELA_OPENCODE_ATTACH_EXISTING: "1",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        fetch: async () => new Response("{}", { status: 200 }),
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          throw new Error("spawn must not be called for attached OpenCode");
+        }
+      }
+    );
+
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4098", managed: false, child: undefined });
+    expect(spawned).toEqual([]);
+  });
+
+  it("stops a reachable Vela-owned OpenCode server before starting the managed server", async () => {
+    const spawned = [];
+    const killed = [];
+    let existingStopped = false;
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_PORT_ATTEMPTS: "1",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        fetch: async () => {
+          if (!existingStopped) {
+            return new Response("{}", { status: 200 });
+          }
+          if (spawned.length > 0) {
+            return new Response("{}", { status: 200 });
+          }
+          throw new TypeError("fetch failed");
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          return child;
+        },
+        listenerPids: () => [1234],
+        isOwnedProcess: () => true,
+        isPortAvailable: async () => existingStopped,
+        kill: (pid, signal) => {
+          killed.push({ pid, signal });
+          existingStopped = true;
+        },
+        sleep: async () => {}
+      }
+    );
+
+    const expectedPid = process.platform === "win32" ? 1234 : -1234;
+    expect(killed).toEqual([{ pid: expectedPid, signal: "SIGTERM" }]);
+    expect(spawned.map((entry) => entry.args.at(-1))).toEqual(["4096"]);
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4096", managed: true });
   });
 
   it("continues probing when an OpenCode readiness request hangs", async () => {

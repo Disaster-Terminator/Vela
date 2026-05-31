@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -250,6 +250,55 @@ export async function assertLoopbackPortAvailable(port, deps = {}) {
 }
 
 /**
+ * @param {string | undefined} port
+ * @param {{
+ *   root?: string;
+ *   label?: string;
+ *   isPortAvailable?: (port: number) => Promise<boolean>;
+ *   listenerPids?: (port: number) => number[];
+ *   isOwnedProcess?: (pid: number, root: string) => boolean;
+ *   kill?: (pid: number, signal: NodeJS.Signals) => void;
+ *   sleep?: (ms: number) => Promise<void>;
+ * }} [deps]
+ */
+export async function ensureLoopbackPortAvailableForDev(port, deps = {}) {
+  const numericPort = Number(port ?? "8787");
+  if (!Number.isInteger(numericPort) || numericPort <= 0) {
+    throw new Error(`Invalid ${deps.label ?? "loopback"} port: ${port ?? ""}`);
+  }
+  const isPortAvailable = deps.isPortAvailable ?? isLoopbackPortAvailable;
+  if (await isPortAvailable(numericPort)) {
+    return { port: String(numericPort), stopped: [] };
+  }
+
+  const root = deps.root ?? projectRoot;
+  const listenerPids = (deps.listenerPids ?? findLoopbackTcpListenerPids)(numericPort);
+  const isOwnedProcess = deps.isOwnedProcess ?? isLikelyVelaDevProcess;
+  const ownedPids = listenerPids.filter((pid) => isOwnedProcess(pid, root));
+  if (ownedPids.length === 0) {
+    throw new Error(
+      `${deps.label ?? "Loopback"} port ${numericPort} is already in use by a non-Vela-owned process. Stop or reconfigure that process before starting Vela dev.`
+    );
+  }
+
+  const stopped = [];
+  for (const pid of ownedPids) {
+    killRecordedPid(pid, "SIGTERM", deps.kill ?? process.kill);
+    stopped.push({ pid, signal: "SIGTERM" });
+  }
+
+  const sleepImpl = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await sleepImpl(100);
+    if (await isPortAvailable(numericPort)) {
+      return { port: String(numericPort), stopped };
+    }
+  }
+
+  throw new Error(`${deps.label ?? "Loopback"} port ${numericPort} is still in use after stopping Vela-owned process(es).`);
+}
+
+/**
  * @param {string} [root]
  */
 export function devRuntimeStatePath(root = projectRoot) {
@@ -278,12 +327,12 @@ function readDevRuntimeState(root = projectRoot) {
 
 /**
  * @param {string} [root]
- * @param {{ kill?: (pid: number, signal: NodeJS.Signals) => void }} [deps]
+ * @param {{ kill?: (pid: number, signal: NodeJS.Signals) => void; isOwnedProcess?: (pid: number, root: string) => boolean }} [deps]
  */
 export function stopRecordedDevRuntime(root = projectRoot, deps = {}) {
   const state = readDevRuntimeState(root);
   if (!state) {
-    return { stopped: [], missing: true };
+    return { stopped: [], skipped: [], missing: true };
   }
 
   const pids = [
@@ -292,7 +341,13 @@ export function stopRecordedDevRuntime(root = projectRoot, deps = {}) {
   ].filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid);
 
   const stopped = [];
+  const skipped = [];
+  const isOwnedProcess = deps.isOwnedProcess ?? isLikelyVelaDevProcess;
   for (const pid of pids) {
+    if (!isOwnedProcess(pid, root)) {
+      skipped.push({ pid, reason: "not_owned" });
+      continue;
+    }
     const signal = "SIGTERM";
     try {
       killRecordedPid(pid, signal, deps.kill ?? process.kill);
@@ -303,7 +358,7 @@ export function stopRecordedDevRuntime(root = projectRoot, deps = {}) {
   }
 
   rmSync(devRuntimeStatePath(root), { force: true });
-  return { stopped, missing: false };
+  return { stopped, skipped, missing: false };
 }
 
 /**
@@ -364,7 +419,18 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
 
 /**
  * @param {Record<string, string | undefined>} env
- * @param {{ fetch?: typeof fetch; spawn?: typeof spawn; sleep?: (ms: number) => Promise<void>; log?: (message: string) => void; root?: string; probeTimeoutMs?: number }} [deps]
+ * @param {{
+ *   fetch?: typeof fetch;
+ *   spawn?: typeof spawn;
+ *   sleep?: (ms: number) => Promise<void>;
+ *   log?: (message: string) => void;
+ *   root?: string;
+ *   probeTimeoutMs?: number;
+ *   listenerPids?: (port: number) => number[];
+ *   isOwnedProcess?: (pid: number, root: string) => boolean;
+ *   isPortAvailable?: (port: number) => Promise<boolean>;
+ *   kill?: (pid: number, signal: NodeJS.Signals) => void;
+ * }} [deps]
  */
 export async function ensureOpenCodeServer(env, deps = {}) {
   const managedEnv = buildVelaOpenCodeProfileEnv(env, deps.root ?? projectRoot);
@@ -383,8 +449,20 @@ export async function ensureOpenCodeServer(env, deps = {}) {
   for (const candidateUrl of openCodeServerUrlCandidates(env, serverUrl)) {
     const candidate = new URL(candidateUrl);
     if (await probeOpenCodeServer(candidateUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
-      errors.push(`${candidateUrl}: existing OpenCode server is reachable; set VELA_OPENCODE_ATTACH_EXISTING=1 to reuse it`);
-      continue;
+      try {
+        await ensureLoopbackPortAvailableForDev(candidate.port || "4096", {
+          root: deps.root ?? projectRoot,
+          label: "OpenCode server",
+          isPortAvailable: deps.isPortAvailable,
+          listenerPids: deps.listenerPids,
+          isOwnedProcess: deps.isOwnedProcess,
+          kill: deps.kill,
+          sleep: deps.sleep
+        });
+      } catch {
+        errors.push(`${candidateUrl}: existing OpenCode server is reachable and not Vela-owned; set VELA_OPENCODE_ATTACH_EXISTING=1 to reuse it`);
+        continue;
+      }
     }
     for (const command of openCodeServerCommandCandidates(env, deps.root ?? projectRoot)) {
       try {
@@ -484,6 +562,91 @@ async function isLoopbackPortAvailable(port) {
     });
     server.listen(port, "127.0.0.1");
   });
+}
+
+/**
+ * @param {number} port
+ */
+export function findLoopbackTcpListenerPids(port) {
+  const inodes = new Set([...tcpListenerInodes("/proc/net/tcp", port), ...tcpListenerInodes("/proc/net/tcp6", port)]);
+  if (inodes.size === 0 || !existsSync("/proc")) {
+    return [];
+  }
+
+  const pids = [];
+  for (const entry of readdirSync("/proc", { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) {
+      continue;
+    }
+    const fdDir = `/proc/${entry.name}/fd`;
+    if (!existsSync(fdDir)) {
+      continue;
+    }
+    try {
+      for (const fd of readdirSync(fdDir)) {
+        try {
+          const target = readlinkSync(`${fdDir}/${fd}`);
+          const match = /^socket:\[(\d+)\]$/.exec(target);
+          if (match && inodes.has(match[1])) {
+            pids.push(Number(entry.name));
+            break;
+          }
+        } catch {
+          // Processes can exit while /proc is being scanned.
+        }
+      }
+    } catch {
+      // Ignore processes owned by another user or gone during scanning.
+    }
+  }
+  return Array.from(new Set(pids));
+}
+
+/**
+ * @param {string} path
+ * @param {number} port
+ */
+function tcpListenerInodes(path, port) {
+  if (!existsSync(path)) {
+    return [];
+  }
+  const portHex = port.toString(16).toUpperCase().padStart(4, "0");
+  const inodes = [];
+  for (const line of readFileSync(path, "utf8").trim().split(/\r?\n/).slice(1)) {
+    const parts = line.trim().split(/\s+/);
+    const localAddress = parts[1] ?? "";
+    const state = parts[3] ?? "";
+    const inode = parts[9] ?? "";
+    if (state === "0A" && localAddress.endsWith(`:${portHex}`) && inode) {
+      inodes.push(inode);
+    }
+  }
+  return inodes;
+}
+
+/**
+ * @param {number} pid
+ * @param {string} root
+ */
+export function isLikelyVelaDevProcess(pid, root = projectRoot) {
+  try {
+    const environ = readFileSync(`/proc/${pid}/environ`, "utf8");
+    if (
+      environ.includes(`VELA_PROJECT_ROOT=${root}\0`) ||
+      environ.includes(`VELA_OPENCODE_PROFILE_ROOT=${resolve(root, ".vela/opencode")}\0`) ||
+      environ.includes(`OPENCODE_CONFIG_DIR=${resolve(root, ".vela/opencode/xdg/config/opencode")}\0`)
+    ) {
+      return true;
+    }
+  } catch {
+    // /proc may be unavailable or the process may have exited.
+  }
+
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(root);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -608,7 +771,11 @@ async function main(argv, env = process.env) {
   }
 
   let runtimeEnv = buildRuntimeDevEnv(args, loadLocalDevEnv(projectRoot, env));
-  await assertLoopbackPortAvailable(runtimeEnv.VELA_API_PORT, { label: "Vela API" });
+  const previousRuntime = stopRecordedDevRuntime(projectRoot);
+  if (!previousRuntime.missing) {
+    console.log(`Stopped ${previousRuntime.stopped.length} recorded Vela dev runtime process(es).`);
+  }
+  await ensureLoopbackPortAvailableForDev(runtimeEnv.VELA_API_PORT, { label: "Vela API" });
   console.log(`Starting Vela API on http://127.0.0.1:${runtimeEnv.VELA_API_PORT}`);
   console.log(`Sandbox repo: ${runtimeEnv.VELA_SANDBOX_REPO_PATH}`);
 
@@ -634,6 +801,7 @@ async function main(argv, env = process.env) {
   if (args.web) {
     const webEnv = buildWebDevEnv(args, runtimeEnv);
     const webPort = webEnv.VELA_WEB_PORT ?? "5173";
+    await ensureLoopbackPortAvailableForDev(webPort, { label: "Vela home" });
     console.log(`Starting Vela home on http://127.0.0.1:${webPort}`);
     console.log(`Web API proxy: ${webEnv.VELA_API_PROXY_TARGET}`);
     const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort, "--strictPort"], {
@@ -648,6 +816,7 @@ async function main(argv, env = process.env) {
   if (shouldStartOpenCodeApp(args, runtimeEnv)) {
     const appEnv = buildOpenCodeAppDevEnv(args, runtimeEnv);
     const appProcess = buildOpenCodeAppDevProcess(args, runtimeEnv);
+    await ensureLoopbackPortAvailableForDev(appProcess.port, { label: "OpenCode app task shell" });
     console.log(
       `Starting ${appProcess.kind === "vendored" ? "vendored " : ""}OpenCode app task shell on http://127.0.0.1:${appProcess.port}`
     );
