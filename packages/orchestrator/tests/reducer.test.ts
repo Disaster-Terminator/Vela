@@ -238,7 +238,7 @@ describe("Vela stage reducer", () => {
         schemaVersion: "vela.plan.v1",
         goal: "在文章详情页展示字数统计",
         files: ["frontend/src/routes/Article/Article.jsx"],
-        steps: ["在 Article 详情组件中派生字数", "在正文下方渲染统计信息"],
+        steps: ["在 Article 详情组件中派生字数", "在正文下方渲染统计信息", "新增或更新行为测试覆盖字数展示"],
         outOfScope: ["后端持久化字段"],
         verifyCommands: [{ command: "npm run test", required: true }],
         risks: []
@@ -307,6 +307,77 @@ describe("Vela stage reducer", () => {
 
     expect(result.status).toBe("failed");
     expect(result.issues.map((issue) => issue.code)).toContain("missing_behavior_test_contract");
+  });
+
+  it("rejects production-change plans that do not add behavior tests or record an explicit test exemption", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示最后编辑时间",
+        files: ["frontend/src/components/ArticleMeta/ArticleMeta.jsx", "frontend/src/helpers/timeAgo.js"],
+        steps: ["新增 timeAgo 工具", "在 ArticleMeta 中展示最后编辑时间"],
+        outOfScope: ["后端变更"],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: {
+        ...articleDsl,
+        intent: "frontend.display_existing_api_field",
+        fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+        acceptanceCriteria: ["文章详情页展示最后编辑时间"]
+      },
+      contextManifest: contextManifestFor(["frontend/src/components/ArticleMeta/ArticleMeta.jsx", "frontend/src/helpers/timeAgo.js"])
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.map((issue) => issue.code)).toContain("missing_behavior_test_evidence");
+  });
+
+  it("allows an explicit test-infrastructure exemption when the plan records the checked entrypoints", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示最后编辑时间",
+        files: ["frontend/src/components/ArticleMeta/ArticleMeta.jsx", "frontend/src/helpers/timeAgo.js"],
+        steps: ["新增 timeAgo 工具", "在 ArticleMeta 中展示最后编辑时间"],
+        outOfScope: ["后端变更"],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: ["测试基础设施豁免：检查了 frontend/package.json，当前没有可运行的组件测试入口，用 npm run test 做现有回归。"]
+      },
+      dsl: {
+        ...articleDsl,
+        intent: "frontend.display_existing_api_field",
+        fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+        acceptanceCriteria: ["文章详情页展示最后编辑时间"]
+      },
+      contextManifest: contextManifestFor(["frontend/src/components/ArticleMeta/ArticleMeta.jsx", "frontend/src/helpers/timeAgo.js"])
+    });
+
+    expect(result).toEqual({ status: "passed", issues: [] });
+  });
+
+  it("rejects plan-ready artifacts that include unconfirmed product assumptions", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示最后编辑时间",
+        files: ["frontend/src/components/ArticleMeta/ArticleMeta.jsx"],
+        steps: ["当 updatedAt 与 createdAt 时间差大于某个合理阈值（比如 1 小时）时展示提示", "新增或更新行为测试覆盖展示阈值"],
+        outOfScope: ["后端变更"],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: {
+        ...articleDsl,
+        intent: "frontend.display_existing_api_field",
+        fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+        acceptanceCriteria: ["文章详情页展示最后编辑时间"]
+      },
+      contextManifest: contextManifestFor(["frontend/src/components/ArticleMeta/ArticleMeta.jsx"])
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.map((issue) => issue.code)).toContain("unconfirmed_product_assumption");
   });
 
   it("rejects plans when any target file lacks selected context evidence", () => {

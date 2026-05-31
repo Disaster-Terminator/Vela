@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { readFileSync } from "node:fs"
 import {
   artifactGateSummary,
   artifactWorkspaceEntries,
@@ -194,5 +195,11 @@ describe("Vela artifact gate API", () => {
 
     expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/execute-plan"])
     expect(result).toEqual({ accepted: true })
+  })
+
+  it("keeps the execute-plan decision dock out of the artifact panel", () => {
+    const source = readFileSync(new URL("./vela-artifact-panel.tsx", import.meta.url), "utf8")
+
+    expect(source).not.toContain("VelaPlanDecisionDock")
   })
 })

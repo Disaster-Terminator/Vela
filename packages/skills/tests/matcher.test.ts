@@ -13,6 +13,7 @@ describe("P0 skill registry and matcher", () => {
 
     expect(skills.map((skill) => skill.id)).toEqual([
       "frontend-display-derived-field",
+      "frontend-display-existing-api-field",
       "frontend-highlight-list-items",
       "frontend-add-tab",
       "article-persisted-field",
@@ -32,6 +33,7 @@ describe("P0 skill registry and matcher", () => {
 
     expect(packages.map((skill) => skill.id)).toEqual([
       "frontend-display-derived-field",
+      "frontend-display-existing-api-field",
       "frontend-highlight-list-items",
       "frontend-add-tab",
       "article-persisted-field",
@@ -125,6 +127,25 @@ describe("P0 skill registry and matcher", () => {
     expect(match.skill.id).toBe("article-persisted-field");
     expect(match.skill.changePolicy.allowedFileGlobs).toEqual(expect.arrayContaining(["backend/**", "frontend/src/**"]));
     expect(match.reasons).toEqual(expect.arrayContaining(["intent:article.add_persisted_field", "entity:Article", "layers:backend,db,frontend"]));
+  });
+
+  it("matches existing Article API fields to the frontend existing-field skill", () => {
+    const match = matchSkill({
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_existing_api_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+      fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["文章详情页展示最后编辑时间"],
+      verify: { commands: ["npm run test"] }
+    });
+
+    expect(match.skill.id).toBe("frontend-display-existing-api-field");
+    expect(match.skill.changePolicy.allowedFileGlobs).toEqual(expect.arrayContaining(["frontend/src/**"]));
+    expect(match.skill.changePolicy.forbiddenFileGlobs).toEqual(expect.arrayContaining(["backend/**"]));
+    expect(match.reasons).toEqual(expect.arrayContaining(["intent:frontend.display_existing_api_field", "entity:Article", "layers:frontend"]));
   });
 
   it("does not match a skill on intent alone when the entity is wrong", () => {

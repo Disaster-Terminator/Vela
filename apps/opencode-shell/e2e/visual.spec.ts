@@ -42,6 +42,18 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
 
 test("Vela task shell hides OpenCode project chrome and keeps a Vela return link", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
+  await page.addInitScript(() => {
+    const state = { text: "" }
+    Object.defineProperty(window, "__velaClipboard", { value: state })
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          state.text = String(text)
+        },
+      },
+      configurable: true,
+    })
+  })
   let mainFrameNavigations = 0
   let snapshotStage = "waiting_user"
   page.on("framenavigated", (frame) => {
@@ -130,8 +142,13 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect(page.locator("[data-vela-trace-id='task-1']")).toHaveCount(1)
   await expect(page.locator("[data-vela-task-metadata]")).toHaveText("task task-1")
   await expect(page.locator("[data-vela-task-metadata]")).not.toContainText("127.0.0.1")
+  await page.locator("[data-vela-task-metadata]").click()
+  await expect.poll(() => page.evaluate(() => (window as Window & { __velaClipboard: { text: string } }).__velaClipboard.text)).toBe(
+    "vela_trace=task-1",
+  )
   await expect(page.locator("[data-vela-metadata]")).toHaveCount(0)
   const executePlan = page.getByRole("button", { name: "执行计划" })
+  await expect(executePlan).toHaveCount(1)
   await expect(executePlan).toBeVisible()
   const stableNavigationCount = mainFrameNavigations
   const before = await executePlan.boundingBox()

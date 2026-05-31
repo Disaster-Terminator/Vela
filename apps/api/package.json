@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @vela/core build && pnpm --filter @vela/dsl build && pnpm --filter @vela/skills build && pnpm --filter @vela/opencode-runner build && pnpm --filter @vela/orchestrator build && pnpm --filter @vela/pr build && pnpm --filter @vela/storage build && vitest run --passWithNoTests --exclude '**/.vela/**'",
+    "test": "pnpm --filter @vela/core build && pnpm --filter @vela/dsl build && pnpm --filter @vela/artifacts build && pnpm --filter @vela/skills build && pnpm --filter @vela/opencode-runner build && pnpm --filter @vela/orchestrator build && pnpm --filter @vela/pr build && pnpm --filter @vela/storage build && vitest run --passWithNoTests --exclude '**/.vela/**'",
     "accept:p0": "pnpm run build && node scripts/p0-acceptance.mjs",
     "eval:workflow": "node scripts/workflow-eval.mjs",
     "smoke:p0-live": "node scripts/live-p0-smoke.mjs",

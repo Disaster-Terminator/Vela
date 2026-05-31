@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, mapArray, Match, Show, startTransition, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, mapArray, Match, Show, startTransition, Switch, untrack } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useLocation, useMatch, useNavigate, useParams } from "@solidjs/router"
 import { IconButton } from "@opencode-ai/ui/icon-button"
@@ -26,7 +26,7 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import { StatusPopover } from "./status-popover"
 import { SDKProvider } from "@/context/sdk"
 import { resolveVelaShell } from "@/utils/vela-launch"
-import { buildVelaTraceAnchor, formatVelaTraceLabel } from "@/vela/vela-metadata"
+import { buildVelaTraceAnchor, formatVelaTraceClipboard, formatVelaTraceLabel } from "@/vela/vela-metadata"
 
 type TauriDesktopWindow = {
   startDragging?: () => Promise<void>
@@ -239,6 +239,16 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                 sessionId: params.id,
               }),
             )
+            const [velaTraceCopied, setVelaTraceCopied] = createSignal(false)
+
+            function copyVelaTraceAnchor() {
+              const text = formatVelaTraceClipboard(velaTraceAnchor())
+              if (!text) return
+              void navigator.clipboard?.writeText(text).then(() => {
+                setVelaTraceCopied(true)
+                window.setTimeout(() => setVelaTraceCopied(false), 1200)
+              })
+            }
 
             const newSessionHref = () => {
               if (params.dir) return `/${params.dir}/session`
@@ -438,13 +448,17 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                 </Show>
                 <Show when={velaTraceAnchor()}>
                   {(anchor) => (
-                    <span
+                    <button
+                      type="button"
                       data-vela-task-metadata
+                      data-copied={velaTraceCopied() ? "" : undefined}
                       class="hidden sm:inline-flex max-w-[240px] shrink-0 items-center truncate rounded-md border border-border-weak-base px-2 py-1 text-11-regular text-text-weaker"
-                      title={anchor().id}
+                      title={velaTraceCopied() ? "已复制追踪码" : anchor().id}
+                      aria-label="复制任务元数据"
+                      onClick={copyVelaTraceAnchor}
                     >
                       {formatVelaTraceLabel(anchor())}
-                    </span>
+                    </button>
                   )}
                 </Show>
                 <Show when={openCodeChrome() && (windows() || linux())}>

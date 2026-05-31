@@ -429,6 +429,32 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("routes Article last-edited display to an existing API field skill instead of the word-count fallback", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页展示最后编辑于 X 小时前，使用 updatedAt 字段" }
+    });
+    const taskId = created.json().task.id;
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    const payloads = artifacts.json().artifacts;
+    const dsl = payloads.find((artifact: { kind: string }) => artifact.kind === "dsl").payload;
+    const skill = payloads.find((artifact: { kind: string }) => artifact.kind === "skill_match").payload;
+
+    expect(dsl).toMatchObject({
+      intent: "frontend.display_existing_api_field",
+      entity: "Article",
+      layers: ["frontend"],
+      fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false }
+    });
+    expect(JSON.stringify(dsl)).not.toContain("wordCount");
+    expect(skill.skillId).toBe("frontend-display-existing-api-field");
+    await app.close();
+  });
+
   it("keeps explicit word-count fallback ahead of ambiguous comment-like text", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
 
@@ -2496,7 +2522,7 @@ describe("Vela API", () => {
         if (requestUrl.includes("/prompt_async")) {
           expect(requestUrl).toContain("/session/ses_bound_primary/prompt_async");
           expect(String(init?.body)).toContain("Execution contract");
-          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'bound session'};\n");
+          writeArticleImplementationAndTest(worktree, "bound session");
           return new Response(null, { status: 204 });
         }
         if (requestUrl.includes("/session/status")) {
@@ -2575,7 +2601,7 @@ describe("Vela API", () => {
           const body = JSON.parse(String(init?.body ?? "{}")) as { model?: { providerID?: string; modelID?: string } };
           promptBodies.push(body);
           if (promptCount === 2) {
-            writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'fallback execution'};\n");
+            writeArticleImplementationAndTest(worktree, "fallback execution");
           }
           return new Response(null, { status: 204 });
         }
@@ -2695,7 +2721,7 @@ describe("Vela API", () => {
           expect(String(init?.body)).toContain("Delivery plan");
           expect(String(init?.body)).toContain("请用中文与用户沟通");
           expect(String(init?.body)).not.toContain("noReply");
-          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'word count'};\n");
+          writeArticleImplementationAndTest(worktree, "word count");
           return new Response(null, { status: 204 });
         }
         if (requestUrl.includes("/session/status")) {
@@ -2722,7 +2748,10 @@ describe("Vela API", () => {
     expect(response.statusCode, response.body).toBe(202);
     expect(response.json().task.stage).toBe("executing");
     expect(diff.json().unifiedDiff).toContain("diff --git");
-    expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(diff.json().files).toEqual([
+      "frontend/src/routes/Article/Article.jsx",
+      "frontend/src/routes/Article/Article.test.jsx"
+    ]);
     expect(snapshot.json().verify.status).toBe("passed");
     expect(snapshot.json().logs.lines).toEqual(expect.arrayContaining([expect.stringContaining("message.part.updated bash pnpm test")]));
     expect(JSON.stringify(snapshot.json())).not.toContain("placeholder-");
@@ -2777,7 +2806,7 @@ describe("Vela API", () => {
         }
         if (requestUrl.includes("/prompt_async")) {
           expect(String(init?.body)).toContain("Execution contract");
-          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'artifact ignored'};\n");
+          writeArticleImplementationAndTest(worktree, "artifact ignored");
           return new Response(null, { status: 204 });
         }
         if (requestUrl.includes("/session/status")) {
@@ -2803,7 +2832,10 @@ describe("Vela API", () => {
     const diff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/diff` });
 
     expect(response.statusCode, response.body).toBe(202);
-    expect(diff.json().files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(diff.json().files).toEqual([
+      "frontend/src/routes/Article/Article.jsx",
+      "frontend/src/routes/Article/Article.test.jsx"
+    ]);
     expect(diff.json().unifiedDiff).not.toContain(".vela/tasks");
     await app.close();
   });
@@ -2891,7 +2923,7 @@ describe("Vela API", () => {
           });
         }
         if (requestUrl.includes("/prompt_async")) {
-          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'verified by vela'};\n");
+          writeArticleImplementationAndTest(worktree, "verified by vela");
           return new Response(null, { status: 204 });
         }
         if (requestUrl.includes("/event?")) {
@@ -2998,7 +3030,7 @@ describe("Vela API", () => {
               headers: { "content-type": "application/json" }
             });
           }
-          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'retry ok'};\n");
+          writeArticleImplementationAndTest(worktree, "retry ok");
           return new Response(null, { status: 204 });
         }
         if (requestUrl.includes("/session/status")) {
@@ -3125,6 +3157,71 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("fails default OpenCode execution when production changes do not include behavior tests", async () => {
+    const worktree = createGitWorktreeFixture();
+    let statusPolls = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
+        VELA_OPENCODE_RUN_POLL_MS: "1"
+      },
+      bindRuntime: ({ task, now }) => ({
+        ...pendingRuntimeBindingForTask(task.id, now),
+        worktree: {
+          id: `worktree-${task.id}`,
+          path: worktree,
+          branch: `vela/${task.id}`,
+          baseSha: git(worktree, "rev-parse", "HEAD")
+        }
+      }),
+      fetch: async (url) => {
+        const requestUrl = String(url);
+        const requestPath = new URL(requestUrl).pathname;
+        if (requestPath === "/session") {
+          return new Response(JSON.stringify({ id: "ses_no_behavior_tests", title: "Vela execution" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/event?")) {
+          return opencodeEventStream([]);
+        }
+        if (requestUrl.includes("/prompt_async")) {
+          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'no test coverage'};\n");
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/status")) {
+          statusPolls += 1;
+          return new Response(JSON.stringify(statusPolls === 1 ? { ses_no_behavior_tests: { type: "busy" } } : {}), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (requestUrl.includes("/diff")) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`unexpected OpenCode request: ${requestUrl}`);
+      },
+      verifyRun: () => ({ exitCode: 0, stdout: "ok", stderr: "" })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "failed");
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    const change = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "change_artifact")?.payload;
+
+    expect(change).toMatchObject({
+      auditStatus: "needs_human",
+      riskFlags: expect.arrayContaining(["behavior_tests_missing"]),
+      filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }]
+    });
+    await app.close();
+  });
+
   it("blocks steering while the default OpenCode prompt_async dispatch is in flight", async () => {
     const worktree = createGitWorktreeFixture();
     let releasePrompt: (() => void) | undefined;
@@ -3165,7 +3262,7 @@ describe("Vela API", () => {
         if (requestUrl.includes("/prompt_async")) {
           promptEntered = true;
           await promptReleased;
-          writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'gated'};\n");
+          writeArticleImplementationAndTest(worktree, "gated");
           return new Response(null, { status: 204 });
         }
         if (requestUrl.includes("/session/status")) {
@@ -3677,6 +3774,7 @@ describe("Vela API", () => {
         "## 实施步骤",
         "- 在 Article 页面根据 body 计算字数。",
         "- 在正文附近展示预计阅读时间。",
+        "- 新增或更新行为测试覆盖字数和预计阅读时间展示。",
         "",
         "## 验证方式",
         "- `npm run test`",
@@ -3777,6 +3875,7 @@ describe("Vela API", () => {
         "",
         "## 实施步骤",
         "- 在 Article 页面根据 body 计算字数。",
+        "- 新增或更新行为测试覆盖字数展示。",
         "",
         "## 验证方式",
         "- `npm run test`",
@@ -3866,6 +3965,7 @@ describe("Vela API", () => {
         "",
         "## 实施步骤",
         "- 在 Article 页面计算字数和阅读时间。",
+        "- 新增或更新行为测试覆盖字数和阅读时间展示。",
         "",
         "## 验证方式",
         "- `npm run test`",
@@ -3931,6 +4031,7 @@ describe("Vela API", () => {
         "",
         "## 实施步骤",
         "- 在 Article 页面根据 body 计算字数。",
+        "- 新增或更新行为测试覆盖字数展示。",
         "",
         "## 验证方式",
         "- `npm run test`",
@@ -4000,6 +4101,7 @@ describe("Vela API", () => {
         "- 扩展 Article 数据模型和接口字段。",
         "- 打通编辑表单提交和详情读取。",
         "- 在列表卡片和详情页条件渲染封面图。",
+        "- 新增或更新行为测试覆盖封面图提交和展示。",
         "",
         "## 验证方式",
         "- `npm run test`",
@@ -4132,6 +4234,7 @@ describe("Vela API", () => {
         "",
         "## 实施步骤",
         "- 在 Article 页面根据 body 计算字数。",
+        "- 新增或更新行为测试覆盖字数展示。",
         "",
         "## 验证方式",
         "- `npm run test`",
@@ -4817,6 +4920,21 @@ function createGitWorktreeFixture(): string {
   git(root, "add", ".");
   git(root, "commit", "-m", "initial");
   return root;
+}
+
+function writeArticleImplementationAndTest(worktree: string, label: string): void {
+  writeFileSync(join(worktree, "frontend/src/routes/Article/Article.jsx"), `export default function Article(){return ${JSON.stringify(label)}};\n`);
+  writeFileSync(
+    join(worktree, "frontend/src/routes/Article/Article.test.jsx"),
+    [
+      "import Article from './Article.jsx';",
+      "",
+      `it(${JSON.stringify(`renders ${label}`)}, () => {`,
+      "  expect(Article()).toBeTruthy();",
+      "});",
+      ""
+    ].join("\n")
+  );
 }
 
 function base64UrlEncode(value: string): string {

@@ -236,7 +236,10 @@ describe("P0 artifact builders", () => {
       });
 
       expect(plan.files).toEqual(manifest.files.map((file) => file.path));
-      expect(plan.steps).toEqual(skill.planTemplate.map((step) => step.title));
+      expect(plan.steps).toEqual([
+        ...skill.planTemplate.map((step) => step.title),
+        "新增或更新覆盖需求行为的测试；如果仓库没有可行测试入口，记录测试基础设施豁免和已检查入口"
+      ]);
       expect(plan.verifyCommands).toEqual(skill.verify.commands);
       if (!skillId.startsWith("backend-")) {
         expect(plan.outOfScope).toContain("backend changes outside the selected skill policy");
@@ -244,6 +247,29 @@ describe("P0 artifact builders", () => {
       expect(plan.risks).toContain("Context evidence may be incomplete if expected Conduit files are missing");
     }
   );
+
+  it("marks production-only diffs without test changes as needing human review", () => {
+    const change = buildChangeArtifactFromDiff({
+      baseSha: "base",
+      headSha: "head",
+      diffStat: "",
+      fullDiff: [
+        "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx",
+        "--- a/frontend/src/routes/Article/Article.jsx",
+        "+++ b/frontend/src/routes/Article/Article.jsx",
+        "@@ -1 +1 @@",
+        "+export default function Article() {}"
+      ].join("\n"),
+      skillPolicy: {
+        allowedFileGlobs: ["frontend/src/**"],
+        forbiddenFileGlobs: ["backend/**"],
+        maxFilesChanged: 4
+      }
+    });
+
+    expect(change.riskFlags).toContain("behavior_tests_missing");
+    expect(change.auditStatus).toBe("needs_human");
+  });
 
   it.each([
     [
@@ -335,11 +361,21 @@ describe("P0 artifact builders", () => {
     const change = buildChangeArtifactFromDiff({
       baseSha: "base",
       headSha: "head",
-      diffStat: " frontend/src/routes/Article/Article.jsx | 8 ++++++++\n 1 file changed, 8 insertions(+)",
-      fullDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n"
+      diffStat: [
+        " frontend/src/routes/Article/Article.jsx | 8 ++++++++",
+        " frontend/src/routes/Article/Article.test.jsx | 3 +++",
+        " 2 files changed, 11 insertions(+)"
+      ].join("\n"),
+      fullDiff: [
+        "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx",
+        "diff --git a/frontend/src/routes/Article/Article.test.jsx b/frontend/src/routes/Article/Article.test.jsx"
+      ].join("\n")
     });
 
-    expect(change.filesChanged).toEqual([{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }]);
+    expect(change.filesChanged).toEqual([
+      { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+      { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "modify" }
+    ]);
     expect(change.patch).toContain("diff --git");
     expect(change.auditStatus).toBe("passed");
     expect(change.forbiddenFilesTouched).toEqual([]);
@@ -350,8 +386,15 @@ describe("P0 artifact builders", () => {
     const allowed = buildChangeArtifactFromDiff({
       baseSha: "base",
       headSha: "head",
-      diffStat: " frontend/src/routes/Article/Article.jsx | 8 ++++++++\n 1 file changed, 8 insertions(+)",
-      fullDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n",
+      diffStat: [
+        " frontend/src/routes/Article/Article.jsx | 8 ++++++++",
+        " frontend/src/routes/Article/Article.test.jsx | 3 +++",
+        " 2 files changed, 11 insertions(+)"
+      ].join("\n"),
+      fullDiff: [
+        "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx",
+        "diff --git a/frontend/src/routes/Article/Article.test.jsx b/frontend/src/routes/Article/Article.test.jsx"
+      ].join("\n"),
       skillPolicy: policy
     });
     const forbidden = buildChangeArtifactFromDiff({

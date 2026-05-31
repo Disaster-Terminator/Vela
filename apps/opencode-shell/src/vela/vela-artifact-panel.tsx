@@ -2,7 +2,6 @@ import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from
 import { Markdown } from "@opencode-ai/ui/markdown"
 import { ScrollView } from "@opencode-ai/ui/scroll-view"
 import { fetchVelaArtifactWorkspace, type VelaArtifactWorkspace } from "./vela-api"
-import { VelaPlanDecisionDock } from "./vela-plan-decision-dock"
 
 export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   const source = createMemo(() => {
@@ -50,8 +49,6 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
               </div>
             </Show>
           </div>
-
-          <VelaPlanDecisionDock taskId={props.taskId} apiUrl={props.apiUrl} refreshKey={workspace()?.files.length ?? 0} />
 
           <Switch>
             <Match when={loading()}>

@@ -756,6 +756,9 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]?.text).toContain("Delivery plan: null");
     expect(prompt.parts[0]?.text).toContain("DSL:");
     expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
+    expect(prompt.parts[0]?.text).toContain("If the delivery plan conflicts with the DSL, skill policy, or context manifest");
+    expect(prompt.parts[0]?.text).not.toContain("For the article word-count task");
+    expect(prompt.parts[0]?.text).not.toContain("estimated reading time");
   });
 
   it("builds a single-agent task workflow prompt for the bound primary OpenCode session", () => {

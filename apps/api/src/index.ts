@@ -3409,6 +3409,20 @@ function buildRequirementDsl(rawRequirement: string): RequirementDsl {
     { command: "npm run build -w frontend", required: true }
   ];
 
+  if (/(updatedAt|updated\s*at|最后编辑|最近编辑|编辑时间|last\s*edited|last\s*updated)/i.test(rawRequirement)) {
+    return {
+      schemaVersion: "vela.dsl.v1",
+      intent: "frontend.display_existing_api_field",
+      entity: "Article",
+      layers: ["frontend"],
+      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
+      fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+      acceptanceCriteria: ["文章详情页展示最后编辑时间"],
+      verify: { commands: frontendVerifyCommands }
+    };
+  }
+
   if (/字数|阅读时间|word count|reading time/i.test(rawRequirement)) {
     return {
       schemaVersion: "vela.dsl.v1",

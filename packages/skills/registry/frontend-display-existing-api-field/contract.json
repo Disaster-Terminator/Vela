@@ -1,0 +1,60 @@
+{
+  "id": "frontend-display-existing-api-field",
+  "schemaVersion": "vela.skill.v1",
+  "version": "0.1.0",
+  "name": "Frontend display existing API field",
+  "description": "Display an existing Article API response field on an existing frontend surface without backend or persistence changes.",
+  "match": {
+    "intents": ["frontend.display_existing_api_field"],
+    "entities": ["Article"],
+    "layers": ["frontend"],
+    "examples": ["文章详情页展示最后编辑时间", "展示 updatedAt", "show last edited time"],
+    "keywords": ["updatedAt", "最后编辑", "last edited", "existing API field"]
+  },
+  "clarificationSlots": [],
+  "dslSchema": {
+    "schemaVersion": "vela.dsl.v1",
+    "jsonSchema": {
+      "type": "object",
+      "required": ["schemaVersion", "intent", "entity", "layers", "surfaces", "fields", "constraints", "acceptanceCriteria", "verify"]
+    }
+  },
+  "contextStrategy": {
+    "likelyFileGlobs": [
+      "frontend/src/routes/Article/Article.jsx",
+      "frontend/src/components/ArticleMeta/ArticleMeta.jsx",
+      "frontend/src/helpers/dateFormatter.js",
+      "frontend/src/helpers/*time*.js"
+    ],
+    "symbolHints": ["Article", "ArticleMeta", "updatedAt", "dateFormatter"],
+    "routeHints": ["/article/:slug"],
+    "searchTerms": ["updatedAt", "createdAt", "ArticleMeta", "dateFormatter"],
+    "excludeGlobs": ["backend/**", "frontend/package.json"],
+    "evidenceRequired": true
+  },
+  "planTemplate": [
+    {
+      "title": "Locate the Article detail metadata rendering surface and existing API field flow",
+      "layer": "frontend",
+      "fileRoles": ["article_detail", "article_meta"]
+    },
+    {
+      "title": "Render the existing API field without adding backend persistence or fake data",
+      "layer": "frontend",
+      "fileRoles": ["article_meta"]
+    }
+  ],
+  "changePolicy": {
+    "allowedFileGlobs": ["frontend/src/**"],
+    "forbiddenFileGlobs": ["backend/**", "migrations/**", "package.json", "package-lock.json", "frontend/package.json"],
+    "maxFilesChanged": 5,
+    "requireHumanApprovalWhen": ["backend file touched", "package manifest touched"]
+  },
+  "verify": {
+    "commands": [
+      { "command": "npm run test", "required": false },
+      { "command": "npm run build -w frontend", "required": true }
+    ],
+    "expectedSignals": ["tests pass", "frontend build passes"]
+  }
+}

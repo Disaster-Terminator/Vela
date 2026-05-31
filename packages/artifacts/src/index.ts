@@ -448,7 +448,10 @@ export function buildSkillDeliveryPlan(input: BuildSkillDeliveryPlanInput): Deli
     schemaVersion: "vela.plan.v1",
     goal: input.goal,
     files: files.length > 0 ? files : filesFromSkillHints(input.skill),
-    steps: input.skill.planTemplate.map((step) => step.title),
+    steps: [
+      ...input.skill.planTemplate.map((step) => step.title),
+      "新增或更新覆盖需求行为的测试；如果仓库没有可行测试入口，记录测试基础设施豁免和已检查入口"
+    ],
     outOfScope: outOfScopeFor(input.dsl, input.skill),
     verifyCommands: input.skill.verify.commands,
     risks: [
@@ -501,16 +504,21 @@ export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffIn
     .map((file) => file.path)
     .filter((path) => policy.allowedFileGlobs?.length && !policy.allowedFileGlobs.some((glob) => matchesGlob(path, glob)));
   const manualReviewTriggers = manualReviewTriggersFor(filesChanged.map((file) => file.path), policy.requireHumanApprovalWhen ?? []);
+  const behaviorTestsMissing = hasProductionChanges(filesChanged.map((file) => file.path)) && !hasTestChanges(filesChanged.map((file) => file.path));
   const riskFlags = [
     ...(forbiddenFilesTouched.length > 0 ? ["forbidden_files_touched"] : []),
     ...(outsideAllowedFiles.length > 0 ? ["outside_allowed_file_globs"] : []),
     ...(policy.maxFilesChanged && filesChanged.length > policy.maxFilesChanged ? ["max_files_changed_exceeded"] : []),
+    ...(behaviorTestsMissing ? ["behavior_tests_missing"] : []),
     ...manualReviewTriggers.map((trigger) => `manual_review_trigger:${trigger}`)
   ];
   const auditStatus =
     forbiddenFilesTouched.length > 0 || outsideAllowedFiles.length > 0
       ? "failed"
-      : filesChanged.length === 0 || (policy.maxFilesChanged && filesChanged.length > policy.maxFilesChanged) || manualReviewTriggers.length > 0
+      : filesChanged.length === 0 ||
+          (policy.maxFilesChanged && filesChanged.length > policy.maxFilesChanged) ||
+          manualReviewTriggers.length > 0 ||
+          behaviorTestsMissing
         ? "needs_human"
         : "passed";
 
@@ -525,6 +533,18 @@ export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffIn
     riskFlags,
     auditStatus
   };
+}
+
+function hasProductionChanges(paths: string[]): boolean {
+  return paths.some((path) => !isTestPath(path) && !path.startsWith(".vela/"));
+}
+
+function hasTestChanges(paths: string[]): boolean {
+  return paths.some(isTestPath);
+}
+
+function isTestPath(path: string): boolean {
+  return /\b(test|spec)\.[A-Za-z0-9]+$/.test(path) || path.includes("__tests__/") || path.includes("/tests/");
 }
 
 function manualReviewTriggersFor(paths: string[], triggers: string[]): string[] {

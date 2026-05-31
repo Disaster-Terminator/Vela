@@ -94,6 +94,7 @@ const dslJsonSchema = { type: "object", required: RequirementDslSchema.keyof().o
 const bundledSkillPackagesRoot = new URL("../registry/", import.meta.url);
 const bundledP0SkillIds = [
   "frontend-display-derived-field",
+  "frontend-display-existing-api-field",
   "frontend-highlight-list-items",
   "frontend-add-tab",
   "article-persisted-field",
@@ -196,6 +197,49 @@ const fallbackP0Skills = [
       allowedFileGlobs: ["frontend/src/**"],
       forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
       maxFilesChanged: 4,
+      requireHumanApprovalWhen: ["backend file touched", "package manifest touched"]
+    },
+    verify: commonFrontendVerify
+  },
+  {
+    id: "frontend-display-existing-api-field",
+    schemaVersion: "vela.skill.v1",
+    version: "0.1.0",
+    name: "Frontend display existing API field",
+    description: "Display an existing Article API response field on an existing frontend surface without backend or persistence changes.",
+    match: {
+      intents: ["frontend.display_existing_api_field"],
+      entities: ["Article"],
+      layers: ["frontend"],
+      examples: ["文章详情页展示最后编辑时间", "展示 updatedAt"],
+      keywords: ["updatedAt", "最后编辑", "last edited", "existing API field"]
+    },
+    clarificationSlots: [],
+    dslSchema: { schemaVersion: "vela.dsl.v1", jsonSchema: dslJsonSchema },
+    contextStrategy: {
+      likelyFileGlobs: ["frontend/src/routes/Article/**", "frontend/src/components/Article*/**", "frontend/src/helpers/**"],
+      symbolHints: ["Article", "ArticleMeta", "updatedAt"],
+      routeHints: ["/article/:slug"],
+      searchTerms: ["updatedAt", "createdAt", "ArticleMeta", "dateFormatter"],
+      excludeGlobs: ["backend/**", "frontend/package.json"],
+      evidenceRequired: true
+    },
+    planTemplate: [
+      {
+        title: "Locate the Article detail metadata rendering surface and existing API field flow",
+        layer: "frontend",
+        fileRoles: ["article_detail", "article_meta"]
+      },
+      {
+        title: "Render the existing API field without adding backend persistence or fake data",
+        layer: "frontend",
+        fileRoles: ["article_meta"]
+      }
+    ],
+    changePolicy: {
+      allowedFileGlobs: ["frontend/src/**"],
+      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json", "frontend/package.json"],
+      maxFilesChanged: 5,
       requireHumanApprovalWhen: ["backend file touched", "package manifest touched"]
     },
     verify: commonFrontendVerify

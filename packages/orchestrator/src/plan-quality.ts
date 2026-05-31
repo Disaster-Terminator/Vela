@@ -7,6 +7,8 @@ export type PlanQualityIssueCode =
   | "missing_acceptance_criteria"
   | "missing_verify_commands"
   | "missing_behavior_test_contract"
+  | "missing_behavior_test_evidence"
+  | "unconfirmed_product_assumption"
   | "internal_prompt_leak"
   | "non_concrete_target_file";
 
@@ -86,6 +88,21 @@ export function validateVelaPlanQuality(input: ValidateVelaPlanQualityInput): Pl
     issues.push({ code: "internal_prompt_leak", message: "Delivery plan contains internal prompt or agent scaffolding text." });
   }
 
+  if (hasUnconfirmedProductAssumption(userFacingText)) {
+    issues.push({
+      code: "unconfirmed_product_assumption",
+      message: "Delivery plan contains an implementation-affecting assumption that must be clarified before execution."
+    });
+  }
+
+  if (touchesProductionCode(plan.files) && hasBehaviorTestContract(plan.verifyCommands.map(commandText)) && !hasBehaviorTestEvidence(userFacingText)) {
+    issues.push({
+      code: "missing_behavior_test_evidence",
+      message:
+        "Production-change plans must add or update a behavior-level test, or record an explicit test-infrastructure exemption with checked entrypoints."
+    });
+  }
+
   return result(issues);
 }
 
@@ -105,6 +122,32 @@ function hasBehaviorTestContract(commands: string[]): boolean {
       /\bbun\s+test\b/.test(normalized)
     );
   });
+}
+
+function touchesProductionCode(files: string[]): boolean {
+  return files.some((file) => {
+    const normalized = file.trim();
+    return (
+      normalized.length > 0 &&
+      !normalized.startsWith(".vela/") &&
+      !/\b(test|spec)\.[A-Za-z0-9]+$/.test(normalized) &&
+      !normalized.includes("__tests__/") &&
+      !normalized.includes("/tests/")
+    );
+  });
+}
+
+function hasBehaviorTestEvidence(text: string): boolean {
+  return (
+    /(?:新增|更新|补充|添加|编写).{0,16}(?:测试|spec|test|用例|回归)/i.test(text) ||
+    /(?:测试|spec|test|用例|回归).{0,16}(?:新增|更新|补充|添加|编写|覆盖)/i.test(text) ||
+    /behavior[- ]level test/i.test(text) ||
+    /测试基础设施豁免[:：].*(?:检查|尝试|入口|package\.json|npm|pnpm|vitest|jest|playwright)/i.test(text)
+  );
+}
+
+function hasUnconfirmedProductAssumption(text: string): boolean {
+  return /(?:比如|例如|合理阈值|某个合理|待确认|暂定|视情况|尚需确认|需要确认|假设)/i.test(text);
 }
 
 function isNonConcreteTargetFile(file: string): boolean {
