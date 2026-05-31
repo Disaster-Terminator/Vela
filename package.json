@@ -17,6 +17,7 @@
     "typecheck:opencode-shell": "pnpm --filter @vela/opencode-shell typecheck",
     "smoke:p0-live": "pnpm --filter @vela/api smoke:p0-live",
     "smoke:blocking-live": "pnpm --filter @vela/api smoke:blocking-live",
+    "observe:shell": "pnpm --filter @vela/opencode-shell observe:shell",
     "track-task": "pnpm --filter @vela/api track-task",
     "opencode:doctor": "node scripts/opencode-profile.mjs",
     "dev": "node scripts/dev-runtime.mjs --web"

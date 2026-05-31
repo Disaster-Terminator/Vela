@@ -139,88 +139,30 @@
     border-radius: 999px;
   }
 
-  [data-vela-metadata] {
-    position: relative;
+  [data-vela-trace-anchor] {
+    appearance: none;
     border-left: 1px solid var(--border-weak-base);
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    background: transparent;
+    color: var(--text-weak);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--font-size-x-small);
+    line-height: 1;
     padding-left: 10px;
   }
 
-  [data-vela-metadata] summary {
-    list-style: none;
-    cursor: pointer;
-    font-size: var(--font-size-x-small);
-    line-height: 1;
-    color: var(--text-weak);
-    white-space: nowrap;
-  }
-
-  [data-vela-metadata] summary::-webkit-details-marker {
-    display: none;
-  }
-
-  [data-vela-metadata][open] summary {
+  [data-vela-trace-anchor]:hover,
+  [data-vela-trace-anchor]:focus-visible {
     color: var(--text-strong);
   }
 
-  [data-vela-metadata-panel] {
-    position: absolute;
-    top: calc(100% + 10px);
-    right: 0;
-    z-index: 30;
-    display: grid;
-    width: min(560px, calc(100vw - 32px));
-    max-width: max-content;
-    gap: 8px;
-    border: 1px solid var(--border-weak-base);
-    border-radius: 12px;
-    background: var(--surface-base);
-    padding: 10px;
-    box-shadow: var(--shadow-lg);
-  }
-
-  [data-vela-metadata-actions],
-  [data-vela-metadata-row] {
-    display: grid;
-    grid-template-columns: 72px minmax(0, 1fr);
-    gap: 10px;
-    align-items: center;
-  }
-
-  [data-vela-metadata-actions] {
-    grid-template-columns: minmax(0, 1fr) auto;
-    border-bottom: 1px solid var(--border-weak-base);
-    padding-bottom: 8px;
-    color: var(--text-weak);
-    font-size: var(--font-size-x-small);
-  }
-
-  [data-vela-metadata-actions] button {
-    appearance: none;
-    border: 1px solid var(--border-weak-base);
+  [data-vela-trace-anchor]:focus-visible {
+    outline: 1px solid var(--border-focus);
+    outline-offset: 3px;
     border-radius: 999px;
-    background: var(--surface-raised-base);
-    color: var(--text-strong);
-    cursor: pointer;
-    font: inherit;
-    padding: 4px 8px;
-  }
-
-  [data-vela-metadata-row] span {
-    color: var(--text-weak);
-    font-size: var(--font-size-x-small);
-    line-height: 1;
-  }
-
-  [data-vela-metadata-row] code {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    border-radius: 6px;
-    background: var(--surface-raised-base);
-    color: var(--text-strong);
-    font-size: var(--font-size-x-small);
-    padding: 4px 6px;
   }
 
   [data-vela-artifact-workspace-label] {

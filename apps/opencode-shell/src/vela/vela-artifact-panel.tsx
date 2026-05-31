@@ -1,7 +1,7 @@
-import { createMemo, createResource, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { Markdown } from "@opencode-ai/ui/markdown"
 import { ScrollView } from "@opencode-ai/ui/scroll-view"
-import { fetchVelaArtifactWorkspace } from "./vela-api"
+import { fetchVelaArtifactWorkspace, type VelaArtifactWorkspace } from "./vela-api"
 import { VelaPlanDecisionDock } from "./vela-plan-decision-dock"
 
 export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
@@ -9,8 +9,31 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
     if (!props.taskId || !props.apiUrl) return
     return { taskId: props.taskId, apiUrl: props.apiUrl }
   })
-  const [workspace] = createResource(source, (input) => fetchVelaArtifactWorkspace(input.apiUrl, input.taskId))
+  const [workspace, setWorkspace] = createSignal<VelaArtifactWorkspace>()
+  const [loading, setLoading] = createSignal(false)
+  let requestSeq = 0
   const files = createMemo(() => workspace()?.files ?? [])
+
+  async function refreshWorkspace() {
+    const input = source()
+    if (!input) {
+      requestSeq += 1
+      setWorkspace(undefined)
+      setLoading(false)
+      return
+    }
+    const seq = ++requestSeq
+    setLoading(true)
+    const next = await fetchVelaArtifactWorkspace(input.apiUrl, input.taskId)
+    if (seq !== requestSeq) return
+    setWorkspace(next)
+    setLoading(false)
+  }
+
+  createEffect(() => {
+    source()
+    void refreshWorkspace()
+  })
 
   return (
     <div data-vela-artifact-panel class="h-full min-h-0 bg-background-base">
@@ -31,7 +54,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
           <VelaPlanDecisionDock taskId={props.taskId} apiUrl={props.apiUrl} refreshKey={workspace()?.files.length ?? 0} />
 
           <Switch>
-            <Match when={workspace.loading}>
+            <Match when={loading()}>
               <div class="rounded-md border border-border-weak-base bg-surface-base px-3 py-3 text-12-regular text-text-weak">
                 正在读取产物...
               </div>

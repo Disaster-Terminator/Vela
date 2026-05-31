@@ -67,6 +67,7 @@ import { extractPromptFromParts } from "@/utils/prompt"
 import { same } from "@/utils/same"
 import { formatServerError } from "@/utils/server-errors"
 import { VelaGateRail } from "@/vela/vela-gate-rail"
+import { buildVelaTraceAnchor } from "@/vela/vela-metadata"
 import { useUsageExceededDialogs } from "./session/usage-exceeded-dialogs"
 
 const emptyUserMessages: UserMessage[] = []
@@ -212,6 +213,7 @@ export default function Page() {
   const velaHomeUrl = createMemo(() => searchParams.vela_home_url)
   const velaServerUrl = createMemo(() => searchParams.server_url)
   const velaDebugChrome = createMemo(() => searchParams.vela_debug_chrome)
+  const velaTraceAnchor = createMemo(() => buildVelaTraceAnchor({ taskId: velaTaskId(), sessionId: params.id }))
 
   createEffect(() => {
     if (!prompt.ready()) return
@@ -1732,7 +1734,11 @@ export default function Page() {
   )
 
   return (
-    <div class="relative bg-background-base size-full overflow-hidden flex flex-col">
+    <div
+      class="relative bg-background-base size-full overflow-hidden flex flex-col"
+      data-vela-trace-id={velaTraceAnchor()?.id}
+      data-vela-task-id={velaTraceAnchor()?.taskId}
+    >
       {sessionSync() ?? ""}
       <SessionHeader />
       <div class="flex-1 min-h-0 flex flex-col md:flex-row">

@@ -1,6 +1,6 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
-import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates } from "./vela-api"
-import { buildVelaMetadataEntries, formatVelaMetadataClipboard, type VelaMetadataInput } from "./vela-metadata"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates, type VelaArtifactGates } from "./vela-api"
+import { buildVelaTraceAnchor, formatVelaTraceClipboard, type VelaMetadataInput } from "./vela-metadata"
 
 export function VelaGateRail(
   props: { taskId?: string; apiUrl?: string; onOpenArtifacts?: () => void } & VelaMetadataInput,
@@ -10,7 +10,8 @@ export function VelaGateRail(
     return { taskId: props.taskId, apiUrl: props.apiUrl }
   })
   const [copied, setCopied] = createSignal(false)
-  const [gates] = createResource(source, (input) => fetchVelaArtifactGates(input.apiUrl, input.taskId))
+  const [gates, setGates] = createSignal<VelaArtifactGates>()
+  let requestSeq = 0
   const summary = createMemo(() => {
     const value = gates()
     return value ? artifactGateSummary(value) : undefined
@@ -19,20 +20,32 @@ export function VelaGateRail(
     const value = gates()
     return value ? artifactWorkspaceEntries(value) : []
   })
-  const metadata = createMemo(() =>
-    buildVelaMetadataEntries({
+  const traceAnchor = createMemo(() =>
+    buildVelaTraceAnchor({
       taskId: props.taskId,
       sessionId: props.sessionId,
-      routeDir: props.routeDir,
-      apiUrl: props.apiUrl,
-      homeUrl: props.homeUrl,
-      serverUrl: props.serverUrl,
-      debugChrome: props.debugChrome,
     }),
   )
 
-  function copyMetadata() {
-    const text = formatVelaMetadataClipboard(metadata())
+  async function refreshGates() {
+    const input = source()
+    if (!input) {
+      requestSeq += 1
+      setGates(undefined)
+      return
+    }
+    const seq = ++requestSeq
+    const next = await fetchVelaArtifactGates(input.apiUrl, input.taskId)
+    if (seq === requestSeq) setGates(next)
+  }
+
+  createEffect(() => {
+    source()
+    void refreshGates()
+  })
+
+  function copyTraceAnchor() {
+    const text = formatVelaTraceClipboard(traceAnchor())
     if (!text) return
     void navigator.clipboard?.writeText(text).then(() => {
       setCopied(true)
@@ -43,7 +56,12 @@ export function VelaGateRail(
   return (
     <Show when={gates()}>
       {(value) => (
-        <section data-vela-gate-rail data-session-continuity={value().sessionContinuity}>
+        <section
+          data-vela-gate-rail
+          data-session-continuity={value().sessionContinuity}
+          data-vela-trace-id={traceAnchor()?.id}
+          data-vela-task-id={traceAnchor()?.taskId}
+        >
           <div data-vela-gate-summary>
             <span data-vela-gate-summary-label>交付门禁</span>
             <span data-vela-gate-summary-count>
@@ -79,26 +97,10 @@ export function VelaGateRail(
               </div>
             </button>
           </Show>
-          <Show when={metadata().length > 0}>
-            <details data-vela-metadata>
-              <summary>元数据</summary>
-              <div data-vela-metadata-panel>
-                <div data-vela-metadata-actions>
-                  <span>任务调试信息</span>
-                  <button type="button" onClick={copyMetadata}>
-                    {copied() ? "已复制" : "复制"}
-                  </button>
-                </div>
-                <For each={metadata()}>
-                  {(entry) => (
-                    <div data-vela-metadata-row data-key={entry.key}>
-                      <span>{entry.label}</span>
-                      <code title={entry.value}>{entry.value}</code>
-                    </div>
-                  )}
-                </For>
-              </div>
-            </details>
+          <Show when={traceAnchor()}>
+            <button type="button" data-vela-trace-anchor title={traceAnchor()!.id} onClick={copyTraceAnchor}>
+              {copied() ? "已复制" : "复制追踪码"}
+            </button>
           </Show>
         </section>
       )}
