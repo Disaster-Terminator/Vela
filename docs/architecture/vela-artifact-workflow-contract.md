@@ -25,26 +25,23 @@ Every task has a session-local artifact workspace inside its task worktree:
 
 ```txt
 .vela/tasks/<taskId>/
-  notepad.md
   plan.md
-  evidence.md
 ```
 
-These files are written by the same OpenCode primary session during planning.
-They are readable working documents, following the useful parts of OMO and
-Superpowers:
-
-- `plan.md`: user-facing delivery plan with target files, steps, verification,
-  risks, and confirmation points.
-- `notepad.md`: durable working memory with inspected files, findings,
-  scenarios, current plan, todos, decisions, and learnings.
-- `evidence.md`: notes proving the plan and implementation are grounded in
-  repository context, demand-level tests, real surface checks, verifier results,
-  and PR handoff evidence.
+`plan.md` is written and maintained by the same OpenCode primary session during
+planning and execution. It is the single user-facing living workflow document,
+following the useful parts of OMO and Superpowers: one evolving plan carries
+task understanding, inspected context, clarification points, target files,
+implementation steps, progress notes, verification evidence, risks, and
+completion records.
 
 Vela does not require `context.md` or `questions.md` as P0 artifacts. Blocking
 questions should use OpenCode-native question, permission, or steering
-mechanisms; their decisions can be summarized in `notepad.md` and `plan.md`.
+mechanisms; their decisions can be summarized in `plan.md`.
+
+Vela also does not expose separate `notepad.md` or `evidence.md` files as P0
+product artifacts. If future debugging stores auxiliary raw notes, they are
+internal/debug-only and must not become peer workflow surfaces.
 
 The workspace is ignored by execution diff collection. Artifact files are
 workflow evidence, not product code changes.
@@ -79,7 +76,7 @@ Optional gates include `dsl`, `skill_match`, `opencode_execution`, and
 The OpenCode shell should expose artifacts as session-native work products:
 
 - show gate readiness without raw provider lifecycle states;
-- show workspace file paths so the user knows where plan/context/evidence live;
+- show the living plan path so the user knows where the workflow record lives;
 - keep raw prompts, system instructions, execution contracts, and provider ids
   out of the default UI;
 - keep detailed file diffs in the OpenCode diff/review surface, not inside the

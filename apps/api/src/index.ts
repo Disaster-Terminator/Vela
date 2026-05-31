@@ -1738,12 +1738,8 @@ function artifactWorkspaceForTask(storage: SqliteStorage, task: Task) {
 
 function artifactWorkspaceFileLabel(key: string): string {
   switch (key) {
-    case "notepad":
-      return "工作记录";
     case "plan":
       return "计划";
-    case "evidence":
-      return "证据";
     default:
       return key;
   }
@@ -1811,8 +1807,6 @@ async function syncPlanningArtifactsFromWorkspace(
     return { synced: false, task };
   }
 
-  const notepadText = readWorkspaceArtifactText(binding.worktree.path, workspace.files.notepad) ?? "";
-  const evidenceText = readWorkspaceArtifactText(binding.worktree.path, workspace.files.evidence) ?? "";
   const rawRequirement = rawRequirementForTask(storage, task) ?? task.title;
   const existingRequirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
   const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl") ?? (await finalizeRequirementDsl(rawRequirement, options));
@@ -1822,7 +1816,7 @@ async function syncPlanningArtifactsFromWorkspace(
     dsl,
     binding
   });
-  const selectedWorkspacePaths = extractWorkspacePathsFromMarkdown([notepadText, planText, evidenceText].join("\n"));
+  const selectedWorkspacePaths = extractWorkspacePathsFromMarkdown(planText);
   const contextManifest = withWorkspaceSelectedFiles(planningArtifacts.contextManifest, binding, selectedWorkspacePaths);
   const deliveryPlan = deliveryPlanFromWorkspaceMarkdown(planText, planningArtifacts.deliveryPlan, contextManifest, dsl);
 
@@ -1841,7 +1835,7 @@ async function syncPlanningArtifactsFromWorkspace(
     contextRecord = storage.saveArtifact({
       taskId: task.id,
       kind: "context_manifest",
-      path: workspace.files.notepad,
+      path: workspace.files.plan,
       payload: contextManifest
     }).record;
     appendEvent(storage, task.id, "artifact_recorded", "context_ready", {

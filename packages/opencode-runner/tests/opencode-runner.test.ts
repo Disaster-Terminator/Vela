@@ -768,9 +768,9 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.system).toContain("single primary task runtime");
     expect(prompt.system).toContain("<vela-task-workflow>");
     expect(prompt.system).toContain("单 agent 任务工作流");
-    expect(prompt.system).toContain(".vela/tasks/task-1/notepad.md");
     expect(prompt.system).toContain(".vela/tasks/task-1/plan.md");
-    expect(prompt.system).toContain(".vela/tasks/task-1/evidence.md");
+    expect(prompt.system).not.toContain("notepad.md");
+    expect(prompt.system).not.toContain("evidence.md");
     expect(prompt.system).toContain("使用 OpenCode 原生工具探索当前仓库");
     expect(prompt.system).toContain("当前只处于规划阶段");
     expect(prompt.system).toContain("严禁修改产品源码");
@@ -784,9 +784,7 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]).toMatchObject({ type: "text" });
     expect(prompt.parts[0]?.text).not.toContain("<vela-task-workflow>");
     expect(prompt.parts[0]?.text).not.toContain("单 agent 任务工作流");
-    expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/notepad.md");
     expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/plan.md");
-    expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/evidence.md");
     expect(prompt.parts[0]?.text).not.toContain("context.md");
     expect(prompt.parts[0]?.text).not.toContain("questions.md");
     expect(prompt.parts[0]?.text).not.toContain("严禁修改产品源码");
@@ -797,9 +795,7 @@ describe("OpenCode runner adapter", () => {
     expect(buildVelaArtifactWorkspace("task-1")).toEqual({
       root: ".vela/tasks/task-1",
       files: {
-        notepad: ".vela/tasks/task-1/notepad.md",
-        plan: ".vela/tasks/task-1/plan.md",
-        evidence: ".vela/tasks/task-1/evidence.md"
+        plan: ".vela/tasks/task-1/plan.md"
       }
     });
     expect(buildVelaArtifactWorkspace("../bad task")).toMatchObject({ root: ".vela/tasks/bad-task" });

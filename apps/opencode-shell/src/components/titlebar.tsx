@@ -228,7 +228,6 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
             const velaShell = createMemo(() =>
               resolveVelaShell({
                 params: new URLSearchParams(location.search),
-                showOpenCodeChrome: import.meta.env.DEV && import.meta.env.VITE_VELA_SHOW_OPENCODE_CHROME === "true",
               }),
             )
             const openCodeChrome = () => velaShell().showOpenCodeChrome

@@ -61,9 +61,7 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
         artifactWorkspace: {
           root: ".vela/tasks/task-1",
           files: {
-            notepad: ".vela/tasks/task-1/notepad.md",
             plan: ".vela/tasks/task-1/plan.md",
-            evidence: ".vela/tasks/task-1/evidence.md",
           },
         },
         gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],

@@ -65,23 +65,17 @@ describe("Vela artifact gate API", () => {
     })
   })
 
-  it("maps artifact workspace files into user-readable shell entries", () => {
+  it("maps the artifact workspace to one user-facing living plan entry", () => {
     expect(
       artifactWorkspaceEntries({
         artifactWorkspace: {
           root: ".vela/tasks/task-1",
           files: {
-            notepad: ".vela/tasks/task-1/notepad.md",
             plan: ".vela/tasks/task-1/plan.md",
-            evidence: ".vela/tasks/task-1/evidence.md",
           },
         },
       }),
-    ).toEqual([
-      { key: "notepad", label: "工作记录", path: ".vela/tasks/task-1/notepad.md" },
-      { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" },
-      { key: "evidence", label: "证据", path: ".vela/tasks/task-1/evidence.md" },
-    ])
+    ).toEqual([{ key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" }])
   })
 
   it("loads artifact workspace markdown after syncing task gates", async () => {
@@ -98,7 +92,6 @@ describe("Vela artifact gate API", () => {
           sessionContinuity: "same_primary_session",
           root: ".vela/tasks/task-1",
           files: [
-            { key: "notepad", label: "工作记录", path: ".vela/tasks/task-1/notepad.md", content: "- Article.jsx\n" },
             { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md", content: "# 交付计划\n" },
           ],
         }),
@@ -110,10 +103,7 @@ describe("Vela artifact gate API", () => {
       "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
       "GET http://vela.test/api/tasks/task-1/artifact-workspace",
     ])
-    expect(result?.files.map((file) => `${file.label}:${file.path}`)).toEqual([
-      "工作记录:.vela/tasks/task-1/notepad.md",
-      "计划:.vela/tasks/task-1/plan.md",
-    ])
+    expect(result?.files.map((file) => `${file.label}:${file.path}`)).toEqual(["计划:.vela/tasks/task-1/plan.md"])
     expect(JSON.stringify(result)).not.toContain("provider")
   })
 
@@ -134,7 +124,10 @@ describe("Vela artifact gate API", () => {
       )
     })
 
-    expect(calls).toEqual(["GET http://vela.test/api/tasks/task-1/snapshot"])
+    expect(calls).toEqual([
+      "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
+      "GET http://vela.test/api/tasks/task-1/snapshot",
+    ])
     expect(result).toEqual({
       canExecutePlan: true,
       canRefinePlan: true,

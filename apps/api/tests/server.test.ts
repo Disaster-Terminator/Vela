@@ -263,9 +263,11 @@ describe("API server environment", () => {
     expect(body.system).toContain("OpenCode 原生 Question");
     expect(body.system).toContain("新增或更新覆盖用户需求的行为测试");
     expect(body.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
-    expect(body.system).toContain("notepad.md");
+    expect(body.system).toContain("plan.md");
+    expect(body.system).not.toContain("notepad.md");
+    expect(body.system).not.toContain("evidence.md");
     expect(body.parts?.[0]?.text).not.toContain("你正在 Vela 的单 agent 任务工作流");
-    expect(body.parts?.[0]?.text).not.toContain("notepad.md");
+    expect(body.parts?.[0]?.text).not.toContain("plan.md");
     expect(body.parts?.[0]?.text).not.toContain("questions.md");
     expect(body.parts?.[0]?.text).toBe("全量审查这个作业");
   });

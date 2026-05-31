@@ -312,9 +312,7 @@ describe("Vela API", () => {
       artifactWorkspace: {
         root: `.vela/tasks/${taskId}`,
         files: {
-          notepad: `.vela/tasks/${taskId}/notepad.md`,
-          plan: `.vela/tasks/${taskId}/plan.md`,
-          evidence: `.vela/tasks/${taskId}/evidence.md`
+          plan: `.vela/tasks/${taskId}/plan.md`
         }
       },
       gates: expect.arrayContaining([
@@ -3629,8 +3627,6 @@ describe("Vela API", () => {
         "- `npm run build -w frontend`"
       ].join("\n")
     );
-    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
-    writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
 
     const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
     const gates = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-gates` });
@@ -3713,8 +3709,6 @@ describe("Vela API", () => {
     await waitForTaskStage(app, taskId, "clarifying");
     const artifactDir = join(worktreePath, ".vela/tasks", taskId);
     mkdirSync(artifactDir, { recursive: true });
-    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
-    writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
     writeFileSync(
       join(artifactDir, "plan.md"),
       [
@@ -3802,7 +3796,6 @@ describe("Vela API", () => {
     await waitForTaskStage(app, taskId, "clarifying");
     const artifactDir = join(worktreePath, ".vela/tasks", taskId);
     mkdirSync(artifactDir, { recursive: true });
-    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article body surface.\n");
     writeFileSync(
       join(artifactDir, "plan.md"),
       [
@@ -3866,7 +3859,6 @@ describe("Vela API", () => {
     await waitForTaskStage(app, taskId, "clarifying");
     const artifactDir = join(worktreePath, ".vela/tasks", taskId);
     mkdirSync(artifactDir, { recursive: true });
-    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
     writeFileSync(
       join(artifactDir, "plan.md"),
       [
@@ -3948,8 +3940,6 @@ describe("Vela API", () => {
         "- `npm run test`"
       ].join("\n")
     );
-    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
-    writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
     writeFileSync(join(worktreePath, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'modified too early'};\n");
     const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
@@ -4005,8 +3995,6 @@ describe("Vela API", () => {
     const artifactDir = join(worktreePath, ".vela/tasks", taskId);
     mkdirSync(artifactDir, { recursive: true });
     writeFileSync(join(artifactDir, "plan.md"), "# 交付计划\n\n- 修改 `frontend/src/routes/Article/Article.jsx`\n");
-    writeFileSync(join(artifactDir, "notepad.md"), "- 已读取 `frontend/src/routes/Article/Article.jsx`\n");
-    writeFileSync(join(artifactDir, "evidence.md"), "OpenCode primary session 检查了文章详情页。\n");
 
     const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-workspace` });
 
@@ -4018,9 +4006,7 @@ describe("Vela API", () => {
       sessionContinuity: "same_primary_session",
       root: `.vela/tasks/${taskId}`,
       files: [
-        expect.objectContaining({ key: "notepad", label: "工作记录", path: `.vela/tasks/${taskId}/notepad.md`, content: expect.stringContaining("已读取") }),
-        expect.objectContaining({ key: "plan", label: "计划", path: `.vela/tasks/${taskId}/plan.md`, content: expect.stringContaining("# 交付计划") }),
-        expect.objectContaining({ key: "evidence", label: "证据", path: `.vela/tasks/${taskId}/evidence.md`, content: expect.stringContaining("primary session") })
+        expect.objectContaining({ key: "plan", label: "计划", path: `.vela/tasks/${taskId}/plan.md`, content: expect.stringContaining("# 交付计划") })
       ]
     });
     expect(JSON.stringify(response.json())).not.toContain("ses_artifact_workspace");

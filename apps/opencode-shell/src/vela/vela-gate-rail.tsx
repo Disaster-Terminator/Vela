@@ -66,7 +66,7 @@ export function VelaGateRail(
               title={workspaceEntries().map((entry) => `${entry.label}: ${entry.path}`).join("\n")}
               onClick={props.onOpenArtifacts}
             >
-              <span data-vela-artifact-workspace-label>产物</span>
+              <span data-vela-artifact-workspace-label>计划</span>
               <div data-vela-artifact-workspace-files>
                 <For each={workspaceEntries()}>
                   {(entry) => (

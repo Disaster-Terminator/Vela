@@ -17,7 +17,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
         <div class="px-6 pt-4 pb-10 flex flex-col gap-4">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <div class="text-13-medium text-text-strong">工作流产物</div>
+              <div class="text-13-medium text-text-strong">工作流计划</div>
               <div class="mt-1 text-11-regular text-text-weaker">{workspace()?.root ?? ".vela/tasks"}</div>
             </div>
             <Show when={workspace()?.sessionContinuity === "same_primary_session"}>

@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
 import { executeVelaPlan, fetchVelaPlanDecision } from "./vela-api"
 
 export function VelaPlanDecisionDock(props: {
@@ -17,6 +17,15 @@ export function VelaPlanDecisionDock(props: {
   const [error, setError] = createSignal<string>()
 
   const canExecute = createMemo(() => Boolean(decision()?.canExecutePlan))
+
+  createEffect(() => {
+    const input = source()
+    if (!input || canExecute()) return
+    const interval = window.setInterval(() => {
+      void refetch()
+    }, 2500)
+    onCleanup(() => window.clearInterval(interval))
+  })
 
   async function executePlan() {
     const input = source()
