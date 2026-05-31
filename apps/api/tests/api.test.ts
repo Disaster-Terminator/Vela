@@ -3807,6 +3807,187 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("imports a ready workspace plan with verification scenarios and draft placeholders", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: binding.runtime.primarySessionRef
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章模块增加 draft/published 状态，后端 API 支持保存草稿，列表默认隐藏草稿。" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 已调查上下文",
+        "- 后端目录 `backend/`，前端目录 `frontend/`。",
+        "- 新迁移会放在 `backend/migrations/[timestamp]-add-status-to-articles.js`。",
+        "- 需要修改 `backend/models/Article.js`、`backend/controllers/articles.js`、`frontend/src/routes/Profile/Profile.jsx`。",
+        "",
+        "## 实施步骤",
+        "",
+        "### 1. 后端模型",
+        "- 修改 `backend/models/Article.js` 增加 status 字段。",
+        "",
+        "### 2. 后端控制器",
+        "- 修改 `backend/controllers/articles.js` 过滤草稿可见性。",
+        "",
+        "### 3. 前端 Profile",
+        "- 修改 `frontend/src/routes/Profile/Profile.jsx` 增加 Drafts Tab。",
+        "",
+        "## 验证方式",
+        "- 测试 1：创建草稿成功，草稿不出现在公开列表。",
+        "- 测试 2：作者可以在 Drafts Tab 看到自己的草稿。",
+        "- 测试 3：非作者访问草稿详情返回 404。",
+        "",
+        "## 待确认点",
+        "- 草稿时是否允许 title/description/body 为空：计划选择放宽校验，草稿可不全填。",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json()).toMatchObject({ synced: true });
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toEqual(
+      expect.arrayContaining([
+        "backend/models/Article.js",
+        "backend/controllers/articles.js",
+        "frontend/src/routes/Profile/Profile.jsx"
+      ])
+    );
+    expect(snapshot.json().plan.files).not.toContain("backend/");
+    expect(snapshot.json().plan.files).not.toContain("frontend/");
+    expect(snapshot.json().plan.files).not.toContain("backend/migrations/[timestamp]-add-status-to-articles.js");
+    await app.close();
+  });
+
+  it("replaces older generated plan artifacts when the same-session workspace plan becomes ready", async () => {
+    let worktreePath = "";
+    const root = mkdtempSync(join(tmpdir(), "vela-api-workspace-plan-"));
+    const databasePath = join(root, "vela.db");
+    const app = buildApiApp({
+      databasePath,
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: binding.runtime.primarySessionRef
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+
+    const storage = createSqliteStorage({ databasePath });
+    storage.migrate();
+    storage.saveArtifact({
+      taskId,
+      kind: "context_manifest",
+      payload: {
+        schemaVersion: "vela.context.v1",
+        files: [{ path: "frontend/src/routes/OldArticle.jsx", role: "old_context", reason: "generated before OpenCode planning" }],
+        symbols: [],
+        constraints: [],
+        unknowns: []
+      }
+    });
+    storage.saveArtifact({
+      taskId,
+      kind: "delivery_plan",
+      payload: {
+        schemaVersion: "vela.plan.v1",
+        goal: "旧计划",
+        files: ["frontend/src/routes/OldArticle.jsx"],
+        steps: ["旧步骤"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: ["旧 artifact，不应挡住 workspace plan。"]
+      }
+    });
+    storage.close();
+
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 在 Article 页面根据 body 计算字数。",
+        "- 新增或更新行为测试覆盖字数展示。",
+        "",
+        "## 验证方式",
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const gates = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-gates` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json()).toMatchObject({ synced: true });
+    expect(gates.json().gates).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery_plan", ready: true, source: "artifact_workspace" })])
+    );
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toContain("frontend/src/routes/Article/Article.jsx");
+    expect(snapshot.json().plan.files).not.toContain("frontend/src/routes/OldArticle.jsx");
+    await app.close();
+  });
+
   it("starts execution through the structured execute-plan endpoint", async () => {
     let worktreePath = "";
     let executionStarted = false;

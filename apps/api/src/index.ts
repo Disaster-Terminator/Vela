@@ -1826,7 +1826,11 @@ async function syncPlanningArtifactsFromWorkspace(
   options: BuildApiAppOptions,
   task: Task
 ): Promise<{ synced: boolean; task: Task }> {
-  if (currentArtifactRecord(storage, task.id, "context_manifest") && currentArtifactRecord(storage, task.id, "delivery_plan")) {
+  const currentContext = currentArtifactRecord(storage, task.id, "context_manifest");
+  const currentPlan = currentArtifactRecord(storage, task.id, "delivery_plan");
+  const currentContextFromWorkspace = currentContext ? artifactGateSource(storage, currentContext.id) === "artifact_workspace" : false;
+  const currentPlanFromWorkspace = currentPlan ? artifactGateSource(storage, currentPlan.id) === "artifact_workspace" : false;
+  if (currentContextFromWorkspace && currentPlanFromWorkspace) {
     return { synced: false, task };
   }
 
@@ -1875,7 +1879,7 @@ async function syncPlanningArtifactsFromWorkspace(
     storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: planningArtifacts.skillMatch });
   }
 
-  let contextRecord = currentArtifactRecord(storage, task.id, "context_manifest");
+  let contextRecord = currentContextFromWorkspace ? currentContext : undefined;
   if (!contextRecord) {
     contextRecord = storage.saveArtifact({
       taskId: task.id,
@@ -1892,7 +1896,7 @@ async function syncPlanningArtifactsFromWorkspace(
     });
   }
 
-  let planRecord = currentArtifactRecord(storage, task.id, "delivery_plan");
+  let planRecord = currentPlanFromWorkspace ? currentPlan : undefined;
   if (!planRecord) {
     planRecord = storage.saveArtifact({
       taskId: task.id,
@@ -1993,6 +1997,7 @@ function isConcreteWorkspaceFilePath(path: string): boolean {
     !path.startsWith(".vela/") &&
     !path.includes("..") &&
     !path.includes("*") &&
+    !/\[[^\]]+\]/.test(path) &&
     /\.[A-Za-z0-9]+$/.test(path)
   );
 }
@@ -2045,11 +2050,12 @@ function deliveryPlanFromWorkspaceMarkdown(
   dsl: RequirementDsl
 ): DeliveryPlan {
   const steps = extractMarkdownBulletsFromSection(markdown, ["实施步骤", "执行步骤", "步骤", "Plan", "Implementation"]);
+  const verificationScenarios = extractMarkdownBulletsFromSection(markdown, ["验证方式", "验证", "Verification", "Testing"]);
   const verifyCommands = extractVerifyCommands(markdown);
   return {
     ...fallback,
     files: contextManifest.files.map((file) => file.path),
-    steps: steps.length > 0 ? steps : fallback.steps,
+    steps: uniqueStrings([...(steps.length > 0 ? steps : fallback.steps), ...verificationScenarios]).slice(0, 16),
     verifyCommands: verifyCommands.length > 0 ? verifyCommands : dsl.verify.commands,
     risks: uniqueStrings([...fallback.risks, "计划来自同一个 OpenCode primary session 写入的 Vela artifact workspace。"])
   };
@@ -2082,15 +2088,21 @@ function markdownSection(markdown: string, headings: string[]): string {
   const lines = markdown.split(/\r?\n/);
   const normalizedHeadings = headings.map((heading) => heading.toLowerCase());
   let collecting = false;
+  let collectingLevel = 0;
   const selected: string[] = [];
   for (const line of lines) {
-    const headingMatch = /^\s{0,3}#{1,6}\s+(.+?)\s*$/.exec(line);
+    const headingMatch = /^\s{0,3}(#{1,6})\s+(.+?)\s*$/.exec(line);
     if (headingMatch) {
-      const heading = stripMarkdownCode(headingMatch[1] ?? "").toLowerCase();
       if (collecting) {
-        break;
+        const level = (headingMatch[1] ?? "").length;
+        if (level <= collectingLevel) {
+          break;
+        }
+        continue;
       }
+      const heading = stripMarkdownCode(headingMatch[2] ?? "").toLowerCase();
       collecting = normalizedHeadings.some((candidate) => heading.includes(candidate));
+      collectingLevel = collecting ? (headingMatch[1] ?? "").length : 0;
       continue;
     }
     if (collecting) {

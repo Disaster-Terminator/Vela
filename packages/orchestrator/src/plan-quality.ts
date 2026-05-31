@@ -141,6 +141,7 @@ function hasBehaviorTestEvidence(text: string): boolean {
   return (
     /(?:新增|更新|补充|添加|编写).{0,16}(?:测试|spec|test|用例|回归)/i.test(text) ||
     /(?:测试|spec|test|用例|回归).{0,16}(?:新增|更新|补充|添加|编写|覆盖)/i.test(text) ||
+    /(?:测试|test)\s*\d+[:：].{4,}/i.test(text) ||
     /behavior[- ]level test/i.test(text) ||
     /测试基础设施豁免[:：].*(?:检查|尝试|入口|package\.json|npm|pnpm|vitest|jest|playwright)/i.test(text)
   );
@@ -157,6 +158,7 @@ function isNonConcreteTargetFile(file: string): boolean {
     trimmed.includes("*") ||
     trimmed.endsWith("/") ||
     trimmed.includes("...") ||
+    /\[[^\]]+\]/.test(trimmed) ||
     /^(unknown|todo|tbd|n\/a)$/i.test(trimmed)
   );
 }

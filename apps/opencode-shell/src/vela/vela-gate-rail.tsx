@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates, type VelaArtifactGates } from "./vela-api"
-import { buildVelaTraceAnchor, type VelaMetadataInput } from "./vela-metadata"
+import type { VelaMetadataInput } from "./vela-metadata"
 
 export function VelaGateRail(
   props: { taskId?: string; apiUrl?: string; onOpenArtifacts?: () => void } & VelaMetadataInput,
@@ -19,13 +19,6 @@ export function VelaGateRail(
     const value = gates()
     return value ? artifactWorkspaceEntries(value) : []
   })
-  const traceAnchor = createMemo(() =>
-    buildVelaTraceAnchor({
-      taskId: props.taskId,
-      sessionId: props.sessionId,
-    }),
-  )
-
   async function refreshGates() {
     const input = source()
     if (!input) {
@@ -49,8 +42,6 @@ export function VelaGateRail(
         <section
           data-vela-gate-rail
           data-session-continuity={value().sessionContinuity}
-          data-vela-trace-id={traceAnchor()?.id}
-          data-vela-task-id={traceAnchor()?.taskId}
         >
           <div data-vela-gate-summary>
             <span data-vela-gate-summary-label>交付门禁</span>
