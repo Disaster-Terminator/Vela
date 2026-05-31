@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { resolveApiBaseUrl } from "./track-task.mjs";
 import { clarificationAnswers, activeClarificationQuestion } from "./live-p0-smoke.mjs";
@@ -80,7 +81,7 @@ export function formatLiveBlockingSmokeSummary(summary) {
 }
 
 async function seedQuestionTask({ fetchImpl, baseUrl, projectRoot, worktreeRoot, requirement }) {
-  const task = await createClarifiedTask({ fetchImpl, baseUrl, requirement });
+  const task = await createRuntimeBoundTask({ fetchImpl, baseUrl, requirement });
   const directory = runtimeDirectoryForTask({ projectRoot, worktreeRoot, taskId: task.id });
   const injected = await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(task.id)}/runtime-events`, {
     directory,
@@ -119,7 +120,7 @@ async function seedQuestionTask({ fetchImpl, baseUrl, projectRoot, worktreeRoot,
 }
 
 async function seedPermissionTask({ fetchImpl, baseUrl, projectRoot, worktreeRoot, requirement }) {
-  const task = await createClarifiedTask({ fetchImpl, baseUrl, requirement });
+  const task = await createRuntimeBoundTask({ fetchImpl, baseUrl, requirement });
   const directory = runtimeDirectoryForTask({ projectRoot, worktreeRoot, taskId: task.id });
   const injected = await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(task.id)}/runtime-events`, {
     directory,
@@ -148,25 +149,36 @@ async function seedPermissionTask({ fetchImpl, baseUrl, projectRoot, worktreeRoo
   };
 }
 
-async function createClarifiedTask({ fetchImpl, baseUrl, requirement }) {
+async function createRuntimeBoundTask({ fetchImpl, baseUrl, requirement }) {
   const created = await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks`, { requirement });
   const task = created.task;
   const id = requireString(task?.id, "task.id");
-  let snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
-  if (snapshot.task?.stage === "clarifying") {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() <= deadline) {
+    const snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
+    if (snapshot.runtime) {
+      const question = activeClarificationQuestion(snapshot);
+      if (snapshot.task?.stage === "clarifying" && question) {
+        await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/clarifications`, {
+          answers: clarificationAnswers(question)
+        });
+        continue;
+      }
+      return { id };
+    }
+    if (snapshot.task?.stage !== "clarifying" && snapshot.task?.stage !== "waiting_user") {
+      throw new Error(`Blocking smoke expected a runtime-bound task; got stage ${String(snapshot.task?.stage ?? "unknown")}.`);
+    }
     const question = activeClarificationQuestion(snapshot);
     if (!question) {
-      throw new Error("Created task is clarifying but has no Vela clarification question.");
+      await sleep(500);
+      continue;
     }
     await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/clarifications`, {
       answers: clarificationAnswers(question)
     });
-    snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/snapshot`);
   }
-  if (snapshot.task?.stage !== "waiting_user") {
-    throw new Error(`Blocking smoke expected a waiting_user task after clarification; got ${String(snapshot.task?.stage ?? "unknown")}.`);
-  }
-  return { id };
+  throw new Error("Created task did not expose a runtime binding before blocking smoke timeout.");
 }
 
 export function runtimeDirectoryForTask({ projectRoot, worktreeRoot, taskId }) {

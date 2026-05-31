@@ -115,6 +115,82 @@ describe("live blocking smoke operator helper", () => {
     expect(calls).toContain("POST /api/tasks/question-task/runtime-events");
     expect(calls).toContain("POST /api/tasks/permission-task/runtime-events");
   });
+
+  it("accepts a full-runtime task that is still clarifying once its runtime binding is visible", async () => {
+    const calls = [];
+    const taskIds = ["delayed-question-task", "delayed-permission-task"];
+    const blocking = new Map();
+    let snapshotReads = 0;
+    const fetchImpl = async (url, init) => {
+      const request = new Request(url, init);
+      const path = new URL(request.url).pathname;
+      const method = request.method;
+      calls.push(`${method} ${path}`);
+
+      if (path === "/api/runtime/status") {
+        return jsonResponse({ mode: "full_runtime", worktreeRoot: ".vela/worktrees" });
+      }
+      if (path === "/api/tasks" && method === "POST") {
+        return jsonResponse({ task: { id: taskIds.shift(), stage: "clarifying" } }, 201);
+      }
+      const taskId = path.split("/")[3];
+      if (path.endsWith("/snapshot") && method === "GET") {
+        snapshotReads += 1;
+        if (blocking.has(taskId)) {
+          return jsonResponse(snapshot(taskId, blocking.get(taskId)));
+        }
+        return jsonResponse({
+          task: { id: taskId, title: taskId, stage: "clarifying" },
+          runtime: { status: "planning" },
+          transcript: [],
+          blockingInteraction: undefined
+        });
+      }
+      if (path.endsWith("/runtime-events") && method === "POST") {
+        const body = await request.json();
+        if (body.payload.type === "question.asked") {
+          blocking.set(taskId, {
+            kind: "question",
+            source: "opencode_runtime",
+            question: {
+              answerMode: "runtime_question",
+              questionId: "question-public-1",
+              questions: body.payload.properties.questions
+            }
+          });
+          return jsonResponse({ accepted: true });
+        }
+        if (body.payload.type === "permission.asked") {
+          blocking.set(taskId, {
+            kind: "permission",
+            source: "opencode_runtime",
+            permission: {
+              id: "permission-public-1",
+              title: "bash",
+              command: "git push origin main",
+              patterns: ["git push"],
+              always: ["git push *"]
+            }
+          });
+          return jsonResponse({ accepted: true, permissionId: "permission-public-1" });
+        }
+      }
+      throw new Error(`unexpected request ${method} ${path}`);
+    };
+
+    const summary = await runLiveBlockingSmoke({
+      apiBaseUrl: "http://api.test",
+      webBaseUrl: "http://web.test",
+      projectRoot: "/repo",
+      questionRequirement: "question",
+      permissionRequirement: "permission",
+      fetchImpl
+    });
+
+    expect(summary.ok).toBe(true);
+    expect(snapshotReads).toBeGreaterThan(0);
+    expect(calls).not.toContain("POST /api/tasks/delayed-question-task/clarifications");
+  });
 });
 
 function snapshot(taskId, blockingInteraction) {
