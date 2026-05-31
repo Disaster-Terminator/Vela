@@ -362,6 +362,54 @@ export function stopRecordedDevRuntime(root = projectRoot, deps = {}) {
 }
 
 /**
+ * Stop the recorded Vela dev runtime and any orphaned Vela-owned listener
+ * processes left behind by older launchers or forced exits.
+ *
+ * @param {string} [root]
+ * @param {{ kill?: (pid: number, signal: NodeJS.Signals) => void; isOwnedProcess?: (pid: number, root: string) => boolean; listenerPids?: () => number[] }} [deps]
+ */
+export function stopVelaDevRuntime(root = projectRoot, deps = {}) {
+  const recorded = stopRecordedDevRuntime(root, deps);
+  const seen = new Set([
+    ...recorded.stopped.map((entry) => entry.pid),
+    ...recorded.skipped.map((entry) => entry.pid)
+  ]);
+  const orphans = stopVelaOwnedListenerProcesses(root, deps, seen);
+  return { recorded, orphans };
+}
+
+/**
+ * @param {string} [root]
+ * @param {{ kill?: (pid: number, signal: NodeJS.Signals) => void; isOwnedProcess?: (pid: number, root: string) => boolean; listenerPids?: () => number[] }} [deps]
+ * @param {Set<number>} [excludePids]
+ */
+export function stopVelaOwnedListenerProcesses(root = projectRoot, deps = {}, excludePids = new Set()) {
+  const listenerPids = Array.from(new Set((deps.listenerPids ?? (() => findLoopbackTcpListenerPids()))()));
+  const isOwnedProcess = deps.isOwnedProcess ?? isLikelyVelaDevProcess;
+  const stopped = [];
+  const skipped = [];
+
+  for (const pid of listenerPids) {
+    if (pid === process.pid || excludePids.has(pid)) {
+      continue;
+    }
+    if (!isOwnedProcess(pid, root)) {
+      skipped.push({ pid, reason: "not_owned" });
+      continue;
+    }
+    const signal = "SIGTERM";
+    try {
+      killRecordedPid(pid, signal, deps.kill ?? process.kill);
+      stopped.push({ pid, signal });
+    } catch {
+      // Listener disappeared while sweeping orphaned development processes.
+    }
+  }
+
+  return { stopped, skipped };
+}
+
+/**
  * @param {number} pid
  * @param {NodeJS.Signals} signal
  * @param {(pid: number, signal: NodeJS.Signals) => void} kill
@@ -610,14 +658,14 @@ function tcpListenerInodes(path, port) {
   if (!existsSync(path)) {
     return [];
   }
-  const portHex = port.toString(16).toUpperCase().padStart(4, "0");
+  const portHex = Number.isInteger(port) ? port.toString(16).toUpperCase().padStart(4, "0") : undefined;
   const inodes = [];
   for (const line of readFileSync(path, "utf8").trim().split(/\r?\n/).slice(1)) {
     const parts = line.trim().split(/\s+/);
     const localAddress = parts[1] ?? "";
     const state = parts[3] ?? "";
     const inode = parts[9] ?? "";
-    if (state === "0A" && localAddress.endsWith(`:${portHex}`) && inode) {
+    if (state === "0A" && (!portHex || localAddress.endsWith(`:${portHex}`)) && inode) {
       inodes.push(inode);
     }
   }
@@ -765,15 +813,17 @@ async function main(argv, env = process.env) {
     return;
   }
   if (args.stop) {
-    const result = stopRecordedDevRuntime(projectRoot);
-    console.log(result.missing ? "No recorded Vela dev runtime found." : `Stopped ${result.stopped.length} recorded Vela dev runtime process(es).`);
+    const result = stopVelaDevRuntime(projectRoot);
+    const stopped = result.recorded.stopped.length + result.orphans.stopped.length;
+    console.log(stopped === 0 ? "No Vela-owned dev runtime process found." : `Stopped ${stopped} Vela-owned dev runtime process(es).`);
     return;
   }
 
   let runtimeEnv = buildRuntimeDevEnv(args, loadLocalDevEnv(projectRoot, env));
-  const previousRuntime = stopRecordedDevRuntime(projectRoot);
-  if (!previousRuntime.missing) {
-    console.log(`Stopped ${previousRuntime.stopped.length} recorded Vela dev runtime process(es).`);
+  const previousRuntime = stopVelaDevRuntime(projectRoot);
+  const stoppedPreviousRuntime = previousRuntime.recorded.stopped.length + previousRuntime.orphans.stopped.length;
+  if (stoppedPreviousRuntime > 0) {
+    console.log(`Stopped ${stoppedPreviousRuntime} previous Vela-owned dev runtime process(es).`);
   }
   await ensureLoopbackPortAvailableForDev(runtimeEnv.VELA_API_PORT, { label: "Vela API" });
   console.log(`Starting Vela API on http://127.0.0.1:${runtimeEnv.VELA_API_PORT}`);

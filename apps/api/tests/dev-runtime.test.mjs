@@ -18,6 +18,7 @@ import {
   parseDevRuntimeArgs,
   shouldExposeOpenCodeApp,
   shouldStartOpenCodeApp,
+  stopVelaDevRuntime,
   stopRecordedDevRuntime
 } from "../../../scripts/dev-runtime.mjs";
 import { inspectOpenCodeProfile, formatOpenCodeProfileInspection } from "../../../scripts/opencode-profile.mjs";
@@ -100,6 +101,24 @@ describe("runtime dev launcher", () => {
 
     expect(killed).toEqual([]);
     expect(result.skipped.map((entry) => entry.pid)).toEqual([222, 111]);
+  });
+
+  it("stops Vela-owned orphan listeners even when no runtime state was recorded", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-orphans-"));
+    const killed = [];
+    const result = stopVelaDevRuntime(root, {
+      listenerPids: () => [111, 222],
+      isOwnedProcess: (pid) => pid === 111,
+      kill: (pid, signal) => {
+        killed.push({ pid, signal });
+      }
+    });
+
+    const expectedPid = process.platform === "win32" ? 111 : -111;
+    expect(killed).toEqual([{ pid: expectedPid, signal: "SIGTERM" }]);
+    expect(result.recorded.missing).toBe(true);
+    expect(result.orphans.stopped.map((entry) => entry.pid)).toEqual([111]);
+    expect(result.orphans.skipped.map((entry) => entry.pid)).toEqual([222]);
   });
 
   it("builds runtime-required API env without hardcoding a machine path", () => {

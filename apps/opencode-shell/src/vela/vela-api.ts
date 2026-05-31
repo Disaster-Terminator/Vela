@@ -94,7 +94,6 @@ export async function fetchVelaPlanDecision(
 ): Promise<VelaPlanDecision | undefined> {
   const base = velaApiUrl.replace(/\/+$/, "")
   try {
-    await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates/sync`, { method: "POST" })
     const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" })
     if (!response.ok) return undefined
     const snapshot = (await response.json()) as {
@@ -103,7 +102,7 @@ export async function fetchVelaPlanDecision(
       blockingInteraction?: { kind?: unknown } | null
     }
     const stage = typeof snapshot.task?.stage === "string" ? snapshot.task.stage : "unknown"
-    const hasPlan = Boolean(snapshot.plan)
+    const hasPlan = hasExecutablePlan(snapshot.plan)
     const blockedByQuestion = snapshot.blockingInteraction?.kind === "question"
     return {
       canExecutePlan: stage === "waiting_user" && hasPlan && !blockedByQuestion,
@@ -113,6 +112,12 @@ export async function fetchVelaPlanDecision(
   } catch {
     return undefined
   }
+}
+
+function hasExecutablePlan(plan: unknown): boolean {
+  if (!plan || typeof plan !== "object") return false
+  const steps = (plan as { steps?: unknown }).steps
+  return Array.isArray(steps) && steps.length > 0
 }
 
 export async function executeVelaPlan(

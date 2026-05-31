@@ -270,6 +270,7 @@ const artifactOrder: ArtifactKind[] = [
   "verify_report",
   "pr_artifact"
 ];
+const planReadyMarker = "<!-- vela:plan-ready -->";
 
 export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
@@ -1835,6 +1836,9 @@ async function syncPlanningArtifactsFromWorkspace(
   if (!planText?.trim()) {
     return { synced: false, task };
   }
+  if (!isWorkspacePlanReady(planText)) {
+    return { synced: false, task };
+  }
 
   const rawRequirement = rawRequirementForTask(storage, task) ?? task.title;
   const existingRequirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
@@ -1848,6 +1852,14 @@ async function syncPlanningArtifactsFromWorkspace(
   const selectedWorkspacePaths = extractWorkspacePathsFromMarkdown(planText);
   const contextManifest = withWorkspaceSelectedFiles(planningArtifacts.contextManifest, binding, selectedWorkspacePaths);
   const deliveryPlan = deliveryPlanFromWorkspaceMarkdown(planText, planningArtifacts.deliveryPlan, contextManifest, dsl);
+  const planQuality = validateVelaPlanQuality({
+    plan: deliveryPlan,
+    dsl,
+    contextManifest
+  });
+  if (planQuality.status === "failed") {
+    return { synced: false, task };
+  }
 
   const requirementRecord =
     currentArtifactRecord(storage, task.id, "requirement") ??
@@ -3237,6 +3249,10 @@ function mapPermissionReply(input: { decision?: "allow" | "deny"; reply?: Runtim
     return withoutUndefined({ reply: "reject", message: input.message?.trim() || undefined }) as RuntimePermissionReply;
   }
   return undefined;
+}
+
+function isWorkspacePlanReady(markdown: string): boolean {
+  return markdown.includes(planReadyMarker);
 }
 
 function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: ArtifactKind): T | undefined {

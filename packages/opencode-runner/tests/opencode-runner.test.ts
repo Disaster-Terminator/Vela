@@ -776,6 +776,7 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.system).toContain("严禁修改产品源码");
     expect(prompt.system).toContain("只允许读取仓库、提出 OpenCode Question、以及写入 .vela/tasks/**");
     expect(prompt.system).toContain("写完 plan 后停止，等待用户确认");
+    expect(prompt.system).toContain("<!-- vela:plan-ready -->");
     expect(prompt.system).toContain("OpenCode 原生 Question");
     expect(prompt.system).toContain("RED -> GREEN -> SURFACE");
     expect(prompt.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");

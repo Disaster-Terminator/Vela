@@ -124,10 +124,7 @@ describe("Vela artifact gate API", () => {
       )
     })
 
-    expect(calls).toEqual([
-      "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
-      "GET http://vela.test/api/tasks/task-1/snapshot",
-    ])
+    expect(calls).toEqual(["GET http://vela.test/api/tasks/task-1/snapshot"])
     expect(result).toEqual({
       canExecutePlan: true,
       canRefinePlan: true,
@@ -152,6 +149,37 @@ describe("Vela artifact gate API", () => {
 
     expect(result?.canExecutePlan).toBe(false)
     expect(result?.canRefinePlan).toBe(true)
+  })
+
+  it("does not offer execution for an empty plan shell", async () => {
+    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async () => {
+      return new Response(
+        JSON.stringify({
+          task: { id: "task-1", stage: "waiting_user" },
+          plan: { files: ["frontend/src/routes/Article.jsx"], steps: [] },
+          blockingInteraction: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(result?.canExecutePlan).toBe(false)
+    expect(result?.canRefinePlan).toBe(true)
+  })
+
+  it("does not offer plan controls after execution has started", async () => {
+    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async () => {
+      return new Response(
+        JSON.stringify({
+          task: { id: "task-1", stage: "executing" },
+          plan: { files: ["frontend/src/routes/Article.jsx"], steps: ["实现字数统计"] },
+          blockingInteraction: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(result).toEqual({ canExecutePlan: false, canRefinePlan: false, stage: "executing" })
   })
 
   it("executes the accepted plan through Vela's structured action endpoint", async () => {

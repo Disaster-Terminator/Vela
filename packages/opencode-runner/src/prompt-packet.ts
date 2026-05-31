@@ -92,6 +92,7 @@ export function buildVelaPlanningPrompt(input: VelaPlanningPromptInput): PromptA
       "这份 plan 是唯一面向用户的工作流文件，必须持续承载任务理解、已调查上下文、需要澄清的问题、实施计划、进度记录、验证与测试、风险边界和完成记录。"
     ].join("\n"),
     "规划阶段必须产出 living plan：先探索真实仓库上下文，再把 scenario contract、目标文件、实施步骤、验证方式和待确认点写入 plan。如果存在阻塞歧义，请用 OpenCode 原生 Question 提问并说明影响；如果没有阻塞歧义，写完 plan 后停止，等待用户确认，不要继续实现。",
+    "只有在 plan 已完整写好、验证方式明确、并准备交给用户选择是否执行时，才在 plan.md 最末尾单独加入 `<!-- vela:plan-ready -->`；写作中、探索中或仍需澄清时严禁加入这个标记。",
     "如果存在会影响实现边界的阻塞歧义，请优先使用 OpenCode 原生 Question/permission/steering 与用户交互；不要用单独的 markdown 文件冒充交互系统。",
     "每个生产改动都要先定义 scenario contract。能测试的行为必须新增或更新覆盖用户需求的行为测试，按 RED -> GREEN -> SURFACE 推进：先跑到 RED，再实现到 GREEN，最后做真实表面验证。不能只用语法检查、lint 或 build 替代需求级测试。",
     "如果当前仓库确实没有可行测试基础设施，必须在 plan 的验证章节写明具体豁免原因、尝试过的测试入口、以及替代的真实验收方式；不能简单写“无测试”。",

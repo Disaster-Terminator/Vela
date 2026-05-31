@@ -43,6 +43,7 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
 test("Vela task shell hides OpenCode project chrome and keeps a Vela return link", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
   let mainFrameNavigations = 0
+  let snapshotStage = "waiting_user"
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame()) mainFrameNavigations += 1
   })
@@ -97,10 +98,21 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
       status: 200,
       headers: { "access-control-allow-origin": "*" },
       json: {
-        task: { id: "task-1", stage: "waiting_user" },
-        plan: { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] },
+        task: { id: "task-1", stage: snapshotStage },
+        plan:
+          snapshotStage === "waiting_user"
+            ? { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] }
+            : null,
         blockingInteraction: null,
       },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-1/execute-plan", async (route) => {
+    snapshotStage = "executing"
+    await route.fulfill({
+      status: 202,
+      headers: { "access-control-allow-origin": "*" },
+      json: { accepted: true },
     })
   })
   await page.goto(
@@ -124,5 +136,10 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   expect(mainFrameNavigations).toBe(stableNavigationCount)
   expect(after?.x).toBeCloseTo(before?.x ?? 0, 1)
   expect(after?.y).toBeCloseTo(before?.y ?? 0, 1)
+  await executePlan.click()
+  const afterExecuteNavigationCount = mainFrameNavigations
+  await expect(executePlan).toHaveCount(0)
+  await page.waitForTimeout(3200)
+  expect(mainFrameNavigations).toBe(afterExecuteNavigationCount)
   await expect(page.locator("[data-vela-gate-rail]")).toHaveCount(0)
 })

@@ -17,10 +17,14 @@ export function VelaPlanDecisionDock(props: {
   const [error, setError] = createSignal<string>()
 
   const canExecute = createMemo(() => Boolean(decision()?.canExecutePlan))
+  const shouldPollDecision = createMemo(() => {
+    const stage = decision()?.stage
+    return !stage || ["created", "clarifying", "requirement_ready", "dsl_ready", "skill_matched", "context_ready", "plan_ready", "waiting_user"].includes(stage)
+  })
 
   createEffect(() => {
     const input = source()
-    if (!input || canExecute()) return
+    if (!input || canExecute() || !shouldPollDecision()) return
     const interval = window.setInterval(() => {
       void refetch()
     }, 2500)

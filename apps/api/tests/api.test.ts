@@ -3655,7 +3655,9 @@ describe("Vela API", () => {
         "",
         "## 验证方式",
         "- `npm run test`",
-        "- `npm run build -w frontend`"
+        "- `npm run build -w frontend`",
+        "",
+        "<!-- vela:plan-ready -->"
       ].join("\n")
     );
 
@@ -3752,7 +3754,9 @@ describe("Vela API", () => {
         "- 在 Article 页面根据 body 计算字数。",
         "",
         "## 验证方式",
-        "- `npm run test`"
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
       ].join("\n")
     );
 
@@ -3839,7 +3843,9 @@ describe("Vela API", () => {
         "- 在 Article 页面计算字数和阅读时间。",
         "",
         "## 验证方式",
-        "- `npm run test`"
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
       ].join("\n")
     );
 
@@ -3902,7 +3908,9 @@ describe("Vela API", () => {
         "- 在 Article 页面根据 body 计算字数。",
         "",
         "## 验证方式",
-        "- `npm run test`"
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
       ].join("\n")
     );
 
@@ -3913,6 +3921,63 @@ describe("Vela API", () => {
     expect(snapshot.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(
       expect.arrayContaining(["context_manifest", "delivery_plan"])
     );
+    await app.close();
+  });
+
+  it("does not promote a partially written workspace plan before the ready marker", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_partial_workspace_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 正在探索 Article 页面。"
+      ].join("\n")
+    );
+
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(synced.json()).toMatchObject({ synced: false });
+    expect(snapshot.json().task.stage).toBe("clarifying");
+    expect(snapshot.json().plan).toBeNull();
     await app.close();
   });
 
@@ -3968,7 +4033,9 @@ describe("Vela API", () => {
         "- 在 Article 页面根据 body 计算字数。",
         "",
         "## 验证方式",
-        "- `npm run test`"
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
       ].join("\n")
     );
     writeFileSync(join(worktreePath, "frontend/src/routes/Article/Article.jsx"), "export default function Article(){return 'modified too early'};\n");
