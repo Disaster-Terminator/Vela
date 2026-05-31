@@ -1720,6 +1720,10 @@ export default function Page() {
             }
           : undefined
       }
+      velaWorkflow={{
+        taskId: velaTaskId(),
+        apiUrl: velaApiUrl(),
+      }}
       setPromptDockRef={(el) => {
         promptDock = el
       }}

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates, fetchVelaArtifactWorkspace } from "./vela-api"
+import {
+  artifactGateSummary,
+  artifactWorkspaceEntries,
+  executeVelaPlan,
+  fetchVelaArtifactGates,
+  fetchVelaArtifactWorkspace,
+  fetchVelaPlanDecision,
+} from "./vela-api"
 
 describe("Vela artifact gate API", () => {
   it("fetches artifact gates from the task-bound Vela API base URL", async () => {
@@ -108,5 +115,66 @@ describe("Vela artifact gate API", () => {
       "计划:.vela/tasks/task-1/plan.md",
     ])
     expect(JSON.stringify(result)).not.toContain("provider")
+  })
+
+  it("derives a plan execution decision from the task snapshot", async () => {
+    const calls: string[] = []
+    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
+      if (init?.method === "POST") {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(
+        JSON.stringify({
+          task: { id: "task-1", stage: "waiting_user" },
+          plan: { files: ["frontend/src/routes/Article.jsx"], steps: ["实现字数统计"] },
+          blockingInteraction: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(calls).toEqual([
+      "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
+      "GET http://vela.test/api/tasks/task-1/snapshot",
+    ])
+    expect(result).toEqual({
+      canExecutePlan: true,
+      canRefinePlan: true,
+      stage: "waiting_user",
+    })
+  })
+
+  it("does not offer execution while a clarification question is blocking the task", async () => {
+    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async (input, init) => {
+      if (init?.method === "POST") {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(
+        JSON.stringify({
+          task: { id: "task-1", stage: "waiting_user" },
+          plan: { files: ["frontend/src/routes/Article.jsx"], steps: ["实现字数统计"] },
+          blockingInteraction: { kind: "question" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(result?.canExecutePlan).toBe(false)
+    expect(result?.canRefinePlan).toBe(true)
+  })
+
+  it("executes the accepted plan through Vela's structured action endpoint", async () => {
+    const calls: string[] = []
+    const result = await executeVelaPlan("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
+      return new Response(JSON.stringify({ accepted: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    })
+
+    expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/execute-plan"])
+    expect(result).toEqual({ accepted: true })
   })
 })

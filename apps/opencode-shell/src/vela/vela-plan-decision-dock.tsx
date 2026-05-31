@@ -1,0 +1,75 @@
+import { createMemo, createResource, createSignal, onCleanup, onMount, Show } from "solid-js"
+import { executeVelaPlan, fetchVelaPlanDecision } from "./vela-api"
+
+export function VelaPlanDecisionDock(props: {
+  taskId?: string
+  apiUrl?: string
+  onExecuted?: () => void
+  onRefine?: () => void
+}) {
+  const source = createMemo(() => {
+    if (!props.taskId || !props.apiUrl) return
+    return { taskId: props.taskId, apiUrl: props.apiUrl }
+  })
+  const [decision, { refetch }] = createResource(source, (input) => fetchVelaPlanDecision(input.apiUrl, input.taskId))
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal<string>()
+
+  onMount(() => {
+    const timer = window.setInterval(() => {
+      if (!busy()) void refetch()
+    }, 3000)
+    onCleanup(() => window.clearInterval(timer))
+  })
+
+  const canExecute = createMemo(() => Boolean(decision()?.canExecutePlan))
+
+  async function executePlan() {
+    const input = source()
+    if (!input || busy()) return
+    setBusy(true)
+    setError(undefined)
+    const result = await executeVelaPlan(input.apiUrl, input.taskId)
+    setBusy(false)
+    if (!result?.accepted) {
+      setError("执行入口暂不可用，请稍后重试。")
+      void refetch()
+      return
+    }
+    props.onExecuted?.()
+    void refetch()
+  }
+
+  return (
+    <Show when={canExecute()}>
+      <div class="mb-2 rounded-lg border border-border-weak-base bg-background-base/95 px-3 py-2 shadow-[var(--v2-elevation-raised)]">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <div class="text-13-medium text-text-base">计划已准备好</div>
+            <div class="text-12-regular text-text-weak">确认后 Vela 会切换到执行权限，并继续使用当前 OpenCode 会话。</div>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              class="rounded-md border border-border-weak-base px-2.5 py-1.5 text-12-medium text-text-base transition-colors hover:bg-background-strong"
+              onClick={props.onRefine}
+            >
+              继续改计划
+            </button>
+            <button
+              type="button"
+              class="rounded-md bg-text-base px-2.5 py-1.5 text-12-medium text-background-base transition-opacity disabled:opacity-60"
+              disabled={busy()}
+              onClick={() => void executePlan()}
+            >
+              {busy() ? "执行中" : "执行计划"}
+            </button>
+          </div>
+        </div>
+        <Show when={error()}>
+          {(value) => <div class="mt-2 text-12-regular text-text-danger-base">{value()}</div>}
+        </Show>
+      </div>
+    </Show>
+  )
+}

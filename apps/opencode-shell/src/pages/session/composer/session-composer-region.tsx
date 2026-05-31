@@ -17,6 +17,7 @@ import type { SessionComposerState } from "@/pages/session/composer/session-comp
 import { SessionTodoDock } from "@/pages/session/composer/session-todo-dock"
 import type { FollowupDraft } from "@/components/prompt-input/submit"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
+import { VelaPlanDecisionDock } from "@/vela/vela-plan-decision-dock"
 
 export function SessionComposerRegion(props: {
   state: SessionComposerState
@@ -46,6 +47,10 @@ export function SessionComposerRegion(props: {
     disabled?: boolean
     onRestore: (id: string) => void
   }
+  velaWorkflow?: {
+    taskId?: string
+    apiUrl?: string
+  }
   setPromptDockRef: (el: HTMLDivElement) => void
 }) {
   const navigate = useNavigate()
@@ -55,6 +60,7 @@ export function SessionComposerRegion(props: {
   const route = useSessionKey()
   const sync = useSync()
   const view = layout.view(route.sessionKey)
+  let promptInputEl: HTMLDivElement | undefined
 
   const handoffPrompt = createMemo(() => getSessionHandoff(route.sessionKey())?.prompt)
   const info = createMemo(() => (route.params.id ? sync.session.get(route.params.id) : undefined))
@@ -130,6 +136,11 @@ export function SessionComposerRegion(props: {
     const id = parentID()
     if (!id) return
     navigate(`/${route.params.dir}/session/${id}`)
+  }
+
+  const setInputRef = (el: HTMLDivElement) => {
+    promptInputEl = el
+    props.inputRef(el)
   }
 
   createEffect(() => {
@@ -249,6 +260,12 @@ export function SessionComposerRegion(props: {
                 "margin-top": `${-lift()}px`,
               }}
             >
+              <VelaPlanDecisionDock
+                taskId={props.velaWorkflow?.taskId}
+                apiUrl={props.velaWorkflow?.apiUrl}
+                onExecuted={props.onResponseSubmit}
+                onRefine={() => promptInputEl?.focus()}
+              />
               <Show when={props.followup?.items.length}>
                 <SessionFollowupDock
                   items={props.followup!.items}
@@ -263,7 +280,7 @@ export function SessionComposerRegion(props: {
                   <Show when={!props.state.blocked()}>
                     <PromptInput
                       variant={props.placement === "inline" ? "new-session" : undefined}
-                      ref={props.inputRef}
+                      ref={setInputRef}
                       newSessionWorktree={props.newSessionWorktree}
                       onNewSessionWorktreeChange={props.onNewSessionWorktreeChange}
                       onNewSessionWorktreeReset={props.onNewSessionWorktreeReset}
@@ -278,7 +295,7 @@ export function SessionComposerRegion(props: {
                 }
               >
                 <div
-                  ref={props.inputRef}
+                  ref={setInputRef}
                   class="w-full rounded-[12px] border border-border-weak-base bg-background-base p-3 text-16-regular text-text-weak"
                 >
                   <span>{language.t("session.child.promptDisabled")} </span>

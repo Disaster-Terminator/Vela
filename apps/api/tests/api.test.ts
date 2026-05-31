@@ -3655,6 +3655,92 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("starts execution through the structured execute-plan endpoint", async () => {
+    let worktreePath = "";
+    let executionStarted = false;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_execute_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      },
+      runTask: async ({ binding }) => {
+        executionStarted = true;
+        return {
+          logs: ["executed from structured execute-plan action"],
+          changeArtifact: {
+            schemaVersion: "vela.change.v1",
+            baseSha: binding.worktree.baseSha,
+            headSha: "head",
+            filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+            diffSummary: "modified Article.jsx",
+            patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+execute plan",
+            forbiddenFilesTouched: [],
+            riskFlags: [],
+            auditStatus: "passed"
+          },
+          verifyReport: {
+            schemaVersion: "vela.verify.v1",
+            commands: [{ command: "npm run test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+            status: "passed"
+          }
+        };
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(join(artifactDir, "notepad.md"), "- `frontend/src/routes/Article/Article.jsx` owns the article detail body surface.\n");
+    writeFileSync(join(artifactDir, "evidence.md"), "Read Article.jsx before planning.\n");
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 交付计划",
+        "",
+        "## 预计修改文件",
+        "- `frontend/src/routes/Article/Article.jsx`",
+        "",
+        "## 实施步骤",
+        "- 在 Article 页面根据 body 计算字数。",
+        "",
+        "## 验证方式",
+        "- `npm run test`"
+      ].join("\n")
+    );
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const executed = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(executed.statusCode, executed.body).toBe(202);
+    expect(executed.json()).toMatchObject({ accepted: true });
+    expect(executionStarted).toBe(true);
+    await app.close();
+  });
+
   it("does not hang plan acceptance when the OpenCode planning abort stalls", async () => {
     let worktreePath = "";
     let abortEntered = false;

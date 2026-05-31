@@ -40,6 +40,17 @@ export type VelaArtifactWorkspace = {
   files: VelaArtifactWorkspaceFile[]
 }
 
+export type VelaPlanDecision = {
+  canExecutePlan: boolean
+  canRefinePlan: boolean
+  stage: string
+}
+
+export type VelaExecutePlanResult = {
+  accepted: true
+  permissionId?: string
+}
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export async function fetchVelaArtifactGates(
@@ -71,6 +82,49 @@ export async function fetchVelaArtifactWorkspace(
     })
     if (!response.ok) return undefined
     return (await response.json()) as VelaArtifactWorkspace
+  } catch {
+    return undefined
+  }
+}
+
+export async function fetchVelaPlanDecision(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<VelaPlanDecision | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  try {
+    await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates/sync`, { method: "POST" })
+    const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" })
+    if (!response.ok) return undefined
+    const snapshot = (await response.json()) as {
+      task?: { stage?: unknown }
+      plan?: unknown
+      blockingInteraction?: { kind?: unknown } | null
+    }
+    const stage = typeof snapshot.task?.stage === "string" ? snapshot.task.stage : "unknown"
+    const hasPlan = Boolean(snapshot.plan)
+    const blockedByQuestion = snapshot.blockingInteraction?.kind === "question"
+    return {
+      canExecutePlan: stage === "waiting_user" && hasPlan && !blockedByQuestion,
+      canRefinePlan: stage === "waiting_user",
+      stage,
+    }
+  } catch {
+    return undefined
+  }
+}
+
+export async function executeVelaPlan(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<VelaExecutePlanResult | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  try {
+    const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/execute-plan`, { method: "POST" })
+    if (!response.ok) return undefined
+    return (await response.json()) as VelaExecutePlanResult
   } catch {
     return undefined
   }

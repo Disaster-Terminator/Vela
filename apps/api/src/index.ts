@@ -841,8 +841,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason });
   }
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
-    let task = storage.getTask(request.params.id);
+  async function executeAcceptedPlan(taskId: string, reply: FastifyReply) {
+    let task = storage.getTask(taskId);
     if (!task) {
       return taskNotFound(reply);
     }
@@ -897,6 +897,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const updatedTask = storage.updateTaskStage(task.id, nextState.stage, new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", nextState.stage, { reason: "plan_accepted" });
     return startTaskExecution(updatedTask, reply);
+  }
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/execute-plan", async (request, reply) => {
+    return executeAcceptedPlan(request.params.id, reply);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
+    return executeAcceptedPlan(request.params.id, reply);
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => {
