@@ -50,6 +50,7 @@ export function SessionComposerRegion(props: {
   velaWorkflow?: {
     taskId?: string
     apiUrl?: string
+    refreshKey?: unknown
   }
   setPromptDockRef: (el: HTMLDivElement) => void
 }) {
@@ -190,29 +191,36 @@ export function SessionComposerRegion(props: {
           )}
         </Show>
 
-        <Show when={showComposer()}>
-          <Show
-            when={prompt.ready()}
-            fallback={
-              <>
-                <Show when={rolled()} keyed>
-                  {(revert) => (
-                    <div class="pb-2">
-                      <SessionRevertDock
-                        items={revert.items}
-                        restoring={revert.restoring}
-                        disabled={revert.disabled}
-                        onRestore={revert.onRestore}
-                      />
-                    </div>
-                  )}
-                </Show>
-                <div class="w-full min-h-32 md:min-h-40 rounded-md border border-border-weak-base bg-background-base/50 px-4 py-3 text-text-weak whitespace-pre-wrap pointer-events-none">
-                  {handoffPrompt() || language.t("prompt.loading")}
-                </div>
-              </>
-            }
-          >
+        <Show
+          when={prompt.ready()}
+          fallback={
+            <>
+              <Show when={rolled()} keyed>
+                {(revert) => (
+                  <div class="pb-2">
+                    <SessionRevertDock
+                      items={revert.items}
+                      restoring={revert.restoring}
+                      disabled={revert.disabled}
+                      onRestore={revert.onRestore}
+                    />
+                  </div>
+                )}
+              </Show>
+              <div class="w-full min-h-32 md:min-h-40 rounded-md border border-border-weak-base bg-background-base/50 px-4 py-3 text-text-weak whitespace-pre-wrap pointer-events-none">
+                {handoffPrompt() || language.t("prompt.loading")}
+              </div>
+            </>
+          }
+        >
+          <VelaPlanDecisionDock
+            taskId={props.velaWorkflow?.taskId}
+            apiUrl={props.velaWorkflow?.apiUrl}
+            refreshKey={props.velaWorkflow?.refreshKey}
+            onExecuted={props.onResponseSubmit}
+            onRefine={() => promptInputEl?.focus()}
+          />
+          <Show when={showComposer()}>
             <Show when={dock()}>
               <div
                 classList={{
@@ -260,12 +268,6 @@ export function SessionComposerRegion(props: {
                 "margin-top": `${-lift()}px`,
               }}
             >
-              <VelaPlanDecisionDock
-                taskId={props.velaWorkflow?.taskId}
-                apiUrl={props.velaWorkflow?.apiUrl}
-                onExecuted={props.onResponseSubmit}
-                onRefine={() => promptInputEl?.focus()}
-              />
               <Show when={props.followup?.items.length}>
                 <SessionFollowupDock
                   items={props.followup!.items}

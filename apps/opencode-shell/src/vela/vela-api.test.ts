@@ -134,10 +134,7 @@ describe("Vela artifact gate API", () => {
       )
     })
 
-    expect(calls).toEqual([
-      "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
-      "GET http://vela.test/api/tasks/task-1/snapshot",
-    ])
+    expect(calls).toEqual(["GET http://vela.test/api/tasks/task-1/snapshot"])
     expect(result).toEqual({
       canExecutePlan: true,
       canRefinePlan: true,

@@ -1723,6 +1723,7 @@ export default function Page() {
       velaWorkflow={{
         taskId: velaTaskId(),
         apiUrl: velaApiUrl(),
+        refreshKey: messages().length,
       }}
       setPromptDockRef={(el) => {
         promptDock = el

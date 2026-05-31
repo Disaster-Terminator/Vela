@@ -94,7 +94,6 @@ export async function fetchVelaPlanDecision(
 ): Promise<VelaPlanDecision | undefined> {
   const base = velaApiUrl.replace(/\/+$/, "")
   try {
-    await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates/sync`, { method: "POST" })
     const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" })
     if (!response.ok) return undefined
     const snapshot = (await response.json()) as {

@@ -1,26 +1,20 @@
-import { createMemo, createResource, createSignal, onCleanup, onMount, Show } from "solid-js"
+import { createMemo, createResource, createSignal, Show } from "solid-js"
 import { executeVelaPlan, fetchVelaPlanDecision } from "./vela-api"
 
 export function VelaPlanDecisionDock(props: {
   taskId?: string
   apiUrl?: string
+  refreshKey?: unknown
   onExecuted?: () => void
   onRefine?: () => void
 }) {
   const source = createMemo(() => {
     if (!props.taskId || !props.apiUrl) return
-    return { taskId: props.taskId, apiUrl: props.apiUrl }
+    return { taskId: props.taskId, apiUrl: props.apiUrl, refreshKey: props.refreshKey }
   })
   const [decision, { refetch }] = createResource(source, (input) => fetchVelaPlanDecision(input.apiUrl, input.taskId))
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string>()
-
-  onMount(() => {
-    const timer = window.setInterval(() => {
-      if (!busy()) void refetch()
-    }, 3000)
-    onCleanup(() => window.clearInterval(timer))
-  })
 
   const canExecute = createMemo(() => Boolean(decision()?.canExecutePlan))
 
