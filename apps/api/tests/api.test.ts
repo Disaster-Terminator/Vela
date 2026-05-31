@@ -4351,6 +4351,36 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("does not redirect the protected product shell opener to an unbound OpenCode new-session route", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      opencodeAppUrl: "http://127.0.0.1:5174/",
+      bindRuntime: ({ task, now }) => pendingRuntimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        async startPlanning() {},
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-open` });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "TASK_SESSION_NOT_BOUND" });
+    expect(response.headers.location).toBeUndefined();
+    await app.close();
+  });
+
   it("can expose native OpenCode chrome on protected shell links for development", async () => {
     let worktreePath = "";
     const app = buildApiApp({

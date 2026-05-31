@@ -202,7 +202,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
             {
               title: task.title,
               agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
-              permission: buildStagePermissionRules("task")
+              permission: buildStagePermissionRules("task", { worktreePath: binding.worktree.path })
             },
             configuredModel,
             configuredFallbackModel,

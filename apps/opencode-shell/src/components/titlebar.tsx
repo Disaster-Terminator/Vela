@@ -27,6 +27,7 @@ import { StatusPopover } from "./status-popover"
 import { SDKProvider } from "@/context/sdk"
 import { resolveVelaShell } from "@/utils/vela-launch"
 import { buildVelaTraceAnchor, formatVelaTraceClipboard, formatVelaTraceLabel } from "@/vela/vela-metadata"
+import { copyTextToClipboard } from "@/vela/clipboard"
 
 type TauriDesktopWindow = {
   startDragging?: () => Promise<void>
@@ -241,13 +242,12 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
             )
             const [velaTraceCopied, setVelaTraceCopied] = createSignal(false)
 
-            function copyVelaTraceAnchor() {
+            async function copyVelaTraceAnchor() {
               const text = formatVelaTraceClipboard(velaTraceAnchor())
               if (!text) return
-              void navigator.clipboard?.writeText(text).then(() => {
-                setVelaTraceCopied(true)
-                window.setTimeout(() => setVelaTraceCopied(false), 1200)
-              })
+              if (!(await copyTextToClipboard(text))) return
+              setVelaTraceCopied(true)
+              window.setTimeout(() => setVelaTraceCopied(false), 1200)
             }
 
             const newSessionHref = () => {
@@ -456,8 +456,9 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                       title={velaTraceCopied() ? "已复制追踪码" : anchor().id}
                       aria-label="复制任务元数据"
                       onClick={copyVelaTraceAnchor}
+                      onMouseDown={(event) => event.stopPropagation()}
                     >
-                      {formatVelaTraceLabel(anchor())}
+                      {velaTraceCopied() ? "已复制" : formatVelaTraceLabel(anchor())}
                     </button>
                   )}
                 </Show>

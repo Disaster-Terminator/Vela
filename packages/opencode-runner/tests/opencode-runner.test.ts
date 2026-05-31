@@ -163,6 +163,17 @@ describe("OpenCode runner adapter", () => {
     expect(rules).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
   });
 
+  it("can scope planning artifact writes to an absolute task worktree without opening source edits", () => {
+    const rules = buildStagePermissionRules("task", { worktreePath: "/tmp/vela-worktree" });
+
+    expect(rules).toContainEqual({ permission: "edit", pattern: "/tmp/vela-worktree/.vela/tasks/**", action: "allow" });
+    expect(rules).toContainEqual({ permission: "write", pattern: "/tmp/vela-worktree/.vela/tasks/**", action: "allow" });
+    expect(rules).toContainEqual({ permission: "external_directory", pattern: "/tmp/vela-worktree/.vela/tasks/**", action: "allow" });
+    expect(rules).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
+    expect(rules).toContainEqual({ permission: "write", pattern: "*", action: "deny" });
+    expect(rules).not.toContainEqual({ permission: "external_directory", pattern: "*", action: "allow" });
+  });
+
   it("updates an existing primary session to execution permissions before sending execution prompts", async () => {
     const calls: Array<{ url: string; method: string; body?: unknown }> = [];
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -778,6 +789,8 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.system).toContain("当前只处于规划阶段");
     expect(prompt.system).toContain("严禁修改产品源码");
     expect(prompt.system).toContain("只允许读取仓库、提出 OpenCode Question、以及写入 .vela/tasks/**");
+    expect(prompt.system).toContain("必须使用相对路径 `.vela/tasks/task-1/plan.md`");
+    expect(prompt.system).toContain("不要写入 Vela 项目根目录");
     expect(prompt.system).toContain("写完 plan 后停止，等待用户确认");
     expect(prompt.system).toContain("<!-- vela:plan-ready -->");
     expect(prompt.system).toContain("OpenCode 原生 Question");

@@ -202,4 +202,11 @@ describe("Vela artifact gate API", () => {
 
     expect(source).not.toContain("VelaPlanDecisionDock")
   })
+
+  it("does not expose a second copyable trace control in the gate rail", () => {
+    const source = readFileSync(new URL("./vela-gate-rail.tsx", import.meta.url), "utf8")
+
+    expect(source).not.toContain("data-vela-trace-anchor")
+    expect(source).not.toContain("复制追踪码")
+  })
 })

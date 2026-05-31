@@ -85,6 +85,22 @@ export const openCodePermissionProfiles: Readonly<Record<OpenCodeStage, OpenCode
   })
 });
 
-export function buildStagePermissionRules(stage: OpenCodeStage): PermissionRule[] {
-  return openCodePermissionProfiles[stage].rules.map((rule) => ({ ...rule }));
+export function buildStagePermissionRules(stage: OpenCodeStage, options: { worktreePath?: string } = {}): PermissionRule[] {
+  const rules = openCodePermissionProfiles[stage].rules.map((rule) => ({ ...rule }));
+  if (stage !== "task") {
+    return rules;
+  }
+
+  const worktreePath = options.worktreePath?.replace(/\/+$/g, "");
+  if (!worktreePath) {
+    return rules;
+  }
+
+  const artifactPattern = `${worktreePath}/.vela/tasks/**`;
+  return [
+    ...rules,
+    { permission: "edit", pattern: artifactPattern, action: "allow" },
+    { permission: "write", pattern: artifactPattern, action: "allow" },
+    { permission: "external_directory", pattern: artifactPattern, action: "allow" }
+  ];
 }

@@ -89,6 +89,7 @@ export function buildVelaPlanningPrompt(input: VelaPlanningPromptInput): PromptA
     [
       "请在同一个任务会话中维护一份 Vela living plan：",
       `- plan: ${artifactWorkspace.files.plan}`,
+      `- 写入 plan 时必须使用相对路径 \`${artifactWorkspace.files.plan}\`，路径相对于当前 OpenCode worktree root；不要写入 Vela 项目根目录，也不要写 worktree 根目录下的 \`plan.md\`。`,
       "这份 plan 是唯一面向用户的工作流文件，必须持续承载任务理解、已调查上下文、需要澄清的问题、实施计划、进度记录、验证与测试、风险边界和完成记录。"
     ].join("\n"),
     "规划阶段必须产出 living plan：先探索真实仓库上下文，再把 scenario contract、目标文件、实施步骤、验证方式和待确认点写入 plan。如果存在阻塞歧义，请用 OpenCode 原生 Question 提问并说明影响；如果没有阻塞歧义，写完 plan 后停止，等待用户确认，不要继续实现。",

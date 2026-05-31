@@ -146,6 +146,7 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect.poll(() => page.evaluate(() => (window as Window & { __velaClipboard: { text: string } }).__velaClipboard.text)).toBe(
     "vela_trace=task-1",
   )
+  await expect(page.locator("[data-vela-task-metadata]")).toHaveText("已复制")
   await expect(page.locator("[data-vela-metadata]")).toHaveCount(0)
   const executePlan = page.getByRole("button", { name: "执行计划" })
   await expect(executePlan).toHaveCount(1)

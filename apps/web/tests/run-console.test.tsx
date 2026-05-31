@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   HomePage,
   TaskPage,
+  homeExampleTasks,
   homeComposerSubmitState,
   nextReviewPanelState,
   stopComposerDraftState,
@@ -24,13 +25,21 @@ describe("Vela React run console", () => {
     expect(html).toContain("/api/tasks");
     expect(html).toContain("描述任务");
     expect(html).toContain("开始你的第一个任务");
-    expect(html).toContain("文章详情页新增字数统计");
+    expect(html).toContain("保存草稿");
     expect(html).not.toContain("代码审查");
     expect(html).not.toContain("GitHub Token");
     expect(html).not.toContain("Projects");
     expect(html).not.toContain("Settings");
     expect(html).not.toContain("Supabase");
     expect(html).not.toContain("opencode");
+  });
+
+  it("uses L2 full-stack scenarios as the default home examples", () => {
+    expect(homeExampleTasks).toHaveLength(3);
+    expect(homeExampleTasks.join("\n")).toContain("后端");
+    expect(homeExampleTasks.join("\n")).toContain("数据库");
+    expect(homeExampleTasks.join("\n")).toContain("测试");
+    expect(homeExampleTasks.join("\n")).not.toContain("静态前端");
   });
 
   it("keeps home composer icon controls on a shared button box for visual alignment", () => {

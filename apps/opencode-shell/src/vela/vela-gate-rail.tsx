@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates, type VelaArtifactGates } from "./vela-api"
-import { buildVelaTraceAnchor, formatVelaTraceClipboard, type VelaMetadataInput } from "./vela-metadata"
+import { buildVelaTraceAnchor, type VelaMetadataInput } from "./vela-metadata"
 
 export function VelaGateRail(
   props: { taskId?: string; apiUrl?: string; onOpenArtifacts?: () => void } & VelaMetadataInput,
@@ -9,7 +9,6 @@ export function VelaGateRail(
     if (!props.taskId || !props.apiUrl) return
     return { taskId: props.taskId, apiUrl: props.apiUrl }
   })
-  const [copied, setCopied] = createSignal(false)
   const [gates, setGates] = createSignal<VelaArtifactGates>()
   let requestSeq = 0
   const summary = createMemo(() => {
@@ -43,15 +42,6 @@ export function VelaGateRail(
     source()
     void refreshGates()
   })
-
-  function copyTraceAnchor() {
-    const text = formatVelaTraceClipboard(traceAnchor())
-    if (!text) return
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1200)
-    })
-  }
 
   return (
     <Show when={gates()}>
@@ -95,11 +85,6 @@ export function VelaGateRail(
                   )}
                 </For>
               </div>
-            </button>
-          </Show>
-          <Show when={traceAnchor()}>
-            <button type="button" data-vela-trace-anchor title={traceAnchor()!.id} onClick={copyTraceAnchor}>
-              {copied() ? "已复制" : "复制追踪码"}
             </button>
           </Show>
         </section>

@@ -149,12 +149,14 @@ test("home starter card fills the composer and shows submit feedback before navi
   });
 
   await page.goto(appBaseUrl);
-  const starter = page.getByRole("button", { name: /文章详情页新增字数统计/ });
+  const starter = page.getByRole("button", { name: /保存草稿/ });
   await starter.click();
 
-  await expect(page.getByRole("textbox", { name: "描述任务" })).toHaveValue(/文章详情页新增字数统计/);
+  await expect(page.getByRole("textbox", { name: "描述任务" })).toHaveValue(/保存草稿/);
   await expect(page.getByRole("button", { name: "正在创建任务" })).toBeDisabled();
-  await expect.poll(() => capturedRequirements).toEqual(["文章详情页新增字数统计，并展示预计阅读时间。"]);
+  await expect.poll(() => capturedRequirements).toEqual([
+    "文章模块增加 draft/published 状态：后端 API 支持保存草稿，数据库记录状态，列表默认隐藏草稿，并补充测试。"
+  ]);
 
   releaseCreateTask?.();
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/run$`));

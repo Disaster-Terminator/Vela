@@ -230,9 +230,9 @@ function isRetryableTaskShellTargetError(error: unknown): boolean {
   }
   try {
     const body = JSON.parse(error.body) as { code?: unknown };
-    return body.code === "TASK_RUNTIME_NOT_BOUND";
+    return body.code === "TASK_RUNTIME_NOT_BOUND" || body.code === "TASK_SESSION_NOT_BOUND";
   } catch {
-    return error.body.includes("TASK_RUNTIME_NOT_BOUND");
+    return error.body.includes("TASK_RUNTIME_NOT_BOUND") || error.body.includes("TASK_SESSION_NOT_BOUND");
   }
 }
 

@@ -629,6 +629,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       debugChrome: options.exposeOpenCodeShellChrome
     });
 
+    if (!target.sessionBound) {
+      return reply.code(409).send({ error: "task OpenCode session is not bound yet", code: "TASK_SESSION_NOT_BOUND" });
+    }
+
     if (!target.appUrl) {
       return reply.code(409).send({ error: "OpenCode app URL is not configured", code: "OPENCODE_APP_URL_MISSING" });
     }
