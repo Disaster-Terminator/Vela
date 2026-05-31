@@ -61,6 +61,6 @@ export function resolveVelaLaunch(input: {
     velaTaskId: velaShell.velaTaskId,
     velaHomeUrl: velaShell.velaHomeUrl,
     activeVelaShell: velaShell.active,
-    paramsToClear: ["auth_token", "server_url"],
+    paramsToClear: velaShell.active ? ["auth_token"] : ["auth_token", "server_url"],
   }
 }

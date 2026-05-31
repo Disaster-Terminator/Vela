@@ -143,3 +143,111 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   expect(mainFrameNavigations).toBe(afterExecuteNavigationCount)
   await expect(page.locator("[data-vela-gate-rail]")).toHaveCount(0)
 })
+
+test("Vela task shell preserves launch URL and root mount while idle and after execution", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1152 })
+  const stabilityWindowMs = 9000
+  const mainFrameNavigations: string[] = []
+  const lifecycleEvents: string[] = []
+  let snapshotStage = "waiting_user"
+
+  await page.addInitScript(() => {
+    const state = {
+      replaces: [] as string[],
+      pushes: [] as string[],
+    }
+    Object.defineProperty(window, "__velaNavigationProbe", { value: state })
+    const originalReplace = history.replaceState.bind(history)
+    history.replaceState = (data, unused, url) => {
+      state.replaces.push(typeof url === "string" ? url : String(url ?? ""))
+      return originalReplace(data, unused, url)
+    }
+    const originalPush = history.pushState.bind(history)
+    history.pushState = (data, unused, url) => {
+      state.pushes.push(typeof url === "string" ? url : String(url ?? ""))
+      return originalPush(data, unused, url)
+    }
+  })
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) mainFrameNavigations.push(frame.url())
+  })
+  page.on("domcontentloaded", () => lifecycleEvents.push("domcontentloaded"))
+  page.on("load", () => lifecycleEvents.push("load"))
+
+  await page.route("http://vela.test/api/tasks/task-stable/artifact-gates**", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 200,
+        headers: { "access-control-allow-origin": "*" },
+        json: { schemaVersion: "vela.artifact_gates_sync.v1", taskId: "task-stable", synced: false },
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion: "vela.artifact_gates.v1",
+        taskId: "task-stable",
+        sessionContinuity: "same_primary_session",
+        artifactWorkspace: { root: ".vela/tasks/task-stable", files: { plan: ".vela/tasks/task-stable/plan.md" } },
+        gates: [{ kind: "plan", label: "计划", status: "ready", ready: true, required: true }],
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-stable/snapshot", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        task: { id: "task-stable", stage: snapshotStage },
+        plan:
+          snapshotStage === "waiting_user"
+            ? { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] }
+            : null,
+        blockingInteraction: null,
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-stable/execute-plan", async (route) => {
+    snapshotStage = "executing"
+    await route.fulfill({
+      status: 202,
+      headers: { "access-control-allow-origin": "*" },
+      json: { accepted: true },
+    })
+  })
+
+  const launchPath =
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-stable&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173"
+  await page.goto(launchPath, { waitUntil: "domcontentloaded" })
+  await expect(page.getByRole("link", { name: "返回 Vela" })).toBeVisible()
+  const stableUrl = page.url()
+  expect(new URL(stableUrl).searchParams.get("server_url")).toBe("http://127.0.0.1:5174")
+  const readyNavigationCount = mainFrameNavigations.length
+  const readyDomLoadedCount = lifecycleEvents.filter((event) => event === "domcontentloaded").length
+  const readyLoadCount = lifecycleEvents.filter((event) => event === "load").length
+  const readyProbe = await page.evaluate(() => window.__velaNavigationProbe)
+  const readyReplaceCount = readyProbe.replaces.length
+  const readyPushCount = readyProbe.pushes.length
+  const promptDock = page.locator('[data-component="session-prompt-dock"]')
+  await expect(promptDock).toBeVisible()
+  const promptDockHandle = await promptDock.evaluateHandle((node) => node)
+
+  const executePlan = page.getByRole("button", { name: "执行计划" })
+  await expect(executePlan).toBeVisible()
+  await page.waitForTimeout(stabilityWindowMs)
+  await executePlan.click()
+  await expect(executePlan).toHaveCount(0)
+  await page.waitForTimeout(stabilityWindowMs)
+
+  const probe = await page.evaluate(() => window.__velaNavigationProbe)
+  expect(page.url()).toBe(stableUrl)
+  expect(mainFrameNavigations).toHaveLength(readyNavigationCount)
+  expect(lifecycleEvents.filter((event) => event === "domcontentloaded")).toHaveLength(readyDomLoadedCount)
+  expect(lifecycleEvents.filter((event) => event === "load")).toHaveLength(readyLoadCount)
+  expect(probe.replaces).toHaveLength(readyReplaceCount)
+  expect(probe.pushes).toHaveLength(readyPushCount)
+  expect(await promptDockHandle.evaluate((node) => node.isConnected)).toBe(true)
+  expect(await promptDock.evaluate((node, stableNode) => node === stableNode, promptDockHandle)).toBe(true)
+})

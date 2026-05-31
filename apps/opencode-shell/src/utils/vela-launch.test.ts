@@ -17,7 +17,7 @@ describe("resolveVelaLaunch", () => {
     expect(launch.velaApiUrl).toBe("http://127.0.0.1:8787")
     expect(launch.velaHomeUrl).toBe("http://127.0.0.1:5173")
     expect(launch.activeVelaShell).toBe(true)
-    expect(launch.paramsToClear).toEqual(["auth_token", "server_url"])
+    expect(launch.paramsToClear).toEqual(["auth_token"])
   })
 
   it("accepts the older task launch param as a Vela task id", () => {
