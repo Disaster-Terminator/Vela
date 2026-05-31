@@ -162,6 +162,86 @@ test("home starter card fills the composer and shows submit feedback before navi
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/run$`));
 });
 
+test("home recovers when initial task and runtime probes fail before the API is ready", async ({ page }) => {
+  const now = "2026-05-31T00:00:00.000Z";
+  const recoveredTask = {
+    id: "recovered-task-fixture",
+    title: "首屏恢复后的任务",
+    stage: "clarifying",
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null
+  };
+  let taskListRequests = 0;
+  let runtimeRequests = 0;
+
+  await page.route("**/api/runtime/status", async (route) => {
+    runtimeRequests += 1;
+    if (runtimeRequests <= 2) {
+      await route.fulfill({ status: 503, body: "runtime booting" });
+      return;
+    }
+    await route.fulfill({ json: { mode: "full_runtime", missing: [] } });
+  });
+  await page.route("**/api/tasks**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname !== "/api/tasks") {
+      await route.fallback();
+      return;
+    }
+    if (request.method() === "GET") {
+      taskListRequests += 1;
+      if (taskListRequests <= 2) {
+        await route.fulfill({ status: 503, body: "api booting" });
+        return;
+      }
+      await route.fulfill({ json: { tasks: [recoveredTask], total: 1 } });
+      return;
+    }
+    if (request.method() === "POST") {
+      await route.fulfill({
+        status: 201,
+        json: {
+          task: {
+            id: taskId,
+            title: "Recovered submit fixture",
+            stage: "created",
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null
+          }
+        }
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route(`**/api/tasks/${taskId}/shell-target`, async (route) => {
+    await route.fulfill({
+      json: {
+        schemaVersion: "vela.task_shell_target.v1",
+        taskId,
+        mode: "opencode_app",
+        href: `/opencode-recovered?task=${taskId}`,
+        runtimeStatus: "executing",
+        sessionBound: true
+      }
+    });
+  });
+
+  await page.goto(appBaseUrl);
+
+  await expect(page.getByText("首屏恢复后的任务")).toBeVisible();
+  await expect(page.locator(".home-example-card")).toHaveCount(0);
+  await page.getByRole("textbox", { name: "描述任务" }).fill("恢复后提交任务");
+  await expect(page.getByRole("button", { name: "开始任务" })).toBeEnabled();
+  await page.getByRole("button", { name: "开始任务" }).click();
+  await expect(page).toHaveURL(new RegExp(`/opencode-recovered\\?task=${taskId}&vela_home_url=http%3A%2F%2F127\\.0\\.0\\.1%3A5173$`));
+  expect(taskListRequests).toBeGreaterThan(1);
+  expect(runtimeRequests).toBeGreaterThan(1);
+});
+
 test("create PR shows pending feedback and updates to the created PR state", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const prTaskId = "create-pr-feedback-fixture";

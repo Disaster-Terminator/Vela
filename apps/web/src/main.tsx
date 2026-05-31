@@ -17,6 +17,7 @@ import "./styles.css";
 
 const api = createVelaApiClient();
 type RuntimeStatusView = RuntimeStatusResponse | { mode: "checking" | "unreachable"; missing?: string[] };
+const homeRetryDelayMs = 1000;
 
 function App() {
   return (
@@ -58,7 +59,7 @@ function HomeRoute() {
     [setSearchParams]
   );
 
-  const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean) => {
+  const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean): Promise<boolean> => {
     try {
       const response = await api.listTasks(view);
       if (!cancelled() && taskViewRef.current === view) {
@@ -67,39 +68,55 @@ function HomeRoute() {
         setTaskTotal(merged.total);
         setTasksLoaded(true);
       }
+      return true;
     } catch {
       if (!cancelled() && taskViewRef.current === view) {
-        setTasks([]);
-        setTaskTotal(0);
-        setTasksLoaded(true);
+        setTasksLoaded(false);
       }
+      return false;
     }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    void loadTasks(taskView, () => cancelled);
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const loadWithRetry = async () => {
+      const loaded = await loadTasks(taskView, () => cancelled);
+      if (!loaded && !cancelled) {
+        retryTimer = setTimeout(() => void loadWithRetry(), homeRetryDelayMs);
+      }
+    };
+    void loadWithRetry();
     return () => {
       cancelled = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
     };
   }, [loadTasks, taskView]);
 
   useEffect(() => {
     let cancelled = false;
-    void api
-      .getRuntimeStatus()
-      .then((status) => {
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const loadRuntimeStatus = async () => {
+      try {
+        const status = await api.getRuntimeStatus();
         if (!cancelled) {
           setRuntimeStatus(status);
         }
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) {
           setRuntimeStatus({ mode: "unreachable" });
+          retryTimer = setTimeout(() => void loadRuntimeStatus(), homeRetryDelayMs);
         }
-      });
+      }
+    };
+    void loadRuntimeStatus();
     return () => {
       cancelled = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
     };
   }, []);
 
