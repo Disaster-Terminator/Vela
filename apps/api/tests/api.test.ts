@@ -7,6 +7,37 @@ import { buildApiApp } from "../src/index.js";
 import { createSqliteStorage } from "@vela/storage";
 
 describe("Vela API", () => {
+  it("allows the local OpenCode shell to call task APIs from its own dev origin", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:"
+    });
+
+    const response = await app.inject({
+      method: "OPTIONS",
+      url: "/api/tasks/task-1/snapshot",
+      headers: {
+        origin: "http://127.0.0.1:5174",
+        "access-control-request-method": "GET"
+      }
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(response.headers["access-control-allow-origin"]).toBe("http://127.0.0.1:5174");
+    expect(response.headers["access-control-allow-methods"]).toContain("GET");
+
+    const actualResponse = await app.inject({
+      method: "GET",
+      url: "/api/runtime/status",
+      headers: {
+        origin: "http://127.0.0.1:5174"
+      }
+    });
+
+    expect(actualResponse.statusCode).toBe(200);
+    expect(actualResponse.headers["access-control-allow-origin"]).toBe("http://127.0.0.1:5174");
+    await app.close();
+  });
+
   it("reports whether the current API can create runtime-backed tasks", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

@@ -4,17 +4,20 @@ import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  assertLoopbackPortAvailable,
   buildOpenCodeAppDevProcess,
   buildOpenCodeAppDevEnv,
   buildRuntimeDevEnv,
   buildWebDevEnv,
+  devRuntimeStatePath,
   ensureOpenCodeServer,
   findAvailableLoopbackPort,
   loadLocalDevEnv,
   openCodeServerCommandCandidates,
   parseDevRuntimeArgs,
   shouldExposeOpenCodeApp,
-  shouldStartOpenCodeApp
+  shouldStartOpenCodeApp,
+  stopRecordedDevRuntime
 } from "../../../scripts/dev-runtime.mjs";
 import { inspectOpenCodeProfile, formatOpenCodeProfileInspection } from "../../../scripts/opencode-profile.mjs";
 import { syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
@@ -37,6 +40,7 @@ describe("runtime dev launcher", () => {
         "--opencode-app-port",
         "5175",
         "--opencode-shell-chrome",
+        "--stop",
         "--prepare",
         "npm install --ignore-scripts"
       ])
@@ -49,8 +53,34 @@ describe("runtime dev launcher", () => {
       opencodeApp: "../opencode",
       opencodeAppPort: "5175",
       opencodeShellChrome: true,
+      stop: true,
       prepare: "npm install --ignore-scripts"
     });
+  });
+
+  it("stops the previously recorded dev runtime instead of leaving stale children behind", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-state-"));
+    mkdirSync(join(root, ".vela"), { recursive: true });
+    writeFileSync(
+      devRuntimeStatePath(root),
+      JSON.stringify({
+        schemaVersion: 1,
+        parentPid: 111,
+        children: [{ pid: 222 }, { pid: 333 }]
+      })
+    );
+
+    const killed = [];
+    const result = stopRecordedDevRuntime(root, {
+      kill: (pid, signal) => {
+        killed.push({ pid, signal });
+      }
+    });
+
+    const expectedPids = process.platform === "win32" ? [333, 222, 111] : [-333, -222, -111];
+    expect(killed).toEqual(expectedPids.map((pid) => ({ pid, signal: "SIGTERM" })));
+    expect(result).toMatchObject({ missing: false });
+    expect(result.stopped.map((entry) => entry.pid)).toEqual([333, 222, 111]);
   });
 
   it("builds runtime-required API env without hardcoding a machine path", () => {
@@ -338,7 +368,25 @@ describe("runtime dev launcher", () => {
     });
   });
 
-  it("selects the next API port when the preferred loopback port is unavailable", async () => {
+  it("fails fast instead of silently moving the API to a different port", async () => {
+    await expect(
+      assertLoopbackPortAvailable("8787", {
+        label: "Vela API",
+        isPortAvailable: async () => false
+      })
+    ).rejects.toThrow("Vela API port 8787 is already in use");
+  });
+
+  it("keeps the explicit loopback port when it is available", async () => {
+    await expect(
+      assertLoopbackPortAvailable("8787", {
+        label: "Vela API",
+        isPortAvailable: async (port) => port === 8787
+      })
+    ).resolves.toBe("8787");
+  });
+
+  it("can still find an alternate loopback port for callers that explicitly opt into fallback", async () => {
     await expect(
       findAvailableLoopbackPort("8787", {
         attempts: 3,
@@ -375,7 +423,18 @@ describe("runtime dev launcher", () => {
     expect(buildOpenCodeAppDevProcess({ web: true, opencodeAppPort: "5188" }, {}, root)).toMatchObject({
       kind: "vendored",
       command: "pnpm",
-      args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--force", "--host", "127.0.0.1", "--port", "5188"],
+      args: [
+        "--filter",
+        "@vela/opencode-shell",
+        "exec",
+        "vite",
+        "--force",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5188",
+        "--strictPort"
+      ],
       cwd: root,
       port: "5188"
     });
@@ -383,6 +442,16 @@ describe("runtime dev launcher", () => {
     expect(buildOpenCodeAppDevProcess({ opencodeApp: "../opencode", opencodeAppPort: "5199" }, {}, root)).toMatchObject({
       kind: "external",
       command: "bun",
+      args: [
+        "--cwd",
+        join(root, "../opencode/packages/app"),
+        "dev",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5199",
+        "--strictPort"
+      ],
       cwd: join(root, "../opencode"),
       port: "5199"
     });

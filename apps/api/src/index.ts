@@ -108,6 +108,34 @@ function createTaskEventBus() {
   };
 }
 
+function installLocalCors(app: FastifyInstance) {
+  app.addHook("onRequest", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (typeof origin === "string" && isAllowedLocalOrigin(origin)) {
+      reply.header("Access-Control-Allow-Origin", origin);
+      reply.header("Vary", "Origin");
+      reply.header("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      reply.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
+    }
+
+    if (request.method === "OPTIONS") {
+      return reply.code(204).send();
+    }
+  });
+}
+
+function isAllowedLocalOrigin(origin: string) {
+  try {
+    const url = new URL(origin);
+    return (
+      url.protocol === "http:" &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1" || url.hostname === "[::1]")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function taskNotFound(reply: FastifyReply) {
   return reply.code(404).send({
     error: "task not found",
@@ -245,6 +273,7 @@ const artifactOrder: ArtifactKind[] = [
 
 export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
+  installLocalCors(app);
   const storage = createSqliteStorage({ databasePath: options.databasePath });
   const promptDispatchGate = createPromptDispatchGate();
   const configuredRunTask = options.runTask ?? createDefaultOpenCodeRunTask(options, storage, promptDispatchGate);

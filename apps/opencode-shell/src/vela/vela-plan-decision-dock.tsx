@@ -52,13 +52,15 @@ export function VelaPlanDecisionDock(props: {
             <div class="text-12-regular text-text-weak">确认后 Vela 会切换到执行权限，并继续使用当前 OpenCode 会话。</div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              class="rounded-md border border-border-weak-base px-2.5 py-1.5 text-12-medium text-text-base transition-colors hover:bg-background-strong"
-              onClick={props.onRefine}
-            >
-              继续改计划
-            </button>
+            <Show when={props.onRefine}>
+              <button
+                type="button"
+                class="rounded-md border border-border-weak-base px-2.5 py-1.5 text-12-medium text-text-base transition-colors hover:bg-background-strong"
+                onClick={props.onRefine}
+              >
+                继续改计划
+              </button>
+            </Show>
             <button
               type="button"
               class="rounded-md bg-text-base px-2.5 py-1.5 text-12-medium text-background-base transition-opacity disabled:opacity-60"

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 /**
  * @typedef {{
  *   help?: boolean;
+ *   stop?: boolean;
  *   repo?: string;
  *   worktrees?: string;
  *   opencode?: string;
@@ -37,6 +38,7 @@ export function parseDevRuntimeArgs(argv) {
   };
   return {
     help: tokens.includes("--help") || tokens.includes("-h"),
+    stop: tokens.includes("--stop"),
     repo: valueAfter("--repo"),
     worktrees: valueAfter("--worktrees"),
     opencode: valueAfter("--opencode"),
@@ -231,6 +233,97 @@ export async function findAvailableLoopbackPort(startPort, deps = {}) {
 }
 
 /**
+ * @param {string | undefined} port
+ * @param {{ isPortAvailable?: (port: number) => Promise<boolean>; label?: string }} [deps]
+ */
+export async function assertLoopbackPortAvailable(port, deps = {}) {
+  const numericPort = Number(port ?? "8787");
+  if (!Number.isInteger(numericPort) || numericPort <= 0) {
+    throw new Error(`Invalid ${deps.label ?? "loopback"} port: ${port ?? ""}`);
+  }
+  if (await (deps.isPortAvailable ?? isLoopbackPortAvailable)(numericPort)) {
+    return String(numericPort);
+  }
+  throw new Error(
+    `${deps.label ?? "Loopback"} port ${numericPort} is already in use. Stop the stale Vela dev runtime instead of silently starting on a different port.`
+  );
+}
+
+/**
+ * @param {string} [root]
+ */
+export function devRuntimeStatePath(root = projectRoot) {
+  return resolve(root, ".vela/dev-runtime.json");
+}
+
+/**
+ * @param {unknown} state
+ * @param {string} [root]
+ */
+function writeDevRuntimeState(state, root = projectRoot) {
+  mkdirSync(resolve(root, ".vela"), { recursive: true });
+  writeFileSync(devRuntimeStatePath(root), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/**
+ * @param {string} [root]
+ */
+function readDevRuntimeState(root = projectRoot) {
+  const statePath = devRuntimeStatePath(root);
+  if (!existsSync(statePath)) {
+    return undefined;
+  }
+  return JSON.parse(readFileSync(statePath, "utf8"));
+}
+
+/**
+ * @param {string} [root]
+ * @param {{ kill?: (pid: number, signal: NodeJS.Signals) => void }} [deps]
+ */
+export function stopRecordedDevRuntime(root = projectRoot, deps = {}) {
+  const state = readDevRuntimeState(root);
+  if (!state) {
+    return { stopped: [], missing: true };
+  }
+
+  const pids = [
+    ...[...(Array.isArray(state.children) ? state.children : [])].reverse().map((child) => child?.pid),
+    state.parentPid
+  ].filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid);
+
+  const stopped = [];
+  for (const pid of pids) {
+    const signal = "SIGTERM";
+    try {
+      killRecordedPid(pid, signal, deps.kill ?? process.kill);
+      stopped.push({ pid, signal });
+    } catch {
+      // Stale pidfiles are expected after forced restarts; remove the record below.
+    }
+  }
+
+  rmSync(devRuntimeStatePath(root), { force: true });
+  return { stopped, missing: false };
+}
+
+/**
+ * @param {number} pid
+ * @param {NodeJS.Signals} signal
+ * @param {(pid: number, signal: NodeJS.Signals) => void} kill
+ */
+function killRecordedPid(pid, signal, kill) {
+  if (canUseProcessGroups()) {
+    try {
+      kill(-pid, signal);
+      return;
+    } catch {
+      // Fall back to the direct pid below; the child may not be a process group leader.
+    }
+  }
+  kill(pid, signal);
+}
+
+/**
  * @param {DevRuntimeArgs} [args]
  * @param {Record<string, string | undefined>} [env]
  * @param {string} [root]
@@ -243,7 +336,7 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
     return {
       kind: "external",
       command: "bun",
-      args: ["--cwd", resolve(externalRoot, "packages/app"), "dev", "--host", "127.0.0.1", "--port", appPort],
+      args: ["--cwd", resolve(externalRoot, "packages/app"), "dev", "--host", "127.0.0.1", "--port", appPort, "--strictPort"],
       cwd: externalRoot,
       port: appPort
     };
@@ -252,7 +345,18 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
   return {
     kind: "vendored",
     command: "pnpm",
-    args: ["--filter", "@vela/opencode-shell", "exec", "vite", "--force", "--host", "127.0.0.1", "--port", appPort],
+    args: [
+      "--filter",
+      "@vela/opencode-shell",
+      "exec",
+      "vite",
+      "--force",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      appPort,
+      "--strictPort"
+    ],
     cwd: root,
     port: appPort
   };
@@ -474,9 +578,11 @@ function resolvePath(value, root) {
 
 function printHelp() {
   console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173] [--opencode-app-port 5174] [--opencode-app /path/to/opencode] [--opencode-shell-chrome]
+       pnpm run dev:runtime -- --stop
 
 Examples:
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app
+  pnpm run dev:runtime -- --stop
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-shell-chrome
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-app-port 5174
@@ -495,15 +601,14 @@ async function main(argv, env = process.env) {
     printHelp();
     return;
   }
+  if (args.stop) {
+    const result = stopRecordedDevRuntime(projectRoot);
+    console.log(result.missing ? "No recorded Vela dev runtime found." : `Stopped ${result.stopped.length} recorded Vela dev runtime process(es).`);
+    return;
+  }
 
   let runtimeEnv = buildRuntimeDevEnv(args, loadLocalDevEnv(projectRoot, env));
-  const apiPort = await findAvailableLoopbackPort(runtimeEnv.VELA_API_PORT, {
-    attempts: Number(runtimeEnv.VELA_API_PORT_ATTEMPTS ?? "10")
-  });
-  if (apiPort !== runtimeEnv.VELA_API_PORT) {
-    console.log(`Vela API port ${runtimeEnv.VELA_API_PORT} is in use; using ${apiPort}.`);
-    runtimeEnv = { ...runtimeEnv, VELA_API_PORT: apiPort };
-  }
+  await assertLoopbackPortAvailable(runtimeEnv.VELA_API_PORT, { label: "Vela API" });
   console.log(`Starting Vela API on http://127.0.0.1:${runtimeEnv.VELA_API_PORT}`);
   console.log(`Sandbox repo: ${runtimeEnv.VELA_SANDBOX_REPO_PATH}`);
 
@@ -531,7 +636,7 @@ async function main(argv, env = process.env) {
     const webPort = webEnv.VELA_WEB_PORT ?? "5173";
     console.log(`Starting Vela home on http://127.0.0.1:${webPort}`);
     console.log(`Web API proxy: ${webEnv.VELA_API_PROXY_TARGET}`);
-    const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort], {
+    const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort, "--strictPort"], {
       cwd: projectRoot,
       env: webEnv,
       detached: canUseProcessGroups(),
@@ -559,6 +664,20 @@ async function main(argv, env = process.env) {
     children.push(appChild);
   }
 
+  writeDevRuntimeState(
+    {
+      schemaVersion: 1,
+      parentPid: process.pid,
+      startedAt: new Date().toISOString(),
+      apiPort: runtimeEnv.VELA_API_PORT,
+      webPort: args.web ? buildWebDevEnv(args, runtimeEnv).VELA_WEB_PORT ?? "5173" : undefined,
+      opencodeServerUrl: runtimeEnv.VELA_OPENCODE_SERVER_URL,
+      opencodeAppPort: shouldStartOpenCodeApp(args, runtimeEnv) ? buildOpenCodeAppDevProcess(args, runtimeEnv).port : undefined,
+      children: children.map((child) => ({ pid: child.pid })).filter((child) => Number.isInteger(child.pid))
+    },
+    projectRoot
+  );
+
   const stopChildren = (signal) => {
     for (const child of children) {
       terminateChildTree(child, signal);
@@ -585,6 +704,10 @@ async function main(argv, env = process.env) {
   });
   process.once("exit", () => {
     stopChildren("SIGTERM");
+    const state = readDevRuntimeState(projectRoot);
+    if (state?.parentPid === process.pid) {
+      rmSync(devRuntimeStatePath(projectRoot), { force: true });
+    }
   });
 
   for (const child of children) {

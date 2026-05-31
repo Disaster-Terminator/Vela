@@ -42,6 +42,10 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
 
 test("Vela task shell hides OpenCode project chrome and keeps a Vela return link", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
+  let mainFrameNavigations = 0
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) mainFrameNavigations += 1
+  })
   await page.route("http://vela.test/api/tasks/task-1/artifact-gates**", async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({
@@ -68,6 +72,26 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
       },
     })
   })
+  await page.route("http://vela.test/api/tasks/task-1/artifact-workspace", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion: "vela.artifact_workspace.v1",
+        taskId: "task-1",
+        sessionContinuity: "same_primary_session",
+        root: ".vela/tasks/task-1",
+        files: [
+          {
+            key: "plan",
+            label: "计划",
+            path: ".vela/tasks/task-1/plan.md",
+            content: "# 实施计划\n\n- 实现字数统计\n- 运行测试",
+          },
+        ],
+      },
+    })
+  })
   await page.route("http://vela.test/api/tasks/task-1/snapshot", async (route) => {
     await route.fulfill({
       status: 200,
@@ -91,6 +115,14 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect(page.locator("[data-component='sidebar-nav-mobile']")).toHaveCount(0)
   await expect(page.locator("a[href='/'] use[href='#opencode-v2-icon-grid-plus']")).toHaveCount(0)
   await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
-  await expect(page.getByRole("button", { name: "执行计划" })).toBeVisible()
+  const executePlan = page.getByRole("button", { name: "执行计划" })
+  await expect(executePlan).toBeVisible()
+  const stableNavigationCount = mainFrameNavigations
+  const before = await executePlan.boundingBox()
+  await page.waitForTimeout(3200)
+  const after = await executePlan.boundingBox()
+  expect(mainFrameNavigations).toBe(stableNavigationCount)
+  expect(after?.x).toBeCloseTo(before?.x ?? 0, 1)
+  expect(after?.y).toBeCloseTo(before?.y ?? 0, 1)
   await expect(page.locator("[data-vela-gate-rail]")).toHaveCount(0)
 })
