@@ -38,6 +38,7 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
     bindRuntime: runtimeBinderFromEnv(env),
     runtimeAdapter: runtimeAdapterFromEnv(env),
     exposeOpenCodeShell: env.VELA_EXPOSE_OPENCODE_SHELL === "1",
+    exposeOpenCodeShellChrome: env.VELA_OPENCODE_SHELL_CHROME === "1",
     opencodeAppUrl: env.VELA_OPENCODE_APP_URL?.trim(),
     runtimeStatus: runtimeStatusFromEnv(env)
   };

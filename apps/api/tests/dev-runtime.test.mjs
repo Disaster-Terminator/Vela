@@ -36,6 +36,7 @@ describe("runtime dev launcher", () => {
         "../opencode",
         "--opencode-app-port",
         "5175",
+        "--opencode-shell-chrome",
         "--prepare",
         "npm install --ignore-scripts"
       ])
@@ -47,6 +48,7 @@ describe("runtime dev launcher", () => {
       webPort: "5174",
       opencodeApp: "../opencode",
       opencodeAppPort: "5175",
+      opencodeShellChrome: true,
       prepare: "npm install --ignore-scripts"
     });
   });
@@ -358,6 +360,13 @@ describe("runtime dev launcher", () => {
       VELA_OPENCODE_APP_URL: "http://127.0.0.1:5175"
     });
     expect(appEnv).not.toHaveProperty("VELA_GITHUB_TOKEN");
+  });
+
+  it("can expose native OpenCode chrome in the development shell", () => {
+    expect(buildOpenCodeAppDevEnv({ opencodeShellChrome: true }, {}).VITE_VELA_SHOW_OPENCODE_CHROME).toBe("true");
+    expect(buildOpenCodeAppDevEnv({}, { VELA_OPENCODE_SHELL_CHROME: "1" }).VITE_VELA_SHOW_OPENCODE_CHROME).toBe("true");
+    expect(buildOpenCodeAppDevEnv({}, { VITE_VELA_SHOW_OPENCODE_CHROME: "true" }).VITE_VELA_SHOW_OPENCODE_CHROME).toBe("true");
+    expect(buildOpenCodeAppDevEnv({}, {}).VITE_VELA_SHOW_OPENCODE_CHROME).toBeUndefined();
   });
 
   it("starts the vendored OpenCode shell app unless an external app checkout is requested", () => {

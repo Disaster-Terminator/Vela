@@ -173,6 +173,7 @@ export type BuildApiAppOptions = {
   fetch?: typeof fetch;
   runtimeAdapter?: RuntimeAdapter;
   exposeOpenCodeShell?: boolean;
+  exposeOpenCodeShellChrome?: boolean;
   opencodeAppUrl?: string;
   dslModel?: Pick<ArkChatClient, "complete"> & Partial<Pick<ArkChatClient, "metadata">>;
   runtimeStatus?: RuntimeStatusReport;
@@ -552,7 +553,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         serverUrl,
         binding,
         velaApiUrl: requestOrigin(request),
-        velaHomeUrl: requestQueryParam(request, "vela_home_url")
+        velaHomeUrl: requestQueryParam(request, "vela_home_url"),
+        debugChrome: options.exposeOpenCodeShellChrome
       })
     };
   });
@@ -593,7 +595,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       serverUrl,
       binding,
       velaApiUrl: requestOrigin(request),
-      velaHomeUrl: requestQueryParam(request, "vela_home_url")
+      velaHomeUrl: requestQueryParam(request, "vela_home_url"),
+      debugChrome: options.exposeOpenCodeShellChrome
     });
 
     if (!target.appUrl) {
@@ -2149,6 +2152,7 @@ function openCodeShellTarget(input: {
   serverUrl: string;
   velaApiUrl?: string;
   velaHomeUrl?: string;
+  debugChrome?: boolean;
   binding: TaskRuntimeBinding;
 }) {
   const sessionId = input.binding.runtime.primarySessionRef.rawId;
@@ -2167,7 +2171,8 @@ function openCodeShellTarget(input: {
       serverUrl: input.serverUrl,
       taskId: input.taskId,
       velaApiUrl: input.velaApiUrl,
-      velaHomeUrl: input.velaHomeUrl
+      velaHomeUrl: input.velaHomeUrl,
+      debugChrome: input.debugChrome
     }),
     sessionBound,
     runtimeStatus: input.binding.runtime.status,
@@ -2196,7 +2201,7 @@ function normalizeOptionalUrl(value: string | undefined): string | null {
 
 function withOpenCodeLaunchParams(
   href: string,
-  input: { serverUrl: string; taskId: string; velaApiUrl?: string; velaHomeUrl?: string }
+  input: { serverUrl: string; taskId: string; velaApiUrl?: string; velaHomeUrl?: string; debugChrome?: boolean }
 ): string {
   const isAbsolute = /^https?:\/\//.test(href);
   const url = new URL(href, "http://vela.local");
@@ -2207,6 +2212,9 @@ function withOpenCodeLaunchParams(
   }
   if (input.velaHomeUrl) {
     url.searchParams.set("vela_home_url", input.velaHomeUrl);
+  }
+  if (input.debugChrome) {
+    url.searchParams.set("vela_debug_chrome", "1");
   }
   return isAbsolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
 }

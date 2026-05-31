@@ -18,6 +18,7 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  *   webPort?: string;
  *   opencodeApp?: string;
  *   opencodeAppPort?: string;
+ *   opencodeShellChrome?: boolean;
  *   db?: string;
  *   prepare?: string;
  *   agent?: string;
@@ -44,6 +45,7 @@ export function parseDevRuntimeArgs(argv) {
     webPort: valueAfter("--web-port"),
     opencodeApp: valueAfter("--opencode-app"),
     opencodeAppPort: valueAfter("--opencode-app-port"),
+    opencodeShellChrome: tokens.includes("--opencode-shell-chrome"),
     db: valueAfter("--db"),
     prepare: valueAfter("--prepare"),
     agent: valueAfter("--agent")
@@ -78,6 +80,9 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     ...(exposeOpenCodeShell ? { VELA_EXPOSE_OPENCODE_SHELL: "1" } : {}),
     ...(exposeOpenCodeShell
       ? { VELA_OPENCODE_APP_URL: env.VELA_OPENCODE_APP_URL ?? `http://127.0.0.1:${runtimeArgs.opencodeAppPort ?? env.VELA_OPENCODE_APP_PORT ?? "5174"}` }
+      : {}),
+    ...(runtimeArgs.opencodeShellChrome === true || launchFlag(env.VELA_OPENCODE_SHELL_CHROME)
+      ? { VELA_OPENCODE_SHELL_CHROME: "1" }
       : {}),
     VELA_API_PORT: apiPort,
     ...(runtimeArgs.prepare || env.VELA_WORKTREE_PREPARE_COMMAND
@@ -172,11 +177,16 @@ export function buildOpenCodeAppDevEnv(args, env = process.env) {
   const runtimeArgs = args ?? {};
   const serverUrl = new URL(runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096");
   const appPort = runtimeArgs.opencodeAppPort ?? env.VELA_OPENCODE_APP_PORT ?? "5174";
+  const showOpenCodeChrome =
+    runtimeArgs.opencodeShellChrome === true ||
+    launchFlag(env.VELA_OPENCODE_SHELL_CHROME) ||
+    env.VITE_VELA_SHOW_OPENCODE_CHROME === "true";
   return {
     ...webSafeEnv(env),
     VITE_OPENCODE_SERVER_HOST: serverUrl.hostname,
     VITE_OPENCODE_SERVER_PORT: serverUrl.port || (serverUrl.protocol === "https:" ? "443" : "80"),
-    VELA_OPENCODE_APP_URL: `http://127.0.0.1:${appPort}`
+    VELA_OPENCODE_APP_URL: `http://127.0.0.1:${appPort}`,
+    ...(showOpenCodeChrome ? { VITE_VELA_SHOW_OPENCODE_CHROME: "true" } : {})
   };
 }
 
@@ -447,6 +457,10 @@ function isSensitiveWebEnvKey(key) {
   return /(?:^|_)(?:API_)?KEY$/i.test(key) || /(?:^|_)TOKEN$/i.test(key) || /(?:^|_)SECRET$/i.test(key);
 }
 
+function launchFlag(input) {
+  return ["1", "true", "yes", "on"].includes(input?.trim().toLowerCase() ?? "");
+}
+
 /**
  * @param {string | undefined} value
  * @param {string} root
@@ -459,11 +473,12 @@ function resolvePath(value, root) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173] [--opencode-app-port 5174] [--opencode-app /path/to/opencode]
+  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173] [--opencode-app-port 5174] [--opencode-app /path/to/opencode] [--opencode-shell-chrome]
 
 Examples:
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web
+  pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-shell-chrome
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-app-port 5174
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-app ../opencode --opencode-app-port 5174
   pnpm run dev:runtime -- --repo /path/to/conduit-realworld-example-app --prepare "npm install --ignore-scripts"

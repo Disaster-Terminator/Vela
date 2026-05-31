@@ -3977,6 +3977,40 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("can expose native OpenCode chrome on protected shell links for development", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: false,
+      opencodeAppUrl: "http://127.0.0.1:5174/",
+      exposeOpenCodeShellChrome: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = runtimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "文章详情页新增字数统计" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "executing");
+    const routePath = `/${base64UrlEncode(worktreePath)}/session/ses_primary_secret`;
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/tasks/${taskId}/shell-open`
+    });
+
+    expect(response.statusCode).toBe(302);
+    const location = new URL(String(response.headers.location));
+    expect(`${location.origin}${location.pathname}`).toBe(`http://127.0.0.1:5174${routePath}`);
+    expect(location.searchParams.get("vela_debug_chrome")).toBe("1");
+    await app.close();
+  });
+
   it("creates a PR artifact from a pr_ready task and returns the existing PR on retry", async () => {
     const createPrCalls: string[] = [];
     const root = mkdtempSync(join(tmpdir(), "vela-api-delivery-memory-"));
