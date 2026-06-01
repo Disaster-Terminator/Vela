@@ -33,14 +33,17 @@ describe("Vela task metadata", () => {
     expect(formatVelaTraceClipboard(anchor)).toBe("vela_trace=task-1")
   })
 
-  it("formats a compact visible label without runtime URLs", () => {
+  it("formats one opaque trace label while copying the full trace", () => {
     const anchor = buildVelaTraceAnchor({
-      taskId: "2dafb260-8696-45e7-a08a-59f5468be268",
-      sessionId: "ses_182a5f59effeiTeA09ii8jXa2o",
+      taskId: "a862ab44-1436-4c2a-b47b-a418b3c8b352",
+      sessionId: "ses_17f6857f9ffe242MArCu44u1Dt",
       apiUrl: "http://127.0.0.1:8787",
       serverUrl: "http://127.0.0.1:4096",
     })
 
-    expect(formatVelaTraceLabel(anchor)).toBe("task 2dafb260 · ses 182a5f59")
+    expect(formatVelaTraceLabel(anchor)).toBe("trace a862ab44")
+    expect(formatVelaTraceClipboard(anchor)).toBe(
+      "vela_trace=a862ab44-1436-4c2a-b47b-a418b3c8b352:ses_17f6857f9ffe242MArCu44u1Dt",
+    )
   })
 })

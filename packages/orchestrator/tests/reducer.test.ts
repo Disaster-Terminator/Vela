@@ -232,6 +232,50 @@ describe("Vela stage reducer", () => {
     expect(contract.skillPolicy.maxFilesChanged).toBeGreaterThan(0);
   });
 
+  it("builds execution policy from the accepted plan instead of the matched skill", () => {
+    const contract = buildVelaExecutionContract({
+      taskId: "task-updated-at",
+      binding: taskRuntimeBinding({ worktreePath: ".vela/worktrees/task-updated-at", sessionId: "ses_primary" }),
+      artifacts: {
+        requirement: { id: "artifact-requirement", kind: "requirement", version: 1, status: "current" },
+        dsl: { id: "artifact-dsl", kind: "dsl", version: 1, status: "current" },
+        contextManifest: { id: "artifact-context", kind: "context_manifest", version: 1, status: "current" },
+        plan: { id: "artifact-plan", kind: "delivery_plan", version: 1, status: "current" }
+      },
+      dsl: {
+        schemaVersion: "vela.dsl.v1",
+        intent: "frontend.display_existing_api_field",
+        entity: "Article",
+        layers: ["frontend"],
+        surfaces: [{ kind: "article_detail", componentHint: "Article" }],
+        fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+        constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+        acceptanceCriteria: ["展示最后编辑时间"],
+        verify: { commands: [{ command: "npm run test", required: true }] }
+      },
+      deliveryPlan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "展示最后编辑时间并验证后端更新会刷新 updatedAt",
+        files: ["frontend/src/routes/Article/Article.jsx", "backend/controllers/articles.js", "backend/tests/articles.test.js"],
+        steps: ["检查后端 update 路径", "添加后端行为测试", "展示 updatedAt"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      }
+    });
+
+    expect(contract.executionPolicy.plannedFiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx", operation: "modify" }),
+        expect.objectContaining({ path: "backend/controllers/articles.js", operation: "inspect" }),
+        expect.objectContaining({ path: "backend/tests/articles.test.js", operation: "create" })
+      ])
+    );
+    expect(contract.executionPolicy.safetyDenyGlobs).not.toContain("backend/**");
+    expect(contract.executionPolicy.requiresPlanRevisionWhen).toContain("touch_outside_planned_files");
+    expect(contract.skillContract.id).toBe("frontend-display-existing-api-field");
+  });
+
   it("passes a concrete product-facing plan with context evidence and verifier commands", () => {
     const result = validateVelaPlanQuality({
       plan: {

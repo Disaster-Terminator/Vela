@@ -455,6 +455,40 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("does not turn an updatedAt backend guarantee into a frontend-only execution policy", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now)
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: {
+        requirement: "利用 updatedAt 在文章详情页展示最后编辑于 X 小时前，同时后端保证 update 会刷新该字段，并补充测试。"
+      }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "waiting_user");
+    const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    const skillMatch = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "skill_match")?.payload;
+    const accepted = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/accept` });
+    const execution = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifacts` });
+    const executionContract = execution
+      .json()
+      .artifacts.find((artifact: { kind: string }) => artifact.kind === "opencode_execution")?.payload;
+
+    expect(accepted.statusCode).toBe(409);
+    expect(skillMatch?.skillId).toBe("frontend-display-existing-api-field");
+    expect(accepted.json().issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "missing_requirement_boundary_evidence" })])
+    );
+    expect(JSON.stringify(executionContract)).not.toContain("\"backend/**\"");
+    expect(JSON.stringify(executionContract)).not.toContain("\"frontend/src/**\"");
+    await app.close();
+  });
+
   it("keeps explicit word-count fallback ahead of ambiguous comment-like text", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
 
