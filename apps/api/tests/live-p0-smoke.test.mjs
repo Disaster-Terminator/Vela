@@ -153,6 +153,30 @@ describe("live P0 smoke operator helper", () => {
     expect(calls.filter((call) => call === "GET /api/tasks/task-1/snapshot").length).toBeGreaterThanOrEqual(3);
   });
 
+  it("accepts repairable delivery-evidence stages as live smoke completion", async () => {
+    let stage = "waiting_user";
+    const fetchImpl = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      const method = init?.method ?? "GET";
+      if (path === "/api/tasks" && method === "POST") {
+        return jsonResponse({ task: { id: "task-1", stage } }, 201);
+      }
+      if (path === "/api/tasks/task-1/snapshot") {
+        return jsonResponse(snapshot(stage, false));
+      }
+      if (path === "/api/tasks/task-1/plan/accept" && method === "POST") {
+        stage = "needs_repair";
+        return jsonResponse({ task: { id: "task-1", stage } });
+      }
+      throw new Error(`unexpected request ${method} ${path}`);
+    };
+
+    const summary = await runLiveP0Smoke({ apiBaseUrl: "http://api.test", fetchImpl, intervalMs: 1 });
+
+    expect(summary.stage).toBe("needs_repair");
+    expect(formatLiveP0SmokeSummary(summary)).toContain("stage: needs_repair");
+  });
+
   it("refuses to mutate an existing task unless explicitly forced", async () => {
     const fetchImpl = async (url) => {
       const path = new URL(String(url)).pathname;

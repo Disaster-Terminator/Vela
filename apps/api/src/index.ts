@@ -1820,6 +1820,8 @@ function artifactGateLabel(kind: ArtifactKind): string {
   switch (kind) {
     case "requirement":
       return "需求";
+    case "requirement_boundary_claims":
+      return "需求边界";
     case "dsl":
       return "任务结构";
     case "skill_match":

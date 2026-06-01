@@ -5,6 +5,7 @@ import { resolveApiBaseUrl } from "./track-task.mjs";
 
 const defaultRequirement = "文章详情页新增字数统计，并展示预计阅读时间。";
 const terminalFailureStages = new Set(["failed", "cancelled"]);
+const acceptedCompletionStages = new Set(["pr_ready", "pr_created", "needs_repair", "needs_plan_revision"]);
 
 /**
  * @param {string[]} argv
@@ -72,11 +73,16 @@ export async function runLiveP0Smoke({
     permissionReply
   });
 
-  if (snapshot.task?.stage !== "pr_ready" && snapshot.task?.stage !== "pr_created") {
-    throw new Error(`Task did not reach pr_ready before timeout; current stage is ${String(snapshot.task?.stage ?? "unknown")}.`);
+  if (!acceptedCompletionStages.has(snapshot.task?.stage)) {
+    throw new Error(
+      `Task did not reach pr_ready, needs_repair, or needs_plan_revision before timeout; current stage is ${String(snapshot.task?.stage ?? "unknown")}.`
+    );
   }
 
   if (createPr && snapshot.task?.stage !== "pr_created") {
+    if (snapshot.task?.stage !== "pr_ready") {
+      throw new Error(`Task reached ${String(snapshot.task?.stage ?? "unknown")}; not creating a PR until delivery evidence passes.`);
+    }
     assertMayMutateExistingTask(existingTaskRequiresGuard, "create PR");
     await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks/${encodeURIComponent(id)}/pr`, {
       title: `Vela live smoke: ${snapshot.task?.title ?? requirement}`,
@@ -145,7 +151,7 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
     if (terminalFailureStages.has(stage)) {
       throw new Error(`Task entered terminal failure stage ${stage}.`);
     }
-    if (stage === "pr_ready" || stage === "pr_created") {
+    if (acceptedCompletionStages.has(stage)) {
       return snapshot;
     }
 
