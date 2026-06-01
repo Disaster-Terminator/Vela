@@ -150,6 +150,7 @@ describe("OpenCode runner adapter", () => {
         { permission: "read", pattern: "*", action: "allow" },
         { permission: "glob", pattern: "*", action: "allow" },
         { permission: "grep", pattern: "*", action: "allow" },
+        { permission: "question", pattern: "*", action: "allow" },
         { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
         { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
         { permission: "edit", pattern: "*", action: "deny" },
@@ -697,6 +698,7 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("task")).toEqual(
       expect.arrayContaining([
         { permission: "read", pattern: "*", action: "allow" },
+        { permission: "question", pattern: "*", action: "allow" },
         { permission: "edit", pattern: "*", action: "deny" },
         { permission: "write", pattern: "*", action: "deny" },
         { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },

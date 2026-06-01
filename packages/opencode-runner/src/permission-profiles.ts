@@ -35,6 +35,7 @@ const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "grep", pattern: "*", action: "allow" },
   { permission: "list", pattern: "*", action: "allow" },
   { permission: "lsp", pattern: "*", action: "allow" },
+  { permission: "question", pattern: "*", action: "allow" },
   { permission: "edit", pattern: "*", action: "deny" },
   { permission: "write", pattern: "*", action: "deny" },
   { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
