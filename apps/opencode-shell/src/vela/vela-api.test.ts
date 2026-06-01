@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest"
 import {
   artifactGateSummary,
   artifactWorkspaceEntries,
-  executeVelaPlan,
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
   isVelaInternalAgent,
-  isVelaReservedSlashCommand,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -108,32 +106,12 @@ describe("Vela artifact gate API", () => {
     expect(JSON.stringify(result)).not.toContain("provider")
   })
 
-  it("executes the accepted plan through Vela's structured action endpoint", async () => {
-    const calls: string[] = []
-    const result = await executeVelaPlan("http://vela.test/", "task-1", async (input, init) => {
-      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
-      return new Response(JSON.stringify({ accepted: true }), {
-        status: 202,
-        headers: { "content-type": "application/json" },
-      })
-    })
-
-    expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/execute-plan"])
-    expect(result).toEqual({ accepted: true })
-  })
-
   it("hides native OpenCode plan/build agents without hiding Vela agents", () => {
     expect(isVelaInternalAgent("plan")).toBe(true)
     expect(isVelaInternalAgent("build")).toBe(true)
     expect(isVelaInternalAgent("vela-plan")).toBe(false)
     expect(isVelaInternalAgent("vela-build")).toBe(false)
     expect(isVelaInternalAgent("general")).toBe(false)
-  })
-
-  it("identifies Vela slash commands for Vela-owned execution routing", () => {
-    expect(isVelaReservedSlashCommand("build-plan")).toBe(true)
-    expect(isVelaReservedSlashCommand("/build-plan")).toBe(true)
-    expect(isVelaReservedSlashCommand("plan")).toBe(false)
   })
 
 })

@@ -83,10 +83,6 @@ interface PromptInputProps {
   onQueue?: (draft: FollowupDraft) => void
   onAbort?: () => void
   onSubmit?: () => void
-  velaWorkflow?: {
-    taskId?: string
-    apiUrl?: string
-  }
 }
 
 const EXAMPLES = [
@@ -1120,7 +1116,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     onQueue: props.onQueue,
     onAbort: props.onAbort,
     onSubmit: props.onSubmit,
-    velaWorkflow: props.velaWorkflow,
   })
 
   const handleKeyDown = (event: KeyboardEvent) => {

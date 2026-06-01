@@ -149,6 +149,20 @@ function assertPlanReady(directory, input) {
   if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
 }
 
+async function prepareBuildPlanCommand(input, directory, ctx) {
+  const apiUrl = process.env.VELA_API_URL || process.env.VELA_API_PUBLIC_URL
+  if (!apiUrl) return
+  const taskId = currentTaskId(input, directory)
+  const base = apiUrl.replace(/\\/+$/, "")
+  const fetchImpl = ctx.fetch || globalThis.fetch
+  if (!fetchImpl) throw new Error("Vela API fetch is unavailable; cannot prepare build-plan command.")
+  const response = await fetchImpl(\`\${base}/api/tasks/\${encodeURIComponent(taskId)}/commands/build-plan/prepare\`, { method: "POST" })
+  if (!response.ok) {
+    const text = await response.text().catch(() => "")
+    throw new Error(\`Vela build-plan prepare failed: \${response.status}\${text ? \` \${text}\` : ""}\`)
+  }
+}
+
 function isPlannerWriteOutsidePlan(input, output, directory) {
   if (input.agent && input.agent !== PLANNER_AGENT) return false
   const filePath = output.args?.filePath || output.args?.path || output.args?.file
@@ -158,16 +172,22 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
   return planPath && normalized !== planPath
 }
 
-export const VelaWorkflowPlugin = async ({ directory }) => ({
+export const VelaWorkflowPlugin = async (ctx) => {
+  const { directory } = ctx
+  return ({
   "command.execute.before": async (input) => {
-    if (input.command === PLAN_TO_BUILD_COMMAND) assertPlanReady(directory, input)
+    if (input.command === PLAN_TO_BUILD_COMMAND) {
+      assertPlanReady(directory, input)
+      await prepareBuildPlanCommand(input, directory, ctx)
+    }
   },
   "tool.execute.before": async (input, output) => {
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
       throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
     }
   },
-})
+  })
+}
 
 export default VelaWorkflowPlugin
 `;

@@ -46,11 +46,6 @@ export function SessionComposerRegion(props: {
     disabled?: boolean
     onRestore: (id: string) => void
   }
-  velaWorkflow?: {
-    taskId?: string
-    apiUrl?: string
-    refreshKey?: unknown
-  }
   setPromptDockRef: (el: HTMLDivElement) => void
 }) {
   const navigate = useNavigate()
@@ -284,7 +279,6 @@ export function SessionComposerRegion(props: {
                       onQueue={props.followup?.onQueue}
                       onAbort={props.followup?.onAbort}
                       onSubmit={props.onSubmit}
-                      velaWorkflow={props.velaWorkflow}
                     />
                   </Show>
                 }

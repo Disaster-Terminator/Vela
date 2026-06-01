@@ -148,6 +148,46 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("prepares build-plan command execution without dispatching the command recursively", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-prepare-"));
+    const patchedSessions: unknown[] = [];
+    const commandBodies: unknown[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
+          patchedSessions.push(JSON.parse(String(init?.body)));
+          return json({ id: "ses_task" });
+        }
+        if (requestUrl.includes("/api/session/ses_task/command")) {
+          commandBodies.push(JSON.parse(String(init?.body)));
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session") && init?.method === "POST") {
+          throw new Error("prepare must not create a separate build session");
+        }
+        throw new Error(`unexpected request ${requestUrl}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const prepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
+
+    expect(prepare.statusCode).toBe(202);
+    expect(patchedSessions).toHaveLength(1);
+    expect(commandBodies).toEqual([]);
+    expect(prepare.json()).toMatchObject({ accepted: true, task: { stage: "executing" } });
+    await app.close();
+  });
+
   it("deletes archived tasks but rejects active task deletion", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "清理归档任务" } });

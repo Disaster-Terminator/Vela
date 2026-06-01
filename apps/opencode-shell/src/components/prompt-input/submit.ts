@@ -16,7 +16,6 @@ import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
 import { Identifier } from "@/utils/id"
 import { Worktree as WorktreeState } from "@/utils/worktree"
-import { executeVelaPlan, isVelaReservedSlashCommand } from "@/vela/vela-api"
 import { buildRequestParts } from "./build-request-parts"
 import { setCursorPosition } from "./editor-dom"
 import { formatServerError } from "@/utils/server-errors"
@@ -36,10 +35,6 @@ export type FollowupDraft = {
   agent: string
   model: { providerID: string; modelID: string }
   variant?: string
-  velaWorkflow?: {
-    taskId?: string
-    apiUrl?: string
-  }
 }
 
 type FollowupSendInput = {
@@ -79,33 +74,6 @@ export async function sendFollowupDraft(input: FollowupSendInput) {
 
   const [head, ...tail] = text.split(" ")
   const cmd = head?.startsWith("/") ? head.slice(1) : undefined
-  if (isVelaReservedSlashCommand(cmd)) {
-    setBusy()
-    try {
-      if (!(await wait())) {
-        setIdle()
-        return false
-      }
-
-      const taskId = input.draft.velaWorkflow?.taskId
-      const apiUrl = input.draft.velaWorkflow?.apiUrl
-      if (!taskId || !apiUrl) {
-        setIdle()
-        return false
-      }
-
-      const result = await executeVelaPlan(apiUrl, taskId)
-      if (!result?.accepted) {
-        setIdle()
-        return false
-      }
-      return true
-    } catch (err) {
-      setIdle()
-      throw err
-    }
-  }
-
   if (cmd && input.sync.data.command.find((item) => item.name === cmd)) {
     setBusy()
     try {
@@ -223,10 +191,6 @@ type PromptSubmitInput = {
   onQueue?: (draft: FollowupDraft) => void
   onAbort?: () => void
   onSubmit?: () => void
-  velaWorkflow?: {
-    taskId?: string
-    apiUrl?: string
-  }
 }
 
 type CommentItem = {
@@ -441,7 +405,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       agent,
       model,
       variant,
-      velaWorkflow: input.velaWorkflow,
     }
 
     const clearInput = () => {
@@ -463,11 +426,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       })
     }
 
-    const [slashHead] = text.split(" ")
-    const queuedCommandName = slashHead?.startsWith("/") ? slashHead.slice(1) : undefined
-    const isVelaCommand = isVelaReservedSlashCommand(queuedCommandName)
-
-    if (!isNewSession && mode === "normal" && input.shouldQueue?.() && !isVelaCommand) {
+    if (!isNewSession && mode === "normal" && input.shouldQueue?.()) {
       input.onQueue?.(draft)
       clearContext()
       clearInput()
@@ -502,28 +461,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       if (builtinCommand) {
         clearInput()
         command.trigger(builtinCommand.id, "slash")
-        return
-      }
-      if (isVelaReservedSlashCommand(commandName)) {
-        clearInput()
-        const taskId = input.velaWorkflow?.taskId
-        const apiUrl = input.velaWorkflow?.apiUrl
-        if (!taskId || !apiUrl) {
-          showToast({
-            title: language.t("prompt.toast.commandSendFailed.title"),
-            description: language.t("common.requestFailed"),
-          })
-          restoreInput()
-          return
-        }
-        executeVelaPlan(apiUrl, taskId).then((result) => {
-          if (result?.accepted) return
-          showToast({
-            title: language.t("prompt.toast.commandSendFailed.title"),
-            description: language.t("common.requestFailed"),
-          })
-          restoreInput()
-        })
         return
       }
       const customCommand = sync.data.command.find((c) => c.name === commandName)

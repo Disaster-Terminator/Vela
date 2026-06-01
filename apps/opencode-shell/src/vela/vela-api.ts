@@ -40,24 +40,12 @@ export type VelaArtifactWorkspace = {
   files: VelaArtifactWorkspaceFile[]
 }
 
-export type VelaExecutePlanResult = {
-  accepted: true
-  permissionId?: string
-}
-
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 const VELA_INTERNAL_AGENTS = new Set(["plan", "build"])
-const VELA_RESERVED_SLASH_COMMANDS = new Set(["build-plan"])
 
 export function isVelaInternalAgent(agentName: string | undefined) {
   return !!agentName && VELA_INTERNAL_AGENTS.has(agentName)
-}
-
-export function isVelaReservedSlashCommand(commandName: string | undefined) {
-  if (!commandName) return false
-  const normalized = commandName.startsWith("/") ? commandName.slice(1) : commandName
-  return VELA_RESERVED_SLASH_COMMANDS.has(normalized)
 }
 
 export async function fetchVelaArtifactGates(
@@ -89,21 +77,6 @@ export async function fetchVelaArtifactWorkspace(
     })
     if (!response.ok) return undefined
     return (await response.json()) as VelaArtifactWorkspace
-  } catch {
-    return undefined
-  }
-}
-
-export async function executeVelaPlan(
-  velaApiUrl: string,
-  taskId: string,
-  fetchImpl: FetchLike = fetch,
-): Promise<VelaExecutePlanResult | undefined> {
-  const base = velaApiUrl.replace(/\/+$/, "")
-  try {
-    const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/execute-plan`, { method: "POST" })
-    if (!response.ok) return undefined
-    return (await response.json()) as VelaExecutePlanResult
   } catch {
     return undefined
   }

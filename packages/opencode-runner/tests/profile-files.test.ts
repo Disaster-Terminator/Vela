@@ -49,6 +49,41 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("prepares the Vela build stage before native build-plan command execution", async () => {
+    const taskId = "task-from-directory";
+    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-prepare-plugin-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-prepare.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const originalApiUrl = process.env.VELA_API_URL;
+    const calls: Array<{ input: string; method?: string }> = [];
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async (input: string, init?: { method?: string }) => {
+          calls.push({ input: String(input), method: init?.method });
+          return new Response(JSON.stringify({ accepted: true }), {
+            status: 202,
+            headers: { "content-type": "application/json" }
+          });
+        }
+      });
+      await expect(hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND })).resolves.toBeUndefined();
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+
+    expect(calls).toEqual([{ input: "http://vela.test/api/tasks/task-from-directory/commands/build-plan/prepare", method: "POST" }]);
+  });
+
   it("does not expose the unusable literal <taskId> path in the build-plan command template", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const command = files.find((file) => file.path === "commands/build-plan.md")!.content;

@@ -333,7 +333,7 @@ describe("prompt submit worktree selection", () => {
     })
   })
 
-  test("routes build-plan slash submission through Vela instead of OpenCode custom command", async () => {
+  test("routes build-plan slash submission through OpenCode custom command", async () => {
     params = { id: "session-1" }
     promptValue = [{ type: "text", content: "/build-plan", start: 0, end: 11 }]
     syncCommands = [{ name: "build-plan" }]
@@ -363,25 +363,22 @@ describe("prompt submit worktree selection", () => {
         setMode: () => undefined,
         setPopover: () => undefined,
         onSubmit: () => undefined,
-        shouldQueue: () => true,
-        onQueue: () => {
-          throw new Error("build-plan must not be queued as an OpenCode followup")
-        },
-        velaWorkflow: { taskId: "task-1", apiUrl: "http://vela.test/" },
+        shouldQueue: () => false,
       })
 
       const event = { preventDefault: () => undefined } as unknown as Event
       await submit.handleSubmit(event)
       await new Promise((resolve) => setTimeout(resolve, 0))
 
-      expect(velaCalls).toEqual(["http://vela.test/api/tasks/task-1/execute-plan"])
-      expect(commandCalls).toEqual([])
+      expect(velaCalls).toEqual([])
+      expect(commandCalls).toHaveLength(1)
+      expect(commandCalls[0]).toMatchObject({ command: "build-plan", arguments: "", agent: "agent" })
     } finally {
       globalThis.fetch = originalFetch
     }
   })
 
-  test("routes queued build-plan drafts through Vela instead of OpenCode custom command", async () => {
+  test("routes queued build-plan drafts through OpenCode custom command", async () => {
     syncCommands = [{ name: "build-plan" }]
     const velaCalls: string[] = []
     const originalFetch = globalThis.fetch
@@ -410,13 +407,13 @@ describe("prompt submit worktree selection", () => {
           context: [],
           agent: "agent",
           model: { providerID: "provider", modelID: "model" },
-          velaWorkflow: { taskId: "task-1", apiUrl: "http://vela.test/" },
         },
       })
 
       expect(ok).toBe(true)
-      expect(velaCalls).toEqual(["http://vela.test/api/tasks/task-1/execute-plan"])
-      expect(commandCalls).toEqual([])
+      expect(velaCalls).toEqual([])
+      expect(commandCalls).toHaveLength(1)
+      expect(commandCalls[0]).toMatchObject({ command: "build-plan", arguments: "", agent: "agent" })
     } finally {
       globalThis.fetch = originalFetch
     }
