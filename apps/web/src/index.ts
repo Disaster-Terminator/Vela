@@ -336,7 +336,8 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
           .filter((entry) => isPublicTranscriptText(entry.text))
       : (snapshot.transcript ?? []).filter((entry) => isPublicTranscriptText(entry.text));
   const permissions = snapshot.permissions ?? [];
-  const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(snapshot.task.stage);
+  const stage = snapshot.task.stage as string;
+  const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(stage);
   const runtimeTimeline = snapshot.runtimeTimeline ?? runtimeTimelineFromEvents(snapshot.events);
 
   return {
@@ -363,10 +364,10 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     permissions,
     blockingInteraction: blockingInteractionFromSnapshot(snapshot.blockingInteraction, transcript, permissions),
     controls: {
-      canAcceptPlan: snapshot.task.stage === "waiting_user",
+      canAcceptPlan: stage === "plan_ready" || stage === "waiting_user",
       canRun: snapshot.controls?.canRun ?? snapshot.task.stage === "executing",
       canStop: snapshot.controls?.canStop ?? snapshot.runtime?.controls.canStop ?? false,
-      canVerify: snapshot.controls?.canVerify ?? (snapshot.task.stage === "diff_ready" || snapshot.task.stage === "audit_passed"),
+      canVerify: snapshot.controls?.canVerify ?? stage === "verifying",
       canRetry: snapshot.controls?.canRetry ?? (snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"),
       canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
     },
@@ -377,13 +378,13 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     },
     sidePanel: {
       open:
-        snapshot.task.stage === "diff_ready" ||
-        snapshot.task.stage === "audit_passed" ||
-        snapshot.task.stage === "verified" ||
-        snapshot.task.stage === "pr_ready" ||
-        snapshot.task.stage === "pr_created" ||
-        snapshot.task.stage === "failed" ||
-        snapshot.task.stage === "cancelled",
+        stage === "diff_ready" ||
+        stage === "audit_passed" ||
+        stage === "verified" ||
+        stage === "pr_ready" ||
+        stage === "pr_created" ||
+        stage === "failed" ||
+        stage === "cancelled",
       activeTab:
         snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"
           ? "logs"
@@ -402,7 +403,8 @@ function runtimeNoticeForSnapshot(snapshot: TaskSnapshotDto): string | undefined
   if (snapshot.runtime) {
     return undefined;
   }
-  if (!["clarifying", "waiting_user", "executing", "waiting_permission"].includes(snapshot.task.stage)) {
+  const stage = snapshot.task.stage as string;
+  if (!["clarifying", "planning", "waiting_question", "plan_ready", "waiting_user", "executing", "waiting_permission"].includes(stage)) {
     return undefined;
   }
   return "这个历史任务缺少运行时绑定，需要用同一需求创建新的 runtime 任务。";
@@ -989,17 +991,17 @@ function blockingInteractionFromSnapshot(
 
 function updateEvidenceFromArtifactFrame(
   evidence: TaskSnapshotDto["evidence"],
-  frame: { kind: ArtifactKind; selectedFiles: string[]; plannedFiles: string[] }
+  frame: { kind: string; selectedFiles: string[]; plannedFiles: string[] }
 ): TaskSnapshotDto["evidence"] {
   const current = evidence ?? { contextFiles: [], plannedFiles: [], changedFiles: [] };
-  if (frame.kind === "context_manifest" && frame.selectedFiles.length > 0) {
+  if (frame.kind === "plan" && frame.selectedFiles.length > 0) {
     const existing = new Map(current.contextFiles.map((file) => [file.path, file]));
     for (const path of frame.selectedFiles) {
       existing.set(path, existing.get(path) ?? { path });
     }
     return { ...current, contextFiles: [...existing.values()] };
   }
-  if (frame.kind === "delivery_plan" && frame.plannedFiles.length > 0) {
+  if (frame.kind === "plan" && frame.plannedFiles.length > 0) {
     return { ...current, plannedFiles: Array.from(new Set([...current.plannedFiles, ...frame.plannedFiles])) };
   }
   return current;

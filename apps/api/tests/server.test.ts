@@ -240,7 +240,7 @@ describe("API server environment", () => {
       task: {
         id: "task-1",
         title: "全量审查这个作业",
-        stage: "clarifying",
+        stage: "planning",
         createdAt: "2026-05-24T00:00:00.000Z",
         updatedAt: "2026-05-24T00:00:00.000Z"
       },
@@ -255,20 +255,12 @@ describe("API server environment", () => {
     const body = JSON.parse(promptRequests[0]?.body ?? "{}") as {
       model?: { providerID?: string; modelID?: string };
       system?: string;
+      agent?: string;
       parts?: Array<{ text?: string }>;
     };
     expect(body.model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
-    expect(body.system).toContain("你正在 Vela 的单 agent 任务工作流");
-    expect(body.system).toContain("使用 OpenCode 原生工具探索当前仓库");
-    expect(body.system).toContain("OpenCode 原生 Question");
-    expect(body.system).toContain("新增或更新覆盖用户需求的行为测试");
-    expect(body.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
-    expect(body.system).toContain("plan.md");
-    expect(body.system).not.toContain("notepad.md");
-    expect(body.system).not.toContain("evidence.md");
-    expect(body.parts?.[0]?.text).not.toContain("你正在 Vela 的单 agent 任务工作流");
-    expect(body.parts?.[0]?.text).not.toContain("plan.md");
-    expect(body.parts?.[0]?.text).not.toContain("questions.md");
+    expect(body.system).toBeUndefined();
+    expect(body.agent).toBe("vela-plan");
     expect(body.parts?.[0]?.text).toBe("全量审查这个作业");
   });
 
@@ -306,7 +298,7 @@ describe("API server environment", () => {
       task: {
         id: "task-1",
         title: "全量审查这个作业",
-        stage: "clarifying",
+        stage: "planning",
         createdAt: "2026-05-24T00:00:00.000Z",
         updatedAt: "2026-05-24T00:00:00.000Z"
       },
@@ -376,7 +368,7 @@ describe("API server environment", () => {
       task: {
         id: "task-1",
         title: "全量审查这个作业",
-        stage: "clarifying",
+        stage: "planning",
         createdAt: "2026-05-24T00:00:00.000Z",
         updatedAt: "2026-05-24T00:00:00.000Z"
       },
@@ -443,7 +435,7 @@ describe("API server environment", () => {
       task: {
         id: "task-1",
         title: "全量审查这个作业",
-        stage: "clarifying",
+        stage: "planning",
         createdAt: "2026-05-24T00:00:00.000Z",
         updatedAt: "2026-05-24T00:00:00.000Z"
       },
@@ -512,7 +504,7 @@ describe("API server environment", () => {
       task: {
         id: "task-1",
         title: "全量审查这个作业",
-        stage: "clarifying",
+        stage: "planning",
         createdAt: "2026-05-24T00:00:00.000Z",
         updatedAt: "2026-05-24T00:00:00.000Z"
       },
@@ -549,7 +541,7 @@ describe("API server environment", () => {
         body: JSON.stringify({ requirement: "文章详情页新增字数统计" })
       });
 
-      expect(response.status).toBe(201);
+      expect(response.status).toBe(202);
       expect((await response.json()).task.stage).toBe("created");
     } finally {
       await app.close();

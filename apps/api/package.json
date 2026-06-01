@@ -6,26 +6,17 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @vela/core build && pnpm --filter @vela/dsl build && pnpm --filter @vela/artifacts build && pnpm --filter @vela/skills build && pnpm --filter @vela/opencode-runner build && pnpm --filter @vela/orchestrator build && pnpm --filter @vela/pr build && pnpm --filter @vela/storage build && vitest run --passWithNoTests --exclude '**/.vela/**'",
-    "accept:p0": "pnpm run build && node scripts/p0-acceptance.mjs",
-    "eval:workflow": "node scripts/workflow-eval.mjs",
-    "smoke:p0-live": "node scripts/live-p0-smoke.mjs",
-    "smoke:blocking-live": "node scripts/live-blocking-smoke.mjs",
+    "test": "pnpm --filter @vela/core build && pnpm --filter @vela/opencode-runner build && pnpm --filter @vela/pr build && pnpm --filter @vela/storage build && vitest run --passWithNoTests --exclude '**/.vela/**'",
     "smoke:dev": "pnpm run build && node scripts/dev-smoke.mjs",
     "track-task": "node scripts/track-task.mjs",
     "start": "node dist/server.js",
     "dev": "pnpm run build && node dist/server.js"
   },
   "dependencies": {
-    "@vela/artifacts": "workspace:*",
     "@vela/core": "workspace:*",
-    "@vela/dsl": "workspace:*",
-    "@vela/model-adapter": "workspace:*",
     "@vela/opencode-runner": "workspace:*",
-    "@vela/orchestrator": "workspace:*",
     "@vela/pr": "workspace:*",
     "@vela/repo-runner": "workspace:*",
-    "@vela/skills": "workspace:*",
     "@vela/storage": "workspace:*",
     "@vela/verifier": "workspace:*",
     "fastify": "^5.8.5"

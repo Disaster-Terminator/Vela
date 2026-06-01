@@ -87,6 +87,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
       ? { VELA_OPENCODE_SHELL_CHROME: "1" }
       : {}),
     VELA_API_PORT: apiPort,
+    VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? `http://127.0.0.1:${apiPort}`,
     ...(runtimeArgs.prepare || env.VELA_WORKTREE_PREPARE_COMMAND
       ? { VELA_WORKTREE_PREPARE_COMMAND: runtimeArgs.prepare ?? env.VELA_WORKTREE_PREPARE_COMMAND }
       : {}),

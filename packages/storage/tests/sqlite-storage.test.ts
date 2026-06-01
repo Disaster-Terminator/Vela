@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ArtifactKind, RequirementDsl, Task, TaskEvent } from "@vela/core";
+import type { ArtifactKind, Task, TaskEvent } from "@vela/core";
 import { createSqliteStorage, type SqliteStorage } from "../src/index.js";
 
 const stores: SqliteStorage[] = [];
@@ -110,20 +110,20 @@ describe("SQLite storage", () => {
 
     const first = store.saveArtifact({
       taskId: task.id,
-      kind: "dsl",
-      payload: makeDsl("wordCount")
+      kind: "plan",
+      payload: makePlan("wordCount")
     });
     const second = store.saveArtifact({
       taskId: task.id,
-      kind: "dsl",
-      payload: makeDsl("readingTime")
+      kind: "plan",
+      payload: makePlan("readingTime")
     });
 
     expect(first.record.version).toBe(1);
     expect(second.record.version).toBe(2);
-    expect(second.payload).toEqual(makeDsl("readingTime"));
-    expect(store.getArtifact(second.record.id)?.payload).toEqual(makeDsl("readingTime"));
-    expect(store.listArtifactRecords(task.id, "dsl")).toEqual([
+    expect(second.payload).toEqual(makePlan("readingTime"));
+    expect(store.getArtifact(second.record.id)?.payload).toEqual(makePlan("readingTime"));
+    expect(store.listArtifactRecords(task.id, "plan")).toEqual([
       { ...first.record, status: "stale" },
       second.record
     ]);
@@ -430,7 +430,7 @@ function makeTask(): Task {
   return {
     id: "task-1",
     title: "Add article reading metadata",
-    stage: "dsl_ready",
+    stage: "plan_ready",
     createdAt: "2026-05-21T00:00:00.000Z",
     updatedAt: "2026-05-21T00:00:00.000Z",
     archivedAt: null
@@ -442,22 +442,20 @@ function makeEvent(taskId: string): TaskEvent {
     id: "event-1",
     taskId,
     type: "artifact_recorded",
-    stage: "dsl_ready",
+    stage: "plan_ready",
     createdAt: "2026-05-21T00:00:01.000Z",
-    payload: { artifactId: "artifact-1", kind: "dsl" }
+    payload: { artifactId: "artifact-1", kind: "plan" }
   };
 }
 
-function makeDsl(fieldName: string): RequirementDsl {
+function makePlan(fieldName: string) {
   return {
-    schemaVersion: "vela.dsl.v1",
-    intent: "frontend.display_derived_field",
-    entity: "Article",
-    layers: ["frontend"],
-    surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
-    fields: [{ name: fieldName, source: "derived:Article.body" }],
-    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
-    acceptanceCriteria: ["显示派生字段"],
-    verify: { commands: ["npm run test"] }
+    schemaVersion: "vela.plan.v1",
+    taskId: "task-1",
+    path: ".vela/tasks/task-1/plan.md",
+    ready: true,
+    goal: fieldName,
+    blockers: [],
+    verifyCommands: ["npm run test"]
   };
 }

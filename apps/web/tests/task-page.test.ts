@@ -676,7 +676,7 @@ describe("Codex-like Vela web shell", () => {
     const withArtifact = applyTaskEventToSnapshot(withTranscript, {
       id: "artifact-context",
       type: "artifact_recorded",
-      kind: "context_manifest",
+      kind: "plan",
       selectedFiles: ["frontend/src/routes/Article/Article.jsx"]
     });
     const withPermission = applyTaskEventToSnapshot(withArtifact, {
@@ -690,13 +690,13 @@ describe("Codex-like Vela web shell", () => {
     const updated = applyTaskEventToSnapshot(withPermission, {
       id: "event-stage",
       type: "task_stage_changed",
-      newStage: "context_ready",
+      newStage: "plan_ready",
       rawSessionId: "ses_secret"
     });
     const model = taskPageViewModelFromSnapshot(updated);
 
-    expect(updated.task.stage).toBe("context_ready");
-    expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "context_manifest", status: "current" });
+    expect(updated.task.stage).toBe("plan_ready");
+    expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "plan", status: "current" });
     expect(updated.permissions).toContainEqual({
       id: "perm-public-1",
       title: "Allow git push",
@@ -719,7 +719,7 @@ describe("Codex-like Vela web shell", () => {
         createdAt: "2026-05-23T00:00:00.000Z",
         updatedAt: "2026-05-23T00:00:00.000Z"
       },
-      artifacts: [{ id: "artifact-context", kind: "context_manifest" as const, status: "current" as const }],
+      artifacts: [{ id: "artifact-context", kind: "plan" as const, status: "current" as const }],
       events: [],
       runtime: null
     };
@@ -727,12 +727,12 @@ describe("Codex-like Vela web shell", () => {
     const updated = applyTaskEventToSnapshot(snapshot, {
       id: "artifact-context",
       type: "artifact_recorded",
-      kind: "context_manifest",
+      kind: "plan",
       status: "stale",
       selectedFiles: ["frontend/src/routes/Article/Article.jsx"]
     });
 
-    expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "context_manifest", status: "stale" });
+    expect(updated.artifacts).toContainEqual({ id: "artifact-context", kind: "plan", status: "stale" });
   });
 
   it("preserves structured permission patterns from live permission frames", () => {

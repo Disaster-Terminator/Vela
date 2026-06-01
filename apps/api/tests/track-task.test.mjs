@@ -60,7 +60,7 @@ describe("track-task operator helper", () => {
             }
           }
         ],
-        artifacts: [{ id: "artifact-1", kind: "change_artifact", status: "current" }],
+        artifacts: [{ id: "artifact-1", kind: "change_summary", status: "current" }],
         permissions: [{ id: "permission-1", title: "Run test", patterns: ["pnpm test"] }],
         diff: { files: ["src/app.ts"], unifiedDiff: "+changed" },
         logs: { lines: ["one", "two", "three"] },
@@ -69,11 +69,11 @@ describe("track-task operator helper", () => {
       },
       events: {
         events: [
-          { id: "e1", type: "message_received", stage: "clarifying", createdAt: "2026-05-25T07:59:00.000Z" },
+          { id: "e1", type: "message_received", stage: "planning", createdAt: "2026-05-25T07:59:00.000Z" },
           {
             id: "e2",
             type: "runtime_event",
-            stage: "clarifying",
+            stage: "planning",
             createdAt: "2026-05-25T07:59:30.000Z",
             payload: { subtype: "runtime.planning_prompt_dispatching", message: "Dispatching the Vela planning prompt to OpenCode." }
           },
@@ -111,14 +111,14 @@ describe("track-task operator helper", () => {
       task: {
         id: "task-1",
         title: "Fix bug",
-        stage: "clarifying",
+        stage: "planning",
         updatedAt: "2026-05-25T08:00:00.000Z"
       },
       snapshot: {
         task: {
           id: "task-1",
           title: "Fix bug",
-          stage: "clarifying",
+          stage: "planning",
           updatedAt: "2026-05-25T08:00:00.000Z"
         },
         runtime: null,

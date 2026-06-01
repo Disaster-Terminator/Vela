@@ -143,7 +143,8 @@ describe("runtime dev launcher", () => {
       VELA_SANDBOX_REPO_PATH: repo,
       VELA_WORKTREE_ROOT: ".vela/worktrees",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
-      VELA_API_PORT: "8788"
+      VELA_API_PORT: "8788",
+      VELA_API_PUBLIC_URL: "http://127.0.0.1:8788"
     });
   });
 

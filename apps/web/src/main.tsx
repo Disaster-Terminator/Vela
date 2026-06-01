@@ -435,7 +435,7 @@ function TaskRoute() {
       onMessage={async (message, stage) => {
         try {
           setActionError(null);
-          if (stage === "clarifying") {
+          if (stage === "waiting_question") {
             await api.submitClarification(taskId, message);
           } else {
             await api.sendMessage(taskId, message);

@@ -199,7 +199,7 @@ const diffDefaultStages = new Set(["diff_ready", "audit_passed", "verified", "pr
 export const homeExampleTasks = [
   "Article 模型加 coverImage 字段，新建/编辑文章表单支持输入 URL，列表卡片和详情页展示封面图",
   "Article 增加 status 枚举（draft/published），编辑器新增“保存草稿”，列表默认过滤 draft，个人主页增加 Drafts Tab",
-  "利用 updatedAt 在文章详情页展示“最后编辑于 X 小时前”，同时后端保证 update 会刷新该字段"
+  "利用 updatedAt 在文章详情页展示“最后编辑于 X 小时前”，同时后端保证 update 会刷新数据库字段，并补测试"
 ];
 
 function taskListHref(task: TaskListItemDto, taskView: "active" | "archived"): string {
@@ -1636,7 +1636,7 @@ function TaskMessageComposer({
 }
 
 function inputPlaceholder(stage: TaskPageViewModel["task"]["stage"]): string {
-  if (stage === "clarifying") {
+  if (stage === "waiting_question") {
     return "回答澄清问题";
   }
   if (stage === "executing") {
