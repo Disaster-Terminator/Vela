@@ -532,6 +532,31 @@ export const DeliveryPlanSchema = z.object({
 
 export type DeliveryPlan = z.infer<typeof DeliveryPlanSchema>;
 
+export const ExecutionPolicySchema = z.object({
+  plannedFiles: z.array(
+    z.object({
+      path: z.string().min(1),
+      operation: z.enum(["inspect", "modify", "create", "delete", "test", "migration", "verify-only"]),
+      reason: z.string().min(1),
+      proves: z.array(z.string()).optional()
+    })
+  ),
+  safetyDenyGlobs: z.array(z.string()),
+  requiresPlanRevisionWhen: z.array(
+    z.enum([
+      "touch_outside_planned_files",
+      "add_dependency_or_lockfile",
+      "modify_auth_or_security",
+      "add_or_change_migration",
+      "change_public_api_contract"
+    ])
+  ),
+  maxUnplannedTestFiles: z.number().int().nonnegative().optional(),
+  source: z.enum(["accepted_plan"])
+});
+
+export type ExecutionPolicy = z.infer<typeof ExecutionPolicySchema>;
+
 const ExecutionSourceArtifactVersionSchema = z.object({
   id: z.string().min(1),
   version: z.number().int().positive()
@@ -567,12 +592,8 @@ export const ExecutionContractSchema = z.object({
   dslArtifactId: z.string().min(1),
   contextManifestArtifactId: z.string().min(1),
   planArtifactId: z.string().min(1),
-  skillPolicy: z.object({
-    allowedFileGlobs: z.array(z.string()),
-    forbiddenFileGlobs: z.array(z.string()),
-    maxFilesChanged: z.number().int().positive(),
-    requireHumanApprovalWhen: z.array(z.string()).optional()
-  }),
+  executionPolicy: ExecutionPolicySchema,
+  skillPolicy: ExecutionPolicySchema.optional(),
   instructions: z.string().min(1)
 });
 

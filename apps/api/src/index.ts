@@ -3704,12 +3704,17 @@ function buildExecutionContract(storage: SqliteStorage, task: Task, binding: Tas
   if (!requirement || !dsl || !contextManifest || !plan) {
     throw new Error("task is missing required execution artifacts");
   }
+  const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
+  if (!deliveryPlan) {
+    throw new Error("task is missing delivery plan payload");
+  }
 
   return buildVelaExecutionContract({
     taskId: task.id,
     binding,
     artifacts: { requirement, dsl, contextManifest, plan },
-    dsl: latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl")
+    dsl: latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl"),
+    deliveryPlan
   });
 }
 
@@ -3799,7 +3804,7 @@ function savePartialChangeArtifactAfterExecutionError(
       headSha: hashText(fullDiff || diffStat || binding.worktree.baseSha),
       diffStat,
       fullDiff,
-      skillPolicy: executionContract.skillPolicy
+      skillPolicy: executionContract.executionPolicy
     });
     return storage.saveArtifact({ taskId: task.id, kind: "change_artifact", payload: changeArtifact });
   } catch {
@@ -4309,7 +4314,7 @@ function createDefaultOpenCodeRunTask(
       headSha: hashText(fullDiff || diffStat || activeBinding.worktree.baseSha),
       diffStat,
       fullDiff,
-      skillPolicy: executionContract.skillPolicy
+      skillPolicy: executionContract.executionPolicy
     });
     const verifyReport = runVerifier({ cwd: activeBinding.worktree.path, commands: dsl.verify.commands, run: options.verifyRun });
 

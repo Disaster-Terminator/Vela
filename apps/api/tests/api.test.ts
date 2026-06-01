@@ -2406,11 +2406,15 @@ describe("Vela API", () => {
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("change_artifact");
     expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toContain("verify_report");
     const executionArtifact = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "opencode_execution");
-    expect(executionArtifact.payload.skillPolicy).toMatchObject({
-      allowedFileGlobs: ["frontend/src/**"],
-      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
-      maxFilesChanged: 4
+    expect(executionArtifact.payload.executionPolicy).toMatchObject({
+      source: "accepted_plan",
+      plannedFiles: expect.arrayContaining([
+        expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx", operation: "modify" })
+      ]),
+      safetyDenyGlobs: expect.arrayContaining([".git/**", "node_modules/**", "**/pnpm-lock.yaml"]),
+      requiresPlanRevisionWhen: expect.arrayContaining(["touch_outside_planned_files"])
     });
+    expect(executionArtifact.payload.executionPolicy.safetyDenyGlobs).not.toContain("backend/**");
     expect(executionArtifact.payload.runtime).toMatchObject({
       kind: "opencode",
       bindingId: `runtime-${taskId}`,

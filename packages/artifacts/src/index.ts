@@ -2,6 +2,7 @@ import type {
   ChangeArtifact,
   ContextManifest,
   DeliveryPlan,
+  ExecutionPolicy,
   RequirementArtifact,
   RequirementDsl
 } from "@vela/core";
@@ -88,11 +89,11 @@ export type ArtifactSkillContract = {
     likelyFileGlobs: string[];
     excludeGlobs?: string[];
   };
-  changePolicy: {
-    allowedFileGlobs?: string[];
-    forbiddenFileGlobs: string[];
-    maxFilesChanged?: number;
-    requireHumanApprovalWhen?: string[];
+  methodology?: {
+    kind: string;
+    rules: string[];
+    evidenceChecklist: string[];
+    riskChecklist?: string[];
   };
   verify: {
     commands: RequirementDsl["verify"]["commands"];
@@ -135,6 +136,21 @@ const articleContextFiles = [
 
 const conduitP0ContextCandidates: Record<string, SkillContextCandidate[]> = {
   "frontend-display-derived-field": [...articleContextFiles],
+  "frontend-display-existing-api-field": [
+    ...articleContextFiles,
+    {
+      path: "backend/controllers/articles.js",
+      role: "article_update_controller",
+      reason: "verifies whether backend update flows refresh existing Article API fields such as updatedAt",
+      confidence: 0.8
+    },
+    {
+      path: "backend/models/Article.js",
+      role: "article_model",
+      reason: "defines Article persistence timestamps and field mapping",
+      confidence: 0.7
+    }
+  ],
   "frontend-highlight-list-items": [
     {
       path: "frontend/src/components/PopularTags/PopularTags.jsx",
@@ -244,9 +260,7 @@ export function buildConduitContextManifest(input: BuildConduitContextManifestIn
       likelyFileGlobs: ["frontend/src/routes/Article/**", "frontend/src/components/Article*/**"],
       excludeGlobs: ["backend/**"]
     },
-    changePolicy: {
-      forbiddenFileGlobs: ["backend/**"]
-    },
+    methodology: frontendMethodology(),
     verify: {
       commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }]
     }
@@ -292,7 +306,7 @@ export function buildSkillContextManifest(input: BuildSkillContextManifestInput)
         }
       ];
     }),
-    rejectedCandidates: rejectedCandidatesFor(input.dsl, input.skill),
+    rejectedCandidates: globalRejectedCandidates(),
     missingEvidence: candidates
       .filter((file) => !input.fileShas[file.path])
       .map((file) => `Missing candidate file sha: ${file.path}`),
@@ -346,19 +360,10 @@ function candidatesFromSkillHints(skill: ArtifactSkillContract): SkillContextCan
   }));
 }
 
-function rejectedCandidatesFor(dsl: RequirementDsl, skill: ArtifactSkillContract): ContextManifest["rejectedCandidates"] {
-  const rejected = new Map<string, string>();
+const globalContextRejectGlobs = [".git/**", "node_modules/**", "**/node_modules/**"];
 
-  for (const forbiddenGlob of skill.changePolicy.forbiddenFileGlobs) {
-    rejected.set(forbiddenGlob, "forbidden by skill change policy");
-  }
-
-  if (!dsl.constraints.backendChange) {
-    rejected.set("backend/**", "forbidden by skill change policy");
-    rejected.set("backend/controllers/articles.js", "DSL constraints backendChange=false");
-  }
-
-  return [...rejected.entries()].map(([path, reason]) => ({ path, reason }));
+function globalRejectedCandidates(): ContextManifest["rejectedCandidates"] {
+  return globalContextRejectGlobs.map((path) => ({ path, reason: "global safety context exclusion" }));
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -406,9 +411,7 @@ export function buildDeliveryPlan(input: BuildDeliveryPlanInput): DeliveryPlan {
         likelyFileGlobs: ["frontend/src/routes/Article/**"],
         excludeGlobs: ["backend/**"]
       },
-      changePolicy: {
-        forbiddenFileGlobs: ["backend/**", "database migrations", "fake article data"]
-      },
+      methodology: frontendMethodology(),
       verify: {
         commands: input.dsl.verify.commands
       }
@@ -452,7 +455,7 @@ export function buildSkillDeliveryPlan(input: BuildSkillDeliveryPlanInput): Deli
       ...input.skill.planTemplate.map((step) => step.title),
       "新增或更新覆盖需求行为的测试；如果仓库没有可行测试入口，记录测试基础设施豁免和已检查入口"
     ],
-    outOfScope: outOfScopeFor(input.dsl, input.skill),
+    outOfScope: outOfScopeFor(),
     verifyCommands: input.skill.verify.commands,
     risks: [
       "Context evidence may be incomplete if expected Conduit files are missing",
@@ -465,35 +468,28 @@ function filesFromSkillHints(skill: ArtifactSkillContract): string[] {
   return candidatesFromSkillHints(skill).map((candidate) => candidate.path);
 }
 
-function outOfScopeFor(dsl: RequirementDsl, skill: ArtifactSkillContract): string[] {
-  const outOfScope = [...skill.changePolicy.forbiddenFileGlobs];
-
-  if (!dsl.constraints.backendChange) {
-    outOfScope.push("backend changes outside the selected skill policy");
-  }
-
-  if (!dsl.constraints.persistence) {
-    outOfScope.push("database persistence changes");
-  }
-
-  if (!dsl.constraints.fakeDataAllowed) {
-    outOfScope.push("fake data changes");
-  }
-
-  return [...new Set(outOfScope)];
+function outOfScopeFor(): string[] {
+  return [];
 }
+
+export type ChangeAuditPolicy = {
+  allowedFileGlobs?: string[];
+  forbiddenFileGlobs: string[];
+  maxFilesChanged?: number;
+  requireHumanApprovalWhen?: string[];
+};
 
 export type BuildChangeArtifactFromDiffInput = {
   baseSha: string;
   headSha: string;
   diffStat: string;
   fullDiff: string;
-  skillPolicy?: ArtifactSkillContract["changePolicy"];
+  skillPolicy?: ChangeAuditPolicy | ExecutionPolicy;
 };
 
 export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffInput): ChangeArtifact {
   const filesChanged = extractChangedFiles(input.fullDiff || input.diffStat);
-  const policy = input.skillPolicy ?? {
+  const policy = normalizeChangeAuditPolicy(input.skillPolicy) ?? {
     forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
     maxFilesChanged: 4
   };
@@ -502,7 +498,12 @@ export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffIn
     .filter((path) => policy.forbiddenFileGlobs.some((glob) => matchesGlob(path, glob)));
   const outsideAllowedFiles = filesChanged
     .map((file) => file.path)
-    .filter((path) => policy.allowedFileGlobs?.length && !policy.allowedFileGlobs.some((glob) => matchesGlob(path, glob)));
+    .filter(
+      (path) =>
+        policy.allowedFileGlobs?.length &&
+        !isTestPath(path) &&
+        !policy.allowedFileGlobs.some((glob) => matchesGlob(path, glob))
+    );
   const manualReviewTriggers = manualReviewTriggersFor(filesChanged.map((file) => file.path), policy.requireHumanApprovalWhen ?? []);
   const behaviorTestsMissing = hasProductionChanges(filesChanged.map((file) => file.path)) && !hasTestChanges(filesChanged.map((file) => file.path));
   const riskFlags = [
@@ -535,6 +536,21 @@ export function buildChangeArtifactFromDiff(input: BuildChangeArtifactFromDiffIn
   };
 }
 
+function normalizeChangeAuditPolicy(policy: ChangeAuditPolicy | ExecutionPolicy | undefined): ChangeAuditPolicy | undefined {
+  if (!policy) return undefined;
+  if ("plannedFiles" in policy) {
+    return {
+      allowedFileGlobs: policy.plannedFiles
+        .filter((file) => !["inspect", "verify-only"].includes(file.operation))
+        .map((file) => file.path),
+      forbiddenFileGlobs: policy.safetyDenyGlobs,
+      maxFilesChanged: undefined,
+      requireHumanApprovalWhen: policy.requiresPlanRevisionWhen
+    };
+  }
+  return policy;
+}
+
 function hasProductionChanges(paths: string[]): boolean {
   return paths.some((path) => !isTestPath(path) && !path.startsWith(".vela/"));
 }
@@ -557,6 +573,15 @@ function manualReviewTriggersFor(paths: string[], triggers: string[]): string[] 
     }
     return false;
   });
+}
+
+function frontendMethodology(): NonNullable<ArtifactSkillContract["methodology"]> {
+  return {
+    kind: "frontend",
+    rules: ["Treat this match as a methodology guide, not a business file permission policy."],
+    evidenceChecklist: ["Relevant code paths inspected"],
+    riskChecklist: []
+  };
 }
 
 function matchesGlob(path: string, glob: string): boolean {

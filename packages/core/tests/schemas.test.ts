@@ -428,14 +428,33 @@ describe("P0 core schemas", () => {
         dslArtifactId: "artifact-dsl",
         contextManifestArtifactId: "artifact-context",
         planArtifactId: "artifact-plan",
+        executionPolicy: {
+          plannedFiles: [
+            {
+              path: "frontend/src/routes/Article/Article.jsx",
+              operation: "modify",
+              reason: "Selected by accepted plan."
+            }
+          ],
+          safetyDenyGlobs: [".git/**", "node_modules/**"],
+          requiresPlanRevisionWhen: ["touch_outside_planned_files"],
+          source: "accepted_plan"
+        },
         skillPolicy: {
-          allowedFileGlobs: ["frontend/src/**"],
-          forbiddenFileGlobs: ["backend/**"],
-          maxFilesChanged: 4
+          plannedFiles: [
+            {
+              path: "frontend/src/routes/Article/Article.jsx",
+              operation: "modify",
+              reason: "Selected by accepted plan."
+            }
+          ],
+          safetyDenyGlobs: [".git/**", "node_modules/**"],
+          requiresPlanRevisionWhen: ["touch_outside_planned_files"],
+          source: "accepted_plan"
         },
         instructions: "Implement only the approved plan."
-      }).skillPolicy.maxFilesChanged
-    ).toBe(4);
+      }).executionPolicy.source
+    ).toBe("accepted_plan");
 
     expect(
       ChangeArtifactSchema.parse({

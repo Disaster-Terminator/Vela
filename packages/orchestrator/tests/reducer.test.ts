@@ -206,7 +206,16 @@ describe("Vela stage reducer", () => {
         contextManifest: { id: "artifact-context", kind: "context_manifest", version: 3, status: "current" },
         plan: { id: "artifact-plan", kind: "delivery_plan", version: 4, status: "current" }
       },
-      dsl: articleDsl
+      dsl: articleDsl,
+      deliveryPlan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["在 Article 详情组件中派生字数", "在正文下方渲染统计信息", "新增或更新行为测试覆盖字数展示"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      }
     });
 
     expect(contract).toMatchObject({
@@ -229,7 +238,13 @@ describe("Vela stage reducer", () => {
       instructions: "Execute only the accepted delivery plan for this Vela task."
     });
     expect(contract.skillContract.hash).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(contract.skillPolicy.maxFilesChanged).toBeGreaterThan(0);
+    expect(contract.executionPolicy).toMatchObject({
+      source: "accepted_plan",
+      plannedFiles: expect.arrayContaining([expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx", operation: "modify" })]),
+      safetyDenyGlobs: expect.arrayContaining([".git/**", "node_modules/**", "**/pnpm-lock.yaml"]),
+      requiresPlanRevisionWhen: expect.arrayContaining(["touch_outside_planned_files"])
+    });
+    expect(contract.executionPolicy.safetyDenyGlobs).not.toContain("backend/**");
   });
 
   it("builds execution policy from the accepted plan instead of the matched skill", () => {

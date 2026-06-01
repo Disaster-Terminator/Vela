@@ -19,6 +19,17 @@ import {
 
 const p0SkillDsls: Record<string, RequirementDsl> = {
   "frontend-display-derived-field": buildArticleWordCountDsl(),
+  "frontend-display-existing-api-field": {
+    schemaVersion: "vela.dsl.v1",
+    intent: "frontend.display_existing_api_field",
+    entity: "Article",
+    layers: ["frontend"],
+    surfaces: [{ kind: "article_detail", componentHint: "Article" }],
+    fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
+    constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
+    acceptanceCriteria: ["文章详情页展示最后编辑时间"],
+    verify: { commands: [{ command: "npm run test", required: true }] }
+  },
   "frontend-highlight-list-items": {
     schemaVersion: "vela.dsl.v1",
     intent: "frontend.highlight_list_items",
@@ -67,6 +78,8 @@ const p0SkillFileShas = {
   "frontend/src/components/ArticleMeta/ArticleMeta.jsx": "article-meta-sha",
   "frontend/src/components/ArticleTags/ArticleTags.jsx": "article-tags-sha",
   "frontend/src/components/ArticleAuthorButtons/ArticleAuthorButtons.jsx": "article-buttons-sha",
+  "backend/controllers/articles.js": "articles-controller-sha",
+  "backend/models/Article.js": "article-model-sha",
   "frontend/src/components/PopularTags/PopularTags.jsx": "popular-tags-sha",
   "frontend/src/components/PopularTags/TagButton.jsx": "tag-button-sha",
   "frontend/src/services/getTags.js": "get-tags-sha",
@@ -121,10 +134,7 @@ describe("P0 artifact builders", () => {
       role: "article_detail",
       selectedBy: "skill:frontend-display-derived-field"
     });
-    expect(manifest.rejectedCandidates).toContainEqual({
-      path: "backend/controllers/articles.js",
-      reason: "DSL constraints backendChange=false"
-    });
+    expect(manifest.rejectedCandidates.map((candidate) => candidate.path)).not.toContain("backend/controllers/articles.js");
   });
 
   it("builds a delivery plan constrained to frontend derived fields", () => {
@@ -159,11 +169,23 @@ describe("P0 artifact builders", () => {
     expect(manifest.files.every((file) => file.path.includes("/") && file.sha.length > 0)).toBe(true);
     expect(manifest.missingEvidence).toEqual([]);
     if (!skillId.startsWith("backend-")) {
-      expect(manifest.rejectedCandidates).toContainEqual({
-        path: "backend/**",
-        reason: "forbidden by skill change policy"
-      });
+      expect(manifest.rejectedCandidates.map((candidate) => candidate.path)).not.toContain("backend/controllers/articles.js");
     }
+  });
+
+  it("keeps backend Article files eligible when an updatedAt requirement may need freshness evidence", () => {
+    const manifest = buildSkillContextManifest({
+      repo: "conduit",
+      baseSha: "base-sha",
+      skill: p0Skill("frontend-display-existing-api-field"),
+      dsl: p0SkillDsls["frontend-display-existing-api-field"],
+      fileShas: p0SkillFileShas
+    });
+
+    expect(manifest.files.map((file) => file.path)).toEqual(
+      expect.arrayContaining(["frontend/src/routes/Article/Article.jsx", "backend/controllers/articles.js", "backend/models/Article.js"])
+    );
+    expect(manifest.rejectedCandidates.map((candidate) => candidate.path)).not.toContain("backend/controllers/articles.js");
   });
 
   it("keeps P0 Conduit candidate paths aligned to the current sandbox layout", () => {
@@ -241,9 +263,7 @@ describe("P0 artifact builders", () => {
         "新增或更新覆盖需求行为的测试；如果仓库没有可行测试入口，记录测试基础设施豁免和已检查入口"
       ]);
       expect(plan.verifyCommands).toEqual(skill.verify.commands);
-      if (!skillId.startsWith("backend-")) {
-        expect(plan.outOfScope).toContain("backend changes outside the selected skill policy");
-      }
+      expect(JSON.stringify(plan.outOfScope)).not.toContain("backend");
       expect(plan.risks).toContain("Context evidence may be incomplete if expected Conduit files are missing");
     }
   );
@@ -381,8 +401,12 @@ describe("P0 artifact builders", () => {
     expect(change.forbiddenFilesTouched).toEqual([]);
   });
 
-  it("audits changed files against Skill changePolicy", () => {
-    const policy = p0Skill("frontend-display-derived-field").changePolicy;
+  it("audits changed files against an explicit accepted-plan policy", () => {
+    const policy = {
+      allowedFileGlobs: ["frontend/src/**"],
+      forbiddenFileGlobs: ["backend/**"],
+      maxFilesChanged: 4
+    };
     const allowed = buildChangeArtifactFromDiff({
       baseSha: "base",
       headSha: "head",
@@ -411,8 +435,12 @@ describe("P0 artifact builders", () => {
     expect(forbidden.riskFlags).toContain("forbidden_files_touched");
   });
 
-  it("requires human review when Skill changePolicy caps or trigger rules match", () => {
-    const policy = p0Skill("frontend-display-derived-field").changePolicy;
+  it("requires human review when explicit audit policy caps or trigger rules match", () => {
+    const policy = {
+      allowedFileGlobs: ["frontend/src/**"],
+      forbiddenFileGlobs: ["backend/**"],
+      maxFilesChanged: 4
+    };
     const overLimit = buildChangeArtifactFromDiff({
       baseSha: "base",
       headSha: "head",

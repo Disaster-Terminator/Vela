@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ArtifactRecord, ExecutionContract, RequirementDsl, TaskRuntimeBinding } from "@vela/core";
+import type { ArtifactRecord, DeliveryPlan, ExecutionContract, RequirementDsl, TaskRuntimeBinding } from "@vela/core";
 import { matchSkill } from "@vela/skills";
 
 export type BuildVelaExecutionContractInput = {
@@ -12,22 +12,12 @@ export type BuildVelaExecutionContractInput = {
     plan: ArtifactRecord;
   };
   dsl?: RequirementDsl;
+  deliveryPlan: DeliveryPlan;
 };
 
 export function buildVelaExecutionContract(input: BuildVelaExecutionContractInput): ExecutionContract {
   const matched = input.dsl ? matchSkill(input.dsl) : undefined;
-  const skillPolicy = matched
-    ? {
-        allowedFileGlobs: matched.skill.changePolicy.allowedFileGlobs,
-        forbiddenFileGlobs: matched.skill.changePolicy.forbiddenFileGlobs,
-        maxFilesChanged: matched.skill.changePolicy.maxFilesChanged,
-        requireHumanApprovalWhen: matched.skill.changePolicy.requireHumanApprovalWhen
-      }
-    : {
-        allowedFileGlobs: ["frontend/**"],
-        forbiddenFileGlobs: ["backend/**", "**/package-lock.json", "**/pnpm-lock.yaml"],
-        maxFilesChanged: 4
-      };
+  const executionPolicy = executionPolicyFromPlan(input.deliveryPlan);
 
   return {
     schemaVersion: "vela.execution.v1",
@@ -53,15 +43,56 @@ export function buildVelaExecutionContract(input: BuildVelaExecutionContractInpu
     },
     skillContract: {
       id: matched?.skill.id ?? "unknown",
-      hash: `sha256:${hashText(stableJson(matched?.skill ?? skillPolicy))}`
+      hash: `sha256:${hashText(stableJson(matched?.skill ?? executionPolicy))}`
     },
     requirementArtifactId: input.artifacts.requirement.id,
     dslArtifactId: input.artifacts.dsl.id,
     contextManifestArtifactId: input.artifacts.contextManifest.id,
     planArtifactId: input.artifacts.plan.id,
-    skillPolicy,
+    executionPolicy,
+    skillPolicy: executionPolicy,
     instructions: "Execute only the accepted delivery plan for this Vela task."
   };
+}
+
+function executionPolicyFromPlan(plan: DeliveryPlan): ExecutionContract["executionPolicy"] {
+  const plannedFiles = plan.files
+    .map((file) => ({
+      path: file.trim(),
+      operation: inferPlanFileOperation(file),
+      reason: "Selected by the accepted Vela delivery plan."
+    }))
+    .filter((file) => file.path.length > 0);
+
+  return {
+    plannedFiles,
+    safetyDenyGlobs: [
+      ".git/**",
+      "node_modules/**",
+      "**/node_modules/**",
+      "package-lock.json",
+      "**/package-lock.json",
+      "pnpm-lock.yaml",
+      "**/pnpm-lock.yaml"
+    ],
+    requiresPlanRevisionWhen: [
+      "touch_outside_planned_files",
+      "add_dependency_or_lockfile",
+      "modify_auth_or_security",
+      "add_or_change_migration",
+      "change_public_api_contract"
+    ],
+    maxUnplannedTestFiles: 2,
+    source: "accepted_plan"
+  };
+}
+
+function inferPlanFileOperation(path: string): ExecutionContract["executionPolicy"]["plannedFiles"][number]["operation"] {
+  if (/\b(test|spec)\.[A-Za-z0-9]+$/.test(path) || path.includes("/tests/") || path.includes("__tests__/")) return "create";
+  if (/migrations?\//i.test(path)) return "migration";
+  if (path.startsWith("backend/")) return "inspect";
+  if (/controllers|models|routes|services|components|src\//i.test(path)) return "modify";
+  return "inspect";
 }
 
 function hashText(text: string): string {
