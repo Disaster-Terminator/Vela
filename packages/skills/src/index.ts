@@ -58,11 +58,11 @@ export const SkillDefinitionSchema = z.object({
       fileRoles: z.array(z.string())
     })
   ),
-  changePolicy: z.object({
-    allowedFileGlobs: z.array(z.string()).min(1),
-    forbiddenFileGlobs: z.array(z.string()),
-    maxFilesChanged: z.number().int().positive(),
-    requireHumanApprovalWhen: z.array(z.string()).optional()
+  methodology: z.object({
+    kind: z.enum(["general", "frontend", "backend", "fullstack", "test"]),
+    rules: z.array(z.string().min(1)).min(1),
+    evidenceChecklist: z.array(z.string().min(1)).min(1),
+    riskChecklist: z.array(z.string().min(1)).default([])
   }),
   verify: z.object({
     commands: z.array(VerifyCommandSpecSchema).min(1),
@@ -87,6 +87,43 @@ const commonFrontendVerify = {
 const commonFullStackVerify = {
   commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }],
   expectedSignals: ["root tests attempted when configured", "frontend build passes"]
+};
+
+const frontendMethodology = {
+  kind: "frontend" as const,
+  rules: [
+    "Treat this match as a workflow guide, not a file permission policy.",
+    "Inspect repository code before deciding which layers need changes.",
+    "Put every implementation file and behavior-test file in the accepted plan before execution."
+  ],
+  evidenceChecklist: ["Relevant route/controller/component files inspected", "Demand-level behavior test planned", "Verifier command planned"],
+  riskChecklist: ["Early DSL classification may understate the implementation scope"]
+};
+
+const fullStackMethodology = {
+  kind: "fullstack" as const,
+  rules: [
+    "Treat this match as a workflow guide, not a file permission policy.",
+    "Inspect repository code before deciding which layers need changes.",
+    "Put every implementation file and behavior-test file in the accepted plan before execution."
+  ],
+  evidenceChecklist: ["Relevant route/controller/component files inspected", "Demand-level behavior test planned", "Verifier command planned"],
+  riskChecklist: ["Early DSL classification may understate the implementation scope"]
+};
+
+const frontendExistingFieldMethodology = {
+  kind: "frontend" as const,
+  rules: [
+    "Treat this match as an initial hypothesis; inspect the actual API and backend update path before deciding scope.",
+    "If the user asks for a backend/API/data guarantee, include backend context evidence or ask a blocking clarification.",
+    "Do not infer that backend files are forbidden from this methodology."
+  ],
+  evidenceChecklist: [
+    "Article detail component flow inspected",
+    "API response field flow inspected",
+    "Behavior-level test or explicit test-infrastructure exemption recorded"
+  ],
+  riskChecklist: ["Existing API field may not be refreshed by the backend path the user cares about"]
 };
 
 const dslJsonSchema = { type: "object", required: RequirementDslSchema.keyof().options };
@@ -193,12 +230,7 @@ const fallbackP0Skills = [
         fileRoles: ["article_detail"]
       }
     ],
-    changePolicy: {
-      allowedFileGlobs: ["frontend/src/**"],
-      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
-      maxFilesChanged: 4,
-      requireHumanApprovalWhen: ["backend file touched", "package manifest touched"]
-    },
+    methodology: frontendMethodology,
     verify: commonFrontendVerify
   },
   {
@@ -236,12 +268,7 @@ const fallbackP0Skills = [
         fileRoles: ["article_meta"]
       }
     ],
-    changePolicy: {
-      allowedFileGlobs: ["frontend/src/**"],
-      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json", "frontend/package.json"],
-      maxFilesChanged: 5,
-      requireHumanApprovalWhen: ["backend file touched", "package manifest touched"]
-    },
+    methodology: frontendExistingFieldMethodology,
     verify: commonFrontendVerify
   },
   {
@@ -291,12 +318,7 @@ const fallbackP0Skills = [
         fileRoles: ["tag_item"]
       }
     ],
-    changePolicy: {
-      allowedFileGlobs: ["frontend/src/**"],
-      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
-      maxFilesChanged: 4,
-      requireHumanApprovalWhen: ["API sorting semantics changed"]
-    },
+    methodology: frontendMethodology,
     verify: commonFrontendVerify
   },
   {
@@ -347,12 +369,7 @@ const fallbackP0Skills = [
         fileRoles: ["profile_tab"]
       }
     ],
-    changePolicy: {
-      allowedFileGlobs: ["frontend/src/**"],
-      forbiddenFileGlobs: ["backend/**", "migrations/**", "package.json", "package-lock.json"],
-      maxFilesChanged: 5,
-      requireHumanApprovalWhen: ["backend user model changed"]
-    },
+    methodology: frontendMethodology,
     verify: commonFrontendVerify
   },
   {
@@ -408,12 +425,7 @@ const fallbackP0Skills = [
         fileRoles: ["article_preview", "article_detail"]
       }
     ],
-    changePolicy: {
-      allowedFileGlobs: ["backend/**", "frontend/src/**"],
-      forbiddenFileGlobs: ["node_modules/**", "package.json", "package-lock.json", "frontend/package.json", "backend/package.json"],
-      maxFilesChanged: 8,
-      requireHumanApprovalWhen: ["package manifest touched"]
-    },
+    methodology: fullStackMethodology,
     verify: commonFullStackVerify
   },
   {
@@ -481,12 +493,7 @@ const fallbackP0Skills = [
         fileRoles: ["comment_list", "comment_service"]
       }
     ],
-    changePolicy: {
-      allowedFileGlobs: ["backend/**", "frontend/src/**"],
-      forbiddenFileGlobs: ["node_modules/**", "package.json", "package-lock.json", "frontend/package.json", "backend/package.json"],
-      maxFilesChanged: 8,
-      requireHumanApprovalWhen: ["package manifest touched"]
-    },
+    methodology: fullStackMethodology,
     verify: commonFullStackVerify
   }
 ] satisfies SkillDefinition[];

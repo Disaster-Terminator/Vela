@@ -5,11 +5,31 @@
   "name": "Backend comment reactions",
   "description": "Add persisted comment-level reaction state across Conduit backend, database model, API route, and frontend comment display.",
   "match": {
-    "intents": ["backend.add_comment_reaction"],
-    "entities": ["Comment"],
-    "layers": ["backend", "db", "frontend"],
-    "examples": ["评论支持点赞", "给评论增加 like count", "comment likes"],
-    "keywords": ["comment", "comments", "like", "likes", "reaction", "评论", "点赞"]
+    "intents": [
+      "backend.add_comment_reaction"
+    ],
+    "entities": [
+      "Comment"
+    ],
+    "layers": [
+      "backend",
+      "db",
+      "frontend"
+    ],
+    "examples": [
+      "评论支持点赞",
+      "给评论增加 like count",
+      "comment likes"
+    ],
+    "keywords": [
+      "comment",
+      "comments",
+      "like",
+      "likes",
+      "reaction",
+      "评论",
+      "点赞"
+    ]
   },
   "clarificationSlots": [
     {
@@ -17,21 +37,43 @@
       "question": "评论需要支持哪种互动？",
       "required": true,
       "defaultValue": "like",
-      "options": [{ "label": "like", "description": "推荐：先实现单一点赞语义", "recommended": true }]
+      "options": [
+        {
+          "label": "like",
+          "description": "推荐：先实现单一点赞语义",
+          "recommended": true
+        }
+      ]
     },
     {
       "name": "authRequired",
       "question": "点赞评论是否需要登录？",
       "required": true,
       "defaultValue": "需要登录",
-      "options": [{ "label": "需要登录", "description": "推荐：和文章 favorite 保持一致", "recommended": true }]
+      "options": [
+        {
+          "label": "需要登录",
+          "description": "推荐：和文章 favorite 保持一致",
+          "recommended": true
+        }
+      ]
     }
   ],
   "dslSchema": {
     "schemaVersion": "vela.dsl.v1",
     "jsonSchema": {
       "type": "object",
-      "required": ["schemaVersion", "intent", "entity", "layers", "surfaces", "fields", "constraints", "acceptanceCriteria", "verify"]
+      "required": [
+        "schemaVersion",
+        "intent",
+        "entity",
+        "layers",
+        "surfaces",
+        "fields",
+        "constraints",
+        "acceptanceCriteria",
+        "verify"
+      ]
     }
   },
   "contextStrategy": {
@@ -43,50 +85,99 @@
       "frontend/src/components/CommentList/CommentList.jsx",
       "frontend/src/services/getComments.js"
     ],
-    "symbolHints": ["Comment", "allComments", "createComment", "deleteComment", "CommentList"],
-    "routeHints": ["/api/articles/:slug/comments"],
-    "searchTerms": ["comments", "commentId", "Comment", "deleteComment"],
-    "excludeGlobs": ["node_modules/**", "package-lock.json"],
+    "symbolHints": [
+      "Comment",
+      "allComments",
+      "createComment",
+      "deleteComment",
+      "CommentList"
+    ],
+    "routeHints": [
+      "/api/articles/:slug/comments"
+    ],
+    "searchTerms": [
+      "comments",
+      "commentId",
+      "Comment",
+      "deleteComment"
+    ],
+    "excludeGlobs": [
+      "node_modules/**",
+      "package-lock.json"
+    ],
     "evidenceRequired": true
   },
   "planTemplate": [
     {
       "title": "Locate existing comment API, model, and route ownership",
       "layer": "backend",
-      "fileRoles": ["comment_controller", "comment_route"]
+      "fileRoles": [
+        "comment_controller",
+        "comment_route"
+      ]
     },
     {
       "title": "Extend persisted comment reaction state without fake client data",
       "layer": "db",
-      "fileRoles": ["comment_model", "comment_migration"]
+      "fileRoles": [
+        "comment_model",
+        "comment_migration"
+      ]
     },
     {
       "title": "Expose comment reaction fields through the existing comments response",
       "layer": "backend",
-      "fileRoles": ["comment_controller"]
+      "fileRoles": [
+        "comment_controller"
+      ]
     },
     {
       "title": "Render and update comment reaction state in the comment list UI",
       "layer": "frontend",
-      "fileRoles": ["comment_list", "comment_service"]
+      "fileRoles": [
+        "comment_list",
+        "comment_service"
+      ]
     },
     {
       "title": "Prepare backend and frontend changes for Vela verifier execution",
       "layer": "test",
-      "fileRoles": ["verifier"]
+      "fileRoles": [
+        "verifier"
+      ]
     }
   ],
-  "changePolicy": {
-    "allowedFileGlobs": ["backend/**", "frontend/src/**"],
-    "forbiddenFileGlobs": ["node_modules/**", "package.json", "package-lock.json", "frontend/package.json", "backend/package.json"],
-    "maxFilesChanged": 8,
-    "requireHumanApprovalWhen": ["package manifest touched"]
-  },
   "verify": {
     "commands": [
-      { "command": "npm run test", "required": false },
-      { "command": "npm run build -w frontend", "required": true }
+      {
+        "command": "npm run test",
+        "required": false
+      },
+      {
+        "command": "npm run build -w frontend",
+        "required": true
+      }
     ],
-    "expectedSignals": ["root tests attempted when configured", "frontend build passes", "comment API remains compatible"]
+    "expectedSignals": [
+      "root tests attempted when configured",
+      "frontend build passes",
+      "comment API remains compatible"
+    ]
+  },
+  "methodology": {
+    "kind": "fullstack",
+    "rules": [
+      "Treat this skill as a methodology guide, not a business file permission policy.",
+      "Inspect repository code before deciding implementation scope.",
+      "Put implementation files and behavior-test files in the accepted plan before execution."
+    ],
+    "evidenceChecklist": [
+      "Relevant code paths inspected",
+      "Demand-level behavior test planned or an explicit test-infrastructure exemption recorded",
+      "Verifier command selected"
+    ],
+    "riskChecklist": [
+      "A keyword match may not capture the user requirement boundary"
+    ]
   }
 }

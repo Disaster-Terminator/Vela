@@ -5,11 +5,25 @@
   "name": "Frontend add tab",
   "description": "Add a frontend-only tab to an existing tabbed page using available data.",
   "match": {
-    "intents": ["frontend.add_tab"],
-    "entities": ["User", "Profile"],
-    "layers": ["frontend"],
-    "examples": ["个人主页新增 About Me Tab"],
-    "keywords": ["About Me", "Tab", "Profile", "User.bio"]
+    "intents": [
+      "frontend.add_tab"
+    ],
+    "entities": [
+      "User",
+      "Profile"
+    ],
+    "layers": [
+      "frontend"
+    ],
+    "examples": [
+      "个人主页新增 About Me Tab"
+    ],
+    "keywords": [
+      "About Me",
+      "Tab",
+      "Profile",
+      "User.bio"
+    ]
   },
   "clarificationSlots": [
     {
@@ -29,40 +43,86 @@
     "schemaVersion": "vela.dsl.v1",
     "jsonSchema": {
       "type": "object",
-      "required": ["schemaVersion", "intent", "entity", "layers", "surfaces", "fields", "constraints", "acceptanceCriteria", "verify"]
+      "required": [
+        "schemaVersion",
+        "intent",
+        "entity",
+        "layers",
+        "surfaces",
+        "fields",
+        "constraints",
+        "acceptanceCriteria",
+        "verify"
+      ]
     }
   },
   "contextStrategy": {
-    "likelyFileGlobs": ["frontend/src/routes/Profile/**"],
-    "symbolHints": ["Profile", "User.bio"],
-    "routeHints": ["/profile/:username"],
-    "searchTerms": ["My Articles", "Favorited Articles", "bio"],
-    "excludeGlobs": ["backend/**"],
+    "likelyFileGlobs": [
+      "frontend/src/routes/Profile/**"
+    ],
+    "symbolHints": [
+      "Profile",
+      "User.bio"
+    ],
+    "routeHints": [
+      "/profile/:username"
+    ],
+    "searchTerms": [
+      "My Articles",
+      "Favorited Articles",
+      "bio"
+    ],
+    "excludeGlobs": [
+      "backend/**"
+    ],
     "evidenceRequired": true
   },
   "planTemplate": [
     {
       "title": "Locate Profile tab navigation",
       "layer": "frontend",
-      "fileRoles": ["profile_page"]
+      "fileRoles": [
+        "profile_page"
+      ]
     },
     {
       "title": "Add About Me tab backed by User.bio",
       "layer": "frontend",
-      "fileRoles": ["profile_tab"]
+      "fileRoles": [
+        "profile_tab"
+      ]
     }
   ],
-  "changePolicy": {
-    "allowedFileGlobs": ["frontend/src/**"],
-    "forbiddenFileGlobs": ["backend/**", "migrations/**", "package.json", "package-lock.json"],
-    "maxFilesChanged": 5,
-    "requireHumanApprovalWhen": ["backend user model changed"]
-  },
   "verify": {
     "commands": [
-      { "command": "npm run test", "required": false },
-      { "command": "npm run build -w frontend", "required": true }
+      {
+        "command": "npm run test",
+        "required": false
+      },
+      {
+        "command": "npm run build -w frontend",
+        "required": true
+      }
     ],
-    "expectedSignals": ["tests pass", "frontend build passes"]
+    "expectedSignals": [
+      "tests pass",
+      "frontend build passes"
+    ]
+  },
+  "methodology": {
+    "kind": "frontend",
+    "rules": [
+      "Treat this skill as a methodology guide, not a business file permission policy.",
+      "Inspect repository code before deciding implementation scope.",
+      "Put implementation files and behavior-test files in the accepted plan before execution."
+    ],
+    "evidenceChecklist": [
+      "Relevant code paths inspected",
+      "Demand-level behavior test planned or an explicit test-infrastructure exemption recorded",
+      "Verifier command selected"
+    ],
+    "riskChecklist": [
+      "A keyword match may not capture the user requirement boundary"
+    ]
   }
 }

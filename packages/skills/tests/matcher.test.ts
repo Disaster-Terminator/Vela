@@ -125,7 +125,9 @@ describe("P0 skill registry and matcher", () => {
     });
 
     expect(match.skill.id).toBe("article-persisted-field");
-    expect(match.skill.changePolicy.allowedFileGlobs).toEqual(expect.arrayContaining(["backend/**", "frontend/src/**"]));
+    expect(match.skill.methodology.rules.join("\n")).toContain("methodology guide");
+    expect(JSON.stringify(match.skill)).not.toContain("allowedFileGlobs");
+    expect(JSON.stringify(match.skill)).not.toContain("forbiddenFileGlobs");
     expect(match.reasons).toEqual(expect.arrayContaining(["intent:article.add_persisted_field", "entity:Article", "layers:backend,db,frontend"]));
   });
 
@@ -143,8 +145,9 @@ describe("P0 skill registry and matcher", () => {
     });
 
     expect(match.skill.id).toBe("frontend-display-existing-api-field");
-    expect(match.skill.changePolicy.allowedFileGlobs).toEqual(expect.arrayContaining(["frontend/src/**"]));
-    expect(match.skill.changePolicy.forbiddenFileGlobs).toEqual(expect.arrayContaining(["backend/**"]));
+    expect(match.skill.methodology.rules.join("\n")).toContain("Do not infer that backend files are forbidden");
+    expect(JSON.stringify(match.skill)).not.toContain("allowedFileGlobs");
+    expect(JSON.stringify(match.skill)).not.toContain("forbiddenFileGlobs");
     expect(match.reasons).toEqual(expect.arrayContaining(["intent:frontend.display_existing_api_field", "entity:Article", "layers:frontend"]));
   });
 

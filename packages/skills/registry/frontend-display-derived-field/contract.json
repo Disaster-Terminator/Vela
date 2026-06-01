@@ -5,11 +5,26 @@
   "name": "Frontend display derived field",
   "description": "Display derived metadata on an existing frontend surface without backend persistence.",
   "match": {
-    "intents": ["frontend.display_derived_field", "frontend.add_field"],
-    "entities": ["Article"],
-    "layers": ["frontend"],
-    "examples": ["文章详情页新增字数统计", "展示预计阅读时间"],
-    "keywords": ["字数", "阅读时间", "derived", "Article.body"]
+    "intents": [
+      "frontend.display_derived_field",
+      "frontend.add_field"
+    ],
+    "entities": [
+      "Article"
+    ],
+    "layers": [
+      "frontend"
+    ],
+    "examples": [
+      "文章详情页新增字数统计",
+      "展示预计阅读时间"
+    ],
+    "keywords": [
+      "字数",
+      "阅读时间",
+      "derived",
+      "Article.body"
+    ]
   },
   "clarificationSlots": [
     {
@@ -65,40 +80,88 @@
     "schemaVersion": "vela.dsl.v1",
     "jsonSchema": {
       "type": "object",
-      "required": ["schemaVersion", "intent", "entity", "layers", "surfaces", "fields", "constraints", "acceptanceCriteria", "verify"]
+      "required": [
+        "schemaVersion",
+        "intent",
+        "entity",
+        "layers",
+        "surfaces",
+        "fields",
+        "constraints",
+        "acceptanceCriteria",
+        "verify"
+      ]
     }
   },
   "contextStrategy": {
-    "likelyFileGlobs": ["frontend/src/routes/Article/**", "frontend/src/components/Article*/**"],
-    "symbolHints": ["Article", "Article.body"],
-    "routeHints": ["/article/:slug"],
-    "searchTerms": ["body", "Article", "article detail"],
-    "excludeGlobs": ["backend/**", "frontend/package.json"],
+    "likelyFileGlobs": [
+      "frontend/src/routes/Article/**",
+      "frontend/src/components/Article*/**"
+    ],
+    "symbolHints": [
+      "Article",
+      "Article.body"
+    ],
+    "routeHints": [
+      "/article/:slug"
+    ],
+    "searchTerms": [
+      "body",
+      "Article",
+      "article detail"
+    ],
+    "excludeGlobs": [
+      "backend/**",
+      "frontend/package.json"
+    ],
     "evidenceRequired": true
   },
   "planTemplate": [
     {
       "title": "Locate the Article detail body rendering surface",
       "layer": "frontend",
-      "fileRoles": ["article_detail"]
+      "fileRoles": [
+        "article_detail"
+      ]
     },
     {
       "title": "Render derived reading metadata without persistence",
       "layer": "frontend",
-      "fileRoles": ["article_detail"]
+      "fileRoles": [
+        "article_detail"
+      ]
     }
   ],
-  "changePolicy": {
-    "allowedFileGlobs": ["frontend/src/**"],
-    "forbiddenFileGlobs": ["backend/**", "migrations/**", "package.json", "package-lock.json"],
-    "maxFilesChanged": 4,
-    "requireHumanApprovalWhen": ["backend file touched", "package manifest touched"]
-  },
   "verify": {
     "commands": [
-      { "command": "npm run test", "required": false },
-      { "command": "npm run build -w frontend", "required": true }
+      {
+        "command": "npm run test",
+        "required": false
+      },
+      {
+        "command": "npm run build -w frontend",
+        "required": true
+      }
     ],
-    "expectedSignals": ["tests pass", "frontend build passes"]
+    "expectedSignals": [
+      "tests pass",
+      "frontend build passes"
+    ]
+  },
+  "methodology": {
+    "kind": "frontend",
+    "rules": [
+      "Treat this skill as a methodology guide, not a business file permission policy.",
+      "Inspect repository code before deciding implementation scope.",
+      "Put implementation files and behavior-test files in the accepted plan before execution."
+    ],
+    "evidenceChecklist": [
+      "Relevant code paths inspected",
+      "Demand-level behavior test planned or an explicit test-infrastructure exemption recorded",
+      "Verifier command selected"
+    ],
+    "riskChecklist": [
+      "A keyword match may not capture the user requirement boundary"
+    ]
   }
 }
