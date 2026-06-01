@@ -36,15 +36,9 @@ export function formatVelaTraceClipboard(anchor: VelaTraceAnchor | undefined): s
 
 export function formatVelaTraceLabel(anchor: VelaTraceAnchor | undefined): string {
   if (!anchor) return ""
-  const task = shortId(anchor.taskId)
-  const session = anchor.sessionId ? shortSessionId(anchor.sessionId) : undefined
-  return session ? `task ${task} · ses ${session}` : `task ${task}`
+  return `trace ${shortId(anchor.taskId)}`
 }
 
 function shortId(value: string): string {
   return value.trim().slice(0, 8)
-}
-
-function shortSessionId(value: string): string {
-  return value.trim().replace(/^ses_/, "").slice(0, 8)
 }
