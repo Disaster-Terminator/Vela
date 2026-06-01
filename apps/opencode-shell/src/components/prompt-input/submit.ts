@@ -16,6 +16,7 @@ import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
 import { Identifier } from "@/utils/id"
 import { Worktree as WorktreeState } from "@/utils/worktree"
+import { executeVelaPlan, isVelaReservedSlashCommand } from "@/vela/vela-api"
 import { buildRequestParts } from "./build-request-parts"
 import { setCursorPosition } from "./editor-dom"
 import { formatServerError } from "@/utils/server-errors"
@@ -191,6 +192,10 @@ type PromptSubmitInput = {
   onQueue?: (draft: FollowupDraft) => void
   onAbort?: () => void
   onSubmit?: () => void
+  velaWorkflow?: {
+    taskId?: string
+    apiUrl?: string
+  }
 }
 
 type CommentItem = {
@@ -426,7 +431,11 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       })
     }
 
-    if (!isNewSession && mode === "normal" && input.shouldQueue?.()) {
+    const [slashHead] = text.split(" ")
+    const queuedCommandName = slashHead?.startsWith("/") ? slashHead.slice(1) : undefined
+    const isVelaCommand = isVelaReservedSlashCommand(queuedCommandName)
+
+    if (!isNewSession && mode === "normal" && input.shouldQueue?.() && !isVelaCommand) {
       input.onQueue?.(draft)
       clearContext()
       clearInput()
@@ -461,6 +470,28 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       if (builtinCommand) {
         clearInput()
         command.trigger(builtinCommand.id, "slash")
+        return
+      }
+      if (isVelaReservedSlashCommand(commandName)) {
+        clearInput()
+        const taskId = input.velaWorkflow?.taskId
+        const apiUrl = input.velaWorkflow?.apiUrl
+        if (!taskId || !apiUrl) {
+          showToast({
+            title: language.t("prompt.toast.commandSendFailed.title"),
+            description: language.t("common.requestFailed"),
+          })
+          restoreInput()
+          return
+        }
+        executeVelaPlan(apiUrl, taskId).then((result) => {
+          if (result?.accepted) return
+          showToast({
+            title: language.t("prompt.toast.commandSendFailed.title"),
+            description: language.t("common.requestFailed"),
+          })
+          restoreInput()
+        })
         return
       }
       const customCommand = sync.data.command.find((c) => c.name === commandName)

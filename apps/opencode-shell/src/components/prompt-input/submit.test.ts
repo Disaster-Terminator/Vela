@@ -20,12 +20,14 @@ const storedSessions: Record<string, Array<{ id: string; title?: string }>> = {}
 const promoted: Array<{ directory: string; sessionID: string }> = []
 const sentShell: string[] = []
 const syncedDirectories: string[] = []
+const commandCalls: Array<{ command: string; arguments?: string; agent?: string }> = []
 
 let params: { id?: string } = {}
 let selected = "/repo/worktree-a"
 let variant: string | undefined
+let syncCommands: Array<{ name: string }> = []
 
-const promptValue: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
+let promptValue: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
 
 const clientFor = (directory: string) => {
   createdClients.push(directory)
@@ -46,7 +48,10 @@ const clientFor = (directory: string) => {
       },
       prompt: async () => ({ data: undefined }),
       promptAsync: async () => ({ data: undefined }),
-      command: async () => ({ data: undefined }),
+      command: async (input: { command: string; arguments?: string; agent?: string }) => {
+        commandCalls.push(input)
+        return { data: undefined }
+      },
       abort: async () => ({ data: undefined }),
     },
     worktree: {
@@ -76,6 +81,7 @@ beforeAll(async () => {
 
   mock.module("@opencode-ai/core/util/encode", () => ({
     base64Encode: (value: string) => value,
+    checksum: (value: string) => value || undefined,
   }))
 
   mock.module("@/context/local", () => ({
@@ -92,6 +98,13 @@ beforeAll(async () => {
           promoted.push({ directory, sessionID })
         },
       },
+    }),
+  }))
+
+  mock.module("@/context/command", () => ({
+    useCommand: () => ({
+      options: [],
+      trigger: () => undefined,
     }),
   }))
 
@@ -140,7 +153,7 @@ beforeAll(async () => {
 
   mock.module("@/context/sync", () => ({
     useSync: () => ({
-      data: { command: [] },
+      data: { command: syncCommands },
       session: {
         optimistic: {
           add: (value: {
@@ -211,8 +224,11 @@ beforeEach(() => {
   params = {}
   sentShell.length = 0
   syncedDirectories.length = 0
+  commandCalls.length = 0
   selected = "/repo/worktree-a"
   variant = undefined
+  syncCommands = []
+  promptValue = [{ type: "text", content: "ls", start: 0, end: 2 }]
   for (const key of Object.keys(storedSessions)) delete storedSessions[key]
 })
 
@@ -313,6 +329,54 @@ describe("prompt submit worktree selection", () => {
         model: { providerID: "provider", modelID: "model", variant: "high" },
       },
     })
+  })
+
+  test("routes build-plan slash submission through Vela instead of OpenCode custom command", async () => {
+    params = { id: "session-1" }
+    promptValue = [{ type: "text", content: "/build-plan", start: 0, end: 11 }]
+    syncCommands = [{ name: "build-plan" }]
+    const velaCalls: string[] = []
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      velaCalls.push(String(input))
+      return new Response(JSON.stringify({ accepted: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    }) as typeof fetch
+
+    try {
+      const submit = createPromptSubmit({
+        info: () => ({ id: "session-1" }),
+        imageAttachments: () => [],
+        commentCount: () => 0,
+        autoAccept: () => false,
+        mode: () => "normal",
+        working: () => false,
+        editor: () => undefined,
+        queueScroll: () => undefined,
+        promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
+        addToHistory: () => undefined,
+        resetHistoryNavigation: () => undefined,
+        setMode: () => undefined,
+        setPopover: () => undefined,
+        onSubmit: () => undefined,
+        shouldQueue: () => true,
+        onQueue: () => {
+          throw new Error("build-plan must not be queued as an OpenCode followup")
+        },
+        velaWorkflow: { taskId: "task-1", apiUrl: "http://vela.test/" },
+      })
+
+      const event = { preventDefault: () => undefined } as unknown as Event
+      await submit.handleSubmit(event)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(velaCalls).toEqual(["http://vela.test/api/tasks/task-1/execute-plan"])
+      expect(commandCalls).toEqual([])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 
   test("seeds new sessions before optimistic prompts are added", async () => {

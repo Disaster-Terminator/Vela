@@ -140,6 +140,10 @@ describe("Vela OpenCode-native API", () => {
         { permission: "bash", action: "allow", pattern: "pnpm *" }
       ])
     });
+    const patchedPermission = (patchedSessions[0] as { permission: unknown[] }).permission;
+    expect(patchedPermission).not.toContainEqual({ permission: "edit", action: "deny", pattern: "*" });
+    expect(patchedPermission).not.toContainEqual({ permission: "write", action: "deny", pattern: "*" });
+    expect(patchedPermission).not.toContainEqual({ permission: "bash", action: "deny", pattern: "*" });
     expect(commandBodies[0]).toMatchObject({ command: "build-plan", arguments: taskId, agent: "vela-build" });
     await app.close();
   });

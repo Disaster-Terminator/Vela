@@ -794,8 +794,12 @@ describe("OpenCode runner adapter", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
 
+    expect(config.agent.plan.hidden).toBe(true);
+    expect(config.agent.build.hidden).toBe(true);
     expect(config.agent[VELA_PLANNER_AGENT].mode).toBe("primary");
     expect(config.agent[VELA_BUILDER_AGENT].mode).toBe("primary");
+    expect(config.agent[VELA_PLANNER_AGENT].hidden).toBeUndefined();
+    expect(config.agent[VELA_BUILDER_AGENT].hidden).toBeUndefined();
     expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
     expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
     expect(files.map((file) => file.path)).toEqual(

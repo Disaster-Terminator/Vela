@@ -47,7 +47,7 @@ export type VelaExecutePlanResult = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
-const VELA_INTERNAL_AGENTS = new Set(["plan", "build", "vela-plan", "vela-build"])
+const VELA_INTERNAL_AGENTS = new Set(["plan", "build"])
 const VELA_RESERVED_SLASH_COMMANDS = new Set(["build-plan"])
 
 export function isVelaInternalAgent(agentName: string | undefined) {

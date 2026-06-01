@@ -122,15 +122,15 @@ describe("Vela artifact gate API", () => {
     expect(result).toEqual({ accepted: true })
   })
 
-  it("marks Vela workflow agents as internal-only UI choices", () => {
+  it("hides native OpenCode plan/build agents without hiding Vela agents", () => {
     expect(isVelaInternalAgent("plan")).toBe(true)
     expect(isVelaInternalAgent("build")).toBe(true)
-    expect(isVelaInternalAgent("vela-plan")).toBe(true)
-    expect(isVelaInternalAgent("vela-build")).toBe(true)
+    expect(isVelaInternalAgent("vela-plan")).toBe(false)
+    expect(isVelaInternalAgent("vela-build")).toBe(false)
     expect(isVelaInternalAgent("general")).toBe(false)
   })
 
-  it("reserves Vela slash commands so OpenCode custom commands do not duplicate them", () => {
+  it("identifies Vela slash commands for Vela-owned execution routing", () => {
     expect(isVelaReservedSlashCommand("build-plan")).toBe(true)
     expect(isVelaReservedSlashCommand("/build-plan")).toBe(true)
     expect(isVelaReservedSlashCommand("plan")).toBe(false)
