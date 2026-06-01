@@ -78,11 +78,13 @@ describe("Vela API client", () => {
     await client.listTasks("archived");
     await client.archiveTask("task-1");
     await client.unarchiveTask("task-1");
+    await client.deleteTask("task-1");
 
     expect(calls.map((call) => `${call.init?.method} ${call.input}`)).toEqual([
       "GET /api/tasks?view=archived",
       "POST /api/tasks/task-1/archive",
-      "POST /api/tasks/task-1/unarchive"
+      "POST /api/tasks/task-1/unarchive",
+      "DELETE /api/tasks/task-1"
     ]);
   });
 

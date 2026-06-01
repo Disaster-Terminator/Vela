@@ -26,9 +26,13 @@ export function inspectOpenCodeProfile(input = {}) {
   const profileRoot = resolvePath(input.profileRoot ?? env.VELA_OPENCODE_PROFILE_ROOT ?? ".vela/opencode", root);
   const configDir = resolvePath(input.configDir, root) ?? join(profileRoot, "xdg/config/opencode");
   const configPath = join(configDir, "opencode.json");
+  const rootConfigPath = join(root, "opencode.json");
+  const rootConfigExists = existsSync(rootConfigPath);
 
   if (!existsSync(configPath)) {
     return {
+      rootConfigPath,
+      rootConfigExists,
       profileRoot,
       configDir,
       configPath,
@@ -46,6 +50,8 @@ export function inspectOpenCodeProfile(input = {}) {
   const plugins = Array.isArray(config.plugin) ? config.plugin.filter((item) => typeof item === "string").sort() : [];
 
   return {
+    rootConfigPath,
+    rootConfigExists,
     profileRoot,
     configDir,
     configPath,
@@ -63,6 +69,8 @@ export function inspectOpenCodeProfile(input = {}) {
 export function formatOpenCodeProfileInspection(report) {
   const lines = [
     "Vela OpenCode profile",
+    `rootConfigPath: ${report.rootConfigPath}`,
+    `rootConfigExists: ${report.rootConfigExists ? "yes" : "no"}`,
     `profileRoot: ${report.profileRoot}`,
     `configDir: ${report.configDir}`,
     `configPath: ${report.configPath}`,

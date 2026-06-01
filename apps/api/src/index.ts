@@ -236,6 +236,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return { task: storage.unarchiveTask(task.id, new Date().toISOString()) };
   });
 
+  app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) return taskNotFound(reply);
+    if (!task.archivedAt) {
+      return reply.code(409).send({ error: "task must be archived before deletion", code: "TASK_NOT_ARCHIVED" });
+    }
+    storage.deleteArchivedTask(task.id);
+    return reply.code(204).send();
+  });
+
   app.get<{ Params: { id: string } }>("/api/tasks/:id/events", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);

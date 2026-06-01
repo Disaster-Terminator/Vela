@@ -21,6 +21,7 @@ import {
   Square,
   Sun,
   TestTube2,
+  Trash2,
   X
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
@@ -51,6 +52,7 @@ export type HomePageProps = {
   onCreateTask?: (requirement: string) => void | Promise<void>;
   onArchiveTask?: (taskId: string) => void | Promise<void>;
   onUnarchiveTask?: (taskId: string) => void | Promise<void>;
+  onDeleteArchivedTask?: (taskId: string) => void | Promise<void>;
 };
 
 export type TaskPageProps = {
@@ -219,7 +221,8 @@ export function HomePage({
   onTaskViewChange,
   onCreateTask,
   onArchiveTask,
-  onUnarchiveTask
+  onUnarchiveTask,
+  onDeleteArchivedTask
 }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [tone, setTone] = useState<"pure" | "graphite">("pure");
@@ -398,6 +401,23 @@ export function HomePage({
     }
   }
 
+  async function deleteArchivedTask(taskId: string) {
+    if (archivePendingRef.current.has(taskId)) {
+      return;
+    }
+    if (!window.confirm("删除这个归档任务？")) {
+      return;
+    }
+    archivePendingRef.current.add(taskId);
+    setArchivePendingIds(new Set(archivePendingRef.current));
+    try {
+      await onDeleteArchivedTask?.(taskId);
+    } finally {
+      archivePendingRef.current.delete(taskId);
+      setArchivePendingIds(new Set(archivePendingRef.current));
+    }
+  }
+
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       if (!draftText.trim() && !homeVoicePreventsCollapse(voiceState.status)) {
@@ -548,6 +568,18 @@ export function HomePage({
                   >
                     <Archive aria-hidden="true" size={21} />
                   </button>
+                  {taskView === "archived" ? (
+                    <button
+                      type="button"
+                      className="recent-task-archive"
+                      data-action="delete-task"
+                      aria-label="删除归档任务"
+                      disabled={archivePendingIds.has(task.id)}
+                      onClick={() => void deleteArchivedTask(task.id)}
+                    >
+                      <Trash2 aria-hidden="true" size={21} />
+                    </button>
+                  ) : null}
                 </div>
               ))
             ) : tasksLoaded && taskView === "active" && visibleTaskTotal === 0 ? (

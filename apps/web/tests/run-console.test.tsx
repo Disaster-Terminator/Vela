@@ -178,7 +178,9 @@ describe("Vela React run console", () => {
     expect(html).toContain("aria-current=\"page\">归档");
     expect(html).toContain("归档 · 33");
     expect(html).toContain("data-action=\"unarchive-task\"");
+    expect(html).toContain("data-action=\"delete-task\"");
     expect(html).toContain("aria-label=\"取消归档\"");
+    expect(html).toContain("aria-label=\"删除归档任务\"");
     expect(html).not.toContain("开始你的第一个任务");
   });
 

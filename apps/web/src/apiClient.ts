@@ -50,6 +50,7 @@ export type VelaApiClient = {
   getSnapshot(taskId: string): Promise<TaskSnapshotDto>;
   archiveTask(taskId: string): Promise<TaskActionResponse>;
   unarchiveTask(taskId: string): Promise<TaskActionResponse>;
+  deleteTask(taskId: string): Promise<void>;
   postAction(endpoint: string, body?: Record<string, unknown>): Promise<TaskActionResponse>;
   sendMessage(taskId: string, message: string): Promise<TaskActionResponse>;
   submitClarification(taskId: string, message: string): Promise<TaskActionResponse>;
@@ -104,6 +105,9 @@ export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient
     unarchiveTask(taskId: string) {
       return requestJson(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}/unarchive`, { method: "POST" });
     },
+    deleteTask(taskId: string) {
+      return requestVoid(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+    },
     postAction(endpoint: string, body?: Record<string, unknown>) {
       return requestJson(fetchImpl, endpoint, { method: "POST", body });
     },
@@ -138,4 +142,20 @@ async function requestJson<T>(
   }
 
   return (await response.json()) as T;
+}
+
+async function requestVoid(
+  fetchImpl: FetchLike,
+  input: string,
+  options: { method: string; body?: Record<string, unknown> }
+): Promise<void> {
+  const response = await fetchImpl(input, {
+    method: options.method,
+    headers: options.body ? { "content-type": "application/json" } : undefined,
+    body: options.body ? JSON.stringify(options.body) : undefined
+  });
+
+  if (!response.ok) {
+    throw new VelaApiError(response.status, await response.text());
+  }
 }

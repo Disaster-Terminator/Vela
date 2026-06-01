@@ -132,6 +132,23 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("deletes archived tasks but rejects active task deletion", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "清理归档任务" } });
+    const taskId = created.json().task.id;
+
+    const activeDelete = await app.inject({ method: "DELETE", url: `/api/tasks/${taskId}` });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
+    const archivedDelete = await app.inject({ method: "DELETE", url: `/api/tasks/${taskId}` });
+    const snapshotAfterDelete = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(activeDelete.statusCode).toBe(409);
+    expect(activeDelete.json()).toMatchObject({ code: "TASK_NOT_ARCHIVED" });
+    expect(archivedDelete.statusCode).toBe(204);
+    expect(snapshotAfterDelete.statusCode).toBe(404);
+    await app.close();
+  });
+
   it("returns an OpenCode app session URL with worktree slug and Vela launch params", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-shell-target-"));
     const app = buildApiApp({

@@ -225,6 +225,7 @@ export type SqliteStorage = {
   updateTaskStage(id: string, stage: TaskStage, updatedAt: string): Task;
   archiveTask(id: string, archivedAt: string): Task;
   unarchiveTask(id: string, updatedAt: string): Task;
+  deleteArchivedTask(id: string): boolean;
   appendEvent(event: TaskEvent): TaskEvent;
   listEvents(taskId: string): TaskEvent[];
   saveArtifact<TPayload>(input: SaveArtifactInput<TPayload>): StoredArtifact<TPayload>;
@@ -335,6 +336,10 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
         throw new Error(`Task not found: ${id}`);
       }
       return task;
+    },
+    deleteArchivedTask(id: string): boolean {
+      const result = sqlite.prepare("DELETE FROM tasks WHERE id = ? AND archived_at IS NOT NULL").run(id);
+      return result.changes > 0;
     },
     appendEvent(event: TaskEvent): TaskEvent {
       sqlite

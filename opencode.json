@@ -1,0 +1,23 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agent": {
+    "vela-plan": {
+      "mode": "primary",
+      "prompt": "{file:./opencode/agents/vela-plan.md}"
+    },
+    "vela-build": {
+      "mode": "primary",
+      "prompt": "{file:./opencode/agents/vela-build.md}"
+    }
+  },
+  "command": {
+    "build-plan": {
+      "description": "Switch from Vela planning to implementation",
+      "agent": "vela-build",
+      "template": "{file:./opencode/commands/build-plan.md}"
+    }
+  },
+  "plugin": [
+    "./opencode/plugins/vela-workflow.mjs"
+  ]
+}

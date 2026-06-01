@@ -103,6 +103,24 @@ describe("SQLite storage", () => {
     expect(store.countTasks("archived")).toBe(1);
   });
 
+  it("deletes only archived tasks and cascades task-owned rows", () => {
+    const store = openStore();
+    const task = makeTask();
+    const event = makeEvent(task.id);
+    store.createTask(task);
+    store.appendEvent(event);
+
+    expect(store.deleteArchivedTask(task.id)).toBe(false);
+    expect(store.getTask(task.id)).toEqual({ ...task, archivedAt: null });
+    expect(store.listEvents(task.id)).toEqual([event]);
+
+    store.archiveTask(task.id, "2026-05-21T00:00:02.000Z");
+
+    expect(store.deleteArchivedTask(task.id)).toBe(true);
+    expect(store.getTask(task.id)).toBeUndefined();
+    expect(store.listEvents(task.id)).toEqual([]);
+  });
+
   it("versions artifacts and marks older artifacts of the same kind stale", () => {
     const store = openStore();
     const task = makeTask();

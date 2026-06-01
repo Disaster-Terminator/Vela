@@ -124,7 +124,10 @@ export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoo
  */
 export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root = projectRoot, deps = {}) {
   const profileEnv = buildVelaOpenCodeProfileEnv(env, root);
-  const files = deps.profileFiles ?? (await import("../packages/opencode-runner/dist/index.js")).buildVelaOpenCodeProfileFiles();
+  const files =
+    deps.profileFiles ??
+    loadRootOpenCodeWorkflowFiles(root) ??
+    (await import("../packages/opencode-runner/dist/index.js")).buildVelaOpenCodeProfileFiles();
   for (const file of files) {
     const target = resolve(profileEnv.OPENCODE_CONFIG_DIR, file.path);
     mkdirSync(dirname(target), { recursive: true });
@@ -134,20 +137,54 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
   return profileEnv;
 }
 
+function loadRootOpenCodeWorkflowFiles(root) {
+  const configPath = resolve(root, "opencode.json");
+  if (!existsSync(configPath)) {
+    return undefined;
+  }
+
+  const files = [{ path: "opencode.json", content: readFileSync(configPath, "utf8") }];
+  const companionRoot = resolve(root, "opencode");
+  if (existsSync(companionRoot)) {
+    collectProfileCompanionFiles(companionRoot, "opencode", files);
+  }
+  return files;
+}
+
+function collectProfileCompanionFiles(directory, relativeDirectory, files) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = resolve(directory, entry.name);
+    const relativePath = `${relativeDirectory}/${entry.name}`;
+    if (entry.isDirectory()) {
+      collectProfileCompanionFiles(entryPath, relativePath, files);
+      continue;
+    }
+    if (entry.isFile()) {
+      files.push({ path: relativePath, content: readFileSync(entryPath, "utf8") });
+    }
+  }
+}
+
 function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
   const existing = parseJsonObject(existingContent);
   const workflow = parseJsonObject(workflowContent);
+  const existingPlugins = Array.isArray(existing.plugin)
+    ? existing.plugin.filter((item) => typeof item === "string" && !isVelaWorkflowPluginPath(item))
+    : [];
+  const workflowPlugins = Array.isArray(workflow.plugin) ? workflow.plugin.filter((item) => typeof item === "string") : [];
   return `${JSON.stringify({
     ...existing,
     ...workflow,
     provider: existing.provider,
     agent: { ...(isPlainObject(existing.agent) ? existing.agent : {}), ...(isPlainObject(workflow.agent) ? workflow.agent : {}) },
     command: { ...(isPlainObject(existing.command) ? existing.command : {}), ...(isPlainObject(workflow.command) ? workflow.command : {}) },
-    plugin: uniqueWorkflowStrings([
-      ...(Array.isArray(existing.plugin) ? existing.plugin.filter((item) => typeof item === "string") : []),
-      ...(Array.isArray(workflow.plugin) ? workflow.plugin.filter((item) => typeof item === "string") : [])
-    ])
+    plugin: uniqueWorkflowStrings([...existingPlugins, ...workflowPlugins])
   }, null, 2)}\n`;
+}
+
+function isVelaWorkflowPluginPath(value) {
+  const normalized = value.replace(/\\/g, "/");
+  return normalized === "vela-workflow.mjs" || normalized.endsWith("/vela-workflow.mjs");
 }
 
 function parseJsonObject(content) {

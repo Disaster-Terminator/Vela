@@ -71,7 +71,12 @@ function plannerPrompt(): string {
     "",
     "The plan must contain goal, clarified answers or blockers, inspected paths, implementation scope, non-goals, ordered steps, verification commands, and risks.",
     "",
-    `Only append \`${VELA_PLAN_READY_MARKER}\` when no blocking ambiguity remains and the plan is actionable.`,
+    "Clarification decision:",
+    "- If repository evidence or the user's wording leaves implementation-affecting ambiguity, ask an OpenCode-native question before marking the plan ready.",
+    "- If the task is clear enough to plan without another question, include a `No clarification needed` section explaining why.",
+    "- Record answered questions, remaining blockers, or the no-clarification rationale inside the plan.",
+    "",
+    `Only append \`${VELA_PLAN_READY_MARKER}\` after recording the clarification decision and when no blocking ambiguity remains and the plan is actionable.`,
     "",
     `Never say the plan is generated unless the exact plan file exists and contains \`${VELA_PLAN_READY_MARKER}\`.`,
     "",
@@ -100,7 +105,8 @@ function buildPlanCommandTemplate(): string {
   return [
     "Switch this Vela task from planning to implementation.",
     "",
-    "Before editing, read the current task plan at `.vela/tasks/<taskId>/plan.md`.",
+    "Before editing, derive the task id from this command's argument or the current OpenCode worktree directory name.",
+    "Then read `.vela/tasks/<derived id>/plan.md` inside the current OpenCode worktree.",
     `Proceed only if it contains \`${VELA_PLAN_READY_MARKER}\` and has no blocking questions.`,
     "",
     "Implement the plan using repository tools, run the planned verification commands where practical, and report blockers in Chinese."
@@ -109,25 +115,26 @@ function buildPlanCommandTemplate(): string {
 
 function velaWorkflowPluginSource(): string {
   return `import { existsSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 
 const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
 const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
 const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
 
-function currentTaskId() {
-  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || ""
+function currentTaskId(input, directory) {
+  const arg = typeof input?.arguments === "string" ? input.arguments.trim() : ""
+  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || basename(resolve(directory))
 }
 
-function currentPlanPath(directory) {
-  const taskId = currentTaskId()
+function currentPlanPath(directory, input) {
+  const taskId = currentTaskId(input, directory)
   return taskId ? resolve(directory, ".vela", "tasks", taskId, "plan.md") : ""
 }
 
-function assertPlanReady(directory) {
-  const taskId = currentTaskId()
+function assertPlanReady(directory, input) {
+  const taskId = currentTaskId(input, directory)
   if (!taskId) throw new Error("Vela task id is missing; cannot switch from planning to build.")
-  const planPath = currentPlanPath(directory)
+  const planPath = currentPlanPath(directory, input)
   if (!existsSync(planPath)) throw new Error("Vela plan is missing; planner must write .vela/tasks/<taskId>/plan.md first.")
   const planText = readFileSync(planPath, "utf8")
   if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
@@ -139,13 +146,13 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
   const filePath = output.args?.filePath || output.args?.path || output.args?.file
   if (!filePath) return false
   const normalized = resolve(directory, String(filePath)).replace(/\\\\/g, "/")
-  const planPath = currentPlanPath(directory).replace(/\\\\/g, "/")
+  const planPath = currentPlanPath(directory, input).replace(/\\\\/g, "/")
   return planPath && normalized !== planPath
 }
 
 export const VelaWorkflowPlugin = async ({ directory }) => ({
   "command.execute.before": async (input) => {
-    if (input.command === PLAN_TO_BUILD_COMMAND) assertPlanReady(directory)
+    if (input.command === PLAN_TO_BUILD_COMMAND) assertPlanReady(directory, input)
   },
   "tool.execute.before": async (input, output) => {
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {

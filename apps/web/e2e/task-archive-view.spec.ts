@@ -22,7 +22,9 @@ async function installTaskListRoutes(page: Page) {
   const requestedTaskListUrls: string[] = [];
   const archiveRequests: string[] = [];
   const unarchiveRequests: string[] = [];
+  const deleteRequests: string[] = [];
   let archived = false;
+  let deleted = false;
 
   await page.route("**/api/tasks**", async (route) => {
     const request = route.request();
@@ -35,11 +37,11 @@ async function installTaskListRoutes(page: Page) {
 
     requestedTaskListUrls.push(`${url.pathname}${url.search}`);
     if (url.searchParams.get("view") === "archived") {
-      await route.fulfill({ json: { tasks: archived ? [archivedTask] : [] } });
+      await route.fulfill({ json: { tasks: archived && !deleted ? [archivedTask] : [] } });
       return;
     }
 
-    await route.fulfill({ json: { tasks: archived ? [] : [activeTask] } });
+    await route.fulfill({ json: { tasks: archived || deleted ? [] : [activeTask] } });
   });
 
   await page.route(`**/api/tasks/${activeTask.id}/archive`, async (route) => {
@@ -55,7 +57,18 @@ async function installTaskListRoutes(page: Page) {
     await route.fulfill({ json: { task: activeTask } });
   });
 
-  return { archiveRequests, requestedTaskListUrls, unarchiveRequests };
+  await page.route(`**/api/tasks/${archivedTask.id}`, async (route) => {
+    if (route.request().method() !== "DELETE") {
+      await route.fallback();
+      return;
+    }
+    deleteRequests.push(route.request().url());
+    deleted = true;
+    archived = false;
+    await route.fulfill({ status: 204, body: "" });
+  });
+
+  return { archiveRequests, deleteRequests, requestedTaskListUrls, unarchiveRequests };
 }
 
 test("home task and archive tabs request and render separate task views", async ({ page }) => {
@@ -84,6 +97,24 @@ test("home task and archive tabs request and render separate task views", async 
 
   expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=active");
   expect(routes.requestedTaskListUrls).toContain("/api/tasks?view=archived");
+});
+
+test("archive view can delete an archived task after confirmation", async ({ page }) => {
+  const routes = await installTaskListRoutes(page);
+  page.on("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("删除这个归档任务");
+    await dialog.accept();
+  });
+
+  await page.goto(appBaseUrl);
+  await page.getByRole("button", { name: "归档任务" }).dblclick();
+  await expect(page.getByText(activeTask.title)).toHaveCount(0);
+  await page.getByRole("button", { name: "归档", exact: true }).click();
+  await expect(page.getByText(archivedTask.title)).toBeVisible();
+
+  await page.getByRole("button", { name: "删除归档任务" }).click();
+  await expect(page.getByText(archivedTask.title)).toHaveCount(0);
+  expect(routes.deleteRequests).toHaveLength(1);
 });
 
 test("home task and archive tab state is addressable from the URL", async ({ page }) => {

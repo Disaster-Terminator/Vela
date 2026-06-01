@@ -10,6 +10,7 @@ import {
   buildRuntimeDevEnv,
   buildWebDevEnv,
   devRuntimeStatePath,
+  ensureVelaOpenCodeWorkflowProfile,
   ensureLoopbackPortAvailableForDev,
   ensureOpenCodeServer,
   findAvailableLoopbackPort,
@@ -324,9 +325,64 @@ describe("runtime dev launcher", () => {
       })
     ]);
     expect(rendered).toContain("provider metered");
+    expect(rendered).toContain(`rootConfigPath: ${join(root, "opencode.json")}`);
+    expect(rendered).toContain("rootConfigExists: no");
     expect(rendered).toContain("sha256=");
     expect(rendered).toContain("tail=cret");
     expect(rendered).not.toContain("metered-secret");
+  });
+
+  it("syncs the user-facing root OpenCode workflow config into the managed profile", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-root-opencode-"));
+    const profileRoot = join(root, ".vela/opencode");
+    const configDir = join(profileRoot, "xdg/config/opencode");
+    mkdirSync(join(root, "opencode/agents"), { recursive: true });
+    mkdirSync(join(root, "opencode/commands"), { recursive: true });
+    mkdirSync(join(root, "opencode/plugins"), { recursive: true });
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        plugin: ["./plugins/vela-workflow.mjs", "./plugins/custom-audit.mjs"]
+      })
+    );
+    writeFileSync(
+      join(root, "opencode.json"),
+      JSON.stringify(
+        {
+          $schema: "https://opencode.ai/config.json",
+          agent: {
+            "custom-plan": {
+              mode: "primary",
+              prompt: "{file:./opencode/agents/custom-plan.md}"
+            }
+          },
+          command: {
+            "custom-build": {
+              agent: "custom-plan",
+              template: "{file:./opencode/commands/custom-build.md}"
+            }
+          },
+          plugin: ["./opencode/plugins/custom-workflow.mjs"]
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(join(root, "opencode/agents/custom-plan.md"), "custom planner prompt\n");
+    writeFileSync(join(root, "opencode/commands/custom-build.md"), "custom command\n");
+    writeFileSync(join(root, "opencode/plugins/custom-workflow.mjs"), "export default async () => ({})\n");
+
+    const env = await ensureVelaOpenCodeWorkflowProfile({ VELA_OPENCODE_PROFILE_ROOT: profileRoot }, root);
+    const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
+
+    expect(config.agent["custom-plan"].prompt).toBe(
+      "{file:./opencode/agents/custom-plan.md}"
+    );
+    expect(config.plugin).toEqual(["./plugins/custom-audit.mjs", "./opencode/plugins/custom-workflow.mjs"]);
+    expect(readFileSync(join(configDir, "opencode/agents/custom-plan.md"), "utf8")).toBe("custom planner prompt\n");
+    expect(readFileSync(join(configDir, "opencode/commands/custom-build.md"), "utf8")).toBe("custom command\n");
+    expect(readFileSync(join(configDir, "opencode/plugins/custom-workflow.mjs"), "utf8")).toBe("export default async () => ({})\n");
   });
 
   it("exposes the OpenCode app as the task-detail shell when the Vela web entry is requested", () => {
