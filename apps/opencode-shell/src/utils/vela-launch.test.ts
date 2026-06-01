@@ -41,13 +41,13 @@ describe("resolveVelaLaunch", () => {
     expect(launch.defaultServerUrl).toBe("http://127.0.0.1:4100")
   })
 
-  it("hides OpenCode project chrome in Vela shell mode unless explicitly debugging", () => {
+  it("keeps OpenCode project chrome visible in Vela shell mode", () => {
     const shell = resolveVelaShell({
       params: new URLSearchParams("vela_task_id=task-1&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173"),
     })
 
     expect(shell.active).toBe(true)
-    expect(shell.showOpenCodeChrome).toBe(false)
+    expect(shell.showOpenCodeChrome).toBe(true)
     expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
 
     expect(

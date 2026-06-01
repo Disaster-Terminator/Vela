@@ -473,11 +473,17 @@ describe("runtime dev launcher", () => {
 
     expect(appEnv).toMatchObject({
       PATH: "/usr/bin",
+      OPENCODE_CHANNEL: "prod",
       VITE_OPENCODE_SERVER_HOST: "127.0.0.1",
       VITE_OPENCODE_SERVER_PORT: "4097",
       VELA_OPENCODE_APP_URL: "http://127.0.0.1:5175"
     });
     expect(appEnv).not.toHaveProperty("VELA_GITHUB_TOKEN");
+  });
+
+  it("uses the full OpenCode Desktop channel for the development shell unless explicitly overridden", () => {
+    expect(buildOpenCodeAppDevEnv({}, {}).OPENCODE_CHANNEL).toBe("prod");
+    expect(buildOpenCodeAppDevEnv({}, { OPENCODE_CHANNEL: "dev" }).OPENCODE_CHANNEL).toBe("dev");
   });
 
   it("can expose native OpenCode chrome in the development shell", () => {

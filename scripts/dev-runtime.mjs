@@ -236,6 +236,7 @@ export function buildOpenCodeAppDevEnv(args, env = process.env) {
     env.VITE_VELA_SHOW_OPENCODE_CHROME === "true";
   return {
     ...webSafeEnv(env),
+    OPENCODE_CHANNEL: env.OPENCODE_CHANNEL ?? "prod",
     VITE_OPENCODE_SERVER_HOST: serverUrl.hostname,
     VITE_OPENCODE_SERVER_PORT: serverUrl.port || (serverUrl.protocol === "https:" ? "443" : "80"),
     VELA_OPENCODE_APP_URL: `http://127.0.0.1:${appPort}`,

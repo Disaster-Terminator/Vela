@@ -66,11 +66,14 @@ pnpm run opencode:doctor
 The doctor prints the effective profile path, config path, provider IDs, model
 IDs, base URLs, and key fingerprints. It never prints full secret values.
 
-## Development Provider UI
+## Development Shell UI
 
-The Vela task shell hides native OpenCode chrome by default so the delivery
-experience stays inside Vela. During development, expose OpenCode's native
-settings and provider management UI with either:
+The Vela task shell runs the vendored OpenCode app with `OPENCODE_CHANNEL=prod`
+by default so the stable Desktop chrome is visible in task mode. Do not hide
+large parts of the OpenCode UI by default; remove or proxy individual controls
+only after they are selected as Vela policy decisions.
+
+For local diagnostics that need the explicit debug launch flag, use either:
 
 ```bash
 pnpm run dev:runtime -- --repo <target-repo> --web --opencode-shell-chrome
@@ -83,8 +86,7 @@ VELA_OPENCODE_SHELL_CHROME=1 pnpm run dev:runtime -- --repo <target-repo> --web
 ```
 
 When enabled, Vela shell links include `vela_debug_chrome=1` and the vendored
-OpenCode app receives `VITE_VELA_SHOW_OPENCODE_CHROME=true`. Leave the switch
-unset for delivery builds.
+OpenCode app receives `VITE_VELA_SHOW_OPENCODE_CHROME=true`.
 
 ## Import And Refresh
 
