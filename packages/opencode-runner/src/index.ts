@@ -18,18 +18,17 @@ export {
 } from "./permission-profiles.js";
 export {
   buildVelaArtifactWorkspace,
-  buildVelaExecutionPrompt,
-  buildVelaPlanningPrompt,
   parseOpenCodeModelRef,
   toOpenCodeSessionModelRef,
   type OpenCodePromptModelRef,
   type OpenCodeSessionModelRef,
   type VelaArtifactWorkspace,
   type PromptAsyncInput,
-  type PromptDelivery,
-  type VelaExecutionPromptInput,
-  type VelaPlanningPromptInput
+  type PromptDelivery
 } from "./prompt-packet.js";
+export * from "./workflow-ids.js";
+export * from "./profile-files.js";
+export * from "./vela-plugin.js";
 export {
   isPendingOpenCodeSessionRef,
   resolveOpenCodeExecutionSession,

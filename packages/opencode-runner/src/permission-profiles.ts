@@ -1,4 +1,4 @@
-export type OpenCodeStage = "context" | "task" | "execution";
+export type OpenCodeStage = "planning" | "execution";
 
 export type PermissionAction = "allow" | "deny" | "ask";
 
@@ -15,20 +15,6 @@ export type OpenCodePermissionProfile = {
   rules: ReadonlyArray<PermissionRule>;
 };
 
-const readOnlyRules: ReadonlyArray<PermissionRule> = Object.freeze([
-  { permission: "read", pattern: "*", action: "allow" },
-  { permission: "glob", pattern: "*", action: "allow" },
-  { permission: "grep", pattern: "*", action: "allow" },
-  { permission: "list", pattern: "*", action: "allow" },
-  { permission: "lsp", pattern: "*", action: "allow" },
-  { permission: "edit", pattern: "*", action: "deny" },
-  { permission: "write", pattern: "*", action: "deny" },
-  { permission: "bash", pattern: "*", action: "deny" },
-  { permission: "external_directory", pattern: "*", action: "deny" },
-  { permission: "task", pattern: "*", action: "deny" },
-  { permission: "todowrite", pattern: "*", action: "deny" }
-]);
-
 const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "read", pattern: "*", action: "allow" },
   { permission: "glob", pattern: "*", action: "allow" },
@@ -38,8 +24,6 @@ const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "question", pattern: "*", action: "allow" },
   { permission: "edit", pattern: "*", action: "deny" },
   { permission: "write", pattern: "*", action: "deny" },
-  { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
-  { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
   { permission: "bash", pattern: "*", action: "deny" },
   { permission: "external_directory", pattern: "*", action: "deny" },
   { permission: "task", pattern: "*", action: "deny" },
@@ -66,16 +50,10 @@ const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
 ]);
 
 export const openCodePermissionProfiles: Readonly<Record<OpenCodeStage, OpenCodePermissionProfile>> = Object.freeze({
-  context: Object.freeze({
-    stage: "context",
-    label: "Read-only context discovery",
-    intent: "Let OpenCode inspect the task worktree without editing files, running shell commands, or spawning nested agents.",
-    rules: readOnlyRules
-  }),
-  task: Object.freeze({
-    stage: "task",
-    label: "Single-agent Vela planning session",
-    intent: "Let one OpenCode primary session inspect the worktree, ask questions, and write only Vela planning artifacts before user approval.",
+  planning: Object.freeze({
+    stage: "planning",
+    label: "Vela planner",
+    intent: "Let one OpenCode planner session inspect the worktree, ask questions, and write only the current task plan before user approval.",
     rules: planningRules
   }),
   execution: Object.freeze({
@@ -86,18 +64,19 @@ export const openCodePermissionProfiles: Readonly<Record<OpenCodeStage, OpenCode
   })
 });
 
-export function buildStagePermissionRules(stage: OpenCodeStage, options: { worktreePath?: string } = {}): PermissionRule[] {
+export function buildStagePermissionRules(stage: OpenCodeStage, options: { worktreePath?: string; taskId?: string } = {}): PermissionRule[] {
   const rules = openCodePermissionProfiles[stage].rules.map((rule) => ({ ...rule }));
-  if (stage !== "task") {
+  if (stage !== "planning") {
     return rules;
   }
 
   const worktreePath = options.worktreePath?.replace(/\/+$/g, "");
-  if (!worktreePath) {
+  const taskId = options.taskId?.trim();
+  if (!worktreePath || !taskId) {
     return rules;
   }
 
-  const artifactPattern = `${worktreePath}/.vela/tasks/**`;
+  const artifactPattern = `${worktreePath}/.vela/tasks/${taskId}/plan.md`;
   return [
     ...rules,
     { permission: "edit", pattern: artifactPattern, action: "allow" },

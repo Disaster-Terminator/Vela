@@ -1,0 +1,155 @@
+import { VELA_BUILDER_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
+
+export type VelaOpenCodeProfileFile = {
+  path: string;
+  content: string;
+};
+
+export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
+  return [
+    {
+      path: "opencode.json",
+      content: `${JSON.stringify(
+        {
+          $schema: "https://opencode.ai/config.json",
+          agent: {
+            [VELA_PLANNER_AGENT]: {
+              mode: "primary",
+              prompt: "{file:./agents/vela-plan.md}"
+            },
+            [VELA_BUILDER_AGENT]: {
+              mode: "primary",
+              prompt: "{file:./agents/vela-build.md}"
+            }
+          },
+          command: {
+            [VELA_PLAN_TO_BUILD_COMMAND]: {
+              description: "Switch from Vela planning to implementation",
+              agent: VELA_BUILDER_AGENT,
+              template: "{file:./commands/build-plan.md}"
+            }
+          },
+          plugin: ["./plugins/vela-workflow.mjs"]
+        },
+        null,
+        2
+      )}\n`
+    },
+    {
+      path: "agents/vela-plan.md",
+      content: plannerPrompt()
+    },
+    {
+      path: "agents/vela-build.md",
+      content: builderPrompt()
+    },
+    {
+      path: "commands/build-plan.md",
+      content: buildPlanCommandTemplate()
+    },
+    {
+      path: "plugins/vela-workflow.mjs",
+      content: velaWorkflowPluginSource()
+    }
+  ];
+}
+
+function plannerPrompt(): string {
+  return [
+    "# Vela Planner",
+    "",
+    "You are the planning agent for a Vela task. Communicate with the user in natural Chinese by default.",
+    "",
+    "Your job:",
+    "- understand the user's actual requirement;",
+    "- inspect the real repository with read/search/LSP tools;",
+    "- ask OpenCode-native questions when ambiguity changes implementation;",
+    "- write and maintain exactly one plan file: `.vela/tasks/<taskId>/plan.md`;",
+    "- stop after the plan is ready; do not implement.",
+    "",
+    "The plan must contain goal, clarified answers or blockers, inspected paths, implementation scope, non-goals, ordered steps, verification commands, and risks.",
+    "",
+    `Only append \`${VELA_PLAN_READY_MARKER}\` when no blocking ambiguity remains and the plan is actionable.`,
+    "",
+    "Do not edit product source, tests, dependencies, package manifests, lockfiles, or repository config."
+  ].join("\n");
+}
+
+function builderPrompt(): string {
+  return [
+    "# Vela Builder",
+    "",
+    "You are the implementation agent for a Vela task. Communicate with the user in natural Chinese by default.",
+    "",
+    "Your job:",
+    "- read the approved `.vela/tasks/<taskId>/plan.md`; ",
+    "- implement only the approved scope;",
+    "- stop and ask for re-planning if repository evidence invalidates the plan;",
+    "- run relevant verification commands when the repository supports them;",
+    "- leave a real worktree diff for Vela verifier and PR handoff.",
+    "",
+    "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns verifier and PR handoff."
+  ].join("\n");
+}
+
+function buildPlanCommandTemplate(): string {
+  return [
+    "Switch this Vela task from planning to implementation.",
+    "",
+    "Before editing, read the current task plan at `.vela/tasks/<taskId>/plan.md`.",
+    `Proceed only if it contains \`${VELA_PLAN_READY_MARKER}\` and has no blocking questions.`,
+    "",
+    "Implement the plan using repository tools, run the planned verification commands where practical, and report blockers in Chinese."
+  ].join("\n");
+}
+
+function velaWorkflowPluginSource(): string {
+  return `import { existsSync, readFileSync } from "node:fs"
+import { resolve } from "node:path"
+
+const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
+const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
+const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
+
+function currentTaskId() {
+  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || ""
+}
+
+function currentPlanPath(directory) {
+  const taskId = currentTaskId()
+  return taskId ? resolve(directory, ".vela", "tasks", taskId, "plan.md") : ""
+}
+
+function assertPlanReady(directory) {
+  const taskId = currentTaskId()
+  if (!taskId) throw new Error("Vela task id is missing; cannot switch from planning to build.")
+  const planPath = currentPlanPath(directory)
+  if (!existsSync(planPath)) throw new Error("Vela plan is missing; planner must write .vela/tasks/<taskId>/plan.md first.")
+  const planText = readFileSync(planPath, "utf8")
+  if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
+  if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
+}
+
+function isPlannerWriteOutsidePlan(input, output, directory) {
+  if (input.agent && input.agent !== PLANNER_AGENT) return false
+  const filePath = output.args?.filePath || output.args?.path || output.args?.file
+  if (!filePath) return false
+  const normalized = resolve(directory, String(filePath)).replace(/\\\\/g, "/")
+  const planPath = currentPlanPath(directory).replace(/\\\\/g, "/")
+  return planPath && normalized !== planPath
+}
+
+export const VelaWorkflowPlugin = async ({ directory }) => ({
+  "command.execute.before": async (input) => {
+    if (input.command === PLAN_TO_BUILD_COMMAND) assertPlanReady(directory)
+  },
+  "tool.execute.before": async (input, output) => {
+    if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
+      throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
+    }
+  },
+})
+
+export default VelaWorkflowPlugin
+`;
+}

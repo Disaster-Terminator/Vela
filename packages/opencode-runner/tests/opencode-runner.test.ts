@@ -1,17 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ExecutionContract, RequirementDsl } from "@vela/core";
 import {
   buildVelaArtifactWorkspace,
   buildStagePermissionRules,
-  buildVelaExecutionPrompt,
-  buildVelaPlanningPrompt,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
+  evaluatePlanToBuildGate,
   isPendingOpenCodeSessionRef,
   openCodePermissionProfiles,
   resolveOpenCodeExecutionSession,
   subscribeOpenCodeEvents,
-  translateOpenCodeEvent
+  translateOpenCodeEvent,
+  VELA_BUILDER_AGENT,
+  VELA_PLANNER_AGENT,
+  VELA_PLAN_READY_MARKER,
+  VELA_PLAN_TO_BUILD_COMMAND,
+  buildVelaOpenCodeProfileFiles
 } from "../src/index.js";
 
 describe("OpenCode runner adapter", () => {
@@ -142,8 +145,8 @@ describe("OpenCode runner adapter", () => {
     expect(diff).toEqual([{ path: "README.md" }]);
   });
 
-  it("keeps the task planning profile read-mostly and only allows Vela artifact writes", () => {
-    const rules = buildStagePermissionRules("task");
+  it("keeps the planning profile read-mostly and only allows explicit task plan writes", () => {
+    const rules = buildStagePermissionRules("planning");
 
     expect(rules).toEqual(
       expect.arrayContaining([
@@ -151,8 +154,6 @@ describe("OpenCode runner adapter", () => {
         { permission: "glob", pattern: "*", action: "allow" },
         { permission: "grep", pattern: "*", action: "allow" },
         { permission: "question", pattern: "*", action: "allow" },
-        { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
-        { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
         { permission: "edit", pattern: "*", action: "deny" },
         { permission: "write", pattern: "*", action: "deny" },
         { permission: "bash", pattern: "*", action: "deny" },
@@ -162,14 +163,15 @@ describe("OpenCode runner adapter", () => {
     );
     expect(rules).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
     expect(rules).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
+    expect(rules).not.toContainEqual({ permission: "edit", pattern: ".vela/tasks/**", action: "allow" });
   });
 
-  it("can scope planning artifact writes to an absolute task worktree without opening source edits", () => {
-    const rules = buildStagePermissionRules("task", { worktreePath: "/tmp/vela-worktree" });
+  it("can scope planning writes to one absolute task plan without opening source edits", () => {
+    const rules = buildStagePermissionRules("planning", { worktreePath: "/tmp/vela-worktree", taskId: "task-1" });
 
-    expect(rules).toContainEqual({ permission: "edit", pattern: "/tmp/vela-worktree/.vela/tasks/**", action: "allow" });
-    expect(rules).toContainEqual({ permission: "write", pattern: "/tmp/vela-worktree/.vela/tasks/**", action: "allow" });
-    expect(rules).toContainEqual({ permission: "external_directory", pattern: "/tmp/vela-worktree/.vela/tasks/**", action: "allow" });
+    expect(rules).toContainEqual({ permission: "edit", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" });
+    expect(rules).toContainEqual({ permission: "write", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" });
+    expect(rules).toContainEqual({ permission: "external_directory", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" });
     expect(rules).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
     expect(rules).toContainEqual({ permission: "write", pattern: "*", action: "deny" });
     expect(rules).not.toContainEqual({ permission: "external_directory", pattern: "*", action: "allow" });
@@ -694,20 +696,17 @@ describe("OpenCode runner adapter", () => {
   });
 
   it("derives read-only and execution permission overlays", () => {
-    expect(buildStagePermissionRules("context")).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
-    expect(buildStagePermissionRules("task")).toEqual(
+    expect(buildStagePermissionRules("planning")).toEqual(
       expect.arrayContaining([
         { permission: "read", pattern: "*", action: "allow" },
         { permission: "question", pattern: "*", action: "allow" },
         { permission: "edit", pattern: "*", action: "deny" },
         { permission: "write", pattern: "*", action: "deny" },
-        { permission: "edit", pattern: ".vela/tasks/**", action: "allow" },
-        { permission: "write", pattern: ".vela/tasks/**", action: "allow" },
         { permission: "bash", pattern: "*", action: "deny" }
       ])
     );
-    expect(buildStagePermissionRules("task")).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
-    expect(buildStagePermissionRules("task")).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
+    expect(buildStagePermissionRules("planning")).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
+    expect(buildStagePermissionRules("planning")).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
     expect(buildStagePermissionRules("execution")).toEqual(
       expect.arrayContaining([
         { permission: "edit", pattern: "*", action: "allow" },
@@ -720,9 +719,8 @@ describe("OpenCode runner adapter", () => {
   });
 
   it("exposes named permission profiles without leaking mutable rule arrays", () => {
-    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["context", "execution", "task"]);
-    expect(openCodePermissionProfiles.context.intent).toContain("without editing files");
-    expect(openCodePermissionProfiles.task.intent).toContain("one OpenCode primary session");
+    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["execution", "planning"]);
+    expect(openCodePermissionProfiles.planning.intent).toContain("write only the current task plan");
     expect(openCodePermissionProfiles.execution.intent).toContain("ask before risky shell operations");
     expect(Object.isFrozen(openCodePermissionProfiles.execution.rules)).toBe(true);
     expect(openCodePermissionProfiles.execution.rules).toEqual(
@@ -740,142 +738,38 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("execution")).not.toContainEqual({ permission: "bash", pattern: "curl *", action: "allow" });
   });
 
-  it("builds a same-session Vela execution prompt packet", () => {
-    const dsl: RequirementDsl = {
-      schemaVersion: "vela.dsl.v1",
-      intent: "frontend.display_derived_field",
-      entity: "Article",
-      layers: ["frontend"],
-      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
-      fields: [{ name: "wordCount", source: "derived:Article.body" }],
-      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
-      acceptanceCriteria: ["正文下方展示字数"],
-      verify: { commands: [{ command: "npm run test", required: true }] }
-    };
-    const executionContract: ExecutionContract = {
-      schemaVersion: "vela.execution.v1",
-      taskId: "task-1",
-      worktreePath: ".vela/worktrees/task-1",
-      runtime: {
-        kind: "opencode",
-        bindingId: "runtime-1",
-        worktreeId: "worktree-1",
-        executionRunId: "execution-1",
-        primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://127.0.0.1:4097" }
-      },
-      runtimePolicy: {
-        permissionMode: "accept_edits_with_escalation",
-        subagentPolicy: "disabled",
-        eventScope: "primary_session"
-      },
-      sourceArtifactVersions: {
-        requirement: { id: "artifact-requirement", version: 1 },
-        dsl: { id: "artifact-dsl", version: 1 },
-        contextManifest: { id: "artifact-context", version: 1 },
-        plan: { id: "artifact-plan", version: 1 }
-      },
-      skillContract: { id: "frontend-display-derived-field", hash: "sha256:skill-contract" },
-      requirementArtifactId: "artifact-requirement",
-      dslArtifactId: "artifact-dsl",
-      contextManifestArtifactId: "artifact-context",
-      planArtifactId: "artifact-plan",
-      executionPolicy: {
-        source: "accepted_plan",
-        plannedFiles: [
-          {
-            path: "frontend/src/routes/Article/Article.jsx",
-            operation: "modify",
-            reason: "Selected by accepted plan."
-          }
-        ],
-        safetyDenyGlobs: [".git/**", "node_modules/**", "**/pnpm-lock.yaml"],
-        requiresPlanRevisionWhen: ["touch_outside_planned_files"],
-        maxUnplannedTestFiles: 2
-      },
-      skillPolicy: {
-        source: "accepted_plan",
-        plannedFiles: [
-          {
-            path: "frontend/src/routes/Article/Article.jsx",
-            operation: "modify",
-            reason: "Selected by accepted plan."
-          }
-        ],
-        safetyDenyGlobs: [".git/**", "node_modules/**", "**/pnpm-lock.yaml"],
-        requiresPlanRevisionWhen: ["touch_outside_planned_files"],
-        maxUnplannedTestFiles: 2
-      },
-      instructions: "Implement only the approved plan."
-    };
+  it("defines the Vela OpenCode profile as agents, command, and plugin", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
 
-    const prompt = buildVelaExecutionPrompt({
-      taskId: "task-1",
-      executionContract,
-      contextManifest: null,
-      deliveryPlan: {
-        schemaVersion: "vela.plan.v1",
-        goal: "在文章详情页展示字数统计",
-        files: ["frontend/src/routes/Article/Article.jsx"],
-        steps: ["展示字数统计", "新增行为测试"],
-        outOfScope: [],
-        verifyCommands: [{ command: "npm run test", required: true }],
-        risks: []
-      },
-      dsl
-    });
-
-    expect(prompt.agent).toBe("build");
-    expect(prompt.system).toContain("Communicate with the user in Chinese by default");
-    expect(prompt.parts).toHaveLength(1);
-    expect(prompt.parts[0]).toMatchObject({ type: "text" });
-    expect(prompt.parts[0]?.text).toContain("请用中文与用户沟通");
-    expect(prompt.parts[0]?.text).toContain("Task: task-1");
-    expect(prompt.parts[0]?.text).not.toContain("Execution contract:");
-    expect(prompt.parts[0]?.text).not.toContain("Context manifest:");
-    expect(prompt.parts[0]?.text).not.toContain("DSL:");
-    expect(prompt.parts[0]?.text).toContain("Accepted plan goal:");
-    expect(prompt.parts[0]?.text).toContain("Task understanding and matched methodology are advisory context");
-    expect(prompt.parts[0]?.text).toContain("Run the relevant local tests");
-    expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
-    expect(prompt.parts[0]?.text).not.toContain("For the article word-count task");
-    expect(prompt.parts[0]?.text).not.toContain("estimated reading time");
+    expect(config.agent[VELA_PLANNER_AGENT].mode).toBe("primary");
+    expect(config.agent[VELA_BUILDER_AGENT].mode).toBe("primary");
+    expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
+    expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
+    expect(files.map((file) => file.path)).toEqual(
+      expect.arrayContaining(["agents/vela-plan.md", "agents/vela-build.md", "commands/build-plan.md", "plugins/vela-workflow.mjs"])
+    );
+    expect(files.find((file) => file.path === "agents/vela-plan.md")?.content).toContain("write and maintain exactly one plan file");
   });
 
-  it("builds a single-agent task workflow prompt for the bound primary OpenCode session", () => {
-    const prompt = buildVelaPlanningPrompt({
-      taskId: "task-1",
-      requirement: "全量审查这个作业"
-    });
-
-    expect(prompt.agent).toBe("build");
-    expect(prompt.system).toContain("single primary task runtime");
-    expect(prompt.system).toContain("<vela-task-workflow>");
-    expect(prompt.system).toContain("单 agent 任务工作流");
-    expect(prompt.system).toContain(".vela/tasks/task-1/plan.md");
-    expect(prompt.system).not.toContain("notepad.md");
-    expect(prompt.system).not.toContain("evidence.md");
-    expect(prompt.system).toContain("使用 OpenCode 原生工具探索当前仓库");
-    expect(prompt.system).toContain("当前只处于规划阶段");
-    expect(prompt.system).toContain("严禁修改产品源码");
-    expect(prompt.system).toContain("只允许读取仓库、提出 OpenCode Question、以及写入 .vela/tasks/**");
-    expect(prompt.system).toContain("必须使用相对路径 `.vela/tasks/task-1/plan.md`");
-    expect(prompt.system).toContain("不要写入 Vela 项目根目录");
-    expect(prompt.system).toContain("写完 plan 后停止，等待用户确认");
-    expect(prompt.system).toContain("<!-- vela:plan-ready -->");
-    expect(prompt.system).toContain("OpenCode 原生 Question");
-    expect(prompt.system).toContain("不要把未确认假设写成可执行计划");
-    expect(prompt.system).toContain("RED -> GREEN -> SURFACE");
-    expect(prompt.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
-    expect(prompt.system).toContain("新增或更新覆盖用户需求的行为测试");
-    expect(prompt.parts).toHaveLength(1);
-    expect(prompt.parts[0]).toMatchObject({ type: "text" });
-    expect(prompt.parts[0]?.text).not.toContain("<vela-task-workflow>");
-    expect(prompt.parts[0]?.text).not.toContain("单 agent 任务工作流");
-    expect(prompt.parts[0]?.text).not.toContain(".vela/tasks/task-1/plan.md");
-    expect(prompt.parts[0]?.text).not.toContain("context.md");
-    expect(prompt.parts[0]?.text).not.toContain("questions.md");
-    expect(prompt.parts[0]?.text).not.toContain("严禁修改产品源码");
-    expect(prompt.parts[0]?.text).toBe("全量审查这个作业");
+  it("gates plan-to-build on the current ready plan", () => {
+    expect(evaluatePlanToBuildGate({ command: VELA_PLAN_TO_BUILD_COMMAND })).toEqual({ ok: false, reason: "missing_task_id" });
+    expect(
+      evaluatePlanToBuildGate({
+        command: VELA_PLAN_TO_BUILD_COMMAND,
+        taskId: "task-1",
+        planPath: ".vela/tasks/task-2/plan.md",
+        planText: VELA_PLAN_READY_MARKER
+      })
+    ).toEqual({ ok: false, reason: "wrong_plan_path" });
+    expect(
+      evaluatePlanToBuildGate({
+        command: VELA_PLAN_TO_BUILD_COMMAND,
+        taskId: "task-1",
+        planPath: ".vela/tasks/task-1/plan.md",
+        planText: `# Plan\n\n${VELA_PLAN_READY_MARKER}`
+      })
+    ).toEqual({ ok: true });
   });
 
   it("builds a safe task-scoped artifact workspace path", () => {
