@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { readFileSync } from "node:fs"
 import {
   artifactGateSummary,
   artifactWorkspaceEntries,
   executeVelaPlan,
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
-  fetchVelaPlanDecision,
-  reviseVelaPlan,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -109,120 +106,6 @@ describe("Vela artifact gate API", () => {
     expect(JSON.stringify(result)).not.toContain("provider")
   })
 
-  it("derives a plan execution decision from the task snapshot", async () => {
-    const calls: string[] = []
-    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async (input, init) => {
-      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
-      if (init?.method === "POST") {
-        return new Response(null, { status: 204 })
-      }
-      return new Response(
-        JSON.stringify({
-          task: { id: "task-1", stage: "waiting_user" },
-          plan: { files: ["frontend/src/routes/Article.jsx"], steps: ["实现字数统计"] },
-          blockingInteraction: null,
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      )
-    })
-
-    expect(calls).toEqual([
-      "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
-      "GET http://vela.test/api/tasks/task-1/snapshot",
-    ])
-    expect(result).toEqual({
-      canExecutePlan: true,
-      canRefinePlan: true,
-      canRevisePlan: false,
-      stage: "waiting_user",
-    })
-  })
-
-  it("does not offer execution while a clarification question is blocking the task", async () => {
-    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async (input, init) => {
-      if (init?.method === "POST") {
-        return new Response(null, { status: 204 })
-      }
-      return new Response(
-        JSON.stringify({
-          task: { id: "task-1", stage: "waiting_user" },
-          plan: { files: ["frontend/src/routes/Article.jsx"], steps: ["实现字数统计"] },
-          blockingInteraction: { kind: "question" },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      )
-    })
-
-    expect(result?.canExecutePlan).toBe(false)
-    expect(result?.canRefinePlan).toBe(true)
-  })
-
-  it("does not offer execution for an empty plan shell", async () => {
-    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async () => {
-      return new Response(
-        JSON.stringify({
-          task: { id: "task-1", stage: "waiting_user" },
-          plan: { files: ["frontend/src/routes/Article.jsx"], steps: [] },
-          blockingInteraction: null,
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      )
-    })
-
-    expect(result?.canExecutePlan).toBe(false)
-    expect(result?.canRefinePlan).toBe(true)
-  })
-
-  it("surfaces a workspace plan quality failure as a blocked plan decision", async () => {
-    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async (input, init) => {
-      if (init?.method === "POST") {
-        return new Response(null, { status: 204 })
-      }
-      return new Response(
-        JSON.stringify({
-          task: { id: "task-1", stage: "clarifying" },
-          plan: null,
-          blockingInteraction: null,
-          events: [
-            {
-              type: "error",
-              stage: "clarifying",
-              payload: {
-                code: "workspace_plan_quality_failed",
-                message: "missing_behavior_test_evidence: plan must name behavior tests",
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      )
-    })
-
-    expect(result).toEqual({
-      canExecutePlan: false,
-      canRefinePlan: true,
-      canRevisePlan: true,
-      stage: "clarifying",
-      blockedReason: "计划缺少测试证据。请在计划中写明要新增或修改哪些行为测试，或说明这是测试基础设施变更并列出验证方式。",
-    })
-    expect(result?.blockedReason).not.toContain("missing_behavior_test_evidence")
-  })
-
-  it("does not offer plan controls after execution has started", async () => {
-    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async () => {
-      return new Response(
-        JSON.stringify({
-          task: { id: "task-1", stage: "executing" },
-          plan: { files: ["frontend/src/routes/Article.jsx"], steps: ["实现字数统计"] },
-          blockingInteraction: null,
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      )
-    })
-
-    expect(result).toEqual({ canExecutePlan: false, canRefinePlan: false, canRevisePlan: false, stage: "executing" })
-  })
-
   it("executes the accepted plan through Vela's structured action endpoint", async () => {
     const calls: string[] = []
     const result = await executeVelaPlan("http://vela.test/", "task-1", async (input, init) => {
@@ -237,30 +120,4 @@ describe("Vela artifact gate API", () => {
     expect(result).toEqual({ accepted: true })
   })
 
-  it("requests plan revision through Vela's structured action endpoint", async () => {
-    const calls: string[] = []
-    const result = await reviseVelaPlan("http://vela.test/", "task-1", async (input, init) => {
-      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
-      return new Response(JSON.stringify({ accepted: true, forwardedToPlanning: true }), {
-        status: 202,
-        headers: { "content-type": "application/json" },
-      })
-    })
-
-    expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/plan/revise"])
-    expect(result).toEqual({ accepted: true, forwardedToPlanning: true })
-  })
-
-  it("keeps the execute-plan decision dock out of the artifact panel", () => {
-    const source = readFileSync(new URL("./vela-artifact-panel.tsx", import.meta.url), "utf8")
-
-    expect(source).not.toContain("VelaPlanDecisionDock")
-  })
-
-  it("does not expose a second copyable trace control in the gate rail", () => {
-    const source = readFileSync(new URL("./vela-gate-rail.tsx", import.meta.url), "utf8")
-
-    expect(source).not.toContain("data-vela-trace-anchor")
-    expect(source).not.toContain("复制追踪码")
-  })
 })

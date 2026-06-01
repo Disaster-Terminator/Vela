@@ -210,6 +210,47 @@ describe("OpenCode runner adapter", () => {
     });
   });
 
+  it("sends OpenCode slash commands through the task worktree directory", async () => {
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const request = new Request(url, init);
+      const text = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
+      calls.push({
+        url: request.url,
+        method: request.method,
+        body: text ? JSON.parse(text) : undefined
+      });
+      return new Response(null, { status: 204 });
+    });
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      fetch,
+      sdkFactory: false
+    });
+
+    await client.command("ses_bound", {
+      command: VELA_PLAN_TO_BUILD_COMMAND,
+      arguments: "task-1",
+      agent: VELA_BUILDER_AGENT,
+      model: { providerID: "litellm-cloud", modelID: "gpt-5.1" }
+    });
+
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        url: "http://127.0.0.1:4096/api/session/ses_bound/command?directory=%2Ftmp%2Fvela-worktree",
+        body: {
+          command: VELA_PLAN_TO_BUILD_COMMAND,
+          arguments: "task-1",
+          agent: VELA_BUILDER_AGENT,
+          model: "litellm-cloud/gpt-5.1",
+          parts: []
+        }
+      }
+    ]);
+  });
+
   it("routes session and prompt calls through the task worktree directory", async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("/session") && init?.method === "POST") {

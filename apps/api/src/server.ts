@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
 import {
   buildStagePermissionRules,
-  buildVelaPlanningPrompt,
   createOpenCodeHttpClient,
   parseOpenCodeModelRef,
   resolveOpenCodeExecutionSession,
   toOpenCodeSessionModelRef,
+  VELA_PLANNER_AGENT,
   type OpenCodeHttpClient,
   type OpenCodePromptModelRef,
   type PromptAsyncInput
@@ -201,8 +201,8 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
             client,
             {
               title: task.title,
-              agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
-              permission: buildStagePermissionRules("task", { worktreePath: binding.worktree.path })
+              agent: VELA_PLANNER_AGENT,
+              permission: buildStagePermissionRules("planning", { worktreePath: binding.worktree.path, taskId: task.id })
             },
             configuredModel,
             configuredFallbackModel,
@@ -211,17 +211,16 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
             }
           )
       });
-      const prompt = buildVelaPlanningPrompt({
-        taskId: task.id,
-        requirement,
-        agent: env.VELA_OPENCODE_AGENT?.trim() || "build"
-      });
+      const prompt = {
+        agent: VELA_PLANNER_AGENT,
+        parts: [{ type: "text", text: requirement }]
+      } satisfies PromptAsyncInput;
       await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel, promptVerify);
       return { primarySessionRef: sessionResolution.primarySessionRef };
     },
     async steer(binding, message, delivery = "deferred") {
       await clientFor(binding).prompt(binding.runtime.primarySessionRef.rawId, {
-        agent: env.VELA_OPENCODE_AGENT?.trim() || "build",
+        agent: VELA_PLANNER_AGENT,
         ...(configuredModel ? { model: configuredModel } : {}),
         parts: [{ type: "text", text: message }]
       }, delivery);

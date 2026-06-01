@@ -48,8 +48,6 @@ import {
 import {
   buildVelaArtifactWorkspace,
   buildStagePermissionRules,
-  buildVelaExecutionPrompt,
-  buildVelaPlanningPrompt,
   createOpenCodeHttpClient,
   isPendingOpenCodeSessionRef,
   parseOpenCodeModelRef,
@@ -57,6 +55,8 @@ import {
   subscribeOpenCodeEvents,
   toOpenCodeSessionModelRef,
   translateOpenCodeEvent,
+  VELA_BUILDER_AGENT,
+  VELA_PLAN_TO_BUILD_COMMAND,
   type OpenCodeGlobalEvent,
   type OpenCodeHttpClient,
   type OpenCodePermissionRequest,
@@ -982,59 +982,6 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
     return executeAcceptedPlan(request.params.id, reply);
-  });
-
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/revise", async (request, reply) => {
-    let task = storage.getTask(request.params.id);
-    if (!task) {
-      return taskNotFound(reply);
-    }
-
-    const synced = await syncPlanningArtifactsFromWorkspace(storage, options, task);
-    task = synced.task;
-    const failure = latestPlanQualityFailure(storage, task.id);
-    if (!failure) {
-      return reply.code(409).send({ error: "task has no failed plan quality gate to revise" });
-    }
-
-    const runtimeBinding = storage.getRuntimeBinding(task.id);
-    if (!runtimeBinding || !options.runtimeAdapter?.steer) {
-      return reply.code(501).send({ error: "planning revision is not configured" });
-    }
-
-    const reservation = promptDispatchGate.reserve({
-      taskId: task.id,
-      sessionId: runtimeBinding.runtime.primarySessionRef.rawId,
-      operation: "plan_revision"
-    });
-    if (!reservation) {
-      return reply.code(409).send({ error: "prompt dispatch already in progress" });
-    }
-
-    const message = buildPlanRevisionPrompt(task, failure);
-    try {
-      try {
-        await options.runtimeAdapter.steer(runtimeBinding, message, "deferred");
-      } catch (error) {
-        appendEvent(storage, task.id, "error", task.stage, {
-          code: "plan_revision_failed",
-          message: formatUnknownError(error)
-        });
-        return reply.code(502).send({ error: "planning revision dispatch failed", message: formatUnknownError(error) });
-      }
-      appendEvent(storage, task.id, "message_received", task.stage, {
-        subtype: "plan_revision_requested",
-        message: "计划未通过质量门，已要求 agent 修订计划或提出澄清问题。",
-        issueCodes: failure.issues.map((issue) => issue.code)
-      });
-      return reply.code(202).send({
-        accepted: true,
-        forwardedToPlanning: true,
-        issueCodes: failure.issues.map((issue) => issue.code)
-      });
-    } finally {
-      reservation.release();
-    }
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => {
@@ -4432,7 +4379,7 @@ function createDefaultOpenCodeRunTask(
             client,
             {
               title: `Vela execution ${task.id}`,
-              agent: "build",
+              agent: VELA_BUILDER_AGENT,
               permission: buildStagePermissionRules("execution")
             },
             configuredModel,
@@ -4480,15 +4427,6 @@ function createDefaultOpenCodeRunTask(
     });
     const sessionId = activeBinding.runtime.primarySessionRef.rawId;
     const logs = [`opencode session: ${sessionId}`, `opencode session source: ${sessionResolution.source}`, `opencode server: ${serverUrl}`];
-    const contextManifest = latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest");
-    const deliveryPlan = latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan");
-    const executionPrompt = buildVelaExecutionPrompt({
-      taskId: task.id,
-      executionContract,
-      contextManifest,
-      deliveryPlan,
-      dsl
-    });
     const workflowStopPolicy = createExecutionWorkflowStopPolicy(dsl.verify.commands);
     const eventBridge = startOpenCodeEventBridge({
       storage,
@@ -4513,26 +4451,18 @@ function createDefaultOpenCodeRunTask(
 
     let pollResult: { status: OpenCodeSessionStatus; polls: number; earlyStop?: ExecutionWorkflowStop };
     try {
-      await runWithRetry("prompt_async", async () => {
-        const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "prompt_async" });
+      await runWithRetry("command_build_plan", async () => {
+        const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "command_build_plan" });
         if (!reservation) {
           throw new Error("prompt dispatch already in progress");
         }
         try {
-          await promptAsyncWithOpenCodeModelFallback(
-            client,
-            sessionId,
-            executionPrompt,
-            executionModel,
-            configuredFallbackModel,
-            (model, error) => {
-              executionModel = model;
-              appendEvent(storage, task.id, "runtime_event", task.stage, {
-                subtype: "runtime.model_fallback",
-                message: `OpenCode prompt_async fell back to ${model.providerID}/${model.modelID}: ${formatUnknownError(error)}`
-              });
-            }
-          );
+          await client.command(sessionId, {
+            command: VELA_PLAN_TO_BUILD_COMMAND,
+            arguments: task.id,
+            agent: VELA_BUILDER_AGENT,
+            model: executionModel
+          });
         } finally {
           reservation.release();
         }
@@ -4558,13 +4488,18 @@ function createDefaultOpenCodeRunTask(
           subtype: "runtime.model_fallback",
           message: `OpenCode execution fell back to ${configuredFallbackModel.providerID}/${configuredFallbackModel.modelID}: ${asyncModelError}`
         });
-        await runWithRetry("prompt_async", async () => {
-          const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "prompt_async" });
+        await runWithRetry("command_build_plan", async () => {
+          const reservation = promptDispatchGate.reserve({ taskId: task.id, sessionId, operation: "command_build_plan" });
           if (!reservation) {
             throw new Error("prompt dispatch already in progress");
           }
           try {
-            await client.promptAsync(sessionId, withOpenCodePromptModel(executionPrompt, configuredFallbackModel));
+            await client.command(sessionId, {
+              command: VELA_PLAN_TO_BUILD_COMMAND,
+              arguments: task.id,
+              agent: VELA_BUILDER_AGENT,
+              model: configuredFallbackModel
+            });
           } finally {
             reservation.release();
           }

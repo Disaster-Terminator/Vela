@@ -15,7 +15,6 @@ import { SessionFollowupDock } from "@/pages/session/composer/session-followup-d
 import { SessionRevertDock } from "@/pages/session/composer/session-revert-dock"
 import type { SessionComposerState } from "@/pages/session/composer/session-composer-state"
 import { SessionTodoDock } from "@/pages/session/composer/session-todo-dock"
-import { VelaPlanDecisionDock } from "@/vela/vela-plan-decision-dock"
 import type { FollowupDraft } from "@/components/prompt-input/submit"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 
@@ -261,15 +260,6 @@ export function SessionComposerRegion(props: {
                 "margin-top": `${-lift()}px`,
               }}
             >
-              <div class="pointer-events-auto absolute inset-x-0 bottom-full z-20">
-                <VelaPlanDecisionDock
-                  taskId={props.velaWorkflow?.taskId}
-                  apiUrl={props.velaWorkflow?.apiUrl}
-                  refreshKey={props.velaWorkflow?.refreshKey}
-                  onExecuted={props.onResponseSubmit}
-                  onRefine={() => promptInputEl?.focus()}
-                />
-              </div>
               <Show when={props.followup?.items.length}>
                 <SessionFollowupDock
                   items={props.followup!.items}

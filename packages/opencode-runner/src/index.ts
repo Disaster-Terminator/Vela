@@ -6,7 +6,7 @@ import {
   type OpenCodeStage,
   type PermissionRule
 } from "./permission-profiles.js";
-import type { OpenCodeSessionModelRef, PromptAsyncInput, PromptDelivery } from "./prompt-packet.js";
+import type { OpenCodePromptModelRef, OpenCodeSessionModelRef, PromptAsyncInput, PromptDelivery } from "./prompt-packet.js";
 
 export {
   buildStagePermissionRules,
@@ -91,6 +91,15 @@ export type OpenCodeSessionMessage = {
   [key: string]: unknown;
 };
 
+export type OpenCodeSessionCommandInput = {
+  command: string;
+  arguments?: string;
+  agent?: string;
+  model?: string | OpenCodePromptModelRef | OpenCodeSessionModelRef;
+  variant?: string;
+  parts?: Array<Record<string, unknown>>;
+};
+
 export type OpenCodeHttpClientOptions = {
   baseUrl: string;
   worktreePath: string;
@@ -114,6 +123,7 @@ export type OpenCodeSdkTransport = {
   }): Promise<OpenCodeSession>;
   prompt?(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
+  command?(sessionId: string, input: OpenCodeSessionCommandInput): Promise<void>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   abort(sessionId: string): Promise<boolean>;
   getDiff(sessionId: string): Promise<unknown>;
@@ -180,6 +190,32 @@ export function createOpenCodeSdkTransport(input: { baseUrl: string; directory: 
         })
       );
     },
+    async command(sessionId, commandInput) {
+      const sessionClient = v2Client.v2.session as unknown as {
+        command(input: {
+          sessionID: string;
+          directory: string;
+          command: string;
+          arguments: string;
+          agent?: string;
+          model?: string;
+          variant?: string;
+          parts: Array<Record<string, unknown>>;
+        }): Promise<unknown>;
+      };
+      sdkData<void>(
+        await sessionClient.command({
+          sessionID: sessionId,
+          directory: input.directory,
+          command: commandInput.command,
+          arguments: commandInput.arguments ?? "",
+          agent: commandInput.agent,
+          model: formatCommandModel(commandInput.model),
+          variant: commandInput.variant,
+          parts: commandInput.parts ?? []
+        } as never)
+      );
+    },
     async getSessionStatus() {
       return sdkData<OpenCodeSessionStatusMap>(await client.session.status());
     },
@@ -214,6 +250,7 @@ export type OpenCodeHttpClient = {
   updateSessionPermission(sessionId: string, permission: PermissionRule[]): Promise<void>;
   prompt(sessionId: string, input: PromptAsyncInput, delivery: PromptDelivery): Promise<void>;
   promptAsync(sessionId: string, input: PromptAsyncInput): Promise<void>;
+  command(sessionId: string, input: OpenCodeSessionCommandInput): Promise<void>;
   getSessionMessages(sessionId: string): Promise<OpenCodeSessionMessage[]>;
   getSessionStatus(): Promise<OpenCodeSessionStatusMap>;
   listPermissions(): Promise<OpenCodePermissionRequest[]>;
@@ -292,6 +329,31 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
         return;
       }
       throw new Error(`OpenCode request failed ${response.status}: ${withDirectory(baseUrl, `/api/session/${sessionId}/prompt`, options.worktreePath)}`);
+    },
+    async command(sessionId, input) {
+      if (sdk?.command) {
+        try {
+          await sdk.command(sessionId, input);
+          return;
+        } catch (error) {
+          if (!isV2SessionCommandUnavailable(error)) {
+            throw error;
+          }
+        }
+      }
+      await requestNoContent(fetchImpl, withDirectory(baseUrl, `/api/session/${sessionId}/command`, options.worktreePath), {
+        method: "POST",
+        body: JSON.stringify(
+          removeUndefined({
+            command: input.command,
+            arguments: input.arguments ?? "",
+            agent: input.agent,
+            model: formatCommandModel(input.model),
+            variant: input.variant,
+            parts: input.parts ?? []
+          })
+        )
+      });
     },
     async getSessionMessages(sessionId) {
       return requestJson<OpenCodeSessionMessage[]>(fetchImpl, withDirectory(baseUrl, `/session/${sessionId}/message`, options.worktreePath), {
@@ -726,6 +788,14 @@ function isV2SessionPromptUnavailable(error: unknown): boolean {
   return message.includes("ServiceUnavailableError") && message.includes("v2.session.prompt");
 }
 
+function isV2SessionCommandUnavailable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    (message.includes("ServiceUnavailableError") && message.includes("v2.session.command")) ||
+    message.includes("command is not a function")
+  );
+}
+
 function parseSseData(frame: string): OpenCodeGlobalEvent["payload"] | undefined {
   const data = frame
     .split(/\r?\n/)
@@ -770,6 +840,16 @@ function promptAsyncInputToPrompt(input: PromptAsyncInput): { text: string } {
       .filter((text) => text.length > 0)
       .join("\n")
   };
+}
+
+function formatCommandModel(model: string | OpenCodePromptModelRef | OpenCodeSessionModelRef | undefined): string | undefined {
+  if (!model) {
+    return undefined;
+  }
+  if (typeof model === "string") {
+    return model;
+  }
+  return `${model.providerID}/${"modelID" in model ? model.modelID : model.id}`;
 }
 
 function formatSdkError(error: unknown): string {
