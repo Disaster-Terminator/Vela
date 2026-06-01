@@ -119,6 +119,28 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
   const canForward = createMemo(() => history.index < history.stack.length - 1)
   const hasProjects = createMemo(() => layout.projects.list().length > 0)
   const nav = createMemo(() => import.meta.env.VITE_OPENCODE_CHANNEL !== "beta" || settings.general.showNavigation())
+  const velaShell = createMemo(() =>
+    resolveVelaShell({
+      params: new URLSearchParams(location.search),
+    }),
+  )
+  const openCodeChrome = () => velaShell().showOpenCodeChrome
+  const velaHomeHref = () => velaShell().velaHomeUrl ?? "/"
+  const velaTraceAnchor = createMemo(() =>
+    buildVelaTraceAnchor({
+      taskId: velaShell().velaTaskId,
+      sessionId: params.id,
+    }),
+  )
+  const [velaTraceCopied, setVelaTraceCopied] = createSignal(false)
+
+  async function copyVelaTraceAnchor() {
+    const text = formatVelaTraceClipboard(velaTraceAnchor())
+    if (!text) return
+    if (!(await copyTextToClipboard(text))) return
+    setVelaTraceCopied(true)
+    window.setTimeout(() => setVelaTraceCopied(false), 1200)
+  }
 
   const back = () => {
     const next = backPath(history)
@@ -227,28 +249,6 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
             const serverSync = useServerSync()
             const navigate = useNavigate()
             const homeMatch = useMatch(() => "/")
-            const velaShell = createMemo(() =>
-              resolveVelaShell({
-                params: new URLSearchParams(location.search),
-              }),
-            )
-            const openCodeChrome = () => velaShell().showOpenCodeChrome
-            const velaHomeHref = () => velaShell().velaHomeUrl ?? "/"
-            const velaTraceAnchor = createMemo(() =>
-              buildVelaTraceAnchor({
-                taskId: velaShell().velaTaskId,
-                sessionId: params.id,
-              }),
-            )
-            const [velaTraceCopied, setVelaTraceCopied] = createSignal(false)
-
-            async function copyVelaTraceAnchor() {
-              const text = formatVelaTraceClipboard(velaTraceAnchor())
-              if (!text) return
-              if (!(await copyTextToClipboard(text))) return
-              setVelaTraceCopied(true)
-              window.setTimeout(() => setVelaTraceCopied(false), 1200)
-            }
 
             const newSessionHref = () => {
               if (params.dir) return `/${params.dir}/session`
@@ -579,6 +579,33 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                 </div>
               </Show>
               <div class="flex items-center gap-1 shrink-0">
+                <Show when={velaShell().active}>
+                  <a
+                    href={velaHomeHref()}
+                    class="h-6 px-2 inline-flex items-center gap-1.5 rounded-md text-12-medium text-text-strong hover:bg-surface-raised-base-active transition-colors"
+                    aria-label="返回 Vela"
+                    data-action="vela-home"
+                  >
+                    <Icon name="arrow-left" size="small" />
+                    <span>Vela</span>
+                  </a>
+                </Show>
+                <Show when={velaTraceAnchor()}>
+                  {(anchor) => (
+                    <button
+                      type="button"
+                      data-vela-task-metadata
+                      data-copied={velaTraceCopied() ? "" : undefined}
+                      class="hidden sm:inline-flex h-6 max-w-[240px] shrink-0 items-center truncate rounded-md border border-border-weak-base px-2 text-11-regular text-text-weaker"
+                      title={velaTraceCopied() ? "已复制追踪码" : anchor().id}
+                      aria-label="复制任务元数据"
+                      onClick={copyVelaTraceAnchor}
+                      onMouseDown={(event) => event.stopPropagation()}
+                    >
+                      {velaTraceCopied() ? "已复制" : formatVelaTraceLabel(anchor())}
+                    </button>
+                  )}
+                </Show>
                 <div class={web() ? "hidden xl:flex items-center shrink-0 ml-14" : "hidden xl:flex items-center shrink-0 ml-2"}>
                   <div class="flex items-center shrink-0">
                     <Show when={hasProjects() && nav()}>
