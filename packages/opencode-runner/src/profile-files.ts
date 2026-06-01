@@ -67,9 +67,13 @@ function plannerPrompt(): string {
     "- write and maintain exactly one plan file: `.vela/tasks/<taskId>/plan.md`;",
     "- stop after the plan is ready; do not implement.",
     "",
+    "The Vela launch prompt will include the exact task id and exact plan path. Use that exact path. Do not invent task ids or alternate `.vela` paths.",
+    "",
     "The plan must contain goal, clarified answers or blockers, inspected paths, implementation scope, non-goals, ordered steps, verification commands, and risks.",
     "",
     `Only append \`${VELA_PLAN_READY_MARKER}\` when no blocking ambiguity remains and the plan is actionable.`,
+    "",
+    `Never say the plan is generated unless the exact plan file exists and contains \`${VELA_PLAN_READY_MARKER}\`.`,
     "",
     "Do not edit product source, tests, dependencies, package manifests, lockfiles, or repository config."
   ].join("\n");

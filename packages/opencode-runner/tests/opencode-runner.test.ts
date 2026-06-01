@@ -759,6 +759,17 @@ describe("OpenCode runner adapter", () => {
     );
   });
 
+  it("allows the current task plan file through both relative and absolute planner paths", () => {
+    expect(buildStagePermissionRules("planning", { worktreePath: "/tmp/vela-worktree", taskId: "task-1" })).toEqual(
+      expect.arrayContaining([
+        { permission: "edit", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" },
+        { permission: "write", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" },
+        { permission: "edit", pattern: ".vela/tasks/task-1/plan.md", action: "allow" },
+        { permission: "write", pattern: ".vela/tasks/task-1/plan.md", action: "allow" }
+      ])
+    );
+  });
+
   it("exposes named permission profiles without leaking mutable rule arrays", () => {
     expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["execution", "planning"]);
     expect(openCodePermissionProfiles.planning.intent).toContain("write only the current task plan");

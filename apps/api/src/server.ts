@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
 import {
   buildStagePermissionRules,
+  buildVelaArtifactWorkspace,
   createOpenCodeHttpClient,
   parseOpenCodeModelRef,
   resolveOpenCodeExecutionSession,
   toOpenCodeSessionModelRef,
+  VELA_PLAN_READY_MARKER,
   VELA_PLANNER_AGENT,
   type OpenCodeHttpClient,
   type OpenCodePromptModelRef,
@@ -213,7 +215,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
       });
       const prompt = {
         agent: VELA_PLANNER_AGENT,
-        parts: [{ type: "text", text: requirement }]
+        parts: [{ type: "text", text: buildPlanningPrompt(task, requirement) }]
       } satisfies PromptAsyncInput;
       await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel, promptVerify);
       return { primarySessionRef: sessionResolution.primarySessionRef };
@@ -247,6 +249,25 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
       await clientFor(binding).rejectQuestion(binding.runtime.primarySessionRef.rawId, questionId);
     }
   };
+}
+
+function buildPlanningPrompt(task: { id: string }, requirement: string): string {
+  const workspace = buildVelaArtifactWorkspace(task.id);
+  return [
+    "Vela planning contract:",
+    `Vela task id: ${task.id}`,
+    `Required plan file: ${workspace.files.plan}`,
+    "",
+    "Rules:",
+    "- Stay in planning mode. Research the repository and ask OpenCode-native questions when ambiguity affects implementation.",
+    `- Write exactly one plan file at ${workspace.files.plan}.`,
+    `- Append ${VELA_PLAN_READY_MARKER} only when no blocking ambiguity remains and the plan is actionable.`,
+    `- Do not claim the plan is generated unless that exact file exists and contains ${VELA_PLAN_READY_MARKER}.`,
+    "- Do not edit source, tests, dependency manifests, lockfiles, or repository configuration.",
+    "",
+    "User requirement:",
+    requirement
+  ].join("\n");
 }
 
 function distinctOpenCodeFallbackModel(

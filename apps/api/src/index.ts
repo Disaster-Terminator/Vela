@@ -474,7 +474,7 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
   const workspace = buildVelaArtifactWorkspace(task.id);
   const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.plan);
   if (!content?.trim()) return { synced: false, task };
-  const ready = content.includes(VELA_PLAN_READY_MARKER) || content.trim().length > 80;
+  const ready = content.includes(VELA_PLAN_READY_MARKER);
   if (!ready) return { synced: false, task };
   const plan: VelaPlanArtifact = {
     schemaVersion: "vela.plan.v1",

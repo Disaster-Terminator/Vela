@@ -261,7 +261,10 @@ describe("API server environment", () => {
     expect(body.model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
     expect(body.system).toBeUndefined();
     expect(body.agent).toBe("vela-plan");
-    expect(body.parts?.[0]?.text).toBe("全量审查这个作业");
+    expect(body.parts?.[0]?.text).toContain("全量审查这个作业");
+    expect(body.parts?.[0]?.text).toContain("Vela task id: task-1");
+    expect(body.parts?.[0]?.text).toContain("Required plan file: .vela/tasks/task-1/plan.md");
+    expect(body.parts?.[0]?.text).toContain("Do not claim the plan is generated unless that exact file exists and contains <!-- vela:plan-ready -->.");
   });
 
   it("falls back to the configured secondary OpenCode model when planning prompt dispatch fails", async () => {

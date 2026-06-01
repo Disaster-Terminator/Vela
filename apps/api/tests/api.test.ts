@@ -69,6 +69,35 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("does not promote prose as a ready plan without the Vela ready marker", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-plan-unready-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
+    const taskId = created.json().task.id;
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(
+      join(planDir, "plan.md"),
+      [
+        "# Draft plan",
+        "",
+        "This is a long draft that looks like a plausible plan but has not been marked ready by the planner.",
+        "It must stay in planning until the exact Vela ready marker is present."
+      ].join("\n")
+    );
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.json()).toMatchObject({ synced: false });
+    expect(snapshot.json().task.stage).not.toBe("plan_ready");
+    expect(snapshot.json().plan).toBeUndefined();
+    await app.close();
+  });
+
   it("executes a ready plan through the OpenCode build-plan command", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-"));
     const commandBodies: unknown[] = [];
