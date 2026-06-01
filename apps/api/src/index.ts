@@ -2028,14 +2028,48 @@ function safeWorkspacePath(worktreePath: string, relativePath: string): string |
 function extractWorkspacePathsFromMarkdown(markdown: string): string[] {
   const candidates = new Set<string>();
   const codeSpanPattern = /`([^`\n]+)`/g;
-  for (const match of markdown.matchAll(codeSpanPattern)) {
-    collectPathCandidate(candidates, match[1] ?? "");
+  let currentDirectory: string | undefined;
+  for (const line of markdown.split(/\r?\n/)) {
+    const codeSpans = [...line.matchAll(codeSpanPattern)].map((match) => match[1] ?? "");
+    const lineDirectory = codeSpans.find(isWorkspaceDirectoryPath);
+    if (lineDirectory) {
+      currentDirectory = normalizeWorkspaceDirectory(lineDirectory);
+    }
+    for (const span of codeSpans) {
+      collectPathCandidate(candidates, span);
+      if (isBasenameFilePath(span) && shouldJoinWithWorkspaceDirectory(line) && (lineDirectory || currentDirectory)) {
+        collectPathCandidate(candidates, `${normalizeWorkspaceDirectory(lineDirectory ?? currentDirectory ?? "")}${span}`);
+      }
+    }
   }
   const inlinePathPattern = /(?:^|[\s([{])((?:frontend|backend|src|app|apps|packages)\/[A-Za-z0-9._@/+:-]+)/gm;
   for (const match of markdown.matchAll(inlinePathPattern)) {
     collectPathCandidate(candidates, match[1] ?? "");
   }
   return [...candidates];
+}
+
+function isWorkspaceDirectoryPath(path: string): boolean {
+  const trimmed = path.trim();
+  return (
+    /^(?:frontend|backend|src|app|apps|packages)\//.test(trimmed) &&
+    trimmed.endsWith("/") &&
+    !trimmed.startsWith("/") &&
+    !trimmed.includes("..") &&
+    !trimmed.includes("*")
+  );
+}
+
+function normalizeWorkspaceDirectory(path: string): string {
+  return `${path.trim().replace(/\/+$/g, "")}/`;
+}
+
+function isBasenameFilePath(path: string): boolean {
+  return /^[A-Za-z0-9._@+-]+\.[A-Za-z0-9]+$/.test(path.trim());
+}
+
+function shouldJoinWithWorkspaceDirectory(line: string): boolean {
+  return /(?:新建|新增|创建|同目录|same directory|create|add)/i.test(line);
 }
 
 function collectPathCandidate(candidates: Set<string>, value: string): void {
@@ -4405,7 +4439,7 @@ function createDefaultOpenCodeRunTask(
         await runWithRetry("abort", () => client.abort(sessionId));
       }
 
-      const asyncModelError = await latestOpenCodeAssistantErrorForModel(client, sessionId, executionModel);
+      const asyncModelError = pollResult.earlyStop ? undefined : await latestOpenCodeAssistantErrorForModel(client, sessionId, executionModel);
       if (asyncModelError && configuredFallbackModel && executionModel !== configuredFallbackModel) {
         executionModel = configuredFallbackModel;
         appendEvent(storage, task.id, "runtime_event", task.stage, {

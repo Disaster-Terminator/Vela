@@ -44,6 +44,7 @@ export type VelaPlanDecision = {
   canExecutePlan: boolean
   canRefinePlan: boolean
   stage: string
+  blockedReason?: string
 }
 
 export type VelaExecutePlanResult = {
@@ -101,14 +102,17 @@ export async function fetchVelaPlanDecision(
       task?: { stage?: unknown }
       plan?: unknown
       blockingInteraction?: { kind?: unknown } | null
+      events?: unknown
     }
     const stage = typeof snapshot.task?.stage === "string" ? snapshot.task.stage : "unknown"
     const hasPlan = hasExecutablePlan(snapshot.plan)
     const blockedByQuestion = snapshot.blockingInteraction?.kind === "question"
+    const blockedReason = latestWorkspacePlanQualityMessage(snapshot.events)
     return {
       canExecutePlan: stage === "waiting_user" && hasPlan && !blockedByQuestion,
-      canRefinePlan: stage === "waiting_user",
+      canRefinePlan: stage === "waiting_user" || Boolean(blockedReason),
       stage,
+      ...(blockedReason ? { blockedReason } : {}),
     }
   } catch {
     return undefined
@@ -119,6 +123,20 @@ function hasExecutablePlan(plan: unknown): boolean {
   if (!plan || typeof plan !== "object") return false
   const steps = (plan as { steps?: unknown }).steps
   return Array.isArray(steps) && steps.length > 0
+}
+
+function latestWorkspacePlanQualityMessage(events: unknown): string | undefined {
+  if (!Array.isArray(events)) return undefined
+  for (const event of [...events].reverse()) {
+    if (!event || typeof event !== "object") continue
+    const payload = (event as { payload?: unknown }).payload
+    if (!payload || typeof payload !== "object") continue
+    const code = (payload as { code?: unknown }).code
+    if (code !== "workspace_plan_quality_failed" && code !== "plan_quality_failed") continue
+    const message = (payload as { message?: unknown }).message
+    return typeof message === "string" && message.trim() ? message : "计划未通过质量门，请补充测试和验证证据。"
+  }
+  return undefined
 }
 
 export async function executeVelaPlan(

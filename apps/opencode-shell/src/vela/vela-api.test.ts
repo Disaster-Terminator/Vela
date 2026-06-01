@@ -171,6 +171,39 @@ describe("Vela artifact gate API", () => {
     expect(result?.canRefinePlan).toBe(true)
   })
 
+  it("surfaces a workspace plan quality failure as a blocked plan decision", async () => {
+    const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async (input, init) => {
+      if (init?.method === "POST") {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(
+        JSON.stringify({
+          task: { id: "task-1", stage: "clarifying" },
+          plan: null,
+          blockingInteraction: null,
+          events: [
+            {
+              type: "error",
+              stage: "clarifying",
+              payload: {
+                code: "workspace_plan_quality_failed",
+                message: "missing_behavior_test_evidence: plan must name behavior tests",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(result).toEqual({
+      canExecutePlan: false,
+      canRefinePlan: true,
+      stage: "clarifying",
+      blockedReason: "missing_behavior_test_evidence: plan must name behavior tests",
+    })
+  })
+
   it("does not offer plan controls after execution has started", async () => {
     const result = await fetchVelaPlanDecision("http://vela.test/", "task-1", async () => {
       return new Response(

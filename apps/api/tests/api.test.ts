@@ -3023,11 +3023,14 @@ describe("Vela API", () => {
     const worktree = createGitWorktreeFixture();
     const opencodeRequests: string[] = [];
     let abortCalled = false;
+    let promptAsyncCount = 0;
     const app = buildApiApp({
       databasePath: ":memory:",
       clarificationGate: true,
       githubEnv: {
         VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_MODEL: "primary/model",
+        VELA_OPENCODE_FALLBACK_MODEL: "fallback/model",
         VELA_OPENCODE_RUN_TIMEOUT_MS: "1000",
         VELA_OPENCODE_RUN_POLL_MS: "1"
       },
@@ -3051,8 +3054,25 @@ describe("Vela API", () => {
           });
         }
         if (requestUrl.includes("/prompt_async")) {
+          promptAsyncCount += 1;
           writeArticleImplementationAndTest(worktree, "verified by vela");
           return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session/ses_verifier_loop/message")) {
+          return new Response(
+            JSON.stringify([
+              {
+                info: {
+                  role: "assistant",
+                  providerID: "primary",
+                  modelID: "model",
+                  error: { data: { message: "Aborted" } }
+                },
+                parts: []
+              }
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
         }
         if (requestUrl.includes("/event?")) {
           return opencodeEventStream([
@@ -3106,6 +3126,8 @@ describe("Vela API", () => {
     });
     expect(snapshot.json().logs.lines.join("\n")).toContain("runtime.workflow_policy_stop");
     expect(opencodeRequests.some((request) => request.includes("/session/ses_verifier_loop/abort"))).toBe(true);
+    expect(promptAsyncCount).toBe(1);
+    expect(snapshot.json().logs.lines.join("\n")).not.toContain("runtime.model_fallback");
     await app.close();
   });
 
@@ -4106,6 +4128,73 @@ describe("Vela API", () => {
         "frontend/src/routes/Article/Article.jsx",
         "frontend/src/helpers/wordCounter.test.js",
         "frontend/src/helpers/readingTime.test.js"
+      ])
+    );
+    await app.close();
+  });
+
+  it("includes files created under a mentioned directory in the accepted workspace plan", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "在文章正文下方显示字数和预计阅读时间" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 任务计划",
+        "",
+        "## 实施步骤",
+        "- 在 `frontend/src/helpers/` 新建 `readingStats.js`。",
+        "- 在同目录新建 `readingStats.test.js` 编写单元测试。",
+        "- 修改 `frontend/src/routes/Article/Article.jsx` 展示统计信息。",
+        "",
+        "## 验证方式",
+        "- `npm run test`",
+        "- `npm run build -w frontend`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toEqual(
+      expect.arrayContaining([
+        "frontend/src/helpers/readingStats.js",
+        "frontend/src/helpers/readingStats.test.js",
+        "frontend/src/routes/Article/Article.jsx"
       ])
     );
     await app.close();

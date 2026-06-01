@@ -18,6 +18,8 @@ export function VelaPlanDecisionDock(props: {
   let requestSeq = 0
 
   const canExecute = createMemo(() => Boolean(decision()?.canExecutePlan))
+  const blockedReason = createMemo(() => decision()?.blockedReason)
+  const shouldShowDock = createMemo(() => canExecute() || Boolean(blockedReason()))
   const shouldPollDecision = createMemo(() => {
     const stage = decision()?.stage
     return !stage || ["created", "clarifying", "requirement_ready", "dsl_ready", "skill_matched", "context_ready", "plan_ready", "waiting_user"].includes(stage)
@@ -42,7 +44,7 @@ export function VelaPlanDecisionDock(props: {
 
   createEffect(() => {
     const input = source()
-    if (!input || canExecute() || !shouldPollDecision()) return
+    if (!input || shouldShowDock() || !shouldPollDecision()) return
     const interval = window.setInterval(() => {
       void refreshDecision()
     }, 2500)
@@ -66,12 +68,14 @@ export function VelaPlanDecisionDock(props: {
   }
 
   return (
-    <Show when={canExecute()}>
+    <Show when={shouldShowDock()}>
       <div class="mb-2 rounded-lg border border-border-weak-base bg-background-base/95 px-3 py-2 shadow-[var(--v2-elevation-raised)]">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
-            <div class="text-13-medium text-text-base">计划已准备好</div>
-            <div class="text-12-regular text-text-weak">确认后 Vela 会切换到执行权限，并继续使用当前 OpenCode 会话。</div>
+            <div class="text-13-medium text-text-base">{canExecute() ? "计划已准备好" : "计划需要补充"}</div>
+            <div class="text-12-regular text-text-weak">
+              {blockedReason() ?? "确认后 Vela 会切换到执行权限，并继续使用当前 OpenCode 会话。"}
+            </div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
             <Show when={props.onRefine}>
@@ -83,14 +87,16 @@ export function VelaPlanDecisionDock(props: {
                 继续改计划
               </button>
             </Show>
-            <button
-              type="button"
-              class="rounded-md bg-text-base px-2.5 py-1.5 text-12-medium text-background-base transition-opacity disabled:opacity-60"
-              disabled={busy()}
-              onClick={() => void executePlan()}
-            >
-              {busy() ? "执行中" : "执行计划"}
-            </button>
+            <Show when={canExecute()}>
+              <button
+                type="button"
+                class="rounded-md bg-text-base px-2.5 py-1.5 text-12-medium text-background-base transition-opacity disabled:opacity-60"
+                disabled={busy()}
+                onClick={() => void executePlan()}
+              >
+                {busy() ? "执行中" : "执行计划"}
+              </button>
+            </Show>
           </div>
         </div>
         <Show when={error()}>
