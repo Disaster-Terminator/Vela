@@ -456,13 +456,33 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   }
 
   async function startRuntimePlanning(task: Task, requirement: string, binding: TaskRuntimeBinding): Promise<void> {
-    const planned = await options.runtimeAdapter?.startPlanning?.(binding, { task, requirement });
-    if (planned?.primarySessionRef) {
+    const timeoutMs = parsePlanningStartTimeoutMs((options.githubEnv ?? process.env).VELA_OPENCODE_PLANNING_START_TIMEOUT_MS);
+    appendEvent(storage, task.id, "runtime_event", task.stage, {
+      subtype: "runtime.planning_prompt_dispatching",
+      message: "Dispatching the Vela planning prompt to OpenCode.",
+      timeoutMs
+    });
+    const planned = await startPlanningWithTimeout({
+      start: options.runtimeAdapter?.startPlanning?.(binding, { task, requirement }),
+      timeoutMs
+    });
+    if (planned.status === "timeout") {
+      const latestTask = storage.getTask(task.id);
+      if (latestTask && latestTask.stage !== "failed" && latestTask.stage !== "cancelled" && latestTask.stage !== "pr_created") {
+        storage.updateTaskStage(task.id, "failed", new Date().toISOString());
+      }
+      appendEvent(storage, task.id, "error", "failed", {
+        code: "opencode_planning_start_timeout",
+        message: `OpenCode planning start did not finish within ${planned.timeoutMs}ms.`
+      });
+      return;
+    }
+    if (planned.value?.primarySessionRef) {
       storage.updateRuntimeBinding(task.id, {
         runtime: {
           ...binding.runtime,
           status: "ready",
-          primarySessionRef: planned.primarySessionRef
+          primarySessionRef: planned.value.primarySessionRef
         },
         updatedAt: new Date().toISOString()
       });
@@ -1875,7 +1895,7 @@ async function syncPlanningArtifactsFromWorkspace(
 
   const rawRequirement = rawRequirementForTask(storage, task) ?? task.title;
   const existingRequirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
-  const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl") ?? (await finalizeRequirementDsl(rawRequirement, options));
+  const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl") ?? buildRequirementDsl(rawRequirement);
   const requirement = existingRequirement ?? buildRequirementArtifact(rawRequirement, dsl);
   const requirementClaims =
     latestArtifactPayload<RequirementBoundaryClaim[]>(storage, task.id, "requirement_boundary_claims") ?? buildRequirementBoundaryClaims(requirement);
@@ -1894,6 +1914,11 @@ async function syncPlanningArtifactsFromWorkspace(
     requirementClaims
   });
   if (planQuality.status === "failed") {
+    appendEvent(storage, task.id, "error", task.stage, {
+      code: "workspace_plan_quality_failed",
+      message: planQuality.issues.map((issue) => `${issue.code}: ${issue.message}`).join("; "),
+      issues: planQuality.issues
+    });
     return { synced: false, task };
   }
 
@@ -4158,6 +4183,47 @@ async function abortPlanningTurnBeforeExecution(
       message: `OpenCode planning abort did not finish within ${timeoutMs}ms; continuing with execution.`
     });
   }
+}
+
+async function startPlanningWithTimeout(input: {
+  start: Promise<{ primarySessionRef?: OpenCodeSessionRef } | void> | undefined;
+  timeoutMs: number | undefined;
+}): Promise<
+  | { status: "completed"; value: { primarySessionRef?: OpenCodeSessionRef } | void }
+  | { status: "timeout"; timeoutMs: number }
+> {
+  if (!input.start) {
+    return { status: "completed", value: undefined };
+  }
+  if (input.timeoutMs === undefined) {
+    return { status: "completed", value: await input.start };
+  }
+
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<{ status: "timeout"; timeoutMs: number }>((resolve) => {
+    timeoutId = setTimeout(() => resolve({ status: "timeout", timeoutMs: input.timeoutMs ?? 0 }), input.timeoutMs);
+  });
+  try {
+    return await Promise.race([input.start.then((value) => ({ status: "completed" as const, value })), timeout]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+function parsePlanningStartTimeoutMs(rawValue: string | undefined): number | undefined {
+  if (rawValue === "0") {
+    return undefined;
+  }
+  if (rawValue === undefined || rawValue.trim() === "") {
+    return 240_000;
+  }
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return 240_000;
+  }
+  return Math.min(parsed, 600_000);
 }
 
 function parseBoundedAbortTimeoutMs(rawValue: string | undefined): number {

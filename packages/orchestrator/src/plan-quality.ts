@@ -98,7 +98,12 @@ export function validateVelaPlanQuality(input: ValidateVelaPlanQualityInput): Pl
     });
   }
 
-  if (touchesProductionCode(plan.files) && hasBehaviorTestContract(plan.verifyCommands.map(commandText)) && !hasBehaviorTestEvidence(userFacingText)) {
+  if (
+    touchesProductionCode(plan.files) &&
+    hasBehaviorTestContract(plan.verifyCommands.map(commandText)) &&
+    !hasTestTargetInPlan(plan) &&
+    !hasBehaviorTestEvidence(userFacingText)
+  ) {
     issues.push({
       code: "missing_behavior_test_evidence",
       message:

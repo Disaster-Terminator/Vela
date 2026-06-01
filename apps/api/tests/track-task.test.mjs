@@ -70,7 +70,20 @@ describe("track-task operator helper", () => {
       events: {
         events: [
           { id: "e1", type: "message_received", stage: "clarifying", createdAt: "2026-05-25T07:59:00.000Z" },
-          { id: "e2", type: "permission_requested", stage: "waiting_permission", createdAt: "2026-05-25T08:00:00.000Z" }
+          {
+            id: "e2",
+            type: "runtime_event",
+            stage: "clarifying",
+            createdAt: "2026-05-25T07:59:30.000Z",
+            payload: { subtype: "runtime.planning_prompt_dispatching", message: "Dispatching the Vela planning prompt to OpenCode." }
+          },
+          {
+            id: "e3",
+            type: "error",
+            stage: "failed",
+            createdAt: "2026-05-25T08:00:00.000Z",
+            payload: { code: "opencode_planning_start_timeout", message: "OpenCode planning start did not finish within 5ms." }
+          }
         ]
       },
       logs: { text: "one\ntwo\nthree" },
@@ -87,6 +100,8 @@ describe("track-task operator helper", () => {
     expect(report).toContain("Which area should change?");
     expect(report).toContain("permission-1");
     expect(report).toContain("src/app.ts");
+    expect(report).toContain("runtime.planning_prompt_dispatching: Dispatching the Vela planning prompt to OpenCode.");
+    expect(report).toContain("opencode_planning_start_timeout: OpenCode planning start did not finish within 5ms.");
     expect(report).toContain("two");
     expect(report).toContain("three");
   });

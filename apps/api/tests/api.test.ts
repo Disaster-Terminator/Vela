@@ -3836,6 +3836,95 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("records same-session planning dispatch before OpenCode planning resolves", async () => {
+    let resolvePlanning: (() => void) | undefined;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: { VELA_OPENCODE_PLANNING_START_TIMEOUT_MS: "0" },
+      bindRuntime: ({ task, now }) => pendingRuntimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        startPlanning(binding) {
+          return new Promise((resolve) => {
+            resolvePlanning = resolve;
+          }).then(() => ({
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_planning"
+            }
+          }));
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "全量审查这个作业" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    await waitForTaskEvent(app, taskId, (event) => event.payload?.subtype === "runtime.planning_prompt_dispatching");
+
+    let events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    expect(events.json().events.some((event: { payload?: { subtype?: string } }) => event.payload?.subtype === "runtime.planning_prompt_sent")).toBe(
+      false
+    );
+
+    resolvePlanning?.();
+    await waitForTaskEvent(app, taskId, (event) => event.payload?.subtype === "runtime.planning_prompt_sent");
+    events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    expect(events.json().events.some((event: { payload?: { subtype?: string } }) => event.payload?.subtype === "runtime.session_bound")).toBe(
+      true
+    );
+    await app.close();
+  });
+
+  it("fails same-session planning with a specific error when OpenCode planning start hangs", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      githubEnv: { VELA_OPENCODE_PLANNING_START_TIMEOUT_MS: "5" },
+      bindRuntime: ({ task, now }) => pendingRuntimeBindingForTask(task.id, now),
+      runtimeAdapter: {
+        async startPlanning() {
+          return new Promise(() => {});
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "全量审查这个作业" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "failed");
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    expect(
+      events
+        .json()
+        .events.some((event: { payload?: { subtype?: string } }) => event.payload?.subtype === "runtime.planning_prompt_dispatching")
+    ).toBe(true);
+    expect(events.json().events.some((event: { payload?: { code?: string } }) => event.payload?.code === "opencode_planning_start_timeout")).toBe(
+      true
+    );
+    expect(events.json().events.some((event: { payload?: { subtype?: string } }) => event.payload?.subtype === "runtime.planning_prompt_sent")).toBe(
+      false
+    );
+    await app.close();
+  });
+
   it("imports same-session OpenCode planning artifacts from the task artifact workspace before plan acceptance", async () => {
     let worktreePath = "";
     let executionStarted = false;
@@ -3938,6 +4027,87 @@ describe("Vela API", () => {
     expect(accepted.statusCode, accepted.body).toBe(202);
     expect(executionStarted).toBe(true);
     expect(abortCount).toBe(1);
+    await app.close();
+  });
+
+  it("syncs a ready same-session workspace plan without waiting on DSL model generation", async () => {
+    let worktreePath = "";
+    let dslModelCalls = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      dslModel: {
+        async complete() {
+          dslModelCalls += 1;
+          return new Promise(() => {});
+        }
+      },
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan"
+            }
+          };
+        },
+        async steer() {},
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "在文章正文下方显示“本文共 XXX 字，预计阅读 X 分钟”，前端基于 `Article.body` 计算" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 任务计划：文章正文显示字数和预计阅读时长",
+        "",
+        "## 已调查上下文",
+        "- 文章详情页位于 `frontend/src/routes/Article/Article.jsx`。",
+        "",
+        "## 实施计划",
+        "- 新建 `frontend/src/helpers/wordCounter.js` 统计正文字符数。",
+        "- 新建 `frontend/src/helpers/readingTime.js` 计算阅读分钟数。",
+        "- 新建 `frontend/src/helpers/wordCounter.test.js` 和 `frontend/src/helpers/readingTime.test.js` 覆盖行为。",
+        "- 修改 `frontend/src/routes/Article/Article.jsx` 在正文下方展示文案。",
+        "",
+        "## 验证方式",
+        "- `npm run test`",
+        "- `npm run build -w frontend`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(dslModelCalls).toBe(0);
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json()).toMatchObject({ synced: true });
+    expect(snapshot.json().task.stage).toBe("waiting_user");
+    expect(snapshot.json().plan.files).toEqual(
+      expect.arrayContaining([
+        "frontend/src/routes/Article/Article.jsx",
+        "frontend/src/helpers/wordCounter.test.js",
+        "frontend/src/helpers/readingTime.test.js"
+      ])
+    );
     await app.close();
   });
 
@@ -5364,6 +5534,21 @@ async function waitForTaskStage(app: ReturnType<typeof buildApiApp>, taskId: str
   }
   const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
   throw new Error(`Task ${taskId} did not reach ${stage}; current stage is ${snapshot.json().task.stage}`);
+}
+
+async function waitForTaskEvent(
+  app: ReturnType<typeof buildApiApp>,
+  taskId: string,
+  predicate: (event: { payload?: { subtype?: string; code?: string } }) => boolean
+): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    if (events.json().events.some(predicate)) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`Task ${taskId} did not record expected event`);
 }
 
 async function waitForCondition(predicate: () => boolean, message: string): Promise<void> {

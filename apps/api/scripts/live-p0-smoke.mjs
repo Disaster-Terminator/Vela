@@ -149,7 +149,8 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
     const snapshot = await requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(taskId)}/snapshot`);
     const stage = snapshot.task?.stage;
     if (terminalFailureStages.has(stage)) {
-      throw new Error(`Task entered terminal failure stage ${stage}.`);
+      const detail = await latestTaskFailureDetail(fetchImpl, baseUrl, taskId);
+      throw new Error(`Task entered terminal failure stage ${stage}${detail ? `: ${detail}` : ""}.`);
     }
     if (acceptedCompletionStages.has(stage)) {
       return snapshot;
@@ -216,6 +217,19 @@ async function waitForTaskProgress({ fetchImpl, baseUrl, taskId, timeoutMs, inte
   }
 
   return requestJson(fetchImpl, "GET", `${baseUrl}/api/tasks/${encodeURIComponent(taskId)}/snapshot`);
+}
+
+async function latestTaskFailureDetail(fetchImpl, baseUrl, taskId) {
+  const events = await optionalJson(fetchImpl, `${baseUrl}/api/tasks/${encodeURIComponent(taskId)}/events`, { events: [] });
+  const errorEvent = Array.isArray(events.events)
+    ? [...events.events].reverse().find((event) => event?.type === "error" || typeof event?.payload?.code === "string")
+    : undefined;
+  if (!errorEvent) {
+    return "";
+  }
+  const code = typeof errorEvent.payload?.code === "string" ? errorEvent.payload.code : "";
+  const message = typeof errorEvent.payload?.message === "string" ? errorEvent.payload.message : "";
+  return [code, message].filter(Boolean).join(" - ");
 }
 
 export function activeClarificationQuestion(snapshot) {

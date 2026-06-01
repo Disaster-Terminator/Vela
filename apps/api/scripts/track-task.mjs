@@ -92,7 +92,7 @@ export function buildTaskReport(input) {
 
   lines.push("", "recent events:");
   for (const event of events.slice(-12)) {
-    lines.push(`- ${event.createdAt ?? ""} ${event.stage ?? ""} ${event.type ?? ""}`.trim());
+    lines.push(`- ${[event.createdAt, event.stage, event.type, eventDetail(event)].filter(Boolean).join(" ")}`.trim());
   }
 
   lines.push("", "log tail:");
@@ -101,6 +101,18 @@ export function buildTaskReport(input) {
   }
 
   return lines.join("\n");
+}
+
+function eventDetail(event) {
+  const payload = event?.payload && typeof event.payload === "object" ? event.payload : {};
+  const subtype = typeof payload.subtype === "string" ? payload.subtype : "";
+  const code = typeof payload.code === "string" ? payload.code : "";
+  const message = typeof payload.message === "string" ? payload.message : "";
+  const detail = [subtype, code].filter(Boolean).join("/");
+  if (!message) {
+    return detail;
+  }
+  return [detail, message].filter(Boolean).join(": ");
 }
 
 export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch }) {

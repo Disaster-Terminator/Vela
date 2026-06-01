@@ -392,6 +392,39 @@ describe("Vela stage reducer", () => {
     expect(result.issues.map((issue) => issue.code)).toContain("missing_behavior_test_evidence");
   });
 
+  it("accepts concrete behavior test files as production-change test evidence", () => {
+    const result = validateVelaPlanQuality({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示字数和预计阅读时间",
+        files: [
+          "frontend/src/routes/Article/Article.jsx",
+          "frontend/src/helpers/wordCounter.js",
+          "frontend/src/helpers/wordCounter.test.js",
+          "frontend/src/helpers/readingTime.test.js"
+        ],
+        steps: ["新增字数统计工具", "在 Article 中展示阅读信息"],
+        outOfScope: ["后端变更"],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      dsl: {
+        ...articleDsl,
+        intent: "frontend.display_derived_field",
+        fields: [{ name: "wordCount", source: "derived:Article.body" }],
+        acceptanceCriteria: ["正文下方展示字数"]
+      },
+      contextManifest: contextManifestFor([
+        "frontend/src/routes/Article/Article.jsx",
+        "frontend/src/helpers/wordCounter.js",
+        "frontend/src/helpers/wordCounter.test.js",
+        "frontend/src/helpers/readingTime.test.js"
+      ])
+    });
+
+    expect(result.issues.map((issue) => issue.code)).not.toContain("missing_behavior_test_evidence");
+  });
+
   it("allows an explicit test-infrastructure exemption when the plan records the checked entrypoints", () => {
     const result = validateVelaPlanQuality({
       plan: {

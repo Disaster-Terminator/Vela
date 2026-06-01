@@ -177,6 +177,37 @@ describe("live P0 smoke operator helper", () => {
     expect(formatLiveP0SmokeSummary(summary)).toContain("stage: needs_repair");
   });
 
+  it("includes the latest task error code when live smoke hits a terminal failure stage", async () => {
+    const fetchImpl = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      const method = init?.method ?? "GET";
+      if (path === "/api/tasks" && method === "POST") {
+        return jsonResponse({ task: { id: "task-1", stage: "failed" } }, 201);
+      }
+      if (path === "/api/tasks/task-1/snapshot") {
+        return jsonResponse(snapshot("failed", false));
+      }
+      if (path === "/api/tasks/task-1/events") {
+        return jsonResponse({
+          events: [
+            {
+              type: "error",
+              payload: {
+                code: "opencode_planning_start_timeout",
+                message: "OpenCode planning start did not finish within 5ms."
+              }
+            }
+          ]
+        });
+      }
+      throw new Error(`unexpected request ${method} ${path}`);
+    };
+
+    await expect(runLiveP0Smoke({ apiBaseUrl: "http://api.test", fetchImpl, intervalMs: 1 })).rejects.toThrow(
+      "opencode_planning_start_timeout"
+    );
+  });
+
   it("refuses to mutate an existing task unless explicitly forced", async () => {
     const fetchImpl = async (url) => {
       const path = new URL(String(url)).pathname;
