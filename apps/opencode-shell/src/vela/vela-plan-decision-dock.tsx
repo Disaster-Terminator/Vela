@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
-import { executeVelaPlan, fetchVelaPlanDecision, type VelaPlanDecision } from "./vela-api"
+import { executeVelaPlan, fetchVelaPlanDecision, reviseVelaPlan, type VelaPlanDecision } from "./vela-api"
 
 export function VelaPlanDecisionDock(props: {
   taskId?: string
@@ -44,7 +44,7 @@ export function VelaPlanDecisionDock(props: {
 
   createEffect(() => {
     const input = source()
-    if (!input || shouldShowDock() || !shouldPollDecision()) return
+    if (!input || canExecute() || !shouldPollDecision()) return
     const interval = window.setInterval(() => {
       void refreshDecision()
     }, 2500)
@@ -67,6 +67,21 @@ export function VelaPlanDecisionDock(props: {
     void refreshDecision()
   }
 
+  async function revisePlan() {
+    const input = source()
+    if (!input || busy()) return
+    setBusy(true)
+    setError(undefined)
+    const result = await reviseVelaPlan(input.apiUrl, input.taskId)
+    setBusy(false)
+    if (!result?.accepted) {
+      setError("暂时无法请求 agent 修订计划，请稍后重试。")
+      void refreshDecision()
+      return
+    }
+    void refreshDecision()
+  }
+
   return (
     <Show when={shouldShowDock()}>
       <div class="mb-2 rounded-lg border border-border-weak-base bg-background-base/95 px-3 py-2 shadow-[var(--v2-elevation-raised)]">
@@ -85,6 +100,16 @@ export function VelaPlanDecisionDock(props: {
                 onClick={props.onRefine}
               >
                 继续改计划
+              </button>
+            </Show>
+            <Show when={decision()?.canRevisePlan}>
+              <button
+                type="button"
+                class="rounded-md bg-text-base px-2.5 py-1.5 text-12-medium text-background-base transition-opacity disabled:opacity-60"
+                disabled={busy()}
+                onClick={() => void revisePlan()}
+              >
+                {busy() ? "修订中" : "让 agent 修订计划"}
               </button>
             </Show>
             <Show when={canExecute()}>

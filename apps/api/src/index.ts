@@ -39,7 +39,8 @@ import {
   recordArtifact,
   transitionTaskStage,
   validateDeliveryEvidence,
-  validateVelaPlanQuality
+  validateVelaPlanQuality,
+  type PlanQualityIssue
 } from "@vela/orchestrator";
 import {
   buildChangeArtifactFromDiff as buildAuditedChangeArtifactFromDiff
@@ -981,6 +982,51 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => {
     return executeAcceptedPlan(request.params.id, reply);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/revise", async (request, reply) => {
+    let task = storage.getTask(request.params.id);
+    if (!task) {
+      return taskNotFound(reply);
+    }
+
+    const synced = await syncPlanningArtifactsFromWorkspace(storage, options, task);
+    task = synced.task;
+    const failure = latestPlanQualityFailure(storage, task.id);
+    if (!failure) {
+      return reply.code(409).send({ error: "task has no failed plan quality gate to revise" });
+    }
+
+    const runtimeBinding = storage.getRuntimeBinding(task.id);
+    if (!runtimeBinding || !options.runtimeAdapter?.steer) {
+      return reply.code(501).send({ error: "planning revision is not configured" });
+    }
+
+    const reservation = promptDispatchGate.reserve({
+      taskId: task.id,
+      sessionId: runtimeBinding.runtime.primarySessionRef.rawId,
+      operation: "plan_revision"
+    });
+    if (!reservation) {
+      return reply.code(409).send({ error: "prompt dispatch already in progress" });
+    }
+
+    const message = buildPlanRevisionPrompt(task, failure);
+    try {
+      appendEvent(storage, task.id, "message_received", task.stage, {
+        subtype: "plan_revision_requested",
+        message: "计划未通过质量门，已要求 agent 修订计划或提出澄清问题。",
+        issueCodes: failure.issues.map((issue) => issue.code)
+      });
+      await options.runtimeAdapter.steer(runtimeBinding, message, "deferred");
+      return reply.code(202).send({
+        accepted: true,
+        forwardedToPlanning: true,
+        issueCodes: failure.issues.map((issue) => issue.code)
+      });
+    } finally {
+      reservation.release();
+    }
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => {
@@ -1989,6 +2035,64 @@ async function syncPlanningArtifactsFromWorkspace(
   }
 
   return { synced: true, task: updatedTask };
+}
+
+function latestPlanQualityFailure(storage: SqliteStorage, taskId: string): { code: string; message?: string; issues: PlanQualityIssue[] } | undefined {
+  for (const event of [...storage.listEvents(taskId)].reverse()) {
+    if (event.type !== "error") {
+      continue;
+    }
+    const code = typeof event.payload.code === "string" ? event.payload.code : "";
+    if (code !== "workspace_plan_quality_failed" && code !== "plan_quality_failed") {
+      continue;
+    }
+    const issues = normalizePlanQualityIssues(event.payload.issues);
+    return {
+      code,
+      message: typeof event.payload.message === "string" ? event.payload.message : undefined,
+      issues: issues.length > 0 ? issues : [{ code: "missing_plan", message: "Plan quality gate failed." }]
+    };
+  }
+  return undefined;
+}
+
+function normalizePlanQualityIssues(value: unknown): PlanQualityIssue[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((issue) => {
+      if (!issue || typeof issue !== "object") {
+        return undefined;
+      }
+      const code = (issue as { code?: unknown }).code;
+      const message = (issue as { message?: unknown }).message;
+      if (typeof code !== "string" || !code.trim()) {
+        return undefined;
+      }
+      return {
+        code: code as PlanQualityIssue["code"],
+        message: typeof message === "string" && message.trim() ? message : code
+      };
+    })
+    .filter((issue): issue is PlanQualityIssue => Boolean(issue));
+}
+
+function buildPlanRevisionPrompt(task: Task, failure: { code: string; message?: string; issues: PlanQualityIssue[] }): string {
+  const workspace = buildVelaArtifactWorkspace(task.id);
+  const issueLines = failure.issues.map((issue) => `- ${issue.code}: ${issue.message}`).join("\n");
+  return [
+    "请修订当前 Vela living plan。",
+    "",
+    `当前计划文件：\`${workspace.files.plan}\`。`,
+    "Vela 质量门认为这份计划还不能交给用户批准执行，问题如下：",
+    issueLines,
+    "",
+    "请继续使用当前 OpenCode planning session 处理，不要修改产品源码。",
+    "如果这些问题可以通过补充仓库上下文、目标文件、测试文件或验证方式解决，请直接重写同一个 plan.md，并在末尾保留 `<!-- vela:plan-ready -->`。",
+    "如果需要用户确认实现边界、验收标准或产品行为，请使用 OpenCode 原生 Question 主动提问，并在 plan.md 中记录待确认点；在问题解决前不要加入 ready marker。",
+    "请用中文面向用户说明你为什么修订计划；文件路径、命令和 issue code 可以保留原文。"
+  ].join("\n");
 }
 
 function rawRequirementForTask(storage: SqliteStorage, task: Task): string | undefined {

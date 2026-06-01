@@ -4200,6 +4200,75 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("requests same-session plan revision when a workspace plan fails the quality gate", async () => {
+    let worktreePath = "";
+    const steeredMessages: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan"
+            }
+          };
+        },
+        async steer(_binding, message) {
+          steeredMessages.push(message);
+        },
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "在文章正文下方显示字数和预计阅读时间" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 任务计划",
+        "",
+        "## 实施步骤",
+        "- 修改 `frontend/src/routes/Article/Article.jsx` 展示统计信息。",
+        "",
+        "## 验证方式",
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const revision = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/revise` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(sync.json()).toMatchObject({ synced: false });
+    expect(revision.statusCode, revision.body).toBe(202);
+    expect(revision.json()).toMatchObject({ accepted: true, forwardedToPlanning: true });
+    expect(steeredMessages).toHaveLength(1);
+    expect(steeredMessages[0]).toContain("请修订");
+    expect(steeredMessages[0]).toContain(".vela/tasks");
+    expect(steeredMessages[0]).toContain("missing_behavior_test_evidence");
+    expect(steeredMessages[0]).toContain("如果需要用户确认");
+    expect(JSON.stringify(events.json())).toContain("plan_revision_requested");
+    await app.close();
+  });
+
   it("imports a ready workspace plan with verification scenarios and draft placeholders", async () => {
     let worktreePath = "";
     const app = buildApiApp({

@@ -824,6 +824,7 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.system).toContain("写完 plan 后停止，等待用户确认");
     expect(prompt.system).toContain("<!-- vela:plan-ready -->");
     expect(prompt.system).toContain("OpenCode 原生 Question");
+    expect(prompt.system).toContain("不要把未确认假设写成可执行计划");
     expect(prompt.system).toContain("RED -> GREEN -> SURFACE");
     expect(prompt.system).toContain("不能只用语法检查、lint 或 build 替代需求级测试");
     expect(prompt.system).toContain("新增或更新覆盖用户需求的行为测试");

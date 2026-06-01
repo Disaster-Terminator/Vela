@@ -7,6 +7,7 @@ import {
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
   fetchVelaPlanDecision,
+  reviseVelaPlan,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -132,6 +133,7 @@ describe("Vela artifact gate API", () => {
     expect(result).toEqual({
       canExecutePlan: true,
       canRefinePlan: true,
+      canRevisePlan: false,
       stage: "waiting_user",
     })
   })
@@ -199,9 +201,11 @@ describe("Vela artifact gate API", () => {
     expect(result).toEqual({
       canExecutePlan: false,
       canRefinePlan: true,
+      canRevisePlan: true,
       stage: "clarifying",
-      blockedReason: "missing_behavior_test_evidence: plan must name behavior tests",
+      blockedReason: "计划缺少测试证据。请在计划中写明要新增或修改哪些行为测试，或说明这是测试基础设施变更并列出验证方式。",
     })
+    expect(result?.blockedReason).not.toContain("missing_behavior_test_evidence")
   })
 
   it("does not offer plan controls after execution has started", async () => {
@@ -216,7 +220,7 @@ describe("Vela artifact gate API", () => {
       )
     })
 
-    expect(result).toEqual({ canExecutePlan: false, canRefinePlan: false, stage: "executing" })
+    expect(result).toEqual({ canExecutePlan: false, canRefinePlan: false, canRevisePlan: false, stage: "executing" })
   })
 
   it("executes the accepted plan through Vela's structured action endpoint", async () => {
@@ -231,6 +235,20 @@ describe("Vela artifact gate API", () => {
 
     expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/execute-plan"])
     expect(result).toEqual({ accepted: true })
+  })
+
+  it("requests plan revision through Vela's structured action endpoint", async () => {
+    const calls: string[] = []
+    const result = await reviseVelaPlan("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
+      return new Response(JSON.stringify({ accepted: true, forwardedToPlanning: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    })
+
+    expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/plan/revise"])
+    expect(result).toEqual({ accepted: true, forwardedToPlanning: true })
   })
 
   it("keeps the execute-plan decision dock out of the artifact panel", () => {
