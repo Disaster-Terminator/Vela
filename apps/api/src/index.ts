@@ -1013,12 +1013,20 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const message = buildPlanRevisionPrompt(task, failure);
     try {
+      try {
+        await options.runtimeAdapter.steer(runtimeBinding, message, "deferred");
+      } catch (error) {
+        appendEvent(storage, task.id, "error", task.stage, {
+          code: "plan_revision_failed",
+          message: formatUnknownError(error)
+        });
+        return reply.code(502).send({ error: "planning revision dispatch failed", message: formatUnknownError(error) });
+      }
       appendEvent(storage, task.id, "message_received", task.stage, {
         subtype: "plan_revision_requested",
         message: "计划未通过质量门，已要求 agent 修订计划或提出澄清问题。",
         issueCodes: failure.issues.map((issue) => issue.code)
       });
-      await options.runtimeAdapter.steer(runtimeBinding, message, "deferred");
       return reply.code(202).send({
         accepted: true,
         forwardedToPlanning: true,

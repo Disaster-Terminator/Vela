@@ -263,7 +263,15 @@ export function createOpenCodeHttpClient(options: OpenCodeHttpClientOptions): Op
     },
     async prompt(sessionId, input, delivery) {
       if (sdk?.prompt) {
-        await sdk.prompt(sessionId, input, delivery);
+        try {
+          await sdk.prompt(sessionId, input, delivery);
+        } catch (error) {
+          if (delivery === "deferred" && isV2SessionPromptUnavailable(error)) {
+            await sdk.promptAsync(sessionId, input);
+            return;
+          }
+          throw error;
+        }
         return;
       }
       const response = await fetchImpl(withDirectory(baseUrl, `/api/session/${sessionId}/prompt`, options.worktreePath), withJsonHeaders({
@@ -712,6 +720,11 @@ function withDirectory(baseUrl: string, path: string, directory: string): string
   const url = new URL(path, `${baseUrl}/`);
   url.searchParams.set("directory", directory);
   return url.toString();
+}
+
+function isV2SessionPromptUnavailable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("ServiceUnavailableError") && message.includes("v2.session.prompt");
 }
 
 function parseSseData(frame: string): OpenCodeGlobalEvent["payload"] | undefined {

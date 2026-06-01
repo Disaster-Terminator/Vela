@@ -273,6 +273,43 @@ describe("OpenCode runner adapter", () => {
     });
   });
 
+  it("falls back from SDK deferred prompt service-unavailable to prompt_async", async () => {
+    const calls: string[] = [];
+    const client = createOpenCodeHttpClient({
+      baseUrl: "http://127.0.0.1:4096/",
+      worktreePath: "/tmp/vela-worktree",
+      sdkFactory: () => ({
+        async createSession() {
+          return { id: "ses_parent" };
+        },
+        async prompt(sessionId, _input, delivery) {
+          calls.push(`prompt:${sessionId}:${delivery}`);
+          const error = new Error("OpenCode SDK request failed: {\"_tag\":\"ServiceUnavailableError\",\"message\":\"V2 session prompt is not available yet\",\"service\":\"v2.session.prompt\"}");
+          throw error;
+        },
+        async promptAsync(sessionId, input) {
+          calls.push(`prompt_async:${sessionId}:${input.agent}`);
+        },
+        async getSessionStatus() {
+          return {};
+        },
+        async abort() {
+          return true;
+        },
+        async getDiff() {
+          return [];
+        },
+        async dispose() {
+          return true;
+        }
+      })
+    });
+
+    await client.prompt("ses_parent", { agent: "build", parts: [{ type: "text", text: "修订计划" }] }, "deferred");
+
+    expect(calls).toEqual(["prompt:ses_parent:deferred", "prompt_async:ses_parent:build"]);
+  });
+
   it("uses OpenCode v2 immediate prompt delivery without legacy prompt_async fallback", async () => {
     const fetch = vi.fn(async (url: string) => {
       const requestUrl = String(url);

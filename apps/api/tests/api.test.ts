@@ -4269,6 +4269,69 @@ describe("Vela API", () => {
     await app.close();
   });
 
+  it("does not record a successful plan revision request when planning steering fails", async () => {
+    let worktreePath = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => {
+        const binding = pendingRuntimeBindingForTask(task.id, now);
+        worktreePath = binding.worktree.path;
+        return binding;
+      },
+      runtimeAdapter: {
+        async startPlanning(binding) {
+          return {
+            primarySessionRef: {
+              ...binding.runtime.primarySessionRef,
+              rawId: "ses_workspace_plan"
+            }
+          };
+        },
+        async steer() {
+          throw new Error("V2 session prompt is not available yet");
+        },
+        async abort() {
+          return true;
+        },
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/tasks",
+      payload: { requirement: "在文章正文下方显示字数和预计阅读时间" }
+    });
+    const taskId = created.json().task.id;
+    await waitForTaskStage(app, taskId, "clarifying");
+    const artifactDir = join(worktreePath, ".vela/tasks", taskId);
+    mkdirSync(artifactDir, { recursive: true });
+    writeFileSync(
+      join(artifactDir, "plan.md"),
+      [
+        "# 任务计划",
+        "",
+        "## 实施步骤",
+        "- 修改 `frontend/src/routes/Article/Article.jsx` 展示统计信息。",
+        "",
+        "## 验证方式",
+        "- `npm run test`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const revision = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/plan/revise` });
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(revision.statusCode, revision.body).toBe(502);
+    expect(revision.json()).toMatchObject({ error: "planning revision dispatch failed" });
+    expect(JSON.stringify(events.json())).not.toContain("plan_revision_requested");
+    expect(JSON.stringify(events.json())).toContain("plan_revision_failed");
+    await app.close();
+  });
+
   it("imports a ready workspace plan with verification scenarios and draft placeholders", async () => {
     let worktreePath = "";
     const app = buildApiApp({
