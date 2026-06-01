@@ -8,6 +8,7 @@ import {
   PrArtifactSchema,
   RuntimeTimelineItemSchema,
   RequirementArtifactSchema,
+  RequirementBoundaryClaimsSchema,
   RequirementDslSchema,
   SkillMatchArtifactSchema,
   TaskEventSchema,
@@ -26,6 +27,7 @@ describe("P0 core schemas", () => {
 
     expect(ArtifactKindSchema.options).toEqual([
       "requirement",
+      "requirement_boundary_claims",
       "dsl",
       "skill_match",
       "context_manifest",
@@ -35,6 +37,28 @@ describe("P0 core schemas", () => {
       "verify_report",
       "pr_artifact"
     ]);
+  });
+
+  it("accepts requirement boundary claims as explicit workflow obligations", () => {
+    const claims = RequirementBoundaryClaimsSchema.parse([
+      {
+        id: "backend_api:1",
+        kind: "backend_api",
+        text: "后端保证 update 会刷新 updatedAt 字段",
+        source: "user",
+        strength: "must",
+        evidenceSpan: "后端保证 update 会刷新该字段"
+      },
+      {
+        id: "test_required:1",
+        kind: "test_required",
+        text: "补充测试",
+        source: "user",
+        strength: "must"
+      }
+    ]);
+
+    expect(claims.map((claim) => claim.kind)).toEqual(["backend_api", "test_required"]);
   });
 
   it("accepts a slot-resolved requirement artifact", () => {

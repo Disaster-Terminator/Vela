@@ -1,6 +1,7 @@
 import type { ArtifactKind, ArtifactRecord, ArtifactRecordMap, TaskStage } from "@vela/core";
 
 export { buildVelaExecutionContract, type BuildVelaExecutionContractInput } from "./execution-contract.js";
+export { buildRequirementBoundaryClaims } from "./requirement-claims.js";
 export {
   validateVelaPlanQuality,
   type PlanQualityIssue,
@@ -117,6 +118,7 @@ export function executeTaskCommand(state: TaskState, command: TaskCommand): Task
 
 const artifactOrder: readonly ArtifactKind[] = [
   "requirement",
+  "requirement_boundary_claims",
   "dsl",
   "skill_match",
   "context_manifest",

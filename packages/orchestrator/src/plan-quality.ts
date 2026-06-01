@@ -1,4 +1,4 @@
-import type { ContextManifest, DeliveryPlan, RequirementDsl } from "@vela/core";
+import type { ContextManifest, DeliveryPlan, RequirementBoundaryClaim, RequirementDsl } from "@vela/core";
 
 export type PlanQualityIssueCode =
   | "missing_plan"
@@ -8,6 +8,8 @@ export type PlanQualityIssueCode =
   | "missing_verify_commands"
   | "missing_behavior_test_contract"
   | "missing_behavior_test_evidence"
+  | "missing_requirement_boundary_evidence"
+  | "missing_claim_evidence"
   | "unconfirmed_product_assumption"
   | "internal_prompt_leak"
   | "non_concrete_target_file";
@@ -26,6 +28,7 @@ export type ValidateVelaPlanQualityInput = {
   plan?: DeliveryPlan | null;
   dsl?: RequirementDsl | null;
   contextManifest?: ContextManifest | null;
+  requirementClaims?: RequirementBoundaryClaim[] | null;
 };
 
 const internalPromptLeakPatterns = [
@@ -103,7 +106,106 @@ export function validateVelaPlanQuality(input: ValidateVelaPlanQualityInput): Pl
     });
   }
 
+  const claimIssues = validateRequirementClaims(input.requirementClaims ?? [], plan, input.contextManifest ?? null, userFacingText);
+  issues.push(...claimIssues);
+
   return result(issues);
+}
+
+function validateRequirementClaims(
+  claims: RequirementBoundaryClaim[],
+  plan: DeliveryPlan,
+  contextManifest: ContextManifest | null,
+  planText: string
+): PlanQualityIssue[] {
+  const issues: PlanQualityIssue[] = [];
+  const strongClaims = claims.filter((claim) => claim.strength !== "maybe");
+  const missingBackendEvidence = strongClaims
+    .filter((claim) => backendEvidenceClaimKinds.has(claim.kind))
+    .filter((claim) => !hasBackendOrApiEvidence(plan, contextManifest, planText) && !hasExplicitExemptionForClaim(claim, contextManifest, planText));
+  const firstMissingBackendEvidence = missingBackendEvidence[0];
+  if (firstMissingBackendEvidence) {
+    issues.push({
+      code: "missing_requirement_boundary_evidence",
+      message: `Delivery plan does not include backend/API/data evidence for requirement claim: ${firstMissingBackendEvidence.text}`
+    });
+  }
+
+  const missingClaimEvidence = strongClaims
+    .filter((claim) => !backendEvidenceClaimKinds.has(claim.kind))
+    .filter((claim) => !hasClaimEvidence(claim, plan, contextManifest, planText));
+  const firstMissingClaimEvidence = missingClaimEvidence[0];
+  if (firstMissingClaimEvidence) {
+    issues.push({
+      code: "missing_claim_evidence",
+      message: `Delivery plan does not cover requirement claim: ${firstMissingClaimEvidence.text}`
+    });
+  }
+
+  return issues;
+}
+
+const backendEvidenceClaimKinds = new Set<RequirementBoundaryClaim["kind"]>(["backend_api", "persistence", "data_freshness"]);
+
+function hasClaimEvidence(
+  claim: RequirementBoundaryClaim,
+  plan: DeliveryPlan,
+  contextManifest: ContextManifest | null,
+  planText: string
+): boolean {
+  if (claim.kind === "frontend_display") {
+    return plan.files.some(isFrontendPath) || contextManifestPaths(contextManifest).some(isFrontendPath) || /展示|页面|UI|frontend|前端/i.test(planText);
+  }
+  if (claim.kind === "test_required") {
+    return hasTestTargetInPlan(plan) || hasBehaviorTestEvidence(planText);
+  }
+  if (claim.kind === "authz") {
+    return plan.files.some(isAuthPath) || /权限|授权|auth|登录/i.test(planText);
+  }
+  if (claim.kind === "no_fake_data") {
+    return /真实数据|非假数据|no fake|not fake|不使用.*(?:mock|fake|假数据)/i.test(planText);
+  }
+  return true;
+}
+
+function hasBackendOrApiEvidence(plan: DeliveryPlan, contextManifest: ContextManifest | null, planText: string): boolean {
+  const planFiles = plan.files;
+  const contextFiles = contextManifestPaths(contextManifest);
+  const hasBackendFile = planFiles.some(isBackendOrApiPath);
+  const hasBackendContext = contextFiles.some(isBackendOrApiPath);
+  const mentionsBackendFreshness = /后端|API|接口|controller|model|update|更新|刷新|updatedAt|timestamps|Sequelize/i.test(planText);
+  return hasBackendFile && hasBackendContext && mentionsBackendFreshness;
+}
+
+function hasExplicitExemptionForClaim(claim: RequirementBoundaryClaim, contextManifest: ContextManifest | null, planText: string): boolean {
+  if (!backendEvidenceClaimKinds.has(claim.kind)) {
+    return false;
+  }
+  const hasBackendContext = contextManifestPaths(contextManifest).some(isBackendOrApiPath);
+  return (
+    hasBackendContext &&
+    /(?:豁免|无需|不需要|已确认|已经|默认|内建|自动).{0,40}(?:后端|API|update|updatedAt|timestamps|Sequelize|刷新|更新)/i.test(planText)
+  );
+}
+
+function hasTestTargetInPlan(plan: DeliveryPlan): boolean {
+  return plan.files.some((file) => /\b(test|spec)\.[A-Za-z0-9]+$/.test(file) || file.includes("__tests__/") || file.includes("/tests/"));
+}
+
+function contextManifestPaths(contextManifest: ContextManifest | null): string[] {
+  return contextManifest?.files.map((file) => file.path) ?? [];
+}
+
+function isBackendOrApiPath(path: string): boolean {
+  return /(^|\/)(backend|server|api|controllers?|models?|db|database|migrations?)(\/|$)/i.test(path);
+}
+
+function isFrontendPath(path: string): boolean {
+  return /(^|\/)(frontend|src|components?|routes?|pages?|app)(\/|$)/i.test(path);
+}
+
+function isAuthPath(path: string): boolean {
+  return /auth|session|permission|policy|acl|login/i.test(path);
 }
 
 function commandText(command: DeliveryPlan["verifyCommands"][number]): string {

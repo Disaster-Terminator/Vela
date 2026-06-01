@@ -25,6 +25,7 @@ describe("P0 API acceptance command core", () => {
     expect(summary.stage).toBe("pr_created");
     expect(summary.artifacts).toEqual([
       "requirement",
+      "requirement_boundary_claims",
       "dsl",
       "skill_match",
       "context_manifest",

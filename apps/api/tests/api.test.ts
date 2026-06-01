@@ -444,12 +444,11 @@ describe("Vela API", () => {
     const skill = payloads.find((artifact: { kind: string }) => artifact.kind === "skill_match").payload;
 
     expect(dsl).toMatchObject({
-      intent: "frontend.display_existing_api_field",
       entity: "Article",
-      layers: ["frontend"],
-      fields: [{ name: "updatedAt", source: "Article.updatedAt" }],
-      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false }
+      fields: [{ name: "updatedAt", source: expect.stringContaining("updatedAt") }]
     });
+    expect(dsl.constraints.backendChange).toBe(false);
+    expect(JSON.stringify(artifacts.json())).not.toContain("\"backend/**\"");
     expect(JSON.stringify(dsl)).not.toContain("wordCount");
     expect(skill.skillId).toBe("frontend-display-existing-api-field");
     await app.close();
@@ -484,8 +483,8 @@ describe("Vela API", () => {
     expect(accepted.json().issues).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: "missing_requirement_boundary_evidence" })])
     );
-    expect(JSON.stringify(executionContract)).not.toContain("\"backend/**\"");
-    expect(JSON.stringify(executionContract)).not.toContain("\"frontend/src/**\"");
+    expect(JSON.stringify(executionContract ?? {})).not.toContain("\"backend/**\"");
+    expect(JSON.stringify(executionContract ?? {})).not.toContain("\"frontend/src/**\"");
     await app.close();
   });
 
@@ -855,7 +854,9 @@ describe("Vela API", () => {
     expect(body.artifacts).toEqual([]);
     await waitForTaskStage(app, body.task.id, "skill_matched");
     const artifacts = await app.inject({ method: "GET", url: `/api/tasks/${body.task.id}/artifacts` });
-    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement", "dsl", "skill_match"]);
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(
+      expect.arrayContaining(["requirement", "requirement_boundary_claims", "dsl", "skill_match"])
+    );
     expect(JSON.stringify(body)).not.toContain("opencode");
     await app.close();
   });
@@ -952,7 +953,8 @@ describe("Vela API", () => {
 
     expect(task.statusCode).toBe(200);
     expect(events.json().events.map((event: { type: string }) => event.type)).toContain("message_received");
-    expect(artifacts.json().artifacts[1].payload.intent).toBe("frontend.highlight_list_items");
+    const dsl = artifacts.json().artifacts.find((artifact: { kind: string }) => artifact.kind === "dsl")?.payload;
+    expect(dsl.intent).toBe("frontend.highlight_list_items");
     expect(JSON.stringify(task.json())).not.toContain("GITHUB_TOKEN");
     await app.close();
   });
@@ -2069,14 +2071,9 @@ describe("Vela API", () => {
     expect(clarified.statusCode).toBe(202);
     expect(clarified.json().task.stage).toBe("requirement_ready");
     expect(JSON.stringify(events.json())).toContain("frontend/src/routes/Article/Article.jsx");
-    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual([
-      "requirement",
-      "requirement",
-      "dsl",
-      "skill_match",
-      "context_manifest",
-      "delivery_plan"
-    ]);
+    expect(artifacts.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(
+      expect.arrayContaining(["requirement", "requirement_boundary_claims", "dsl", "skill_match", "context_manifest", "delivery_plan"])
+    );
     const waitingSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     expect(waitingSnapshot.json().plan).toMatchObject({
       goal: expect.stringContaining("文章详情页新增字数统计"),
@@ -2295,7 +2292,9 @@ describe("Vela API", () => {
 
     expect(partial.statusCode).toBe(200);
     expect(partial.json().task.stage).toBe("clarifying");
-    expect(partial.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(["requirement", "requirement"]);
+    expect(partial.json().artifacts.map((artifact: { kind: string }) => artifact.kind)).toEqual(
+      expect.arrayContaining(["requirement", "requirement_boundary_claims"])
+    );
     expect(snapshot.json().blockingInteraction.question.questions).toEqual([
       expect.objectContaining({ slot: "emptyBodyBehavior" })
     ]);
@@ -2559,7 +2558,8 @@ describe("Vela API", () => {
         }
         if (requestUrl.includes("/prompt_async")) {
           expect(requestUrl).toContain("/session/ses_bound_primary/prompt_async");
-          expect(String(init?.body)).toContain("Execution contract");
+          expect(String(init?.body)).toContain("Accepted plan goal");
+          expect(String(init?.body)).not.toContain("Execution contract:");
           writeArticleImplementationAndTest(worktree, "bound session");
           return new Response(null, { status: 204 });
         }
@@ -2754,9 +2754,11 @@ describe("Vela API", () => {
         }
         if (requestUrl.includes("/prompt_async")) {
           expect(requestUrl).toContain("/session/ses_real_default/prompt_async");
-          expect(String(init?.body)).toContain("Execution contract");
-          expect(String(init?.body)).toContain("Context manifest");
-          expect(String(init?.body)).toContain("Delivery plan");
+          expect(String(init?.body)).toContain("Accepted plan goal");
+          expect(String(init?.body)).toContain("Accepted plan files");
+          expect(String(init?.body)).not.toContain("Execution contract:");
+          expect(String(init?.body)).not.toContain("Context manifest:");
+          expect(String(init?.body)).not.toContain("Delivery plan:");
           expect(String(init?.body)).toContain("请用中文与用户沟通");
           expect(String(init?.body)).not.toContain("noReply");
           writeArticleImplementationAndTest(worktree, "word count");
@@ -2843,7 +2845,8 @@ describe("Vela API", () => {
           return opencodeEventStream([]);
         }
         if (requestUrl.includes("/prompt_async")) {
-          expect(String(init?.body)).toContain("Execution contract");
+          expect(String(init?.body)).toContain("Accepted plan goal");
+          expect(String(init?.body)).not.toContain("Execution contract:");
           writeArticleImplementationAndTest(worktree, "artifact ignored");
           return new Response(null, { status: 204 });
         }

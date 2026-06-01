@@ -28,6 +28,7 @@ export type TaskStage = z.infer<typeof TaskStageSchema>;
 
 export const ArtifactKindSchema = z.enum([
   "requirement",
+  "requirement_boundary_claims",
   "dsl",
   "skill_match",
   "context_manifest",
@@ -54,6 +55,7 @@ export type ArtifactRecord = z.infer<typeof ArtifactRecordSchema>;
 
 export const ArtifactRecordMapSchema = z.object({
   requirement: ArtifactRecordSchema.optional(),
+  requirement_boundary_claims: ArtifactRecordSchema.optional(),
   dsl: ArtifactRecordSchema.optional(),
   skill_match: ArtifactRecordSchema.optional(),
   context_manifest: ArtifactRecordSchema.optional(),
@@ -447,6 +449,21 @@ export const RequirementArtifactSchema = z.object({
 });
 
 export type RequirementArtifact = z.infer<typeof RequirementArtifactSchema>;
+
+export const RequirementBoundaryClaimSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["frontend_display", "backend_api", "persistence", "data_freshness", "authz", "test_required", "no_fake_data"]),
+  text: z.string().min(1),
+  source: z.enum(["user", "clarification", "inferred"]),
+  strength: z.enum(["must", "should", "maybe"]),
+  evidenceSpan: z.string().optional()
+});
+
+export type RequirementBoundaryClaim = z.infer<typeof RequirementBoundaryClaimSchema>;
+
+export const RequirementBoundaryClaimsSchema = z.array(RequirementBoundaryClaimSchema);
+
+export type RequirementBoundaryClaims = z.infer<typeof RequirementBoundaryClaimsSchema>;
 
 export const VerifyCommandSpecSchema = z.union([
   z.string().min(1),

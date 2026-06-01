@@ -740,10 +740,31 @@ describe("OpenCode runner adapter", () => {
       dslArtifactId: "artifact-dsl",
       contextManifestArtifactId: "artifact-context",
       planArtifactId: "artifact-plan",
+      executionPolicy: {
+        source: "accepted_plan",
+        plannedFiles: [
+          {
+            path: "frontend/src/routes/Article/Article.jsx",
+            operation: "modify",
+            reason: "Selected by accepted plan."
+          }
+        ],
+        safetyDenyGlobs: [".git/**", "node_modules/**", "**/pnpm-lock.yaml"],
+        requiresPlanRevisionWhen: ["touch_outside_planned_files"],
+        maxUnplannedTestFiles: 2
+      },
       skillPolicy: {
-        allowedFileGlobs: ["frontend/src/**"],
-        forbiddenFileGlobs: ["backend/**"],
-        maxFilesChanged: 4
+        source: "accepted_plan",
+        plannedFiles: [
+          {
+            path: "frontend/src/routes/Article/Article.jsx",
+            operation: "modify",
+            reason: "Selected by accepted plan."
+          }
+        ],
+        safetyDenyGlobs: [".git/**", "node_modules/**", "**/pnpm-lock.yaml"],
+        requiresPlanRevisionWhen: ["touch_outside_planned_files"],
+        maxUnplannedTestFiles: 2
       },
       instructions: "Implement only the approved plan."
     };
@@ -752,7 +773,15 @@ describe("OpenCode runner adapter", () => {
       taskId: "task-1",
       executionContract,
       contextManifest: null,
-      deliveryPlan: null,
+      deliveryPlan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "在文章详情页展示字数统计",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["展示字数统计", "新增行为测试"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
       dsl
     });
 
@@ -762,12 +791,13 @@ describe("OpenCode runner adapter", () => {
     expect(prompt.parts[0]).toMatchObject({ type: "text" });
     expect(prompt.parts[0]?.text).toContain("请用中文与用户沟通");
     expect(prompt.parts[0]?.text).toContain("Task: task-1");
-    expect(prompt.parts[0]?.text).toContain("Execution contract:");
-    expect(prompt.parts[0]?.text).toContain("Context manifest: null");
-    expect(prompt.parts[0]?.text).toContain("Delivery plan: null");
-    expect(prompt.parts[0]?.text).toContain("DSL:");
+    expect(prompt.parts[0]?.text).not.toContain("Execution contract:");
+    expect(prompt.parts[0]?.text).not.toContain("Context manifest:");
+    expect(prompt.parts[0]?.text).not.toContain("DSL:");
+    expect(prompt.parts[0]?.text).toContain("Accepted plan goal:");
+    expect(prompt.parts[0]?.text).toContain("Task understanding and matched methodology are advisory context");
+    expect(prompt.parts[0]?.text).toContain("Run the relevant local tests");
     expect(prompt.parts[0]?.text).toContain("Implement only the approved plan.");
-    expect(prompt.parts[0]?.text).toContain("If the delivery plan conflicts with the DSL, skill policy, or context manifest");
     expect(prompt.parts[0]?.text).not.toContain("For the article word-count task");
     expect(prompt.parts[0]?.text).not.toContain("estimated reading time");
   });

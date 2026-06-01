@@ -14,6 +14,7 @@ import {
   type ExecutionContract,
   type PrArtifact,
   type RequirementArtifact,
+  type RequirementBoundaryClaim,
   type RequirementDsl,
   type Task,
   type TaskEvent,
@@ -28,6 +29,7 @@ import { createArkChatClient, type ArkChatClient } from "@vela/model-adapter";
 import { createSqliteStorage, type DeliveryMemoryRecord, type SqliteStorage } from "@vela/storage";
 import {
   createInitialTaskState,
+  buildRequirementBoundaryClaims,
   buildVelaClarificationQuestions,
   buildVelaExecutionContract,
   buildVelaPlanningArtifactsFromWorktree,
@@ -261,6 +263,7 @@ export type RuntimeAdapter = {
 
 const artifactOrder: ArtifactKind[] = [
   "requirement",
+  "requirement_boundary_claims",
   "dsl",
   "skill_match",
   "context_manifest",
@@ -392,6 +395,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       requirement = buildClarifiedRequirementArtifact(requirement, inferredAnswers);
     }
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+    const claimsArtifact = saveRequirementBoundaryClaimsArtifact(storage, task.id, requirement);
     const missingQuestions = activeQuestions.filter(
       (question) => !hasClarificationAnswer(requirement.clarificationAnswers, question.slot)
     );
@@ -404,6 +408,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       let taskState = createInitialTaskState(task.id);
       taskState = transitionTaskStage(taskState, "clarifying");
       taskState = recordArtifact(taskState, requirementArtifact.record);
+      taskState = recordArtifact(taskState, claimsArtifact.record);
       const updatedTask = storage.updateTaskStage(task.id, taskState.stage, new Date().toISOString());
       appendEvent(storage, task.id, "stage_transitioned", taskState.stage, { stage: taskState.stage });
       bindRuntimeForTask(storage, options, updatedTask, rawRequirement);
@@ -433,6 +438,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     taskState = transitionTaskStage(taskState, "clarifying");
     taskState = transitionTaskStage(taskState, "requirement_ready");
     taskState = recordArtifact(taskState, requirementArtifact.record);
+    taskState = recordArtifact(taskState, claimsArtifact.record);
     taskState = transitionTaskStage(taskState, "dsl_ready");
     taskState = recordArtifact(taskState, dslArtifact.record);
     taskState = transitionTaskStage(taskState, "skill_matched");
@@ -766,6 +772,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
           }
         : clarifiedRequirement;
     const requirementArtifact = storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement });
+    const claimsArtifact = saveRequirementBoundaryClaimsArtifact(storage, task.id, requirement);
     appendEvent(storage, task.id, "message_received", task.stage, {
       subtype: "question_answered",
       questionId: `${requirement.schemaVersion}:clarification-questions`,
@@ -778,6 +785,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         kind: "requirement",
         status: requirementArtifact.record.status
       });
+      appendEvent(storage, task.id, "artifact_recorded", updatedTask.stage, {
+        artifactId: claimsArtifact.record.id,
+        kind: "requirement_boundary_claims",
+        status: claimsArtifact.record.status
+      });
       return { task: updatedTask, artifacts: artifactsForTask(storage, task.id).map(({ payload: _payload, ...artifact }) => artifact) };
     }
 
@@ -786,6 +798,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       artifactId: requirementArtifact.record.id,
       kind: "requirement",
       status: requirementArtifact.record.status
+    });
+    appendEvent(storage, task.id, "artifact_recorded", updatedTask.stage, {
+      artifactId: claimsArtifact.record.id,
+      kind: "requirement_boundary_claims",
+      status: claimsArtifact.record.status
     });
     void continuePlanningAfterClarification(task.id, requirement, requirementArtifact.record).catch((error) => {
       const latestTask = storage.getTask(task.id);
@@ -832,6 +849,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       dsl,
       binding: runtimeBinding
     });
+    const existingClaimsRecord = currentArtifactRecord(storage, task.id, "requirement_boundary_claims");
+    const claimsArtifact = existingClaimsRecord ? { record: existingClaimsRecord } : saveRequirementBoundaryClaimsArtifact(storage, task.id, requirement);
     const dslArtifact = storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
     const skillArtifact = storage.saveArtifact({ taskId: task.id, kind: "skill_match", payload: planningArtifacts.skillMatch });
     const contextArtifact = storage.saveArtifact({
@@ -861,6 +880,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     let taskState = createInitialTaskState(task.id);
     taskState = { ...taskState, stage: "requirement_ready" };
     taskState = recordArtifact(taskState, requirementRecord);
+    taskState = recordArtifact(taskState, claimsArtifact.record);
     taskState = transitionTaskStage(taskState, "dsl_ready");
     taskState = recordArtifact(taskState, dslArtifact.record);
     taskState = transitionTaskStage(taskState, "skill_matched");
@@ -900,7 +920,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const planQuality = validateVelaPlanQuality({
       plan: deliveryPlan,
       dsl: latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl"),
-      contextManifest: latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest")
+      contextManifest: latestArtifactPayload<ContextManifest>(storage, task.id, "context_manifest"),
+      requirementClaims: requirementBoundaryClaimsForTask(storage, task.id)
     });
     if (planQuality.status === "failed") {
       appendEvent(storage, task.id, "error", task.stage, {
@@ -1736,6 +1757,7 @@ type PublicArtifactGateStatus = "pending" | "ready" | "stale";
 
 const requiredArtifactGates: readonly ArtifactKind[] = [
   "requirement",
+  "requirement_boundary_claims",
   "context_manifest",
   "delivery_plan",
   "change_artifact",
@@ -1852,6 +1874,8 @@ async function syncPlanningArtifactsFromWorkspace(
   const existingRequirement = latestArtifactPayload<RequirementArtifact>(storage, task.id, "requirement");
   const dsl = latestArtifactPayload<RequirementDsl>(storage, task.id, "dsl") ?? (await finalizeRequirementDsl(rawRequirement, options));
   const requirement = existingRequirement ?? buildRequirementArtifact(rawRequirement, dsl);
+  const requirementClaims =
+    latestArtifactPayload<RequirementBoundaryClaim[]>(storage, task.id, "requirement_boundary_claims") ?? buildRequirementBoundaryClaims(requirement);
   const planningArtifacts = buildVelaPlanningArtifactsFromWorktree({
     requirement,
     dsl,
@@ -1863,7 +1887,8 @@ async function syncPlanningArtifactsFromWorkspace(
   const planQuality = validateVelaPlanQuality({
     plan: deliveryPlan,
     dsl,
-    contextManifest
+    contextManifest,
+    requirementClaims
   });
   if (planQuality.status === "failed") {
     return { synced: false, task };
@@ -1872,6 +1897,9 @@ async function syncPlanningArtifactsFromWorkspace(
   const requirementRecord =
     currentArtifactRecord(storage, task.id, "requirement") ??
     storage.saveArtifact({ taskId: task.id, kind: "requirement", payload: requirement }).record;
+  if (!currentArtifactRecord(storage, task.id, "requirement_boundary_claims")) {
+    storage.saveArtifact({ taskId: task.id, kind: "requirement_boundary_claims", payload: requirementClaims });
+  }
   if (!currentArtifactRecord(storage, task.id, "dsl")) {
     storage.saveArtifact({ taskId: task.id, kind: "dsl", payload: dsl });
   }
@@ -3298,6 +3326,23 @@ function latestArtifactPayload<T>(storage: SqliteStorage, taskId: string, kind: 
   }
 
   return storage.getArtifact(record.id)?.payload as T | undefined;
+}
+
+function saveRequirementBoundaryClaimsArtifact(storage: SqliteStorage, taskId: string, requirement: RequirementArtifact) {
+  return storage.saveArtifact({
+    taskId,
+    kind: "requirement_boundary_claims",
+    payload: buildRequirementBoundaryClaims(requirement)
+  });
+}
+
+function requirementBoundaryClaimsForTask(storage: SqliteStorage, taskId: string): RequirementBoundaryClaim[] {
+  const existing = latestArtifactPayload<RequirementBoundaryClaim[]>(storage, taskId, "requirement_boundary_claims");
+  if (existing) {
+    return existing;
+  }
+  const requirement = latestArtifactPayload<RequirementArtifact>(storage, taskId, "requirement");
+  return requirement ? buildRequirementBoundaryClaims(requirement) : [];
 }
 
 function isExecutionStage(stage: Task["stage"]): boolean {

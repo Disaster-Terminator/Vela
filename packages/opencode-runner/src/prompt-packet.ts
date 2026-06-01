@@ -130,19 +130,24 @@ export function buildVelaExecutionPrompt(input: VelaExecutionPromptInput): Promp
           "Apply only the accepted delivery plan. Do not create commits or PRs.",
           "You must make the implementation by using OpenCode file editing/write tools so the configured git worktree contains a real diff. A final answer, markdown patch, or full-file code block in chat is not a delivery.",
           "If you cannot edit the worktree with tools, stop and report the blocker in Chinese instead of printing replacement files.",
-          "If the delivery plan conflicts with the DSL, skill policy, or context manifest, stop and report the conflict in Chinese. Do not implement through the conflict.",
-          "You must satisfy every acceptance criterion in the DSL and delivery plan before stopping.",
-          "Do not run the final verifier commands yourself. Vela will run the verifier after you stop; use the plan's verify commands as acceptance context, not as shell commands to execute.",
+          "The accepted delivery plan is the implementation boundary. If repository evidence shows the plan is wrong or missing files, stop and explain the required plan revision in Chinese instead of silently narrowing scope.",
+          "Task understanding and matched methodology are advisory context. Do not treat them as business file allow/deny rules.",
+          "You must satisfy every acceptance criterion in the raw requirement and accepted delivery plan before stopping.",
+          "Run the relevant local tests or verifier commands when the repository supports them, record the results in the session, and then stop. Vela will independently re-run verifier commands after you stop.",
           "Never install dependencies, change package manifests, or change lockfiles. If verification fails because the repository environment is missing a dependency or setup prerequisite, report that verifier environment issue instead of installing packages.",
           `Task: ${input.taskId}`,
-          `Execution contract: ${JSON.stringify(input.executionContract)}`,
-          `Context manifest: ${JSON.stringify(input.contextManifest ?? null)}`,
-          `Delivery plan: ${JSON.stringify(input.deliveryPlan ?? null)}`,
-          `DSL: ${JSON.stringify(input.dsl)}`,
+          `Accepted plan goal: ${input.deliveryPlan?.goal ?? "missing"}`,
+          `Accepted plan files: ${(input.deliveryPlan?.files ?? []).join(", ")}`,
+          `Accepted plan verification: ${(input.deliveryPlan?.verifyCommands ?? []).map(commandText).join(", ")}`,
+          `Methodology hint: ${input.executionContract.skillContract.id}`,
           input.executionContract.instructions
         ].join("\n\n")
       }
     ],
     system: "Vela owns verification, audit, and PR handoff. You only edit the worktree. Communicate with the user in Chinese by default."
   };
+}
+
+function commandText(command: DeliveryPlan["verifyCommands"][number]): string {
+  return typeof command === "string" ? command : command.command;
 }
