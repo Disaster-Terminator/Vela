@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -40,12 +41,18 @@ export function inspectOpenCodeProfile(input = {}) {
   const providers = Object.entries(isRecord(config.provider) ? config.provider : {}).map(([id, value]) =>
     inspectProvider(id, value, configDir)
   );
+  const agents = Object.keys(isRecord(config.agent) ? config.agent : {}).sort();
+  const commands = Object.keys(isRecord(config.command) ? config.command : {}).sort();
+  const plugins = Array.isArray(config.plugin) ? config.plugin.filter((item) => typeof item === "string").sort() : [];
 
   return {
     profileRoot,
     configDir,
     configPath,
     exists: true,
+    agents,
+    commands,
+    plugins,
     providers
   };
 }
@@ -64,6 +71,10 @@ export function formatOpenCodeProfileInspection(report) {
   if (!report.exists) {
     return lines.join("\n");
   }
+
+  lines.push(`agents: ${report.agents.length > 0 ? report.agents.join(", ") : "(none)"}`);
+  lines.push(`commands: ${report.commands.length > 0 ? report.commands.join(", ") : "(none)"}`);
+  lines.push(`plugins: ${report.plugins.length > 0 ? report.plugins.join(", ") : "(none)"}`);
 
   for (const provider of report.providers) {
     lines.push("");
@@ -203,5 +214,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.log(usage());
     process.exit(0);
   }
-  console.log(formatOpenCodeProfileInspection(inspectOpenCodeProfile(args)));
+  ensureVelaOpenCodeWorkflowProfile({ ...process.env, ...(args.profileRoot ? { VELA_OPENCODE_PROFILE_ROOT: args.profileRoot } : {}) }, projectRoot)
+    .then(() => {
+      console.log(formatOpenCodeProfileInspection(inspectOpenCodeProfile(args)));
+    })
+    .catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    });
 }

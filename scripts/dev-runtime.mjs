@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -114,6 +114,56 @@ export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoo
     OPENCODE_CONFIG_DIR: resolve(xdgConfigHome, "opencode"),
     OPENCODE_DISABLE_PROJECT_CONFIG: env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "true"
   };
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} [root]
+ * @param {{ profileFiles?: Array<{ path: string; content: string }> }} [deps]
+ */
+export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root = projectRoot, deps = {}) {
+  const profileEnv = buildVelaOpenCodeProfileEnv(env, root);
+  const files = deps.profileFiles ?? (await import("../packages/opencode-runner/dist/index.js")).buildVelaOpenCodeProfileFiles();
+  for (const file of files) {
+    const target = resolve(profileEnv.OPENCODE_CONFIG_DIR, file.path);
+    mkdirSync(dirname(target), { recursive: true });
+    const content = file.path === "opencode.json" && existsSync(target) ? mergeOpenCodeWorkflowConfig(readFileSync(target, "utf8"), file.content) : file.content;
+    writeFileSync(target, content, "utf8");
+  }
+  return profileEnv;
+}
+
+function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
+  const existing = parseJsonObject(existingContent);
+  const workflow = parseJsonObject(workflowContent);
+  return `${JSON.stringify({
+    ...existing,
+    ...workflow,
+    provider: existing.provider,
+    agent: { ...(isPlainObject(existing.agent) ? existing.agent : {}), ...(isPlainObject(workflow.agent) ? workflow.agent : {}) },
+    command: { ...(isPlainObject(existing.command) ? existing.command : {}), ...(isPlainObject(workflow.command) ? workflow.command : {}) },
+    plugin: uniqueWorkflowStrings([
+      ...(Array.isArray(existing.plugin) ? existing.plugin.filter((item) => typeof item === "string") : []),
+      ...(Array.isArray(workflow.plugin) ? workflow.plugin.filter((item) => typeof item === "string") : [])
+    ])
+  }, null, 2)}\n`;
+}
+
+function parseJsonObject(content) {
+  try {
+    const parsed = JSON.parse(content);
+    return isPlainObject(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function isPlainObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function uniqueWorkflowStrings(values) {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
 /**
@@ -481,7 +531,7 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
  * }} [deps]
  */
 export async function ensureOpenCodeServer(env, deps = {}) {
-  const managedEnv = buildVelaOpenCodeProfileEnv(env, deps.root ?? projectRoot);
+  const managedEnv = await ensureVelaOpenCodeWorkflowProfile(env, deps.root ?? projectRoot, { profileFiles: deps.profileFiles });
   const serverUrl = env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096";
   const probeTimeoutMs = deps.probeTimeoutMs ?? 1000;
   if (env.VELA_OPENCODE_ATTACH_EXISTING === "1" && await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch, probeTimeoutMs)) {

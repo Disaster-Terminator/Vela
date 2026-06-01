@@ -2,6 +2,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildVelaOpenCodeProfileFiles } from "../packages/opencode-runner/dist/index.js";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -76,6 +77,11 @@ export function syncOpenCodeProfile(input) {
   mkdirSync(targetConfigDir, { recursive: true });
 
   const targetConfig = buildProfileConfig(sourceConfig, providers);
+  for (const file of buildVelaOpenCodeProfileFiles().filter((entry) => entry.path !== "opencode.json")) {
+    const target = join(targetConfigDir, file.path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, file.content, "utf8");
+  }
   writeFileSync(join(targetConfigDir, "opencode.json"), `${JSON.stringify(targetConfig, null, 2)}\n`, "utf8");
 
   for (const providerID of providers) {
@@ -135,9 +141,13 @@ export function buildProfileConfig(sourceConfig, providers) {
     }
     provider[providerID] = value;
   }
+  const workflowConfig = JSON.parse(buildVelaOpenCodeProfileFiles().find((file) => file.path === "opencode.json").content);
   return {
     ...(typeof sourceConfig.$schema === "string" ? { $schema: sourceConfig.$schema } : {}),
-    provider
+    provider,
+    agent: workflowConfig.agent,
+    command: workflowConfig.command,
+    plugin: workflowConfig.plugin
   };
 }
 
