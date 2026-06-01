@@ -28,12 +28,33 @@ The trace proves the current architecture is wrong:
 
 The reset must prevent that entire path, not patch the `updatedAt` regex.
 
+## Review Amendments From `meta.md` and `pro.md`
+
+The external review agrees with the reset direction but identifies three plan-breaking gaps. These amendments are binding for implementation:
+
+1. Do not only repair `execution-contract.ts`. The old abstraction also affects `packages/orchestrator/src/planning-artifacts.ts` and `packages/artifacts/src/index.ts`, where skill `changePolicy` and DSL constraints can pre-filter context, rejected candidates, out-of-scope text, delivery-plan files, and audit policy before execution starts.
+2. Do not replace "skill-derived hard ACL" with "plan.files-derived hard ACL". `plan.files` must distinguish inspected evidence from writable implementation files, new test files, migrations, and verify-only files. Execution may write only accepted-plan writable roles plus explicitly allowed repair/test drift; unplanned production files require plan revision.
+3. Do not test or fix classifier identity. `updatedAt` may still advisory-match `frontend-display-existing-api-field`; the regression is that this match becomes backend-forbidden authority and lets a plan pass without backend/API/data freshness evidence.
+
+The target shape is:
+
+```txt
+raw requirement + clarification
+  -> RequirementBoundaryClaims
+  -> Skill methodology guide and context hints
+  -> ContextManifest with evidence for claims
+  -> accepted plan with file roles and claim coverage
+  -> execution policy from writable plan roles + global safety + plan-revision rules
+  -> delivery evidence gate over claims, diff, tests, verifier, exemptions
+```
+
 ## File Responsibility Map
 
 ### Core Types
 
 - `packages/core/src/index.ts`
-  - Demote execution `skillPolicy` into a safety-oriented `executionPolicy`.
+  - Add requirement boundary claims and accepted-plan file roles.
+  - Demote execution `skillPolicy` into an accepted-plan-oriented `executionPolicy`.
   - Keep backward-compatible public fields only where tests still require them, but stop modeling skill as business file authority.
 
 ### Skill / Methodology
@@ -49,16 +70,25 @@ The reset must prevent that entire path, not patch the `updatedAt` regex.
 
 ### Orchestrator
 
+- `packages/orchestrator/src/requirement-claims.ts`
+  - New file. Extract user-stated frontend/backend/API/data/test claims from raw requirement and clarification answers.
+- `packages/orchestrator/src/planning-artifacts.ts`
+  - Stop using DSL constraints or skill methodology as negative context/file scoping.
+  - Expand context candidates when requirement claims mention backend/API/data freshness.
 - `packages/orchestrator/src/execution-contract.ts`
-  - Build execution scope from accepted plan files plus global safety deny rules.
+  - Build execution scope from accepted plan writable roles plus global safety deny rules.
   - Keep skill id/hash only as methodology provenance.
 - `packages/orchestrator/src/plan-quality.ts`
-  - Validate plan against raw requirement, selected context, behavior-test evidence, and ambiguity.
+  - Validate plan against requirement claims, selected context, behavior-test evidence, and ambiguity.
   - Fail plans that ignore a user-stated backend/API/data guarantee without backend evidence or an explicit, code-backed exemption.
 - `packages/orchestrator/src/delivery-evidence.ts`
   - New file. Validate completion evidence after execution: changed files, tests, verifier commands, and explicit exemptions.
+- `packages/artifacts/src/index.ts`
+  - Stop deriving rejected candidates, out-of-scope statements, or diff audit authority from skill `changePolicy` or DSL `backendChange`.
 - `packages/orchestrator/tests/reducer.test.ts`
   - Update execution-contract tests.
+- `packages/orchestrator/tests/requirement-claims.test.ts`
+  - New focused tests for requirement boundary claim extraction.
 - `packages/orchestrator/tests/plan-quality.test.ts`
   - New focused tests for plan gate behavior.
 - `packages/orchestrator/tests/delivery-evidence.test.ts`
@@ -131,8 +161,11 @@ it("does not turn an updatedAt backend guarantee into a frontend-only execution 
     .json()
     .artifacts.find((artifact: { kind: string }) => artifact.kind === "opencode_execution")?.payload;
 
-  expect(accepted.statusCode).toBe(202);
-  expect(skillMatch?.skillId).not.toBe("frontend-display-existing-api-field");
+  expect(accepted.statusCode).toBe(409);
+  expect(skillMatch?.skillId).toBe("frontend-display-existing-api-field");
+  expect(accepted.json().issues).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: "missing_requirement_boundary_evidence" })])
+  );
   expect(JSON.stringify(executionContract)).not.toContain("\"backend/**\"");
   expect(JSON.stringify(executionContract)).not.toContain("\"frontend/src/**\"");
   await app.close();
@@ -176,14 +209,15 @@ it("builds execution policy from the accepted plan instead of the matched skill"
     }
   });
 
-  expect(contract.executionPolicy.allowedFileGlobs).toEqual(
+  expect(contract.executionPolicy.plannedFiles).toEqual(
     expect.arrayContaining([
-      "frontend/src/routes/Article/Article.jsx",
-      "backend/controllers/articles.js",
-      "backend/tests/articles.test.js"
+      expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx", operation: "modify" }),
+      expect.objectContaining({ path: "backend/controllers/articles.js", operation: "inspect" }),
+      expect.objectContaining({ path: "backend/tests/articles.test.js", operation: "create" })
     ])
   );
-  expect(contract.executionPolicy.forbiddenFileGlobs).not.toContain("backend/**");
+  expect(contract.executionPolicy.safetyDenyGlobs).not.toContain("backend/**");
+  expect(contract.executionPolicy.requiresPlanRevisionWhen).toContain("touch_outside_planned_files");
   expect(contract.skillContract.id).toBe("frontend-display-existing-api-field");
 });
 ```
@@ -218,7 +252,7 @@ pnpm --filter @vela/opencode-shell test
 
 Expected:
 
-- API regression fails because current skill match is `frontend-display-existing-api-field`.
+- API regression fails because current plan acceptance allows a frontend-only plan instead of returning `missing_requirement_boundary_evidence`.
 - Orchestrator test fails because `buildVelaExecutionContract` has no `deliveryPlan` input and emits `skillPolicy`.
 - Metadata test fails because the current label is `task a862ab44 · ses 17f6857f`.
 
@@ -362,6 +396,111 @@ git add packages/skills/src/index.ts packages/skills/registry packages/skills/te
 git commit -m "refactor: demote skills to methodology guides"
 ```
 
+## Task 2.5: Remove Skill and DSL Negative Scoping from Planning Artifacts
+
+**Files:**
+- Modify: `packages/orchestrator/src/planning-artifacts.ts`
+- Modify: `packages/artifacts/src/index.ts`
+- Modify: `packages/orchestrator/tests/reducer.test.ts`
+- Modify: `packages/artifacts/tests/builders.test.ts`
+- Modify: `apps/api/tests/api.test.ts`
+
+- [ ] **Step 1: Find every planning-time use of skill file policy**
+
+Run:
+
+```bash
+rg -n "changePolicy|allowedFileGlobs|forbiddenFileGlobs|backendChange|rejectedCandidates|outOfScope" packages/orchestrator/src packages/artifacts/src apps/api/src packages/*/tests apps/api/tests
+```
+
+Expected: results include `packages/orchestrator/src/planning-artifacts.ts`, `packages/artifacts/src/index.ts`, and old tests that expect backend files to be rejected for frontend skills.
+
+- [ ] **Step 2: Stop generating context rejections from business skill policy**
+
+In `packages/orchestrator/src/planning-artifacts.ts`, remove logic that derives `ContextManifest.rejectedCandidates` from skill `contextStrategy.excludeGlobs`, skill `changePolicy.forbiddenFileGlobs`, or DSL `constraints.backendChange === false`.
+
+Replace it with global safety-only rejection:
+
+```ts
+const globalContextRejectGlobs = [".git/**", "node_modules/**", "**/node_modules/**"];
+
+function isGloballyRejectedContextPath(path: string): boolean {
+  return path.startsWith(".git/") || path === "node_modules" || path.includes("/node_modules/");
+}
+```
+
+Any backend/API/db file should remain eligible for context evidence when the raw requirement, requirement claims, or plan mentions backend/API/data freshness.
+
+- [ ] **Step 3: Add requirement-driven context expansion**
+
+In `packages/orchestrator/src/planning-artifacts.ts`, add:
+
+```ts
+function contextSearchSeedsForRequirement(rawRequirement: string, claims: RequirementBoundaryClaim[] = []): string[] {
+  const seeds = ["frontend/src/**", "src/**", "app/**"];
+  const claimKinds = new Set(claims.map((claim) => claim.kind));
+  const requirementMentionsBackend = /(后端|接口|API|数据库|backend|server|controller|model|route|sequelize|持久化|刷新|保存)/i.test(rawRequirement);
+  if (
+    requirementMentionsBackend ||
+    claimKinds.has("backend_api") ||
+    claimKinds.has("persistence") ||
+    claimKinds.has("data_freshness")
+  ) {
+    seeds.push("backend/**", "server/**", "api/**", "controllers/**", "models/**", "routes/**", "migrations/**", "db/**");
+  }
+  return [...new Set(seeds)];
+}
+```
+
+Use these seeds in addition to skill methodology `contextHints`; never use them to exclude candidate files. The regex remains a broad context expansion hint only. Plan quality must consume `RequirementBoundaryClaim[]`, not this regex.
+
+- [ ] **Step 4: Stop building delivery-plan out-of-scope from DSL backendChange**
+
+In `packages/orchestrator/src/planning-artifacts.ts` and `packages/artifacts/src/index.ts`, remove output like:
+
+```txt
+后端持久化不在范围内
+Backend changes are out of scope
+```
+
+when that statement comes only from DSL `backendChange=false` or a frontend skill. If the user explicitly says "只改前端", the plan may include that as a user-sourced boundary; otherwise it remains an advisory hypothesis.
+
+- [ ] **Step 5: Update tests**
+
+Replace tests that expect backend candidates to be rejected for frontend skills with:
+
+```ts
+expect(context.rejectedCandidates.map((candidate) => candidate.path)).not.toContain("backend/controllers/articles.js");
+expect(JSON.stringify(plan.outOfScope)).not.toContain("backend");
+```
+
+For an `updatedAt` requirement with backend freshness language, assert:
+
+```ts
+expect(context.files.map((file) => file.path)).toEqual(
+  expect.arrayContaining([expect.stringMatching(/backend|controllers|models|routes/)])
+);
+```
+
+- [ ] **Step 6: Run tests**
+
+Run:
+
+```bash
+pnpm --filter @vela/orchestrator test -- reducer.test.ts
+pnpm --filter @vela/artifacts test
+pnpm --filter @vela/api test -- api.test.ts
+```
+
+Expected: planning artifacts no longer pre-shrink backend/API context because of an advisory frontend skill.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add packages/orchestrator/src/planning-artifacts.ts packages/artifacts/src/index.ts packages/orchestrator/tests/reducer.test.ts packages/artifacts/tests/builders.test.ts apps/api/tests/api.test.ts
+git commit -m "refactor: remove skill scoping from planning artifacts"
+```
+
 ## Task 3: Build Execution Policy from the Accepted Plan
 
 **Files:**
@@ -377,10 +516,25 @@ In `packages/core/src/index.ts`, add before `ExecutionContractSchema`:
 
 ```ts
 export const ExecutionPolicySchema = z.object({
-  allowedFileGlobs: z.array(z.string()),
-  forbiddenFileGlobs: z.array(z.string()),
-  maxFilesChanged: z.number().int().positive(),
-  requireHumanApprovalWhen: z.array(z.string()).optional(),
+  plannedFiles: z.array(
+    z.object({
+      path: z.string().min(1),
+      operation: z.enum(["inspect", "modify", "create", "delete", "test", "migration", "verify-only"]),
+      reason: z.string().min(1),
+      proves: z.array(z.string()).optional()
+    })
+  ),
+  safetyDenyGlobs: z.array(z.string()),
+  requiresPlanRevisionWhen: z.array(
+    z.enum([
+      "touch_outside_planned_files",
+      "add_dependency_or_lockfile",
+      "modify_auth_or_security",
+      "add_or_change_migration",
+      "change_public_api_contract"
+    ])
+  ),
+  maxUnplannedTestFiles: z.number().int().nonnegative().optional(),
   source: z.enum(["accepted_plan"])
 });
 
@@ -421,10 +575,14 @@ In `packages/orchestrator/src/execution-contract.ts`, add:
 
 ```ts
 function executionPolicyFromPlan(plan: DeliveryPlan): ExecutionContract["executionPolicy"] {
-  const allowedFileGlobs = uniqueStrings(plan.files.map((file) => file.trim()).filter(Boolean));
+  const plannedFiles = plan.files.map((file) => ({
+    path: file.trim(),
+    operation: inferPlanFileOperation(file),
+    reason: "Selected by the accepted Vela delivery plan."
+  })).filter((file) => file.path.length > 0);
   return {
-    allowedFileGlobs,
-    forbiddenFileGlobs: [
+    plannedFiles,
+    safetyDenyGlobs: [
       ".git/**",
       "node_modules/**",
       "**/node_modules/**",
@@ -433,14 +591,22 @@ function executionPolicyFromPlan(plan: DeliveryPlan): ExecutionContract["executi
       "pnpm-lock.yaml",
       "**/pnpm-lock.yaml"
     ],
-    maxFilesChanged: Math.max(allowedFileGlobs.length + 3, 8),
-    requireHumanApprovalWhen: ["file outside accepted plan", "package manifest touched", "lockfile touched"],
+    requiresPlanRevisionWhen: [
+      "touch_outside_planned_files",
+      "add_dependency_or_lockfile",
+      "modify_auth_or_security",
+      "add_or_change_migration",
+      "change_public_api_contract"
+    ],
+    maxUnplannedTestFiles: 2,
     source: "accepted_plan"
   };
 }
 
-function uniqueStrings(values: string[]): string[] {
-  return [...new Set(values)];
+function inferPlanFileOperation(path: string): ExecutionContract["executionPolicy"]["plannedFiles"][number]["operation"] {
+  if (/\b(test|spec)\.[A-Za-z0-9]+$/.test(path) || path.includes("/tests/") || path.includes("__tests__/")) return "test";
+  if (/migrations?\//i.test(path)) return "migration";
+  return "modify";
 }
 ```
 
@@ -510,10 +676,13 @@ with:
 ```ts
 expect(executionArtifact.payload.executionPolicy).toMatchObject({
   source: "accepted_plan",
-  allowedFileGlobs: expect.arrayContaining(["frontend/src/routes/Article/Article.jsx"]),
-  forbiddenFileGlobs: expect.arrayContaining([".git/**", "node_modules/**", "**/pnpm-lock.yaml"])
+  plannedFiles: expect.arrayContaining([
+    expect.objectContaining({ path: "frontend/src/routes/Article/Article.jsx", operation: "modify" })
+  ]),
+  safetyDenyGlobs: expect.arrayContaining([".git/**", "node_modules/**", "**/pnpm-lock.yaml"]),
+  requiresPlanRevisionWhen: expect.arrayContaining(["touch_outside_planned_files"])
 });
-expect(executionArtifact.payload.executionPolicy.forbiddenFileGlobs).not.toContain("backend/**");
+expect(executionArtifact.payload.executionPolicy.safetyDenyGlobs).not.toContain("backend/**");
 ```
 
 - [ ] **Step 8: Run tests**
@@ -570,7 +739,7 @@ expect(JSON.stringify(artifacts.json())).not.toContain("\"backend/**\"");
 
 This records that DSL may still hold an initial guess, but it cannot produce a backend ban.
 
-- [ ] **Step 2: Make raw requirement available to plan quality**
+- [ ] **Step 2: Make requirement boundary claims available to plan quality**
 
 In `apps/api/src/index.ts`, update the `validateVelaPlanQuality()` call in workspace plan sync from:
 
@@ -585,11 +754,16 @@ In `apps/api/src/index.ts`, update the `validateVelaPlanQuality()` call in works
 to:
 
 ```ts
+  const requirementClaims = latestArtifactPayload<RequirementBoundaryClaim[]>(
+    storage,
+    task.id,
+    "requirement_boundary_claims"
+  ) ?? buildRequirementBoundaryClaims(rawRequirement);
   const planQuality = validateVelaPlanQuality({
     plan: deliveryPlan,
     dsl,
     contextManifest,
-    rawRequirement
+    requirementClaims
   });
 ```
 
@@ -671,6 +845,196 @@ git add apps/api/src/index.ts apps/api/tests/api.test.ts packages/opencode-runne
 git commit -m "refactor: demote DSL to advisory task understanding"
 ```
 
+## Task 4.5: Introduce Requirement Boundary Claims
+
+**Files:**
+- Modify: `packages/core/src/index.ts`
+- Create: `packages/orchestrator/src/requirement-claims.ts`
+- Modify: `packages/orchestrator/src/index.ts`
+- Create: `packages/orchestrator/tests/requirement-claims.test.ts`
+- Modify: `apps/api/src/index.ts`
+- Modify: `apps/api/tests/api.test.ts`
+
+- [ ] **Step 1: Add core schemas for requirement boundary claims**
+
+In `packages/core/src/index.ts`, add near the requirement and DSL schemas:
+
+```ts
+export const RequirementBoundaryClaimSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum([
+    "frontend_display",
+    "backend_api",
+    "persistence",
+    "data_freshness",
+    "authz",
+    "test_required",
+    "no_fake_data"
+  ]),
+  text: z.string().min(1),
+  source: z.enum(["user", "clarification", "inferred"]),
+  strength: z.enum(["must", "should", "maybe"]),
+  evidenceSpan: z.string().optional()
+});
+
+export const RequirementBoundaryClaimsSchema = z.array(RequirementBoundaryClaimSchema);
+export type RequirementBoundaryClaim = z.infer<typeof RequirementBoundaryClaimSchema>;
+```
+
+- [ ] **Step 2: Implement the deterministic P0 extractor**
+
+Create `packages/orchestrator/src/requirement-claims.ts`:
+
+```ts
+import type { RequirementBoundaryClaim } from "@vela/core";
+
+export function buildRequirementBoundaryClaims(rawRequirement: string): RequirementBoundaryClaim[] {
+  const text = rawRequirement.trim();
+  const claims: RequirementBoundaryClaim[] = [];
+  const add = (claim: Omit<RequirementBoundaryClaim, "id">) => {
+    claims.push({ id: `claim-${claims.length + 1}`, ...claim });
+  };
+
+  if (/(展示|显示|页面|UI|组件|详情页|frontend|front-end)/i.test(text)) {
+    add({
+      kind: "frontend_display",
+      text: "User expects a visible frontend behavior or display change.",
+      source: "user",
+      strength: "must",
+      evidenceSpan: firstMatchingSpan(text, /(展示|显示|页面|UI|组件|详情页|frontend|front-end)/i)
+    });
+  }
+
+  if (/(后端|接口|API|server|backend|controller|route)/i.test(text)) {
+    add({
+      kind: "backend_api",
+      text: "User states a backend/API implementation boundary or guarantee.",
+      source: "user",
+      strength: "must",
+      evidenceSpan: firstMatchingSpan(text, /(后端|接口|API|server|backend|controller|route)/i)
+    });
+  }
+
+  if (/(数据库|db|model|sequelize|prisma|持久化|保存)/i.test(text)) {
+    add({
+      kind: "persistence",
+      text: "User states persistence or database behavior.",
+      source: "user",
+      strength: "must",
+      evidenceSpan: firstMatchingSpan(text, /(数据库|db|model|sequelize|prisma|持久化|保存)/i)
+    });
+  }
+
+  if (/(updatedAt|刷新|更新后|最后编辑|last edited|fresh|stale)/i.test(text)) {
+    add({
+      kind: "data_freshness",
+      text: "User expects freshness semantics, not just rendering of an existing field.",
+      source: "user",
+      strength: "must",
+      evidenceSpan: firstMatchingSpan(text, /(updatedAt|刷新|更新后|最后编辑|last edited|fresh|stale)/i)
+    });
+  }
+
+  if (/(测试|test|spec|覆盖|verify|验证)/i.test(text)) {
+    add({
+      kind: "test_required",
+      text: "User requested test or verification coverage.",
+      source: "user",
+      strength: "must",
+      evidenceSpan: firstMatchingSpan(text, /(测试|test|spec|覆盖|verify|验证)/i)
+    });
+  }
+
+  if (/(不要假数据|禁止假数据|真实数据|no fake|fake data)/i.test(text)) {
+    add({
+      kind: "no_fake_data",
+      text: "User requires real data flow rather than fake data.",
+      source: "user",
+      strength: "must",
+      evidenceSpan: firstMatchingSpan(text, /(不要假数据|禁止假数据|真实数据|no fake|fake data)/i)
+    });
+  }
+
+  return claims;
+}
+
+function firstMatchingSpan(text: string, pattern: RegExp): string | undefined {
+  return text.match(pattern)?.[0];
+}
+```
+
+- [ ] **Step 3: Export the extractor**
+
+In `packages/orchestrator/src/index.ts`, add:
+
+```ts
+export * from "./requirement-claims.js";
+```
+
+- [ ] **Step 4: Add extractor tests**
+
+Create `packages/orchestrator/tests/requirement-claims.test.ts`:
+
+```ts
+import { describe, expect, it } from "vitest";
+import { buildRequirementBoundaryClaims } from "../src/requirement-claims.js";
+
+describe("buildRequirementBoundaryClaims", () => {
+  it("extracts backend freshness and test claims from the updatedAt regression", () => {
+    const claims = buildRequirementBoundaryClaims(
+      "利用 updatedAt 在文章详情页展示最后编辑于 X 小时前，同时后端保证 update 会刷新该字段，并补充测试。"
+    );
+
+    expect(claims).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "frontend_display", strength: "must" }),
+        expect.objectContaining({ kind: "backend_api", strength: "must" }),
+        expect.objectContaining({ kind: "data_freshness", strength: "must" }),
+        expect.objectContaining({ kind: "test_required", strength: "must" })
+      ])
+    );
+  });
+
+  it("does not turn a frontend display claim into a backend prohibition", () => {
+    const claims = buildRequirementBoundaryClaims("在文章详情页展示已有 updatedAt 字段。");
+
+    expect(claims).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "frontend_display" })]));
+    expect(JSON.stringify(claims)).not.toContain("backend/**");
+    expect(JSON.stringify(claims)).not.toContain("forbidden");
+  });
+});
+```
+
+- [ ] **Step 5: Persist or pass claims as first-class planning input**
+
+In `apps/api/src/index.ts`, when the requirement artifact is created, derive:
+
+```ts
+const requirementClaims = buildRequirementBoundaryClaims(task.requirement);
+appendArtifact(storage, task.id, "requirement_boundary_claims", requirementClaims);
+```
+
+Then pass `requirementClaims` into context manifest construction and plan-quality validation. If artifact persistence does not yet accept `requirement_boundary_claims`, add the artifact kind in `@vela/core` and store it through the same append/read helpers used by `dsl` and `context_manifest`.
+
+- [ ] **Step 6: Run tests**
+
+Run:
+
+```bash
+pnpm --filter @vela/core test
+pnpm --filter @vela/orchestrator test -- requirement-claims.test.ts
+pnpm --filter @vela/api test -- api.test.ts
+```
+
+Expected: the updatedAt regression yields user-sourced `backend_api`, `data_freshness`, and `test_required` claims even when the advisory skill remains `frontend-display-existing-api-field`.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add packages/core/src/index.ts packages/orchestrator/src/requirement-claims.ts packages/orchestrator/src/index.ts packages/orchestrator/tests/requirement-claims.test.ts apps/api/src/index.ts apps/api/tests/api.test.ts
+git commit -m "feat: extract requirement boundary claims"
+```
+
 ## Task 5: Strengthen Plan Quality Around Requirement Evidence
 
 **Files:**
@@ -678,7 +1042,7 @@ git commit -m "refactor: demote DSL to advisory task understanding"
 - Create: `packages/orchestrator/tests/plan-quality.test.ts`
 - Modify: `apps/api/src/index.ts`
 
-- [ ] **Step 1: Extend the plan-quality input type**
+- [ ] **Step 1: Extend the plan-quality input type with claims**
 
 In `packages/orchestrator/src/plan-quality.ts`, update:
 
@@ -693,11 +1057,13 @@ export type ValidateVelaPlanQualityInput = {
 to:
 
 ```ts
+import type { ContextManifest, DeliveryPlan, RequirementBoundaryClaim, RequirementDsl } from "@vela/core";
+
 export type ValidateVelaPlanQualityInput = {
   plan?: DeliveryPlan | null;
   dsl?: RequirementDsl | null;
   contextManifest?: ContextManifest | null;
-  rawRequirement?: string;
+  requirementClaims?: RequirementBoundaryClaim[];
 };
 ```
 
@@ -705,16 +1071,29 @@ Add issue codes:
 
 ```ts
   | "missing_requirement_boundary_evidence"
+  | "missing_claim_evidence"
   | "missing_test_file_in_plan";
 ```
 
-- [ ] **Step 2: Add backend/API guarantee detection**
+- [ ] **Step 2: Add claim-based evidence helpers**
 
 In `packages/orchestrator/src/plan-quality.ts`, add:
 
 ```ts
-function mentionsBackendGuarantee(text: string): boolean {
-  return /(后端|接口|API|数据库|db|server|backend|controller|model|sequelize|持久化|刷新|保存|更新)/i.test(text);
+const backendEvidenceClaimKinds = new Set<RequirementBoundaryClaim["kind"]>(["backend_api", "persistence", "data_freshness"]);
+
+function claimsRequiringBackendEvidence(claims: RequirementBoundaryClaim[]): RequirementBoundaryClaim[] {
+  return claims.filter((claim) => claim.strength === "must" && backendEvidenceClaimKinds.has(claim.kind));
+}
+
+function hasClaimEvidence(
+  claim: RequirementBoundaryClaim,
+  plan: DeliveryPlan,
+  contextManifest?: ContextManifest | null
+): boolean {
+  if (claim.kind === "test_required") return hasTestTargetInPlan(plan) || hasExplicitExemptionForClaim(claim, plan);
+  if (backendEvidenceClaimKinds.has(claim.kind)) return hasBackendOrApiEvidence(plan, contextManifest) || hasExplicitExemptionForClaim(claim, plan);
+  return true;
 }
 
 function hasBackendOrApiEvidence(plan: DeliveryPlan, contextManifest?: ContextManifest | null): boolean {
@@ -725,19 +1104,33 @@ function hasBackendOrApiEvidence(plan: DeliveryPlan, contextManifest?: ContextMa
 function hasTestTargetInPlan(plan: DeliveryPlan): boolean {
   return plan.files.some((file) => /\b(test|spec)\.[A-Za-z0-9]+$/.test(file) || file.includes("/tests/") || file.includes("__tests__/"));
 }
+
+function hasExplicitExemptionForClaim(claim: RequirementBoundaryClaim, plan: DeliveryPlan): boolean {
+  const text = [plan.goal, ...plan.steps, ...plan.outOfScope, ...plan.risks].join("\n");
+  return text.includes(claim.id) && /豁免|exemption|无需|not required/i.test(text);
+}
 ```
 
-- [ ] **Step 3: Enforce boundary evidence and test file planning**
+- [ ] **Step 3: Enforce claim evidence and test file planning**
 
 In `validateVelaPlanQuality()`, after context evidence validation, add:
 
 ```ts
-  const rawRequirement = input.rawRequirement ?? "";
-  if (mentionsBackendGuarantee(rawRequirement) && !hasBackendOrApiEvidence(plan, input.contextManifest)) {
+  const requirementClaims = input.requirementClaims ?? [];
+  const missingBoundaryClaims = claimsRequiringBackendEvidence(requirementClaims).filter(
+    (claim) => !hasClaimEvidence(claim, plan, input.contextManifest)
+  );
+  const missingOtherClaims = requirementClaims
+    .filter((claim) => !backendEvidenceClaimKinds.has(claim.kind))
+    .filter((claim) => !hasClaimEvidence(claim, plan, input.contextManifest));
+  const missingClaims = [...missingBoundaryClaims, ...missingOtherClaims];
+
+  for (const claim of missingClaims) {
     issues.push({
-      code: "missing_requirement_boundary_evidence",
-      message:
-        "The user requested a backend/API/data guarantee, so the plan must include backend/API context evidence or an explicit code-backed exemption."
+      code: backendEvidenceClaimKinds.has(claim.kind)
+        ? "missing_requirement_boundary_evidence"
+        : "missing_claim_evidence",
+      message: `The accepted plan does not provide evidence for requirement claim ${claim.id}: ${claim.text}`
     });
   }
 
@@ -773,7 +1166,32 @@ const baseDsl = {
 describe("validateVelaPlanQuality", () => {
   it("rejects a frontend-only plan when the user asks for a backend update guarantee", () => {
     const result = validateVelaPlanQuality({
-      rawRequirement: "利用 updatedAt 展示最后编辑时间，同时后端保证 update 会刷新该字段，并补充测试。",
+      requirementClaims: [
+        {
+          id: "claim-backend",
+          kind: "backend_api",
+          text: "User states the backend must refresh updatedAt on update.",
+          source: "user",
+          strength: "must",
+          evidenceSpan: "后端保证 update 会刷新"
+        },
+        {
+          id: "claim-freshness",
+          kind: "data_freshness",
+          text: "User expects updatedAt freshness semantics.",
+          source: "user",
+          strength: "must",
+          evidenceSpan: "updatedAt"
+        },
+        {
+          id: "claim-test",
+          kind: "test_required",
+          text: "User requested tests.",
+          source: "user",
+          strength: "must",
+          evidenceSpan: "测试"
+        }
+      ],
       dsl: baseDsl,
       contextManifest: {
         schemaVersion: "vela.context.v1",
@@ -812,7 +1230,32 @@ describe("validateVelaPlanQuality", () => {
 
   it("passes when backend evidence and a behavior test file are in the plan", () => {
     const result = validateVelaPlanQuality({
-      rawRequirement: "利用 updatedAt 展示最后编辑时间，同时后端保证 update 会刷新该字段，并补充测试。",
+      requirementClaims: [
+        {
+          id: "claim-backend",
+          kind: "backend_api",
+          text: "User states the backend must refresh updatedAt on update.",
+          source: "user",
+          strength: "must",
+          evidenceSpan: "后端保证 update 会刷新"
+        },
+        {
+          id: "claim-freshness",
+          kind: "data_freshness",
+          text: "User expects updatedAt freshness semantics.",
+          source: "user",
+          strength: "must",
+          evidenceSpan: "updatedAt"
+        },
+        {
+          id: "claim-test",
+          kind: "test_required",
+          text: "User requested tests.",
+          source: "user",
+          strength: "must",
+          evidenceSpan: "测试"
+        }
+      ],
       dsl: baseDsl,
       contextManifest: {
         schemaVersion: "vela.context.v1",
@@ -867,7 +1310,22 @@ describe("validateVelaPlanQuality", () => {
 
 - [ ] **Step 5: Wire API validation**
 
-In `apps/api/src/index.ts`, pass `rawRequirement` into every `validateVelaPlanQuality()` call.
+In `apps/api/src/index.ts`, pass persisted or freshly built `requirementClaims` into every `validateVelaPlanQuality()` call:
+
+```ts
+const requirementClaims =
+  latestArtifactPayload<RequirementBoundaryClaim[]>(storage, task.id, "requirement_boundary_claims") ??
+  buildRequirementBoundaryClaims(task.requirement);
+
+const planQuality = validateVelaPlanQuality({
+  plan: deliveryPlan,
+  dsl,
+  contextManifest,
+  requirementClaims
+});
+```
+
+Do not pass `rawRequirement` into plan quality except as a temporary fallback inside `buildRequirementBoundaryClaims()`. The plan gate consumes structured claims; regex phrase detection belongs only in the P0 extractor from Task 4.5.
 
 - [ ] **Step 6: Run tests**
 
@@ -890,37 +1348,81 @@ git commit -m "feat: require plan evidence for stated implementation boundaries"
 ## Task 6: Add Completion Evidence Gate Before `pr_ready`
 
 **Files:**
+- Modify: `packages/core/src/index.ts`
 - Create: `packages/orchestrator/src/delivery-evidence.ts`
 - Modify: `packages/orchestrator/src/index.ts`
 - Create: `packages/orchestrator/tests/delivery-evidence.test.ts`
 - Modify: `apps/api/src/index.ts`
 - Modify: `apps/api/tests/api.test.ts`
 
-- [ ] **Step 1: Create delivery evidence validator**
+- [ ] **Step 1: Add repairable task stages**
+
+In `packages/core/src/index.ts`, extend the task stage enum from:
+
+```ts
+export const TaskStageSchema = z.enum([
+  "queued",
+  "planning",
+  "waiting_user",
+  "executing",
+  "verifying",
+  "pr_ready",
+  "failed"
+]);
+```
+
+to:
+
+```ts
+export const TaskStageSchema = z.enum([
+  "queued",
+  "planning",
+  "waiting_user",
+  "waiting_user_approval",
+  "executing",
+  "verifying",
+  "needs_repair",
+  "needs_plan_revision",
+  "pr_ready",
+  "failed"
+]);
+```
+
+Use `needs_repair` when execution produced insufficient evidence but the accepted plan can still be repaired. Use `needs_plan_revision` when the diff proves the accepted plan boundary was wrong, for example an unplanned production file or migration is required. Keep `failed` for infrastructure failures and unrecoverable runtime errors.
+
+- [ ] **Step 2: Create delivery evidence validator**
 
 Create `packages/orchestrator/src/delivery-evidence.ts`:
 
 ```ts
-import type { ChangeArtifact, DeliveryPlan, VerifyReport } from "@vela/core";
+import type { ChangeArtifact, DeliveryPlan, ExecutionPolicy, RequirementBoundaryClaim, VerifyReport } from "@vela/core";
 
 export type DeliveryEvidenceIssueCode =
   | "missing_change_artifact"
   | "missing_verify_report"
   | "missing_behavior_test_change"
-  | "required_verifier_failed";
+  | "required_verifier_failed"
+  | "unplanned_production_file_changed"
+  | "missing_claim_evidence";
 
 export type DeliveryEvidenceIssue = {
   code: DeliveryEvidenceIssueCode;
   message: string;
+  claimId?: string;
+  file?: string;
 };
+
+export type DeliveryEvidenceStatus = "passed" | "needs_repair" | "needs_plan_revision" | "failed";
 
 export type ValidateDeliveryEvidenceInput = {
   plan?: DeliveryPlan | null;
+  executionPolicy?: ExecutionPolicy | null;
+  requirementClaims?: RequirementBoundaryClaim[];
   change?: ChangeArtifact | null;
   verify?: VerifyReport | null;
 };
 
-export function validateDeliveryEvidence(input: ValidateDeliveryEvidenceInput): { status: "passed" | "failed"; issues: DeliveryEvidenceIssue[] } {
+export function validateDeliveryEvidence(input: ValidateDeliveryEvidenceInput): { status: DeliveryEvidenceStatus; issues: DeliveryEvidenceIssue[] } {
   const issues: DeliveryEvidenceIssue[] = [];
   if (!input.change) {
     issues.push({ code: "missing_change_artifact", message: "Execution must produce a change artifact." });
@@ -931,6 +1433,14 @@ export function validateDeliveryEvidence(input: ValidateDeliveryEvidenceInput): 
   if (input.verify?.commands.some((command) => command.required !== false && command.status !== "passed")) {
     issues.push({ code: "required_verifier_failed", message: "Every required verifier command must pass." });
   }
+  const unplannedProductionFiles = findUnplannedProductionFiles(input.change, input.executionPolicy);
+  for (const file of unplannedProductionFiles) {
+    issues.push({
+      code: "unplanned_production_file_changed",
+      file,
+      message: `Changed production file ${file} is outside the accepted plan and requires plan revision.`
+    });
+  }
   if (input.plan && input.change && touchesProductionCode(input.change.filesChanged.map((file) => file.path)) && !hasTestChange(input.change)) {
     const text = [input.plan.goal, ...input.plan.steps, ...input.plan.risks].join("\n");
     if (!hasExplicitTestExemption(text)) {
@@ -940,7 +1450,36 @@ export function validateDeliveryEvidence(input: ValidateDeliveryEvidenceInput): 
       });
     }
   }
-  return { status: issues.length === 0 ? "passed" : "failed", issues };
+  for (const claim of input.requirementClaims ?? []) {
+    if (!claimEvidenceSatisfiedByChange(claim, input.change)) {
+      issues.push({
+        code: "missing_claim_evidence",
+        claimId: claim.id,
+        message: `Execution evidence does not satisfy requirement claim ${claim.id}: ${claim.text}`
+      });
+    }
+  }
+
+  if (issues.length === 0) return { status: "passed", issues };
+  if (issues.some((issue) => issue.code === "missing_change_artifact" || issue.code === "missing_verify_report")) {
+    return { status: "failed", issues };
+  }
+  if (issues.some((issue) => issue.code === "unplanned_production_file_changed")) {
+    return { status: "needs_plan_revision", issues };
+  }
+  return { status: "needs_repair", issues };
+}
+
+function findUnplannedProductionFiles(change?: ChangeArtifact | null, policy?: ExecutionPolicy | null): string[] {
+  if (!change || !policy) return [];
+  const planned = new Set(
+    policy.plannedFiles
+      .filter((file) => !["inspect", "verify-only"].includes(file.operation))
+      .map((file) => file.path)
+  );
+  return change.filesChanged
+    .map((file) => file.path)
+    .filter((file) => touchesProductionCode([file]) && !planned.has(file));
 }
 
 function touchesProductionCode(files: string[]): boolean {
@@ -961,9 +1500,19 @@ function hasTestChange(change: ChangeArtifact): boolean {
 function hasExplicitTestExemption(text: string): boolean {
   return /测试基础设施豁免[:：].*(?:检查|尝试|入口|package\.json|npm|pnpm|vitest|jest|playwright)/i.test(text);
 }
+
+function claimEvidenceSatisfiedByChange(claim: RequirementBoundaryClaim, change?: ChangeArtifact | null): boolean {
+  if (claim.strength !== "must") return true;
+  if (!change) return false;
+  if (claim.kind === "test_required") return hasTestChange(change);
+  if (["backend_api", "persistence", "data_freshness"].includes(claim.kind)) {
+    return change.filesChanged.some((file) => /^(backend|server|api|controllers|models|routes|migrations|db)\//i.test(file.path));
+  }
+  return true;
+}
 ```
 
-- [ ] **Step 2: Export validator**
+- [ ] **Step 3: Export validator**
 
 In `packages/orchestrator/src/index.ts`, add:
 
@@ -971,7 +1520,7 @@ In `packages/orchestrator/src/index.ts`, add:
 export * from "./delivery-evidence.js";
 ```
 
-- [ ] **Step 3: Add validator tests**
+- [ ] **Step 4: Add validator tests**
 
 Create `packages/orchestrator/tests/delivery-evidence.test.ts`:
 
@@ -1009,8 +1558,57 @@ describe("validateDeliveryEvidence", () => {
       }
     });
 
-    expect(result.status).toBe("failed");
+    expect(result.status).toBe("needs_repair");
     expect(result.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: "missing_behavior_test_change" })]));
+  });
+
+  it("requires plan revision when execution changes an unplanned production file", () => {
+    const result = validateDeliveryEvidence({
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        goal: "展示最后编辑时间",
+        files: ["frontend/src/routes/Article/Article.jsx"],
+        steps: ["展示 updatedAt"],
+        outOfScope: [],
+        verifyCommands: [{ command: "npm run test", required: true }],
+        risks: []
+      },
+      executionPolicy: {
+        source: "accepted_plan",
+        plannedFiles: [
+          {
+            path: "frontend/src/routes/Article/Article.jsx",
+            operation: "modify",
+            reason: "Selected by plan"
+          }
+        ],
+        safetyDenyGlobs: [".git/**", "node_modules/**"],
+        requiresPlanRevisionWhen: ["touch_outside_planned_files"],
+        maxUnplannedTestFiles: 2
+      },
+      change: {
+        schemaVersion: "vela.change.v1",
+        baseSha: "base",
+        headSha: "head",
+        filesChanged: [
+          { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+          { path: "backend/controllers/articles.js", changeType: "modify" }
+        ],
+        diffSummary: "changed frontend and backend",
+        patch: "diff",
+        forbiddenFilesTouched: [],
+        riskFlags: [],
+        auditStatus: "passed"
+      },
+      verify: {
+        schemaVersion: "vela.verify.v1",
+        commands: [{ command: "npm run test", cwd: "/repo", required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+        status: "passed"
+      }
+    });
+
+    expect(result.status).toBe("needs_plan_revision");
+    expect(result.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: "unplanned_production_file_changed" })]));
   });
 
   it("passes production changes with test changes and verifier evidence", () => {
@@ -1050,30 +1648,37 @@ describe("validateDeliveryEvidence", () => {
 });
 ```
 
-- [ ] **Step 4: Apply gate before `pr_ready`**
+- [ ] **Step 5: Apply gate before `pr_ready`**
 
 In `apps/api/src/index.ts`, import `validateDeliveryEvidence`.
 
 In the execution completion path, after `changeRecord` and `verifyRecord` are saved and before the task moves to `pr_ready`, add:
 
 ```ts
+  const executionContract = latestArtifactPayload<ExecutionContract>(storage, task.id, "opencode_execution");
+  const requirementClaims =
+    latestArtifactPayload<RequirementBoundaryClaim[]>(storage, task.id, "requirement_boundary_claims") ??
+    buildRequirementBoundaryClaims(task.requirement);
   const deliveryEvidence = validateDeliveryEvidence({
     plan: latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan"),
+    executionPolicy: executionContract?.executionPolicy,
+    requirementClaims,
     change: result.changeArtifact,
     verify: result.verifyReport
   });
-  if (deliveryEvidence.status === "failed") {
-    appendEvent(storage, task.id, "runtime_event", "failed", {
+  if (deliveryEvidence.status !== "passed") {
+    appendEvent(storage, task.id, "runtime_event", deliveryEvidence.status, {
       subtype: "delivery_evidence_failed",
       issues: deliveryEvidence.issues
     });
-    throw new Error(`delivery_evidence_failed: ${deliveryEvidence.issues.map((issue) => issue.code).join(",")}`);
+    updateTaskStage(storage, task.id, deliveryEvidence.status);
+    return;
   }
 ```
 
-- [ ] **Step 5: Add API regression**
+- [ ] **Step 6: Add API regressions**
 
-In `apps/api/tests/api.test.ts`, add a test that returns a production frontend diff without a test file and expects the task to fail with `delivery_evidence_failed`.
+In `apps/api/tests/api.test.ts`, add a test that returns a production frontend diff without a test file and expects the task to enter `needs_repair` with `delivery_evidence_failed`.
 
 Use this runTask result:
 
@@ -1102,25 +1707,33 @@ return {
 Assert:
 
 ```ts
-await waitForTaskStage(app, taskId, "failed");
+await waitForTaskStage(app, taskId, "needs_repair");
 expect(JSON.stringify((await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` })).json())).toContain("delivery_evidence_failed");
 ```
 
-- [ ] **Step 6: Run tests**
+Add a second test where the accepted plan includes only `frontend/src/routes/Article/Article.jsx`, but `runTask` returns a diff touching `backend/controllers/articles.js`. Assert:
+
+```ts
+await waitForTaskStage(app, taskId, "needs_plan_revision");
+expect(JSON.stringify((await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` })).json())).toContain("unplanned_production_file_changed");
+```
+
+- [ ] **Step 7: Run tests**
 
 Run:
 
 ```bash
+pnpm --filter @vela/core test
 pnpm --filter @vela/orchestrator test -- delivery-evidence.test.ts
 pnpm --filter @vela/api test -- api.test.ts
 ```
 
-Expected: completion without test evidence fails; completion with test changes passes.
+Expected: completion without test evidence enters `needs_repair`; execution that proves the accepted plan boundary was wrong enters `needs_plan_revision`; completion with test changes passes.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
-git add packages/orchestrator/src/delivery-evidence.ts packages/orchestrator/src/index.ts packages/orchestrator/tests/delivery-evidence.test.ts apps/api/src/index.ts apps/api/tests/api.test.ts
+git add packages/core/src/index.ts packages/orchestrator/src/delivery-evidence.ts packages/orchestrator/src/index.ts packages/orchestrator/tests/delivery-evidence.test.ts apps/api/src/index.ts apps/api/tests/api.test.ts
 git commit -m "feat: require delivery evidence before completion"
 ```
 
@@ -1240,7 +1853,7 @@ In another terminal, run:
 pnpm --filter @vela/api run smoke:p0-live -- --api http://127.0.0.1:8787
 ```
 
-Expected: live smoke creates a task, enters the OpenCode task session, creates a grounded plan, executes only after plan acceptance, and fails instead of claiming completion if no behavior-test evidence exists.
+Expected: live smoke creates a task, enters the OpenCode task session, creates a grounded plan, executes only after plan acceptance, and enters `needs_repair` or `needs_plan_revision` instead of claiming completion if behavior-test evidence or accepted-plan coverage is missing.
 
 - [ ] **Step 4: Verify the `a862...` regression manually**
 
@@ -1256,7 +1869,8 @@ Expected:
 - The plan includes backend/API context evidence or an explicit code-backed exemption.
 - The accepted execution policy is sourced from accepted plan files, not from `frontend-display-existing-api-field`.
 - The agent is not told that `backend/**` is forbidden because of DSL.
-- Completion fails unless a behavior-test file changes or an explicit test-infrastructure exemption is present.
+- Completion enters `needs_repair` unless a behavior-test file changes or an explicit test-infrastructure exemption is present.
+- Completion enters `needs_plan_revision` if execution had to touch production files outside the accepted plan.
 
 - [ ] **Step 5: Commit any verification fixes**
 
@@ -1281,7 +1895,7 @@ Expected: branch is up to date with origin and working tree is clean.
 
 ## Self-Review
 
-- Spec coverage: The plan covers the user's requested abstraction reset: OMO single-session workflow, Superpowers methodology, demotion of DSL/skill business authority, removal of skill-derived file locks, plan/evidence gates, and opaque metadata.
+- Spec coverage: The plan covers the user's requested abstraction reset and the `meta.md`/`pro.md` review: OMO single-session workflow, Superpowers methodology, demotion of DSL/skill business authority, removal of skill-derived file locks from execution and planning artifacts, requirement boundary claims, plan file roles, repairable evidence gates, and opaque metadata.
 - Placeholder scan: The plan has no unfinished-marker language, no vague "write tests for the above" step, and each code-changing task includes exact file paths and concrete snippets.
-- Type consistency: `executionPolicy` is introduced in `@vela/core`, consumed by `@vela/orchestrator`, stored in `ExecutionContract`, and passed to the existing diff audit builder through the current `skillPolicy` parameter name for compatibility.
+- Type consistency: `RequirementBoundaryClaim`, `ExecutionPolicy`, and repairable task stages are introduced in `@vela/core`; `@vela/orchestrator` consumes them in plan quality, execution policy, and delivery evidence; API routes persist or pass claims through artifact flow; the existing diff audit builder receives accepted-plan policy through the current `skillPolicy` parameter name for compatibility.
 - Scope check: This is one coherent architectural reset. UI redesign, PR creation UX, and runtime event rendering remain outside this plan unless tests fail because of the workflow reset.
