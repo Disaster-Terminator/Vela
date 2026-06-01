@@ -5,15 +5,24 @@
 Vela owns the OpenCode profile root and runtime lifecycle. OpenCode owns the
 provider, model, and credential format inside that profile.
 
+Vela's OpenCode profile owns only OpenCode-native workflow configuration:
+agents, commands, permissions, plugins, providers, and model defaults.
+
+If a workflow rule can be represented as OpenCode agent, command, permission,
+or plugin behavior, represent it there instead of in Vela API prompt packets.
+
 ```txt
 Vela:
   .vela/opencode profile root
   managed vs attached server lifecycle
   task -> worktree -> OpenCode session binding
-  workflow artifacts, verification, and PR gates
+  generated agents, commands, permissions, and plugins
+  verification and PR gates
 
 OpenCode:
   opencode.json
+  custom agents and commands
+  plugin hook execution
   provider/model definitions
   apiKey references such as {env:...} and {file:...}
   provider connection and custom provider UI
