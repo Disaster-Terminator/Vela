@@ -4,6 +4,7 @@ import { base64Encode } from "@opencode-ai/core/util/encode"
 import { Binary } from "@opencode-ai/core/util/binary"
 import { useNavigate, useParams } from "@solidjs/router"
 import { batch, type Accessor } from "solid-js"
+import { useCommand } from "@/context/command"
 import type { FileSelection } from "@/context/file"
 import { useServerSync } from "@/context/server-sync"
 import { useLanguage } from "@/context/language"
@@ -207,6 +208,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
   const sync = useSync()
   const serverSync = useServerSync()
   const local = useLocal()
+  const command = useCommand()
   const permission = usePermission()
   const prompt = usePrompt()
   const layout = useLayout()
@@ -455,6 +457,12 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     if (text.startsWith("/")) {
       const [cmdName, ...args] = text.split(" ")
       const commandName = cmdName.slice(1)
+      const builtinCommand = command.options.find((option) => !option.disabled && option.slash === commandName)
+      if (builtinCommand) {
+        clearInput()
+        command.trigger(builtinCommand.id, "slash")
+        return
+      }
       const customCommand = sync.data.command.find((c) => c.name === commandName)
       if (customCommand) {
         clearInput()

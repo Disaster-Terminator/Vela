@@ -3,10 +3,12 @@
   "agent": {
     "vela-plan": {
       "mode": "primary",
+      "hidden": true,
       "prompt": "{file:./opencode/agents/vela-plan.md}"
     },
     "vela-build": {
       "mode": "primary",
+      "hidden": true,
       "prompt": "{file:./opencode/agents/vela-build.md}"
     }
   },

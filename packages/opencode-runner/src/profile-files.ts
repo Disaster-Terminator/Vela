@@ -15,10 +15,12 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
           agent: {
             [VELA_PLANNER_AGENT]: {
               mode: "primary",
+              hidden: true,
               prompt: "{file:./agents/vela-plan.md}"
             },
             [VELA_BUILDER_AGENT]: {
               mode: "primary",
+              hidden: true,
               prompt: "{file:./agents/vela-build.md}"
             }
           },

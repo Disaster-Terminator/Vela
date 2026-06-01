@@ -5,6 +5,7 @@ import {
   executeVelaPlan,
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
+  isVelaInternalAgent,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -118,6 +119,12 @@ describe("Vela artifact gate API", () => {
 
     expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/execute-plan"])
     expect(result).toEqual({ accepted: true })
+  })
+
+  it("marks Vela workflow agents as internal-only UI choices", () => {
+    expect(isVelaInternalAgent("vela-plan")).toBe(true)
+    expect(isVelaInternalAgent("vela-build")).toBe(true)
+    expect(isVelaInternalAgent("general")).toBe(false)
   })
 
 })

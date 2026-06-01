@@ -98,8 +98,9 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("executes a ready plan through the OpenCode build-plan command", async () => {
+  it("executes a ready plan by switching the bound OpenCode session to build", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-"));
+    const patchedSessions: unknown[] = [];
     const commandBodies: unknown[] = [];
     const app = buildApiApp({
       databasePath: ":memory:",
@@ -108,11 +109,15 @@ describe("Vela OpenCode-native API", () => {
       fetch: async (url, init) => {
         const requestUrl = String(url);
         if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
+          patchedSessions.push(JSON.parse(String(init?.body)));
           return json({ id: "ses_task" });
         }
         if (requestUrl.includes("/api/session/ses_task/command")) {
           commandBodies.push(JSON.parse(String(init?.body)));
           return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session") && init?.method === "POST") {
+          throw new Error("execution must not create a separate build session");
         }
         throw new Error(`unexpected request ${requestUrl}`);
       }
@@ -128,6 +133,13 @@ describe("Vela OpenCode-native API", () => {
     await waitFor(() => commandBodies.length === 1);
 
     expect(execute.statusCode).toBe(202);
+    expect(patchedSessions[0]).toMatchObject({
+      permission: expect.arrayContaining([
+        { permission: "edit", action: "allow", pattern: "*" },
+        { permission: "write", action: "allow", pattern: "*" },
+        { permission: "bash", action: "allow", pattern: "pnpm *" }
+      ])
+    });
     expect(commandBodies[0]).toMatchObject({ command: "build-plan", arguments: taskId, agent: "vela-build" });
     await app.close();
   });

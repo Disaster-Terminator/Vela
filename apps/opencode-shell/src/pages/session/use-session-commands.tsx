@@ -1,4 +1,4 @@
-import { useNavigate } from "@solidjs/router"
+import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useCommand, type CommandOption } from "@/context/command"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { previewSelectedLines } from "@opencode-ai/ui/pierre/selection-bridge"
@@ -19,6 +19,7 @@ import { createSessionTabs } from "@/pages/session/helpers"
 import { extractPromptFromParts } from "@/utils/prompt"
 import { UserMessage } from "@opencode-ai/sdk/v2"
 import { useSessionLayout } from "@/pages/session/session-layout"
+import { executeVelaPlan } from "@/vela/vela-api"
 
 export type SessionCommandContext = {
   navigateMessageByOffset: (offset: number) => void
@@ -49,6 +50,10 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
   const terminal = useTerminal()
   const layout = useLayout()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams<{
+    vela_task_id?: string
+    vela_api_url?: string
+  }>()
   const { params, tabs, view } = useSessionLayout()
 
   const info = () => {
@@ -557,6 +562,28 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
     }),
   ]
 
+  const velaCmds = () => [
+    sessionCommand({
+      id: "vela.build-plan",
+      title: "Build plan",
+      description: "Run the accepted Vela plan",
+      slash: "build-plan",
+      disabled: !searchParams.vela_task_id || !searchParams.vela_api_url,
+      onSelect: () => {
+        const taskId = searchParams.vela_task_id
+        const apiUrl = searchParams.vela_api_url
+        if (!taskId || !apiUrl) return
+        executeVelaPlan(apiUrl, taskId).then((result) => {
+          if (result?.accepted) return
+          showToast({
+            title: language.t("prompt.toast.commandSendFailed.title"),
+            description: language.t("common.requestFailed"),
+          })
+        })
+      },
+    }),
+  ]
+
   const permissionsCmds = () => [
     permissionsCommand({
       id: "permissions.autoaccept",
@@ -580,6 +607,7 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
     ...modelCmds(),
     ...mcpCmds(),
     ...agentCmds(),
+    ...velaCmds(),
     ...permissionsCmds(),
   ])
 }

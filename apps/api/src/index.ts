@@ -19,8 +19,6 @@ import {
   buildVelaArtifactWorkspace,
   createOpenCodeHttpClient,
   parseOpenCodeModelRef,
-  resolveOpenCodeExecutionSession,
-  toOpenCodeSessionModelRef,
   translateOpenCodeEvent,
   VELA_BUILDER_AGENT,
   VELA_PLAN_READY_MARKER,
@@ -546,7 +544,7 @@ async function dispatchBuildPlanCommand(
   task: Task,
   binding: TaskRuntimeBinding,
   executionRunId: string
-) {
+): Promise<void> {
   try {
     if (options.runTask) {
       await options.runTask({ task, binding });
@@ -556,22 +554,9 @@ async function dispatchBuildPlanCommand(
     if (!serverUrl) throw new Error("OpenCode server URL is not configured");
     const client = createOpenCodeHttpClient({ baseUrl: serverUrl, worktreePath: binding.worktree.path, fetch: options.fetch });
     const configuredModel = parseOpenCodeModelRef(options.githubEnv?.VELA_OPENCODE_MODEL);
-    const sessionResolution = await resolveOpenCodeExecutionSession({
-      primarySessionRef: binding.runtime.primarySessionRef,
-      serverUrl,
-      createSession: () =>
-        client.createSession({
-          title: `Vela build ${task.id}`,
-          agent: VELA_BUILDER_AGENT,
-          permission: buildStagePermissionRules("execution"),
-          model: toOpenCodeSessionModelRef(configuredModel)
-        })
-    });
-    if (sessionResolution.source === "bound_primary") {
-      await client.updateSessionPermission(sessionResolution.session.id, buildStagePermissionRules("execution"));
-    }
+    await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildStagePermissionRules("execution"));
     const activeBinding = storage.updateRuntimeBinding(task.id, {
-      runtime: { ...binding.runtime, status: "executing", primarySessionRef: sessionResolution.primarySessionRef, currentExecutionRunId: executionRunId },
+      runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: executionRunId },
       updatedAt: new Date().toISOString()
     });
     storage.updateExecutionRun(executionRunId, { opencodeSessionId: activeBinding.runtime.primarySessionRef.rawId });

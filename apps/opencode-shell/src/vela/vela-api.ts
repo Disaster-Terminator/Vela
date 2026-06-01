@@ -47,6 +47,12 @@ export type VelaExecutePlanResult = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
+const VELA_INTERNAL_AGENTS = new Set(["vela-plan", "vela-build"])
+
+export function isVelaInternalAgent(agentName: string | undefined) {
+  return !!agentName && VELA_INTERNAL_AGENTS.has(agentName)
+}
+
 export async function fetchVelaArtifactGates(
   velaApiUrl: string,
   taskId: string,
