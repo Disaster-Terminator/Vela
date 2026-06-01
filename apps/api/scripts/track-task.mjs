@@ -121,6 +121,31 @@ export function buildTaskReport(input) {
     if (localTrace.plan.heading) {
       lines.push(`plan heading: ${localTrace.plan.heading}`);
     }
+    if (hasAgentStageDiagnostics(localTrace.agentStageDiagnostics)) {
+      const diagnostics = localTrace.agentStageDiagnostics;
+      lines.push("agent stage diagnostics:");
+      if (diagnostics.sessionCreatedAgent) {
+        lines.push(`session created agent: ${diagnostics.sessionCreatedAgent}`);
+      }
+      if (diagnostics.buildPlanCommandAgents.length > 0) {
+        lines.push(`build-plan command agent: ${diagnostics.buildPlanCommandAgents.join(", ")}`);
+      }
+      lines.push(`agent switch events: ${diagnostics.agentSwitchEvents}`);
+      if (diagnostics.llmAgentsAfterCommand.length > 0) {
+        lines.push(`LLM agents after command: ${diagnostics.llmAgentsAfterCommand.join(", ")}`);
+      }
+      if (diagnostics.globalDeniedTools.length > 0) {
+        lines.push(`global denied tools: ${diagnostics.globalDeniedTools.join(", ")}`);
+      }
+      lines.push(`planning contract in build request: ${diagnostics.planningContractInBuildRequest ? "yes" : "no"}`);
+      for (const issue of diagnostics.mixedState) {
+        lines.push(`mixed state: ${issue}`);
+      }
+      lines.push(`provider retry errors: ${diagnostics.providerRetryErrors.length}`);
+      for (const error of diagnostics.providerRetryErrors.slice(0, 4)) {
+        lines.push(`- ${error}`);
+      }
+    }
     lines.push(`question asked evidence: ${localTrace.questionAskedEvidence.length}`);
     lines.push(`question registry only: ${localTrace.questionRegistryLines.length}`);
     lines.push(`plan write permissions: ${localTrace.planWritePermissions.length}`);
@@ -158,6 +183,7 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
   const permissionDenials = [];
   const planWritePermissions = [];
   const relevantEvents = [];
+  const agentStageDiagnostics = createAgentStageDiagnostics();
   const needles = [taskId, sessionId].filter(Boolean);
 
   for (const filePath of listLogFiles(resolvedLogRoot)) {
@@ -184,8 +210,10 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
       if (isRelevantTraceLine(line, taskId, sessionId)) {
         relevantEvents.push(line);
       }
+      updateAgentStageDiagnostics(agentStageDiagnostics, line);
     }
   }
+  finalizeAgentStageDiagnostics(agentStageDiagnostics);
 
   return {
     taskId,
@@ -201,7 +229,8 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
     questionRegistryLines,
     permissionDenials,
     planWritePermissions,
-    relevantEvents
+    relevantEvents,
+    agentStageDiagnostics
   };
 }
 
@@ -376,6 +405,94 @@ function isRelevantTraceLine(line, taskId, sessionId) {
     isQuestionRegistryLine(line) ||
     isQuestionAskedEvidenceLine(line)
   );
+}
+
+function createAgentStageDiagnostics() {
+  return {
+    sessionCreatedAgent: undefined,
+    buildPlanCommandAgents: [],
+    agentSwitchEvents: 0,
+    llmAgentsAfterCommand: [],
+    globalDeniedTools: [],
+    planningContractInBuildRequest: false,
+    providerRetryErrors: [],
+    mixedState: [],
+    seenBuildPlanCommand: false
+  };
+}
+
+function updateAgentStageDiagnostics(diagnostics, line) {
+  const sessionAgent = line.includes("service=session ") ? extractField(line, "agent") : undefined;
+  if (!diagnostics.sessionCreatedAgent && sessionAgent) {
+    diagnostics.sessionCreatedAgent = sessionAgent;
+  }
+
+  if (line.includes("command=build-plan")) {
+    diagnostics.seenBuildPlanCommand = true;
+    addUnique(diagnostics.buildPlanCommandAgents, extractField(line, "agent"));
+  }
+
+  if (line.includes("session.next.agent.switched")) {
+    diagnostics.agentSwitchEvents += 1;
+  }
+
+  if (line.includes("service=llm")) {
+    const agent = extractField(line, "agent");
+    if (diagnostics.seenBuildPlanCommand) {
+      addUnique(diagnostics.llmAgentsAfterCommand, agent);
+    }
+    if (agent === "vela-build" && includesPlanningContract(line)) {
+      diagnostics.planningContractInBuildRequest = true;
+    }
+  }
+
+  for (const tool of line.matchAll(/"permission":"([^"]+)","pattern":"\*","action":"deny"/g)) {
+    addUnique(diagnostics.globalDeniedTools, tool[1]);
+  }
+
+  if (line.includes("AI_APICallError") || line.includes("isRetryable")) {
+    const retryable = line.includes('"isRetryable":true') || line.includes("isRetryable=true");
+    const status = line.match(/"statusCode":(\d+)/)?.[1] ?? line.match(/statusCode=(\d+)/)?.[1];
+    const marker = line.includes("litellm_cloud_proxy_error") ? "litellm_cloud_proxy_error" : "provider_error";
+    addUnique(diagnostics.providerRetryErrors, [status, retryable ? "retryable" : "", marker].filter(Boolean).join(" "));
+  }
+}
+
+function finalizeAgentStageDiagnostics(diagnostics) {
+  const buildAgents = new Set(diagnostics.llmAgentsAfterCommand);
+  if (buildAgents.has("vela-build") && diagnostics.planningContractInBuildRequest) {
+    diagnostics.mixedState.push("build agent inherited planning contract");
+  }
+  if (buildAgents.has("vela-build") && diagnostics.globalDeniedTools.some((tool) => tool === "edit" || tool === "write" || tool === "bash")) {
+    diagnostics.mixedState.push("build agent still has plan-stage tool denies");
+  }
+  diagnostics.globalDeniedTools.sort();
+}
+
+function hasAgentStageDiagnostics(diagnostics) {
+  if (!diagnostics) return false;
+  return Boolean(
+    diagnostics.sessionCreatedAgent ||
+      diagnostics.buildPlanCommandAgents.length > 0 ||
+      diagnostics.agentSwitchEvents > 0 ||
+      diagnostics.llmAgentsAfterCommand.length > 0 ||
+      diagnostics.globalDeniedTools.length > 0 ||
+      diagnostics.planningContractInBuildRequest ||
+      diagnostics.providerRetryErrors.length > 0
+  );
+}
+
+function includesPlanningContract(line) {
+  return line.includes("Vela planning contract") || line.includes("Stay in planning mode") || line.includes("Do not edit source");
+}
+
+function extractField(line, field) {
+  return line.match(new RegExp(`${field}=([^\\s]+)`))?.[1];
+}
+
+function addUnique(list, value) {
+  if (!value || list.includes(value)) return;
+  list.push(value);
 }
 
 function firstMarkdownHeading(text) {

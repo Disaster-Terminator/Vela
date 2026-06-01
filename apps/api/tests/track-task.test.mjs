@@ -181,6 +181,46 @@ describe("track-task operator helper", () => {
     expect(evidence.permissionDenials).toHaveLength(1);
   });
 
+  it("summarizes plan-to-build mixed state without requiring raw log scans", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-trace-stage-mismatch-"));
+    const taskId = "task-1";
+    const sessionId = "ses_1";
+    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const planDir = join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId);
+    mkdirSync(logRoot, { recursive: true });
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(
+      join(logRoot, "trace.log"),
+      [
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"},{"permission":"write","pattern":"*","action":"deny"},{"permission":"bash","pattern":"*","action":"deny"}] created`,
+        `INFO service=session.prompt session.id=${sessionId} command=build-plan agent=vela-plan command`,
+        "INFO service=bus type=session.next.agent.switched publishing",
+        `ERROR service=llm session.id=${sessionId} agent=vela-build error={"error":{"name":"AI_APICallError","requestBodyValues":{"messages":[{"role":"system","content":"# Vela Builder"},{"role":"user","content":"Vela planning contract:\\nRules:\\n- Stay in planning mode."}]},"statusCode":502,"responseBody":"{\\"error\\":\\"litellm_cloud_proxy_error\\"}","isRetryable":true}} stream error`,
+        `INFO service=llm session.id=${sessionId} agent=vela-build mode=primary stream`
+      ].join("\n")
+    );
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const evidence = collectLocalTraceEvidence({ taskId, sessionId, projectRoot: root });
+    const report = buildTaskReport({
+      task: { id: taskId, title: "Task", stage: "unknown", updatedAt: "unknown" },
+      snapshot: { task: { id: taskId }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      localTrace: evidence
+    });
+
+    expect(report).toContain("agent stage diagnostics:");
+    expect(report).toContain("session created agent: vela-plan");
+    expect(report).toContain("build-plan command agent: vela-plan");
+    expect(report).toContain("agent switch events: 1");
+    expect(report).toContain("LLM agents after command: vela-build");
+    expect(report).toContain("global denied tools: bash, edit, write");
+    expect(report).toContain("planning contract in build request: yes");
+    expect(report).toContain("mixed state: build agent inherited planning contract");
+    expect(report).toContain("mixed state: build agent still has plan-stage tool denies");
+    expect(report).toContain("provider retry errors: 1");
+    expect(report).toContain("litellm_cloud_proxy_error");
+  });
+
   it("falls back to local trace evidence when the task is not in the current API database", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-api-missing-"));
     const taskId = "task-1";
