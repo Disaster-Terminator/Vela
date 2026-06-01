@@ -4,22 +4,14 @@ export const workspacePackageName = "@vela/core";
 
 export const TaskStageSchema = z.enum([
   "created",
-  "clarifying",
-  "requirement_ready",
-  "dsl_ready",
-  "skill_matched",
-  "context_ready",
+  "planning",
+  "waiting_question",
   "plan_ready",
-  "waiting_user",
   "executing",
   "waiting_permission",
-  "diff_ready",
-  "auditing",
-  "audit_passed",
   "verifying",
   "verified",
   "needs_repair",
-  "needs_plan_revision",
   "pr_ready",
   "pr_created",
   "failed",
@@ -29,14 +21,9 @@ export const TaskStageSchema = z.enum([
 export type TaskStage = z.infer<typeof TaskStageSchema>;
 
 export const ArtifactKindSchema = z.enum([
-  "requirement",
-  "requirement_boundary_claims",
-  "dsl",
-  "skill_match",
-  "context_manifest",
-  "delivery_plan",
-  "opencode_execution",
-  "change_artifact",
+  "plan",
+  "execution_run",
+  "change_summary",
   "verify_report",
   "pr_artifact"
 ]);
@@ -56,14 +43,9 @@ export const ArtifactRecordSchema = z.object({
 export type ArtifactRecord = z.infer<typeof ArtifactRecordSchema>;
 
 export const ArtifactRecordMapSchema = z.object({
-  requirement: ArtifactRecordSchema.optional(),
-  requirement_boundary_claims: ArtifactRecordSchema.optional(),
-  dsl: ArtifactRecordSchema.optional(),
-  skill_match: ArtifactRecordSchema.optional(),
-  context_manifest: ArtifactRecordSchema.optional(),
-  delivery_plan: ArtifactRecordSchema.optional(),
-  opencode_execution: ArtifactRecordSchema.optional(),
-  change_artifact: ArtifactRecordSchema.optional(),
+  plan: ArtifactRecordSchema.optional(),
+  execution_run: ArtifactRecordSchema.optional(),
+  change_summary: ArtifactRecordSchema.optional(),
   verify_report: ArtifactRecordSchema.optional(),
   pr_artifact: ArtifactRecordSchema.optional()
 });
@@ -477,146 +459,16 @@ export const VerifyCommandSpecSchema = z.union([
 
 export type VerifyCommandSpec = z.infer<typeof VerifyCommandSpecSchema>;
 
-export const RequirementDslSchema = z.object({
-  schemaVersion: z.literal("vela.dsl.v1"),
-  intent: z.string().min(1),
-  entity: z.string().min(1),
-  layers: z.array(z.enum(["frontend", "backend", "db", "test"])).min(1),
-  surfaces: z
-    .array(
-      z.object({
-        kind: z.string().min(1),
-        route: z.string().optional(),
-        componentHint: z.string().optional()
-      })
-    )
-    .min(1),
-  fields: z.array(z.object({ name: z.string().min(1), source: z.string().min(1) })),
-  constraints: z.object({
-    backendChange: z.boolean(),
-    persistence: z.boolean(),
-    fakeDataAllowed: z.boolean()
-  }),
-  acceptanceCriteria: z.array(z.string()).min(1),
-  verify: z.object({
-    commands: z.array(VerifyCommandSpecSchema).min(1)
-  })
-});
-
-export type RequirementDsl = z.infer<typeof RequirementDslSchema>;
-
-export const SkillMatchArtifactSchema = z.object({
-  schemaVersion: z.literal("vela.skill_match.v1"),
-  skillId: z.string().min(1),
-  skillName: z.string().min(1),
-  confidence: z.number().min(0).max(1),
-  matchedIntents: z.array(z.string()),
-  matchedEntities: z.array(z.string())
-});
-
-export type SkillMatchArtifact = z.infer<typeof SkillMatchArtifactSchema>;
-
-export const ContextManifestSchema = z.object({
-  schemaVersion: z.literal("vela.context.v1"),
-  repo: z.string().min(1),
-  baseSha: z.string().min(1),
-  files: z
-    .array(
-      z.object({
-        path: z.string().min(1),
-        role: z.string().min(1),
-        reason: z.string().min(1),
-        sha: z.string().min(1),
-        selectedBy: z.string().min(1),
-        confidence: z.number().min(0).max(1)
-      })
-    )
-    .min(1),
-  rejectedCandidates: z.array(z.object({ path: z.string().min(1), reason: z.string().min(1) })),
-  missingEvidence: z.array(z.string()),
-  unknowns: z.array(z.string())
-});
-
-export type ContextManifest = z.infer<typeof ContextManifestSchema>;
-
-export const DeliveryPlanSchema = z.object({
-  schemaVersion: z.literal("vela.plan.v1"),
-  goal: z.string().min(1),
-  files: z.array(z.string()).min(1),
-  steps: z.array(z.string()).min(1),
-  outOfScope: z.array(z.string()),
-  verifyCommands: z.array(VerifyCommandSpecSchema).min(1),
-  risks: z.array(z.string())
-});
-
-export type DeliveryPlan = z.infer<typeof DeliveryPlanSchema>;
-
-export const ExecutionPolicySchema = z.object({
-  plannedFiles: z.array(
-    z.object({
-      path: z.string().min(1),
-      operation: z.enum(["inspect", "modify", "create", "delete", "test", "migration", "verify-only"]),
-      reason: z.string().min(1),
-      proves: z.array(z.string()).optional()
-    })
-  ),
-  safetyDenyGlobs: z.array(z.string()),
-  requiresPlanRevisionWhen: z.array(
-    z.enum([
-      "touch_outside_planned_files",
-      "add_dependency_or_lockfile",
-      "modify_auth_or_security",
-      "add_or_change_migration",
-      "change_public_api_contract"
-    ])
-  ),
-  maxUnplannedTestFiles: z.number().int().nonnegative().optional(),
-  source: z.enum(["accepted_plan"])
-});
-
-export type ExecutionPolicy = z.infer<typeof ExecutionPolicySchema>;
-
-const ExecutionSourceArtifactVersionSchema = z.object({
-  id: z.string().min(1),
-  version: z.number().int().positive()
-});
-
-export const ExecutionContractSchema = z.object({
-  schemaVersion: z.literal("vela.execution.v1"),
+export const VelaPlanSummarySchema = z.object({
   taskId: z.string().min(1),
-  worktreePath: z.string().min(1),
-    runtime: z.object({
-      kind: z.literal("opencode"),
-      bindingId: z.string().min(1),
-      worktreeId: z.string().min(1),
-      executionRunId: z.string().min(1),
-      primarySessionRef: BackendRawRefSchema
-    }),
-  runtimePolicy: z.object({
-    permissionMode: z.enum(["accept_edits_with_escalation"]),
-    subagentPolicy: z.enum(["disabled", "read_only"]),
-    eventScope: z.enum(["primary_session"])
-  }),
-  sourceArtifactVersions: z.object({
-    requirement: ExecutionSourceArtifactVersionSchema,
-    dsl: ExecutionSourceArtifactVersionSchema,
-    contextManifest: ExecutionSourceArtifactVersionSchema,
-    plan: ExecutionSourceArtifactVersionSchema
-  }),
-  skillContract: z.object({
-    id: z.string().min(1),
-    hash: z.string().min(1)
-  }),
-  requirementArtifactId: z.string().min(1),
-  dslArtifactId: z.string().min(1),
-  contextManifestArtifactId: z.string().min(1),
-  planArtifactId: z.string().min(1),
-  executionPolicy: ExecutionPolicySchema,
-  skillPolicy: ExecutionPolicySchema.optional(),
-  instructions: z.string().min(1)
+  path: z.string().min(1),
+  ready: z.boolean(),
+  goal: z.string().min(1).optional(),
+  blockers: z.array(z.string().min(1)).default([]),
+  verifyCommands: z.array(z.string().min(1)).default([])
 });
 
-export type ExecutionContract = z.infer<typeof ExecutionContractSchema>;
+export type VelaPlanSummary = z.infer<typeof VelaPlanSummarySchema>;
 
 export const ChangeArtifactSchema = z.object({
   schemaVersion: z.literal("vela.change.v1"),

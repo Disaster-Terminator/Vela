@@ -2,40 +2,42 @@ import { describe, expect, it } from "vitest";
 import {
   ArtifactKindSchema,
   ChangeArtifactSchema,
-  ContextManifestSchema,
-  DeliveryPlanSchema,
-  ExecutionContractSchema,
   PrArtifactSchema,
   RuntimeTimelineItemSchema,
   RequirementArtifactSchema,
   RequirementBoundaryClaimsSchema,
-  RequirementDslSchema,
-  SkillMatchArtifactSchema,
   TaskEventSchema,
   TaskRuntimeBindingSchema,
   TaskSchema,
   TaskStateSchema,
   TaskStageSchema,
+  VelaPlanSummarySchema,
   runtimeTimelineFromEvents,
   VerifyReportSchema
 } from "../src/index.js";
 
 describe("P0 core schemas", () => {
-  it("locks the task stages and artifact kinds from the frozen design", () => {
-    expect(TaskStageSchema.options).toContain("diff_ready");
-    expect(TaskStageSchema.options).toContain("needs_repair");
-    expect(TaskStageSchema.options).toContain("needs_plan_revision");
-    expect(TaskStageSchema.options).toContain("pr_created");
+  it("locks task stages and artifact kinds to the OpenCode workflow reset", () => {
+    expect(TaskStageSchema.options).toEqual([
+      "created",
+      "planning",
+      "waiting_question",
+      "plan_ready",
+      "executing",
+      "waiting_permission",
+      "verifying",
+      "verified",
+      "needs_repair",
+      "pr_ready",
+      "pr_created",
+      "failed",
+      "cancelled"
+    ]);
 
     expect(ArtifactKindSchema.options).toEqual([
-      "requirement",
-      "requirement_boundary_claims",
-      "dsl",
-      "skill_match",
-      "context_manifest",
-      "delivery_plan",
-      "opencode_execution",
-      "change_artifact",
+      "plan",
+      "execution_run",
+      "change_summary",
       "verify_report",
       "pr_artifact"
     ]);
@@ -105,48 +107,26 @@ describe("P0 core schemas", () => {
     });
   });
 
-  it("requires semi-strong DSL fields for policy and verification", () => {
-    const validDsl = {
-      schemaVersion: "vela.dsl.v1",
-      intent: "frontend.display_derived_field",
-      entity: "Article",
-      layers: ["frontend"],
-      surfaces: [{ kind: "article_detail", route: "/article/:slug", componentHint: "Article" }],
-      fields: [
-        { name: "wordCount", source: "derived:Article.body" },
-        { name: "readingMinutes", source: "derived:Article.body" }
-      ],
-      constraints: { backendChange: false, persistence: false, fakeDataAllowed: false },
-      acceptanceCriteria: ["正文下方展示字数"],
-      verify: { commands: [{ command: "npm run test", required: false }, { command: "npm run build -w frontend", required: true }] }
-    };
+  it("accepts current task plan summary projections", () => {
+    expect(
+      VelaPlanSummarySchema.parse({
+        taskId: "task-1",
+        path: ".vela/tasks/task-1/plan.md",
+        ready: true,
+        goal: "在文章详情页展示字数和预计阅读时间",
+        blockers: [],
+        verifyCommands: ["npm run test"]
+      }).ready
+    ).toBe(true);
 
-    expect(RequirementDslSchema.safeParse(validDsl).success).toBe(true);
-    expect(RequirementDslSchema.safeParse({ ...validDsl, constraints: undefined }).success).toBe(false);
-  });
-
-  it("captures selected and rejected context evidence", () => {
-    const manifest = ContextManifestSchema.parse({
-      schemaVersion: "vela.context.v1",
-      repo: "conduit",
-      baseSha: "abc123",
-      files: [
-        {
-          path: "frontend/src/routes/Article/Article.jsx",
-          role: "article_detail",
-          reason: "renders Article.body",
-          sha: "def456",
-          selectedBy: "skill:frontend-display-derived-field",
-          confidence: 0.9
-        }
-      ],
-      rejectedCandidates: [{ path: "backend/controllers/articles.js", reason: "backendChange=false" }],
-      missingEvidence: [],
-      unknowns: []
-    });
-
-    expect(manifest.files[0]?.path).toContain("Article.jsx");
-    expect(ContextManifestSchema.safeParse({ ...manifest, files: [] }).success).toBe(false);
+    expect(
+      VelaPlanSummarySchema.parse({
+        taskId: "task-2",
+        path: ".vela/tasks/task-2/plan.md",
+        ready: false,
+        blockers: ["需要确认展示位置"]
+      }).verifyCommands
+    ).toEqual([]);
   });
 
   it("validates task and event envelopes", () => {
@@ -173,9 +153,9 @@ describe("P0 core schemas", () => {
         id: "event-1",
         taskId: "task-1",
         type: "artifact_recorded",
-        stage: "dsl_ready",
+        stage: "plan_ready",
         createdAt: "2026-05-21T00:00:00.000Z",
-        payload: { artifactKind: "dsl", artifactId: "artifact-dsl" }
+        payload: { artifactKind: "plan", artifactId: "artifact-plan" }
       }).type
     ).toBe("artifact_recorded");
   });
@@ -382,106 +362,7 @@ describe("P0 core schemas", () => {
     ).toBe(false);
   });
 
-  it("validates skill match and delivery plan artifacts", () => {
-    expect(
-      SkillMatchArtifactSchema.parse({
-        schemaVersion: "vela.skill_match.v1",
-        skillId: "frontend-display-derived-field",
-        skillName: "Frontend display derived field",
-        confidence: 0.92,
-        matchedIntents: ["frontend.display_derived_field"],
-        matchedEntities: ["Article"]
-      }).skillId
-    ).toBe("frontend-display-derived-field");
-
-    expect(
-      DeliveryPlanSchema.parse({
-        schemaVersion: "vela.plan.v1",
-        goal: "Display word count and reading minutes below the article body.",
-        files: ["frontend/src/routes/Article/Article.jsx"],
-        steps: ["Add a local word counter helper", "Render metadata below the body"],
-        outOfScope: ["No backend changes"],
-        verifyCommands: [{ command: "npm run test", required: false }],
-        risks: ["Article.body may be empty"]
-      }).steps
-    ).toHaveLength(2);
-  });
-
-  it("validates execution, change, verify, and PR artifacts", () => {
-    expect(
-      ExecutionContractSchema.safeParse({
-        schemaVersion: "vela.execution.v1",
-        taskId: "task-1",
-        worktreePath: ".vela/worktrees/task-1",
-        requirementArtifactId: "artifact-requirement",
-        dslArtifactId: "artifact-dsl",
-        contextManifestArtifactId: "artifact-context",
-        planArtifactId: "artifact-plan",
-        skillPolicy: {
-          allowedFileGlobs: ["frontend/src/**"],
-          forbiddenFileGlobs: ["backend/**"],
-          maxFilesChanged: 4
-        },
-        instructions: "Implement only the approved plan."
-      }).success
-    ).toBe(false);
-
-    expect(
-      ExecutionContractSchema.parse({
-        schemaVersion: "vela.execution.v1",
-        taskId: "task-1",
-        worktreePath: ".vela/worktrees/task-1",
-        runtime: {
-          kind: "opencode",
-          bindingId: "runtime-1",
-          worktreeId: "worktree-1",
-          executionRunId: "execution-1",
-          primarySessionRef: { provider: "opencode", rawId: "ses_primary", serverUrl: "http://127.0.0.1:4097" }
-        },
-        runtimePolicy: {
-          permissionMode: "accept_edits_with_escalation",
-          subagentPolicy: "disabled",
-          eventScope: "primary_session"
-        },
-        sourceArtifactVersions: {
-          requirement: { id: "artifact-requirement", version: 1 },
-          dsl: { id: "artifact-dsl", version: 1 },
-          contextManifest: { id: "artifact-context", version: 1 },
-          plan: { id: "artifact-plan", version: 1 }
-        },
-        skillContract: { id: "frontend-display-derived-field", hash: "sha256:skill-contract" },
-        requirementArtifactId: "artifact-requirement",
-        dslArtifactId: "artifact-dsl",
-        contextManifestArtifactId: "artifact-context",
-        planArtifactId: "artifact-plan",
-        executionPolicy: {
-          plannedFiles: [
-            {
-              path: "frontend/src/routes/Article/Article.jsx",
-              operation: "modify",
-              reason: "Selected by accepted plan."
-            }
-          ],
-          safetyDenyGlobs: [".git/**", "node_modules/**"],
-          requiresPlanRevisionWhen: ["touch_outside_planned_files"],
-          source: "accepted_plan"
-        },
-        skillPolicy: {
-          plannedFiles: [
-            {
-              path: "frontend/src/routes/Article/Article.jsx",
-              operation: "modify",
-              reason: "Selected by accepted plan."
-            }
-          ],
-          safetyDenyGlobs: [".git/**", "node_modules/**"],
-          requiresPlanRevisionWhen: ["touch_outside_planned_files"],
-          source: "accepted_plan"
-        },
-        instructions: "Implement only the approved plan."
-      }).executionPolicy.source
-    ).toBe("accepted_plan");
-
+  it("validates change, verify, and PR records", () => {
     expect(
       ChangeArtifactSchema.parse({
         schemaVersion: "vela.change.v1",
