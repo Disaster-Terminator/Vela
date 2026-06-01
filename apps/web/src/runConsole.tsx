@@ -197,9 +197,9 @@ function removeInterimFromManualDraft(
 const completedStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"]);
 const diffDefaultStages = new Set(["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created"]);
 export const homeExampleTasks = [
-  "文章模块增加 draft/published 状态：后端 API 支持保存草稿，数据库记录状态，列表默认隐藏草稿，并补充测试。",
-  "文章支持封面图：数据库新增 coverImage 字段，后端校验图片 URL，新建/编辑表单可填写，列表和详情页展示封面并补测试。",
-  "评论支持点赞/取消点赞：后端记录用户 reaction，数据库保证同一用户不重复点赞，文章详情页实时展示点赞数并覆盖测试。"
+  "Article 模型加 coverImage 字段，新建/编辑文章表单支持输入 URL，列表卡片和详情页展示封面图",
+  "Article 增加 status 枚举（draft/published），编辑器新增“保存草稿”，列表默认过滤 draft，个人主页增加 Drafts Tab",
+  "利用 updatedAt 在文章详情页展示“最后编辑于 X 小时前”，同时后端保证 update 会刷新该字段"
 ];
 
 function taskListHref(task: TaskListItemDto, taskView: "active" | "archived"): string {
