@@ -18,6 +18,8 @@ export const TaskStageSchema = z.enum([
   "audit_passed",
   "verifying",
   "verified",
+  "needs_repair",
+  "needs_plan_revision",
   "pr_ready",
   "pr_created",
   "failed",

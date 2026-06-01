@@ -2,6 +2,7 @@ import type { ArtifactKind, ArtifactRecord, ArtifactRecordMap, TaskStage } from 
 
 export { buildVelaExecutionContract, type BuildVelaExecutionContractInput } from "./execution-contract.js";
 export { buildRequirementBoundaryClaims } from "./requirement-claims.js";
+export * from "./delivery-evidence.js";
 export {
   validateVelaPlanQuality,
   type PlanQualityIssue,
@@ -48,8 +49,10 @@ const allowedTransitions: Readonly<Record<TaskStage, readonly TaskStage[]>> = {
   diff_ready: ["auditing", "executing", "failed", "cancelled"],
   auditing: ["audit_passed", "diff_ready", "failed", "cancelled"],
   audit_passed: ["verifying", "auditing", "failed", "cancelled"],
-  verifying: ["verified", "audit_passed", "failed", "cancelled"],
-  verified: ["pr_ready", "verifying", "failed", "cancelled"],
+  verifying: ["verified", "audit_passed", "needs_repair", "needs_plan_revision", "failed", "cancelled"],
+  verified: ["pr_ready", "needs_repair", "needs_plan_revision", "verifying", "failed", "cancelled"],
+  needs_repair: ["executing", "failed", "cancelled"],
+  needs_plan_revision: ["waiting_user", "failed", "cancelled"],
   pr_ready: ["pr_created", "verified", "failed", "cancelled"],
   pr_created: [],
   failed: ["executing"],

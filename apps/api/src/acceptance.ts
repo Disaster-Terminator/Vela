@@ -277,7 +277,10 @@ function fakeChangeArtifact(
     schemaVersion: "vela.change.v1",
     baseSha,
     headSha: "acceptance-head",
-    filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+    filesChanged: [
+      { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+      { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+    ],
     diffSummary: "modified Article.jsx",
     patch,
     forbiddenFilesTouched: [],

@@ -23,6 +23,8 @@ import {
 describe("P0 core schemas", () => {
   it("locks the task stages and artifact kinds from the frozen design", () => {
     expect(TaskStageSchema.options).toContain("diff_ready");
+    expect(TaskStageSchema.options).toContain("needs_repair");
+    expect(TaskStageSchema.options).toContain("needs_plan_revision");
     expect(TaskStageSchema.options).toContain("pr_created");
 
     expect(ArtifactKindSchema.options).toEqual([

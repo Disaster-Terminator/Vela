@@ -35,7 +35,7 @@ describe("P0 API acceptance command core", () => {
       "verify_report",
       "pr_artifact"
     ]);
-    expect(summary.diff.files).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(summary.diff.files).toEqual(["frontend/src/routes/Article/Article.jsx", "frontend/src/routes/Article/Article.test.jsx"]);
     expect(summary.verify.status).toBe("passed");
     expect(summary.pr).toEqual({
       status: "created",

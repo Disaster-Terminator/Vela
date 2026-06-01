@@ -2124,7 +2124,10 @@ describe("Vela API", () => {
                 schemaVersion: "vela.change.v1",
                 baseSha: binding.worktree.baseSha,
                 headSha: "head",
-                filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+                filesChanged: [
+                  { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+                  { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+                ],
                 diffSummary: "modified Article.jsx",
                 patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+full patch from run",
                 forbiddenFilesTouched: [],
@@ -2174,11 +2177,89 @@ describe("Vela API", () => {
     finishExecution?.();
     await waitForTaskStage(app, taskId, "pr_ready");
     const completedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
-    expect(completedSnapshot.json().evidence.changedFiles).toEqual(["frontend/src/routes/Article/Article.jsx"]);
+    expect(completedSnapshot.json().evidence.changedFiles).toEqual([
+      "frontend/src/routes/Article/Article.jsx",
+      "frontend/src/routes/Article/Article.test.jsx"
+    ]);
     expect(completedSnapshot.json().diff).toMatchObject({
-      files: ["frontend/src/routes/Article/Article.jsx"],
+      files: ["frontend/src/routes/Article/Article.jsx", "frontend/src/routes/Article/Article.test.jsx"],
       unifiedDiff: expect.stringContaining("+full patch from run")
     });
+    await app.close();
+  });
+
+  it("moves execution to needs_repair when production changes lack test evidence", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        logs: ["changed production only"],
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          diffSummary: "changed Article only",
+          patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+production only",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "npm run test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "needs_repair");
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(JSON.stringify(events.json())).toContain("delivery_evidence_failed");
+    expect(JSON.stringify(events.json())).toContain("missing_behavior_test_change");
+    await app.close();
+  });
+
+  it("moves execution to needs_plan_revision when a diff touches unplanned production files", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      clarificationGate: true,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task.id, now),
+      runTask: async ({ binding }) => ({
+        logs: ["changed an unplanned backend file"],
+        changeArtifact: {
+          schemaVersion: "vela.change.v1",
+          baseSha: binding.worktree.baseSha,
+          headSha: "head",
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "backend/controllers/articles.js", changeType: "modify" }
+          ],
+          diffSummary: "changed frontend and backend",
+          patch: "diff --git a/backend/controllers/articles.js b/backend/controllers/articles.js\n+backend change",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        },
+        verifyReport: {
+          schemaVersion: "vela.verify.v1",
+          commands: [{ command: "npm run test", cwd: binding.worktree.path, required: true, exitCode: 0, durationMs: 1, status: "passed" }],
+          status: "passed"
+        }
+      })
+    });
+    const taskId = await createAcceptedPlanTask(app);
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitForTaskStage(app, taskId, "needs_plan_revision");
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(JSON.stringify(events.json())).toContain("delivery_evidence_failed");
+    expect(JSON.stringify(events.json())).toContain("unplanned_production_file_changed");
     await app.close();
   });
 
@@ -2362,7 +2443,10 @@ describe("Vela API", () => {
                 schemaVersion: "vela.change.v1",
                 baseSha: binding.worktree.baseSha,
                 headSha: "head",
-                filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+                filesChanged: [
+                  { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+                  { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+                ],
                 diffSummary: "modified Article.jsx",
                 patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+full patch from run",
                 forbiddenFilesTouched: [],
@@ -2450,7 +2534,10 @@ describe("Vela API", () => {
                 schemaVersion: "vela.change.v1",
                 baseSha: binding.worktree.baseSha,
                 headSha: "head",
-                filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+                filesChanged: [
+                  { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+                  { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+                ],
                 diffSummary: "modified Article.jsx",
                 patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+finished before abort",
                 forbiddenFilesTouched: [],
@@ -3422,7 +3509,10 @@ describe("Vela API", () => {
             schemaVersion: "vela.change.v1",
             baseSha: binding.worktree.baseSha,
             headSha: "retry-head",
-            filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+            filesChanged: [
+              { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+              { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+            ],
             diffSummary: "retry changed Article.jsx",
             patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+retry patch",
             forbiddenFilesTouched: [],
@@ -3531,7 +3621,10 @@ describe("Vela API", () => {
           schemaVersion: "vela.change.v1",
           baseSha: binding.worktree.baseSha,
           headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+          ],
           diffSummary: "modified Article.jsx",
           patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+snapshot patch",
           forbiddenFilesTouched: [],
@@ -3563,7 +3656,7 @@ describe("Vela API", () => {
     expect(body.task.stage).toBe("pr_ready");
     expect(body.artifacts.every((artifact: { payload?: unknown }) => artifact.payload === undefined)).toBe(true);
     expect(body.diff).toEqual({
-      files: ["frontend/src/routes/Article/Article.jsx"],
+      files: ["frontend/src/routes/Article/Article.jsx", "frontend/src/routes/Article/Article.test.jsx"],
       unifiedDiff: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+snapshot patch",
       source: "change_artifact"
     });
@@ -4650,7 +4743,10 @@ describe("Vela API", () => {
           schemaVersion: "vela.change.v1",
           baseSha: binding.worktree.baseSha,
           headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+          ],
           diffSummary: "modified Article.jsx",
           patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+pr patch",
           forbiddenFilesTouched: [],
@@ -4739,7 +4835,10 @@ describe("Vela API", () => {
           schemaVersion: "vela.change.v1",
           baseSha: binding.worktree.baseSha,
           headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+          ],
           diffSummary: "modified Article.jsx",
           patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+pr unavailable patch",
           forbiddenFilesTouched: [],
@@ -4794,7 +4893,10 @@ describe("Vela API", () => {
           schemaVersion: "vela.change.v1",
           baseSha: binding.worktree.baseSha,
           headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+          ],
           diffSummary: "modified Article.jsx",
           patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+github patch",
           forbiddenFilesTouched: [],
@@ -4862,7 +4964,10 @@ describe("Vela API", () => {
           schemaVersion: "vela.change.v1",
           baseSha: binding.worktree.baseSha,
           headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+          ],
           diffSummary: "modified Article.jsx",
           patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+gh patch",
           forbiddenFilesTouched: [],
@@ -4934,7 +5039,10 @@ describe("Vela API", () => {
           schemaVersion: "vela.change.v1",
           baseSha: binding.worktree.baseSha,
           headSha: "head",
-          filesChanged: [{ path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" }],
+          filesChanged: [
+            { path: "frontend/src/routes/Article/Article.jsx", changeType: "modify" },
+            { path: "frontend/src/routes/Article/Article.test.jsx", changeType: "add" }
+          ],
           diffSummary: "modified Article.jsx",
           patch: "diff --git a/frontend/src/routes/Article/Article.jsx b/frontend/src/routes/Article/Article.jsx\n+gh inferred patch",
           forbiddenFilesTouched: [],

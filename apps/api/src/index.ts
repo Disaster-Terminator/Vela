@@ -38,6 +38,7 @@ import {
   IllegalTaskCommandError,
   recordArtifact,
   transitionTaskStage,
+  validateDeliveryEvidence,
   validateVelaPlanQuality
 } from "@vela/orchestrator";
 import {
@@ -2910,7 +2911,8 @@ function publicEventPayload(event: TaskEvent): Record<string, unknown> {
         "operation",
         "attempt",
         "currentAttemptId",
-        "questionId"
+        "questionId",
+        "issues"
       ]),
       ...(message ? { message } : {})
     });
@@ -3883,6 +3885,23 @@ function finalizeRunTaskResult(storage: SqliteStorage, task: Task, result: RunTa
   );
   appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { status: result.verifyReport.status });
   if (updatedTask.stage === "verified") {
+    const executionContract = latestArtifactPayload<ExecutionContract>(storage, task.id, "opencode_execution");
+    const deliveryEvidence = validateDeliveryEvidence({
+      plan: latestArtifactPayload<DeliveryPlan>(storage, task.id, "delivery_plan"),
+      executionPolicy: executionContract?.executionPolicy,
+      requirementClaims: requirementBoundaryClaimsForTask(storage, task.id),
+      change: result.changeArtifact,
+      verify: result.verifyReport
+    });
+    if (deliveryEvidence.status !== "passed") {
+      updatedTask = storage.updateTaskStage(task.id, deliveryEvidence.status, new Date().toISOString());
+      appendEvent(storage, task.id, "runtime_event", updatedTask.stage, {
+        subtype: "delivery_evidence_failed",
+        issues: deliveryEvidence.issues
+      });
+      appendEvent(storage, task.id, "stage_transitioned", updatedTask.stage, { reason: "delivery_evidence_failed" });
+      return updatedTask;
+    }
     updatedTask = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
     appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "verification_passed" });
   }
