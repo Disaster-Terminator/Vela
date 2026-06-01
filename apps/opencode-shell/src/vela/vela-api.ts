@@ -47,10 +47,17 @@ export type VelaExecutePlanResult = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
-const VELA_INTERNAL_AGENTS = new Set(["vela-plan", "vela-build"])
+const VELA_INTERNAL_AGENTS = new Set(["plan", "build", "vela-plan", "vela-build"])
+const VELA_RESERVED_SLASH_COMMANDS = new Set(["build-plan"])
 
 export function isVelaInternalAgent(agentName: string | undefined) {
   return !!agentName && VELA_INTERNAL_AGENTS.has(agentName)
+}
+
+export function isVelaReservedSlashCommand(commandName: string | undefined) {
+  if (!commandName) return false
+  const normalized = commandName.startsWith("/") ? commandName.slice(1) : commandName
+  return VELA_RESERVED_SLASH_COMMANDS.has(normalized)
 }
 
 export async function fetchVelaArtifactGates(

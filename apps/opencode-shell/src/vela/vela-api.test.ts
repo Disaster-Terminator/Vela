@@ -6,6 +6,7 @@ import {
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
   isVelaInternalAgent,
+  isVelaReservedSlashCommand,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -122,9 +123,17 @@ describe("Vela artifact gate API", () => {
   })
 
   it("marks Vela workflow agents as internal-only UI choices", () => {
+    expect(isVelaInternalAgent("plan")).toBe(true)
+    expect(isVelaInternalAgent("build")).toBe(true)
     expect(isVelaInternalAgent("vela-plan")).toBe(true)
     expect(isVelaInternalAgent("vela-build")).toBe(true)
     expect(isVelaInternalAgent("general")).toBe(false)
+  })
+
+  it("reserves Vela slash commands so OpenCode custom commands do not duplicate them", () => {
+    expect(isVelaReservedSlashCommand("build-plan")).toBe(true)
+    expect(isVelaReservedSlashCommand("/build-plan")).toBe(true)
+    expect(isVelaReservedSlashCommand("plan")).toBe(false)
   })
 
 })

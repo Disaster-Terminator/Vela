@@ -1,6 +1,14 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "agent": {
+    "plan": {
+      "mode": "primary",
+      "hidden": true
+    },
+    "build": {
+      "mode": "primary",
+      "hidden": true
+    },
     "vela-plan": {
       "mode": "primary",
       "hidden": true,

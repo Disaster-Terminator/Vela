@@ -13,6 +13,14 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
         {
           $schema: "https://opencode.ai/config.json",
           agent: {
+            plan: {
+              mode: "primary",
+              hidden: true
+            },
+            build: {
+              mode: "primary",
+              hidden: true
+            },
             [VELA_PLANNER_AGENT]: {
               mode: "primary",
               hidden: true,
