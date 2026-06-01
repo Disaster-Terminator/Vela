@@ -36,6 +36,10 @@ export type FollowupDraft = {
   agent: string
   model: { providerID: string; modelID: string }
   variant?: string
+  velaWorkflow?: {
+    taskId?: string
+    apiUrl?: string
+  }
 }
 
 type FollowupSendInput = {
@@ -75,6 +79,33 @@ export async function sendFollowupDraft(input: FollowupSendInput) {
 
   const [head, ...tail] = text.split(" ")
   const cmd = head?.startsWith("/") ? head.slice(1) : undefined
+  if (isVelaReservedSlashCommand(cmd)) {
+    setBusy()
+    try {
+      if (!(await wait())) {
+        setIdle()
+        return false
+      }
+
+      const taskId = input.draft.velaWorkflow?.taskId
+      const apiUrl = input.draft.velaWorkflow?.apiUrl
+      if (!taskId || !apiUrl) {
+        setIdle()
+        return false
+      }
+
+      const result = await executeVelaPlan(apiUrl, taskId)
+      if (!result?.accepted) {
+        setIdle()
+        return false
+      }
+      return true
+    } catch (err) {
+      setIdle()
+      throw err
+    }
+  }
+
   if (cmd && input.sync.data.command.find((item) => item.name === cmd)) {
     setBusy()
     try {
@@ -410,6 +441,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       agent,
       model,
       variant,
+      velaWorkflow: input.velaWorkflow,
     }
 
     const clearInput = () => {

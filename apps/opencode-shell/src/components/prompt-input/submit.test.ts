@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import type { Prompt } from "@/context/prompt"
 
 let createPromptSubmit: typeof import("./submit").createPromptSubmit
+let sendFollowupDraft: typeof import("./submit").sendFollowupDraft
 
 const createdClients: string[] = []
 const createdSessions: string[] = []
@@ -212,6 +213,7 @@ beforeAll(async () => {
 
   const mod = await import("./submit")
   createPromptSubmit = mod.createPromptSubmit
+  sendFollowupDraft = mod.sendFollowupDraft
 })
 
 beforeEach(() => {
@@ -372,6 +374,47 @@ describe("prompt submit worktree selection", () => {
       await submit.handleSubmit(event)
       await new Promise((resolve) => setTimeout(resolve, 0))
 
+      expect(velaCalls).toEqual(["http://vela.test/api/tasks/task-1/execute-plan"])
+      expect(commandCalls).toEqual([])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("routes queued build-plan drafts through Vela instead of OpenCode custom command", async () => {
+    syncCommands = [{ name: "build-plan" }]
+    const velaCalls: string[] = []
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      velaCalls.push(String(input))
+      return new Response(JSON.stringify({ accepted: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    }) as typeof fetch
+
+    try {
+      const ok = await sendFollowupDraft({
+        client: clientFor("/repo/main") as any,
+        sync: {
+          data: { command: syncCommands },
+          session: { optimistic: { add: () => undefined, remove: () => undefined } },
+        } as any,
+        serverSync: {
+          child: () => [{ session: [] }, () => undefined],
+        } as any,
+        draft: {
+          sessionID: "session-1",
+          sessionDirectory: "/repo/main",
+          prompt: [{ type: "text", content: "/build-plan", start: 0, end: 11 }],
+          context: [],
+          agent: "agent",
+          model: { providerID: "provider", modelID: "model" },
+          velaWorkflow: { taskId: "task-1", apiUrl: "http://vela.test/" },
+        },
+      })
+
+      expect(ok).toBe(true)
       expect(velaCalls).toEqual(["http://vela.test/api/tasks/task-1/execute-plan"])
       expect(commandCalls).toEqual([])
     } finally {
