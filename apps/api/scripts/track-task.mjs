@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-import { pathToFileURL } from "node:url";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const defaultHost = "127.0.0.1";
 const defaultPort = "8787";
+const defaultProjectRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
 export function resolveApiBaseUrl(argv = [], env = process.env) {
   const apiIndex = argv.indexOf("--api");
@@ -37,6 +40,7 @@ export function buildTaskReport(input) {
   const diff = input.diff ?? snapshot.diff ?? {};
   const logs = logLines(input.logs, snapshot.logs).slice(-12);
   const artifacts = Array.isArray(snapshot.artifacts) ? snapshot.artifacts : [];
+  const localTrace = input.localTrace;
 
   const lines = [
     `task: ${task.id ?? "(unknown)"}`,
@@ -100,7 +104,105 @@ export function buildTaskReport(input) {
     lines.push(`- ${line}`);
   }
 
+  if (localTrace) {
+    lines.push("", "local trace:");
+    lines.push(`task: ${localTrace.taskId ?? "(unknown)"}`);
+    lines.push(`session: ${localTrace.sessionId ?? "(unknown)"}`);
+    lines.push(`matched OpenCode logs: ${localTrace.matchedLogFiles.length}`);
+    for (const file of localTrace.matchedLogFiles.slice(0, 6)) {
+      lines.push(`- ${file}`);
+    }
+    if (localTrace.matchedLogFiles.length > 6) {
+      lines.push(`... ${localTrace.matchedLogFiles.length - 6} more`);
+    }
+    lines.push(`plan path: ${localTrace.plan.path}`);
+    lines.push(`plan exists: ${localTrace.plan.exists}`);
+    lines.push(`plan ready: ${localTrace.plan.ready}`);
+    if (localTrace.plan.heading) {
+      lines.push(`plan heading: ${localTrace.plan.heading}`);
+    }
+    lines.push(`question asked evidence: ${localTrace.questionAskedEvidence.length}`);
+    lines.push(`question registry only: ${localTrace.questionRegistryLines.length}`);
+    lines.push(`plan write permissions: ${localTrace.planWritePermissions.length}`);
+    lines.push(`permission denials: ${localTrace.permissionDenials.length}`);
+    lines.push("recent local evidence:");
+    for (const line of localTrace.relevantEvents.slice(-12)) {
+      lines.push(`- ${line}`);
+    }
+  }
+
   return lines.join("\n");
+}
+
+export function parseTraceArg(value) {
+  const cleaned = String(value ?? "").trim().replace(/^vela_trace=/, "");
+  if (!cleaned) {
+    return { taskId: undefined, sessionId: undefined };
+  }
+  const [taskId, sessionId] = cleaned.split(":", 2);
+  return {
+    taskId: taskId || undefined,
+    sessionId: sessionId || undefined
+  };
+}
+
+export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = defaultProjectRoot, logRoot, worktreeRoot } = {}) {
+  const root = resolve(projectRoot);
+  const resolvedLogRoot = resolve(root, logRoot ?? ".vela/opencode/xdg/data/opencode/log");
+  const resolvedWorktreeRoot = resolve(root, worktreeRoot ?? ".vela/worktrees");
+  const planPath = taskId ? join(resolvedWorktreeRoot, taskId, ".vela/tasks", taskId, "plan.md") : "";
+  const planText = planPath && existsSync(planPath) ? readFileSync(planPath, "utf8") : "";
+  const matchedLogs = [];
+  const questionAskedEvidence = [];
+  const questionRegistryLines = [];
+  const permissionDenials = [];
+  const planWritePermissions = [];
+  const relevantEvents = [];
+  const needles = [taskId, sessionId].filter(Boolean);
+
+  for (const filePath of listLogFiles(resolvedLogRoot)) {
+    const text = readFileSync(filePath, "utf8");
+    if (needles.length > 0 && !needles.some((needle) => text.includes(needle))) {
+      continue;
+    }
+    matchedLogs.push(filePath);
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) {
+        continue;
+      }
+      if (isQuestionRegistryLine(line)) {
+        questionRegistryLines.push(line);
+      } else if (isQuestionAskedEvidenceLine(line)) {
+        questionAskedEvidence.push(line);
+      }
+      if (line.includes("service=permission") && line.includes('"action":"deny"')) {
+        permissionDenials.push(line);
+      }
+      if (line.includes("service=permission") && line.includes("plan.md") && (line.includes("permission=edit") || line.includes("permission=write"))) {
+        planWritePermissions.push(line);
+      }
+      if (isRelevantTraceLine(line, taskId, sessionId)) {
+        relevantEvents.push(line);
+      }
+    }
+  }
+
+  return {
+    taskId,
+    sessionId,
+    matchedLogFiles: matchedLogs,
+    plan: {
+      path: planPath,
+      exists: Boolean(planText),
+      ready: planText.includes("<!-- vela:plan-ready -->"),
+      heading: firstMarkdownHeading(planText)
+    },
+    questionAskedEvidence,
+    questionRegistryLines,
+    permissionDenials,
+    planWritePermissions,
+    relevantEvents
+  };
 }
 
 function eventDetail(event) {
@@ -140,6 +242,42 @@ export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch
     diff: diff.value,
     errors
   };
+}
+
+export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetchImpl = fetch, projectRoot = defaultProjectRoot }) {
+  try {
+    const inspection = await loadTaskInspection({ apiBaseUrl, taskId, fetchImpl });
+    inspection.localTrace = collectLocalTraceEvidence({ taskId: inspection.task?.id ?? taskId, sessionId, projectRoot });
+    return inspection;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const fallbackTask = {
+      id: taskId,
+      title: "(API task unavailable)",
+      stage: "unknown",
+      updatedAt: "(unknown)"
+    };
+    return {
+      task: fallbackTask,
+      snapshot: {
+        task: fallbackTask,
+        runtime: null,
+        controls: {},
+        transcript: [],
+        artifacts: [],
+        permissions: [],
+        diff: { files: [], unifiedDiff: "" },
+        logs: { lines: [] },
+        events: []
+      },
+      events: { events: [] },
+      logs: { text: "", events: [] },
+      permissions: { permissions: [] },
+      diff: { files: [], unifiedDiff: "" },
+      errors: [{ name: "api", message }],
+      localTrace: collectLocalTraceEvidence({ taskId, sessionId, projectRoot })
+    };
+  }
 }
 
 async function loadLatestTask(apiBaseUrl, fetchImpl) {
@@ -182,19 +320,66 @@ function parseJson(text, url) {
 
 export function parseArgs(argv) {
   const taskIndex = argv.indexOf("--task");
+  const traceIndex = argv.indexOf("--trace");
+  const sessionIndex = argv.indexOf("--session");
   const latest = argv.includes("--latest");
   const watch = argv.includes("--watch");
   const json = argv.includes("--json");
   const help = argv.includes("--help") || argv.includes("-h");
   const intervalIndex = argv.indexOf("--interval");
+  const trace = traceIndex >= 0 ? argv[traceIndex + 1] : undefined;
+  const parsedTrace = parseTraceArg(trace);
   return {
     help,
     latest,
     watch,
     json,
     intervalMs: Math.max(500, Number.parseInt(argv[intervalIndex + 1] ?? "2000", 10) || 2000),
-    taskId: taskIndex >= 0 ? argv[taskIndex + 1] : undefined
+    trace,
+    taskId: taskIndex >= 0 ? argv[taskIndex + 1] : parsedTrace.taskId,
+    sessionId: sessionIndex >= 0 ? argv[sessionIndex + 1] : parsedTrace.sessionId
   };
+}
+
+function listLogFiles(logRoot) {
+  if (!existsSync(logRoot)) {
+    return [];
+  }
+  return readdirSync(logRoot, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".log"))
+    .map((entry) => join(logRoot, entry.name))
+    .sort();
+}
+
+function isQuestionRegistryLine(line) {
+  return line.includes("service=tool.registry") && line.includes("question");
+}
+
+function isQuestionAskedEvidenceLine(line) {
+  if (!line.includes("question")) {
+    return false;
+  }
+  if (isQuestionRegistryLine(line)) {
+    return false;
+  }
+  if (line.includes('"permission":"question"')) {
+    return false;
+  }
+  return line.includes("tool=question") || line.includes("permission=question") || line.includes("question.asked") || line.includes("service=question");
+}
+
+function isRelevantTraceLine(line, taskId, sessionId) {
+  return (
+    Boolean(sessionId && line.includes(sessionId)) ||
+    Boolean(taskId && line.includes(taskId)) ||
+    line.includes("service=permission") ||
+    isQuestionRegistryLine(line) ||
+    isQuestionAskedEvidenceLine(line)
+  );
+}
+
+function firstMarkdownHeading(text) {
+  return text.split(/\r?\n/).find((line) => line.startsWith("# "))?.replace(/^#\s+/, "").trim();
 }
 
 function pendingQuestionEntries(transcript) {
@@ -242,7 +427,9 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 
   const apiBaseUrl = resolveApiBaseUrl(argv, env);
   do {
-    const inspection = await loadTaskInspection({ apiBaseUrl, taskId: args.taskId });
+    const inspection = args.trace || args.sessionId
+      ? await loadTraceInspection({ apiBaseUrl, taskId: args.taskId, sessionId: args.sessionId })
+      : await loadTaskInspection({ apiBaseUrl, taskId: args.taskId });
     console.log(args.json ? JSON.stringify(inspection, null, 2) : buildTaskReport(inspection));
     if (!args.watch) {
       return;

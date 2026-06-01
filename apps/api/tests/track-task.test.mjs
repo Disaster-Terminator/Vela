@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { buildTaskReport, loadTaskInspection, parseArgs, resolveApiBaseUrl, selectTask } from "../scripts/track-task.mjs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildTaskReport,
+  collectLocalTraceEvidence,
+  loadTraceInspection,
+  loadTaskInspection,
+  parseArgs,
+  parseTraceArg,
+  resolveApiBaseUrl,
+  selectTask
+} from "../scripts/track-task.mjs";
 
 describe("track-task operator helper", () => {
   it("resolves the API base URL from CLI, env, or local dev defaults", () => {
@@ -23,6 +35,16 @@ describe("track-task operator helper", () => {
   it("recognizes latest and json CLI flags explicitly", () => {
     expect(parseArgs(["--latest", "--json"])).toMatchObject({ latest: true, json: true, taskId: undefined });
     expect(parseArgs(["--task", "task-1", "--latest"])).toMatchObject({ latest: true, taskId: "task-1" });
+    expect(parseArgs(["--trace", "task-1:ses_1"])).toMatchObject({ trace: "task-1:ses_1", taskId: "task-1", sessionId: "ses_1" });
+  });
+
+  it("parses full Vela trace values into task and OpenCode session ids", () => {
+    expect(parseTraceArg("vela_trace=d36ed315-f4e4-47c2-b3b3-a316c617b768:ses_17c631f1fffet3H6f4w0VmjB0P")).toEqual({
+      taskId: "d36ed315-f4e4-47c2-b3b3-a316c617b768",
+      sessionId: "ses_17c631f1fffet3H6f4w0VmjB0P"
+    });
+    expect(parseTraceArg("task-1:ses_1")).toEqual({ taskId: "task-1", sessionId: "ses_1" });
+    expect(parseTraceArg("task-1")).toEqual({ taskId: "task-1", sessionId: undefined });
   });
 
   it("builds an audit report with status, unresolved questions, permissions, log tail, and diff summary", () => {
@@ -88,7 +110,23 @@ describe("track-task operator helper", () => {
       },
       logs: { text: "one\ntwo\nthree" },
       permissions: { permissions: [{ id: "permission-1", title: "Run test", patterns: ["pnpm test"] }] },
-      diff: { files: ["src/app.ts"], unifiedDiff: "+changed" }
+      diff: { files: ["src/app.ts"], unifiedDiff: "+changed" },
+      localTrace: {
+        taskId: "task-1",
+        sessionId: "ses_1",
+        matchedLogFiles: ["/tmp/opencode/log/trace.log"],
+        plan: {
+          path: "/tmp/worktrees/task-1/.vela/tasks/task-1/plan.md",
+          exists: true,
+          ready: true,
+          heading: "Plan"
+        },
+        questionAskedEvidence: [],
+        questionRegistryLines: ["registry"],
+        permissionDenials: ["denied"],
+        planWritePermissions: ["allowed"],
+        relevantEvents: ["session"]
+      }
     });
 
     expect(report).toContain("task-1");
@@ -104,6 +142,67 @@ describe("track-task operator helper", () => {
     expect(report).toContain("opencode_planning_start_timeout: OpenCode planning start did not finish within 5ms.");
     expect(report).toContain("two");
     expect(report).toContain("three");
+    expect(report).toContain("local trace:");
+    expect(report).toContain("matched OpenCode logs: 1");
+    expect(report).toContain("question asked evidence: 0");
+    expect(report).toContain("question registry only: 1");
+    expect(report).toContain("plan ready: true");
+    expect(report).toContain("permission denials: 1");
+  });
+
+  it("collects compact local evidence for a trace without dumping full OpenCode logs", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-trace-inspect-"));
+    const taskId = "task-1";
+    const sessionId = "ses_1";
+    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const worktreeRoot = join(root, ".vela/worktrees");
+    const planDir = join(worktreeRoot, taskId, ".vela/tasks", taskId);
+    mkdirSync(logRoot, { recursive: true });
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(
+      join(logRoot, "trace.log"),
+      [
+        `INFO service=session id=${sessionId} directory=${join(worktreeRoot, taskId)} agent=vela-plan`,
+        "INFO service=tool.registry status=started question",
+        `INFO service=permission permission=edit pattern=.vela/tasks/${taskId}/plan.md action={"permission":"edit","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"} evaluated`,
+        "INFO service=permission permission=edit pattern=src/app.ts action={\"permission\":\"edit\",\"pattern\":\"*\",\"action\":\"deny\"} evaluated"
+      ].join("\n")
+    );
+    writeFileSync(join(logRoot, "other.log"), "INFO unrelated");
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\nDo it.\n\n<!-- vela:plan-ready -->\n");
+
+    const evidence = collectLocalTraceEvidence({ taskId, sessionId, projectRoot: root });
+
+    expect(evidence.matchedLogFiles).toEqual([join(logRoot, "trace.log")]);
+    expect(evidence.plan).toMatchObject({ exists: true, ready: true, heading: "Plan" });
+    expect(evidence.questionRegistryLines).toHaveLength(1);
+    expect(evidence.questionAskedEvidence).toHaveLength(0);
+    expect(evidence.planWritePermissions).toHaveLength(1);
+    expect(evidence.permissionDenials).toHaveLength(1);
+  });
+
+  it("falls back to local trace evidence when the task is not in the current API database", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-trace-api-missing-"));
+    const taskId = "task-1";
+    const sessionId = "ses_1";
+    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const planDir = join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId);
+    mkdirSync(logRoot, { recursive: true });
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(logRoot, "trace.log"), `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`);
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const inspection = await loadTraceInspection({
+      apiBaseUrl: "http://api.test",
+      taskId,
+      sessionId,
+      projectRoot: root,
+      fetchImpl: async () => jsonResponse({ error: "Not Found" }, 404)
+    });
+
+    expect(inspection.errors).toMatchObject([{ name: "api", message: "http://api.test/api/tasks/task-1 failed 404: Not Found" }]);
+    expect(inspection.localTrace.plan).toMatchObject({ exists: true, ready: true });
+    expect(buildTaskReport(inspection)).toContain("local trace:");
   });
 
   it("calls out tasks that have no runtime binding", () => {
