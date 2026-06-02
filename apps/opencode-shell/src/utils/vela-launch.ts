@@ -40,7 +40,7 @@ export function resolveVelaShell(input: { params: URLSearchParams; showOpenCodeC
     velaTaskId,
     velaHomeUrl,
     debugChrome,
-    showOpenCodeChrome: true,
+    showOpenCodeChrome: !active || debugChrome || input.showOpenCodeChrome === true,
   }
 }
 

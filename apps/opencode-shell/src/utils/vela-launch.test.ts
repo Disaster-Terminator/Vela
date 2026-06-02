@@ -47,7 +47,7 @@ describe("resolveVelaLaunch", () => {
     })
 
     expect(shell.active).toBe(true)
-    expect(shell.showOpenCodeChrome).toBe(true)
+    expect(shell.showOpenCodeChrome).toBe(false)
     expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
 
     expect(
