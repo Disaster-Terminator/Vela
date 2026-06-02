@@ -59,7 +59,7 @@ describe("Vela React run console", () => {
     expect(voiceButtonProps("listening")).toMatchObject({ ariaLabel: "停止语音输入", tooltip: "点击停止", disabled: false, variant: "active" });
     expect(voiceButtonProps("transcribing")).toMatchObject({ ariaLabel: "正在处理语音结果", tooltip: "处理中...", disabled: true, variant: "default" });
     expect(voiceButtonProps("denied")).toMatchObject({ ariaLabel: "麦克风权限被拒绝", tooltip: "请授权麦克风权限", disabled: false, variant: "error" });
-    expect(voiceButtonProps("unsupported")).toMatchObject({ ariaLabel: "浏览器不支持语音识别", tooltip: "浏览器不支持", disabled: true, variant: "error" });
+    expect(voiceButtonProps("unsupported")).toMatchObject({ ariaLabel: "浏览器不支持语音识别", tooltip: "浏览器不支持，点击关闭", disabled: false, variant: "error" });
     expect(voiceButtonProps("error")).toMatchObject({ ariaLabel: "语音识别错误", tooltip: "语音识别出错，点击重试", disabled: false, variant: "error" });
   });
 
