@@ -986,6 +986,8 @@ async function main(argv, env = process.env) {
     projectRoot
   );
 
+  let shuttingDown = false;
+
   const stopChildren = (signal) => {
     for (const child of children) {
       terminateChildTree(child, signal);
@@ -993,6 +995,7 @@ async function main(argv, env = process.env) {
   };
 
   const terminateFromSignal = (signal) => {
+    shuttingDown = true;
     stopChildren(signal);
     process.exitCode = signalExitCode(signal);
     setTimeout(() => {
@@ -1018,8 +1021,42 @@ async function main(argv, env = process.env) {
     }
   });
 
-  for (const child of children) {
+  const restartWeb = () => {
+    const webEnv = buildWebDevEnv(args, runtimeEnv);
+    const webPort = webEnv.VELA_WEB_PORT ?? "5173";
+    console.log(`[dev-runtime] web exited unexpectedly — restarting on http://127.0.0.1:${webPort}`);
+    const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort, "--strictPort"], {
+      cwd: projectRoot,
+      env: webEnv,
+      detached: canUseProcessGroups(),
+      stdio: "inherit"
+    });
+    // Replace the old web child in the children array
+    // Web is always children[children.length-1-or-2] depending on OpenCode app presence
+    const webIndex = children.findIndex((c) => c.exitCode !== null || c.killed);
+    if (webIndex >= 0) {
+      children[webIndex] = webChild;
+    } else {
+      children.push(webChild);
+    }
+    webChild.on("exit", (code, signal) => {
+      if (shuttingDown) return;
+      console.log(`[dev-runtime] web exited with code ${code} signal ${signal} — restarting`);
+      restartWeb();
+    });
+  };
+
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    const isWeb = args.web && i === children.length - (shouldStartOpenCodeApp(args, runtimeEnv) ? 2 : 1);
     child.on("exit", (code, signal) => {
+      if (shuttingDown) return;
+      if (isWeb) {
+        console.log(`[dev-runtime] web exited with code ${code} signal ${signal} — restarting`);
+        restartWeb();
+        return;
+      }
+      // Non-web child exited unexpectedly — kill all and propagate
       stopChildren(signal ?? "SIGTERM");
       if (signal) {
         process.kill(process.pid, signal);

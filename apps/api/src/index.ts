@@ -68,6 +68,8 @@ export type RuntimeStatusReport = {
   sandboxRepoConfigured: boolean;
   opencodeServerConfigured: boolean;
   opencodeServerReachable?: boolean;
+  webReachable?: boolean;
+  webProbeError?: string;
   runtimeAdapterConfigured: boolean;
   sandboxRepoPath?: string;
   worktreeRoot?: string;
@@ -436,7 +438,6 @@ async function runtimeRequiredError(options: BuildApiAppOptions) {
   if (!options.runtimeAdapter) return { code: "RUNTIME_NOT_CONFIGURED", error: "Runtime-required mode needs VELA_OPENCODE_SERVER_URL." };
   return null;
 }
-
 async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<RuntimeStatusReport> {
   if (options.runtimeStatus) return options.runtimeStatus;
   const env = options.githubEnv ?? process.env;
@@ -447,8 +448,10 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
     ...(requireRuntime && !sandboxRepoPath ? ["VELA_SANDBOX_REPO_PATH"] : []),
     ...(requireRuntime && !opencodeServerUrl ? ["VELA_OPENCODE_SERVER_URL"] : [])
   ];
-  return {
-    mode: missing.length > 0 ? "misconfigured" : sandboxRepoPath && opencodeServerUrl ? "full_runtime" : "chat_only",
+  const isFullRuntime = !(missing.length > 0) && sandboxRepoPath && opencodeServerUrl;
+
+  const report: RuntimeStatusReport = {
+    mode: missing.length > 0 ? "misconfigured" : isFullRuntime ? "full_runtime" : "chat_only",
     requireRuntime,
     sandboxRepoConfigured: Boolean(sandboxRepoPath),
     opencodeServerConfigured: Boolean(opencodeServerUrl),
@@ -458,6 +461,24 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
     missing
   };
+
+  if (isFullRuntime) {
+    const webPort = env.VELA_WEB_PORT?.trim() || "5173";
+    const webUrl = `http://127.0.0.1:${webPort}/health`;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2000);
+      const resp = await fetch(webUrl, { signal: controller.signal });
+      clearTimeout(timeout);
+      report.webReachable = resp.ok;
+      if (!resp.ok) report.webProbeError = `web health returned ${resp.status}`;
+    } catch (e: unknown) {
+      report.webReachable = false;
+      report.webProbeError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  return report;
 }
 
 async function startPlanning(

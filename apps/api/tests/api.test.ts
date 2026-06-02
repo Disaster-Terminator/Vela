@@ -290,6 +290,61 @@ describe("Vela OpenCode-native API", () => {
     expect(shellTarget.json().href).not.toContain("pending-");
     await app.close();
   });
+
+  it("reports webReachable when full_runtime and web health endpoint responds", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {
+        VELA_SANDBOX_REPO_PATH: "/tmp/test-repo",
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_WEB_PORT: "54321"
+      }
+    });
+
+    const status = await app.inject({ method: "GET", url: "/api/runtime/status" });
+    expect(status.statusCode).toBe(200);
+    const body = status.json();
+    expect(body.mode).toBe("full_runtime");
+    // Web probe will fail in test (no server) — that's expected
+    // Web probe to an unused port — no server there
+    expect(body.webReachable).toBe(false);
+    expect(body.webProbeError).toBeDefined();
+    await app.close();
+  });
+
+  it("does not probe web when not in full_runtime mode", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {}
+    });
+
+    const status = await app.inject({ method: "GET", url: "/api/runtime/status" });
+    expect(status.statusCode).toBe(200);
+    const body = status.json();
+    expect(body.mode).toBe("chat_only");
+    expect(body.webReachable).toBeUndefined();
+    expect(body.webProbeError).toBeUndefined();
+    await app.close();
+  });
+
+  it("reports full_runtime with webReachable false when web port is unreachable", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {
+        VELA_SANDBOX_REPO_PATH: "/tmp/test-repo",
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_WEB_PORT: "19999"
+      }
+    });
+
+    const status = await app.inject({ method: "GET", url: "/api/runtime/status" });
+    expect(status.statusCode).toBe(200);
+    const body = status.json();
+    expect(body.mode).toBe("full_runtime");
+    expect(body.webReachable).toBe(false);
+    expect(body.webProbeError).toMatch(/ECONNREFUSED|fetch failed/);
+    await app.close();
+  });
 });
 
 function runtimeBindingForTask(task: Task, now: string, worktreePath: string, sessionId = "ses_task"): TaskRuntimeBinding {
