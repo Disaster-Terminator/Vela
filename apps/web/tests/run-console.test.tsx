@@ -36,8 +36,9 @@ describe("Vela React run console", () => {
   it("uses L2 full-stack scenarios as the default home examples", () => {
     expect(homeExampleTasks).toHaveLength(3);
     expect(homeExampleTasks.join("\n")).toContain("后端");
+    expect(homeExampleTasks.join("\n")).toContain("Article");
     expect(homeExampleTasks.join("\n")).toContain("模型");
-    expect(homeExampleTasks.join("\n")).toContain("测试");
+    expect(homeExampleTasks.join("\n")).toContain("updatedAt");
     expect(homeExampleTasks.join("\n")).not.toContain("静态前端");
   });
 
