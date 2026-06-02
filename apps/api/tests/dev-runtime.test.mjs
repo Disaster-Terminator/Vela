@@ -23,6 +23,12 @@ import {
   stopRecordedDevRuntime
 } from "../../../scripts/dev-runtime.mjs";
 import { inspectOpenCodeProfile, formatOpenCodeProfileInspection } from "../../../scripts/opencode-profile.mjs";
+import {
+  buildOpenCodeDisposeUrl,
+  parseOpenCodeRefreshArgs,
+  refreshOpenCodeDev,
+  resolveOpenCodeRefreshPlan
+} from "../../../scripts/opencode-refresh.mjs";
 import { syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
 
 describe("runtime dev launcher", () => {
@@ -383,6 +389,93 @@ describe("runtime dev launcher", () => {
     expect(readFileSync(join(configDir, "opencode/agents/custom-plan.md"), "utf8")).toBe("custom planner prompt\n");
     expect(readFileSync(join(configDir, "opencode/commands/custom-build.md"), "utf8")).toBe("custom command\n");
     expect(readFileSync(join(configDir, "opencode/plugins/custom-workflow.mjs"), "utf8")).toBe("export default async () => ({})\n");
+  });
+
+  it("parses OpenCode refresh arguments", () => {
+    expect(
+      parseOpenCodeRefreshArgs([
+        "--profile-root",
+        ".vela/custom-opencode",
+        "--server-url",
+        "http://127.0.0.1:4097",
+        "--directory",
+        ".vela/worktrees/a",
+        "--worktree",
+        "/tmp/vela-b",
+        "--skip-dispose",
+        "--json"
+      ])
+    ).toEqual({
+      help: false,
+      json: true,
+      skipDispose: true,
+      profileRoot: ".vela/custom-opencode",
+      serverUrl: "http://127.0.0.1:4097",
+      directories: [".vela/worktrees/a", "/tmp/vela-b"]
+    });
+  });
+
+  it("resolves OpenCode refresh targets from recorded dev runtime state and worktrees", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-refresh-plan-"));
+    mkdirSync(join(root, ".vela/worktrees/task-a"), { recursive: true });
+    mkdirSync(join(root, ".vela/worktrees/task-b"), { recursive: true });
+    writeFileSync(
+      devRuntimeStatePath(root),
+      JSON.stringify({
+        opencodeServerUrl: "http://127.0.0.1:4098"
+      })
+    );
+
+    expect(resolveOpenCodeRefreshPlan({ root, env: {}, args: { directories: [] } })).toEqual({
+      serverUrl: "http://127.0.0.1:4098",
+      worktreeRoot: join(root, ".vela/worktrees"),
+      directories: [join(root, ".vela/worktrees/task-a"), join(root, ".vela/worktrees/task-b")]
+    });
+  });
+
+  it("refreshes the OpenCode profile and disposes discovered worktree instances", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-refresh-"));
+    mkdirSync(join(root, ".vela/worktrees/task-a"), { recursive: true });
+    writeFileSync(
+      devRuntimeStatePath(root),
+      JSON.stringify({
+        opencodeServerUrl: "http://127.0.0.1:4099/"
+      })
+    );
+    const calls = [];
+
+    const result = await refreshOpenCodeDev({
+      root,
+      env: {},
+      deps: {
+        async ensureProfile(env, profileRoot) {
+          calls.push(["ensure", env.VELA_OPENCODE_PROFILE_ROOT, profileRoot]);
+        },
+        inspectProfile(input) {
+          calls.push(["inspect", input.root]);
+          return {
+            rootConfigPath: join(root, "opencode.json"),
+            rootConfigExists: false,
+            profileRoot: join(root, ".vela/opencode"),
+            configDir: join(root, ".vela/opencode/xdg/config/opencode"),
+            configPath: join(root, ".vela/opencode/xdg/config/opencode/opencode.json"),
+            exists: false,
+            providers: []
+          };
+        },
+        async fetch(url, init) {
+          calls.push(["fetch", url, init?.method]);
+          return new Response("true", { status: 200 });
+        }
+      }
+    });
+
+    expect(calls).toEqual([
+      ["ensure", undefined, root],
+      ["inspect", root],
+      ["fetch", buildOpenCodeDisposeUrl("http://127.0.0.1:4099", join(root, ".vela/worktrees/task-a")), "POST"]
+    ]);
+    expect(result.dispose.results).toEqual([{ directory: join(root, ".vela/worktrees/task-a"), ok: true, status: 200 }]);
   });
 
   it("exposes the OpenCode app as the task-detail shell when the Vela web entry is requested", () => {

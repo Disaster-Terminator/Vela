@@ -20,6 +20,7 @@
     "observe:shell": "pnpm --filter @vela/opencode-shell observe:shell",
     "track-task": "pnpm --filter @vela/api track-task",
     "opencode:doctor": "node scripts/opencode-profile.mjs",
+    "opencode:refresh": "node scripts/opencode-refresh.mjs",
     "dev": "node scripts/dev-runtime.mjs --web"
   },
   "devDependencies": {
