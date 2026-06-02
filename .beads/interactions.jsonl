@@ -232,3 +232,4 @@
 {"id":"int-0cff31a7","kind":"field_change","created_at":"2026-06-02T03:26:17.531887265Z","actor":"Brahmsky","issue_id":"Vela-9s3","extra":{"field":"assignee","new_value":"","old_value":"Disaster-Terminator"}}
 {"id":"int-3d7e77df","kind":"field_change","created_at":"2026-06-02T03:26:19.24491765Z","actor":"Brahmsky","issue_id":"Vela-x8e","extra":{"field":"status","new_value":"open","old_value":"in_progress"}}
 {"id":"int-ebfa67fc","kind":"field_change","created_at":"2026-06-02T03:26:19.245120346Z","actor":"Brahmsky","issue_id":"Vela-x8e","extra":{"field":"assignee","new_value":"","old_value":"Disaster-Terminator"}}
+{"id":"int-26ff5b50","kind":"field_change","created_at":"2026-06-02T15:41:39.352712767Z","actor":"Brahmsky","issue_id":"Vela-5cri","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Completed"}}

@@ -43,6 +43,7 @@ import { parseDiffStats } from "./lib/utils.js";
 import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 import { runtimeOperationsFromTimeline } from "./runtimeTimelineView.js";
 import { taskStageLabel } from "./stageLabels.js";
+import { browserThemeStorage, readRememberedThemeMode, rememberThemeMode, resolveThemeMode, type ThemeMode } from "./themePreference.js";
 
 export type HomePageProps = {
   tasks?: TaskListItemDto[];
@@ -82,6 +83,82 @@ export type ComposerKeyLike = {
   shiftKey: boolean;
   isComposing?: boolean;
 };
+
+export { resolveThemeMode } from "./themePreference.js";
+
+export function themeToggleMeta(mode: ThemeMode): {
+  ariaLabel: string;
+  title: string;
+  nextMode: ThemeMode;
+  icon: "sun" | "moon";
+} {
+  if (mode === "dark") {
+    return {
+      ariaLabel: "切换到浅色模式",
+      title: "浅色模式",
+      nextMode: "light",
+      icon: "sun"
+    };
+  }
+
+  return {
+    ariaLabel: "切换到深色模式",
+    title: "深色模式",
+    nextMode: "dark",
+    icon: "moon"
+  };
+}
+
+function applyThemeMode(mode: ThemeMode) {
+  document.documentElement.dataset.theme = mode;
+  document.documentElement.style.colorScheme = mode;
+}
+
+function useThemeMode(): { theme: ThemeMode; toggleTheme: () => void } {
+  const [theme, setTheme] = useState<ThemeMode>("dark");
+
+  useEffect(() => {
+    const initialTheme = readRememberedThemeMode(browserThemeStorage());
+    setTheme(initialTheme);
+    applyThemeMode(initialTheme);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((currentTheme) => {
+      const nextTheme = themeToggleMeta(currentTheme).nextMode;
+      rememberThemeMode(nextTheme, browserThemeStorage());
+      applyThemeMode(nextTheme);
+      return nextTheme;
+    });
+  }, []);
+
+  return { theme, toggleTheme };
+}
+
+function ThemeToggleButton({
+  theme,
+  onToggle,
+  className
+}: {
+  theme: ThemeMode;
+  onToggle: () => void;
+  className?: string;
+}) {
+  const toggle = themeToggleMeta(theme);
+
+  return (
+    <button
+      type="button"
+      className={cn("tone-toggle", className)}
+      data-theme-toggle="true"
+      aria-label={toggle.ariaLabel}
+      title={toggle.title}
+      onClick={onToggle}
+    >
+      {toggle.icon === "sun" ? <Sun aria-hidden="true" size={15} /> : <Moon aria-hidden="true" size={15} />}
+    </button>
+  );
+}
 
 export function shouldSubmitComposerKey(event: ComposerKeyLike): boolean {
   return event.key === "Enter" && !event.shiftKey && !event.isComposing;
@@ -287,7 +364,6 @@ export function HomePage({
   onDeleteArchivedTask
 }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
-  const [tone, setTone] = useState<"pure" | "graphite">("pure");
   const [draftText, setDraftText] = useState("");
   const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -297,11 +373,16 @@ export function HomePage({
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const archivePendingRef = useRef<Set<string>>(new Set());
-  const lastClickInsideComposer = useRef(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const clickInsideComposer = useRef(false);
+  const draftTextRef = useRef(draftText);
+  const voiceStatusRef = useRef<VoiceStatus>("idle");
+  const cancelVoiceRef = useRef<(() => void) | null>(null);
   const submitState = homeComposerSubmitState(isSubmitting);
   const runtimeBlocked = Boolean(runtimeStatus && runtimeStatus.mode !== "full_runtime" && runtimeStatus.mode !== "checking");
   const visibleTaskTotal = taskTotal ?? tasks.length;
   const visibleTasks = tasks.filter((task) => (taskView === "archived" ? task.archivedAt != null : task.archivedAt == null));
+  const { theme, toggleTheme } = useThemeMode();
 
   const updateSelection = useCallback((nextSelection: ComposerSelection) => {
     selectionRef.current = nextSelection;
@@ -342,19 +423,27 @@ export function HomePage({
   const voiceWaveformActive = voiceShowsWaveform(voiceState.status);
   const voiceProps = voiceButtonProps(voiceState.status);
 
-  useEffect(() => {
-    const savedTone = window.localStorage.getItem("vela:tone");
-    const initialTone = savedTone === "graphite" ? "graphite" : "pure";
-    setTone(initialTone);
-    document.documentElement.dataset.tone = initialTone;
-  }, []);
+  draftTextRef.current = draftText;
+  voiceStatusRef.current = voiceState.status;
+  cancelVoiceRef.current = cancelVoice;
 
-  function toggleTone() {
-    const nextTone = tone === "pure" ? "graphite" : "pure";
-    setTone(nextTone);
-    window.localStorage["vela:tone"] = nextTone;
-    document.documentElement.dataset.tone = nextTone;
-  }
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      const form = formRef.current;
+      if (!form || !(e.target instanceof Node)) return;
+      clickInsideComposer.current = form.contains(e.target);
+      if (clickInsideComposer.current) return;
+      if (!draftTextRef.current.trim() && !voicePreventsCollapse(voiceStatusRef.current)) {
+        if (voiceStatusRef.current !== "idle") {
+          cancelVoiceRef.current?.();
+        }
+        setVoiceNotice(null);
+        setComposerExpanded(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   async function createTaskFromComposer(requirement: string) {
     if (isSubmitting || runtimeBlocked) {
@@ -490,18 +579,20 @@ export function HomePage({
   }
 
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
-    if (lastClickInsideComposer.current) {
-      lastClickInsideComposer.current = false;
-      return;
-    }
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      if (!draftText.trim() && !voicePreventsCollapse(voiceState.status)) {
-        if (voiceState.status !== "idle") {
-          cancelVoice();
-        }
-        setVoiceNotice(null);
-        setComposerExpanded(false);
+    if (event.relatedTarget instanceof Node) {
+      if (event.currentTarget.contains(event.relatedTarget)) return;
+    } else {
+      if (clickInsideComposer.current) {
+        clickInsideComposer.current = false;
+        return;
       }
+    }
+    if (!draftText.trim() && !voicePreventsCollapse(voiceState.status)) {
+      if (voiceState.status !== "idle") {
+        cancelVoice();
+      }
+      setVoiceNotice(null);
+      setComposerExpanded(false);
     }
   }
 
@@ -512,23 +603,22 @@ export function HomePage({
   return (
     <main className="home-console">
       <header className="home-topnav">
-        <a href="/" className="home-brand" aria-label="Vela 首页">
+        <span className="home-brand" aria-label="Vela 首页">
           <span className="home-brand-mark">V</span>
           <span>Vela</span>
-        </a>
+        </span>
         <nav aria-label="主导航">
           <a aria-current="page" href="/">代码</a>
           <a href="/docs">文档</a>
-          <button type="button" className="tone-toggle" aria-label="切换主题" onClick={toggleTone}>
-            {tone === "pure" ? <Moon aria-hidden="true" size={15} /> : <Sun aria-hidden="true" size={15} />}
-          </button>
+          <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
         </nav>
       </header>
 
       <section className="home-console-inner">
-        <div className="home-composer-sticky" onMouseDown={() => { lastClickInsideComposer.current = true; }}>
+        <div className="home-composer-sticky">
           <h1>接下来我们需要编写什么代码？</h1>
           <form
+            ref={formRef}
             method="post"
             action="/api/tasks"
             data-vela-api="create-task"
@@ -1322,6 +1412,7 @@ function TaskTopbar({
 }) {
   const diffStats = model.sidePanel.unifiedDiff ? parseDiffStats(model.sidePanel.unifiedDiff) : null;
   const [creatingPr, setCreatingPr] = useState(false);
+  const { theme, toggleTheme } = useThemeMode();
 
   useEffect(() => {
     if (model.pr.url || model.task.stage === "pr_created") {
@@ -1367,6 +1458,7 @@ function TaskTopbar({
             {actionError}
           </span>
         ) : null}
+        <ThemeToggleButton theme={theme} onToggle={toggleTheme} className="topbar-theme-toggle" />
         <Button type="button" variant="ghost" size="sm">
           <Archive aria-hidden="true" size={16} />
           归档

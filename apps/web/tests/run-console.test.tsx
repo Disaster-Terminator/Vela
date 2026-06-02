@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   HomePage,
   TaskPage,
+  resolveThemeMode,
+  themeToggleMeta,
   voiceButtonProps,
   homeExampleTasks,
   homeComposerSubmitState,
@@ -65,15 +67,19 @@ describe("Vela React run console", () => {
 
   it("aligns expanded home composer side actions on the controls row", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const formBlock = css.match(/\.home-task-form\s*\{[^}]+\}/s)?.[0] ?? "";
+    const expandedFormBlock = css.match(/\.home-task-form-expanded\s*\{[^}]+\}/s)?.[0] ?? "";
+    const leadingBaseBlock = css.match(/\.composer-leading-action\s*\{[^}]+\}/s)?.[0] ?? "";
+    const quickActionsBaseBlock = css.match(/\.composer-quick-actions\s*\{[^}]+\}/s)?.[0] ?? "";
     const leadingBlock = css.match(/\.home-task-form-expanded \.composer-leading-action\s*\{[^}]+\}/s)?.[0] ?? "";
     const quickActionsBlock = css.match(/\.home-task-form-expanded \.composer-quick-actions\s*\{[^}]+\}/s)?.[0] ?? "";
 
-    expect(leadingBlock).toContain("grid-column: 1;");
-    expect(leadingBlock).toContain("grid-row: 1;");
-    expect(leadingBlock).toContain("transform: translateY(43px);");
-    expect(quickActionsBlock).toContain("grid-column: 3;");
-    expect(quickActionsBlock).toContain("grid-row: 1;");
-    expect(quickActionsBlock).toContain("transform: translateY(43px);");
+    expect(formBlock).toContain("--composer-actions-shift: 0px;");
+    expect(expandedFormBlock).toContain("--composer-actions-shift:");
+    expect(leadingBaseBlock).toContain("transform: translateY(var(--composer-actions-shift));");
+    expect(quickActionsBaseBlock).toContain("transform: translateY(var(--composer-actions-shift));");
+    expect(leadingBlock).not.toContain("grid-row: 1;");
+    expect(quickActionsBlock).not.toContain("grid-row: 1;");
   });
 
   it("renders the home composer voice control with an accessible label and waveform", () => {
@@ -96,6 +102,26 @@ describe("Vela React run console", () => {
   it("maps home composer submission state to immediate button feedback", () => {
     expect(homeComposerSubmitState(false)).toEqual({ ariaLabel: "开始任务", label: "发送", icon: "arrow", disabled: false });
     expect(homeComposerSubmitState(true)).toEqual({ ariaLabel: "正在创建任务", label: "发送中", icon: "loading", disabled: true });
+  });
+
+  it("resolves persisted theme mode and the next toggle action", () => {
+    expect(resolveThemeMode("light")).toBe("light");
+    expect(resolveThemeMode("dark")).toBe("dark");
+    expect(resolveThemeMode("graphite")).toBe("dark");
+    expect(resolveThemeMode(null)).toBe("dark");
+
+    expect(themeToggleMeta("dark")).toEqual({
+      ariaLabel: "切换到浅色模式",
+      title: "浅色模式",
+      nextMode: "light",
+      icon: "sun"
+    });
+    expect(themeToggleMeta("light")).toEqual({
+      ariaLabel: "切换到深色模式",
+      title: "深色模式",
+      nextMode: "dark",
+      icon: "moon"
+    });
   });
 
   it("keeps home task/archive switching anchored to the list surface", () => {
@@ -332,6 +358,14 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("GITHUB_TOKEN");
     expect(html).not.toContain("data-run-progress-notice");
     expect(html).not.toContain("evidence-chain");
+  });
+
+  it("renders a working theme toggle in the task header", () => {
+    const html = renderToStaticMarkup(<TaskPage model={taskModel({ stage: "verified" })} />);
+
+    expect(html).toContain('data-theme-toggle="true"');
+    expect(html).toContain('aria-label="切换到浅色模式"');
+    expect(html).toContain('title="浅色模式"');
   });
 
   it("replaces mock delivery versions with an elapsed-time logs shortcut", () => {
