@@ -7,6 +7,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const defaultHost = "127.0.0.1";
 const defaultPort = "8787";
 const defaultProjectRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const maxEvidenceItems = 24;
+const maxEvidenceLineLength = 260;
 
 export function resolveApiBaseUrl(argv = [], env = process.env) {
   const apiIndex = argv.indexOf("--api");
@@ -149,7 +151,16 @@ export function buildTaskReport(input) {
     lines.push(`question asked evidence: ${localTrace.questionAskedEvidence.length}`);
     lines.push(`question registry only: ${localTrace.questionRegistryLines.length}`);
     lines.push(`plan write permissions: ${localTrace.planWritePermissions.length}`);
+    lines.push(`plan write denials: ${localTrace.planWriteDenials?.length ?? 0}`);
     lines.push(`permission denials: ${localTrace.permissionDenials.length}`);
+    lines.push(`verification permission denials: ${localTrace.verificationCommandDenials?.length ?? 0}`);
+    const findings = localTrace.diagnostics?.findings ?? [];
+    if (findings.length > 0) {
+      lines.push("diagnostic findings:");
+      for (const finding of findings) {
+        lines.push(`- ${finding}`);
+      }
+    }
     lines.push("recent local evidence:");
     for (const line of localTrace.relevantEvents.slice(-12)) {
       lines.push(`- ${line}`);
@@ -182,6 +193,9 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
   const questionRegistryLines = [];
   const permissionDenials = [];
   const planWritePermissions = [];
+  const planWriteDenials = [];
+  const verificationCommandPermissions = [];
+  const verificationCommandDenials = [];
   const relevantEvents = [];
   const agentStageDiagnostics = createAgentStageDiagnostics();
   const needles = [taskId, sessionId].filter(Boolean);
@@ -197,23 +211,37 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
         continue;
       }
       if (isQuestionRegistryLine(line)) {
-        questionRegistryLines.push(line);
+        pushEvidence(questionRegistryLines, line);
       } else if (isQuestionAskedEvidenceLine(line)) {
-        questionAskedEvidence.push(line);
+        pushEvidence(questionAskedEvidence, line);
       }
       if (line.includes("service=permission") && line.includes('"action":"deny"')) {
-        permissionDenials.push(line);
+        pushEvidence(permissionDenials, line);
       }
       if (line.includes("service=permission") && line.includes("plan.md") && (line.includes("permission=edit") || line.includes("permission=write"))) {
-        planWritePermissions.push(line);
+        pushEvidence(planWritePermissions, line);
+        if (line.includes('"action":"deny"')) {
+          pushEvidence(planWriteDenials, line);
+        }
+      }
+      if (isVerificationPermissionLine(line)) {
+        pushEvidence(verificationCommandPermissions, line);
+        if (line.includes('"action":"deny"')) {
+          pushEvidence(verificationCommandDenials, line);
+        }
       }
       if (isRelevantTraceLine(line, taskId, sessionId)) {
-        relevantEvents.push(line);
+        pushEvidence(relevantEvents, line);
       }
       updateAgentStageDiagnostics(agentStageDiagnostics, line);
     }
   }
   finalizeAgentStageDiagnostics(agentStageDiagnostics);
+  const diagnostics = buildLocalTraceDiagnostics({
+    agentStageDiagnostics,
+    planWriteDenials,
+    verificationCommandDenials
+  });
 
   return {
     taskId,
@@ -229,8 +257,12 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
     questionRegistryLines,
     permissionDenials,
     planWritePermissions,
+    planWriteDenials,
+    verificationCommandPermissions,
+    verificationCommandDenials,
     relevantEvents,
-    agentStageDiagnostics
+    agentStageDiagnostics,
+    diagnostics
   };
 }
 
@@ -347,7 +379,7 @@ function parseJson(text, url) {
   }
 }
 
-export function parseArgs(argv) {
+export function parseArgs(argv, env = process.env) {
   const taskIndex = argv.indexOf("--task");
   const traceIndex = argv.indexOf("--trace");
   const sessionIndex = argv.indexOf("--session");
@@ -356,7 +388,8 @@ export function parseArgs(argv) {
   const json = argv.includes("--json");
   const help = argv.includes("--help") || argv.includes("-h");
   const intervalIndex = argv.indexOf("--interval");
-  const trace = traceIndex >= 0 ? argv[traceIndex + 1] : undefined;
+  const positionalTrace = argv.find((value) => String(value).startsWith("vela_trace="));
+  const trace = traceIndex >= 0 ? argv[traceIndex + 1] : positionalTrace ?? env.VELA_TRACE;
   const parsedTrace = parseTraceArg(trace);
   return {
     help,
@@ -405,6 +438,13 @@ function isRelevantTraceLine(line, taskId, sessionId) {
     isQuestionRegistryLine(line) ||
     isQuestionAskedEvidenceLine(line)
   );
+}
+
+function isVerificationPermissionLine(line) {
+  if (!line.includes("service=permission") || !line.includes("permission=bash")) {
+    return false;
+  }
+  return /\b(pnpm|npm|yarn|bun|vitest|pytest|ruff|mypy|pyright|tsc|vite|node)\b/.test(line) && /\b(test|build|check|typecheck|lint|-c)\b/.test(line);
 }
 
 function createAgentStageDiagnostics() {
@@ -469,6 +509,42 @@ function finalizeAgentStageDiagnostics(diagnostics) {
   diagnostics.globalDeniedTools.sort();
 }
 
+function buildLocalTraceDiagnostics({ agentStageDiagnostics, planWriteDenials, verificationCommandDenials }) {
+  const findings = [];
+  const llmAgentsAfterCommand = agentStageDiagnostics.llmAgentsAfterCommand;
+  if (agentStageDiagnostics.buildPlanCommandAgents.length > 0) {
+    findings.push(`build-plan command agent: ${agentStageDiagnostics.buildPlanCommandAgents.join(", ")}`);
+  }
+  if (llmAgentsAfterCommand.includes("vela-build")) {
+    findings.push("build-plan reached vela-build");
+  }
+  if (planWriteDenials.length > 0) {
+    findings.push("plan write permission denied");
+  }
+  if (verificationCommandDenials.length > 0) {
+    findings.push("verification command denied");
+  }
+  for (const issue of agentStageDiagnostics.mixedState) {
+    findings.push(issue);
+  }
+  if (agentStageDiagnostics.providerRetryErrors.length > 0) {
+    findings.push(`provider retry errors: ${agentStageDiagnostics.providerRetryErrors.length}`);
+  }
+  return {
+    findings,
+    stageSwitch: {
+      buildPlanCommandSeen: agentStageDiagnostics.buildPlanCommandAgents.length > 0,
+      buildPlanCommandAgents: agentStageDiagnostics.buildPlanCommandAgents,
+      llmAgentsAfterCommand,
+      reachedVelaBuild: llmAgentsAfterCommand.includes("vela-build")
+    },
+    permissions: {
+      planWriteDenied: planWriteDenials.length,
+      verificationCommandDenied: verificationCommandDenials.length
+    }
+  };
+}
+
 function hasAgentStageDiagnostics(diagnostics) {
   if (!diagnostics) return false;
   return Boolean(
@@ -493,6 +569,21 @@ function extractField(line, field) {
 function addUnique(list, value) {
   if (!value || list.includes(value)) return;
   list.push(value);
+}
+
+function pushEvidence(list, line) {
+  if (list.length >= maxEvidenceItems) {
+    return;
+  }
+  list.push(truncateEvidenceLine(line));
+}
+
+function truncateEvidenceLine(line) {
+  const text = String(line);
+  if (text.length <= maxEvidenceLineLength) {
+    return text;
+  }
+  return `${text.slice(0, maxEvidenceLineLength)}... [truncated ${text.length - maxEvidenceLineLength} chars]`;
 }
 
 function firstMarkdownHeading(text) {
@@ -526,11 +617,14 @@ function timestamp(value) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run track-task -- [--latest] [--task <id>] [--api <base-url>] [--json] [--watch] [--interval <ms>]
+  console.log(`Usage: pnpm run track-task -- [--latest] [--task <id>] [--trace <task:session>] [--api <base-url>] [--json] [--watch] [--interval <ms>]
 
 Examples:
   pnpm run track-task -- --latest
   pnpm run track-task -- --task 075ba644-21ee-487b-9a56-43e65ded55f5
+  pnpm run track-task -- --trace vela_trace=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
+  pnpm run track-task -- vela_trace=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
+  VELA_TRACE=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example pnpm run track-task
   VELA_API_BASE_URL=http://127.0.0.1:8787 pnpm run track-task -- --watch
 `);
 }

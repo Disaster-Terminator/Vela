@@ -36,6 +36,8 @@ describe("track-task operator helper", () => {
     expect(parseArgs(["--latest", "--json"])).toMatchObject({ latest: true, json: true, taskId: undefined });
     expect(parseArgs(["--task", "task-1", "--latest"])).toMatchObject({ latest: true, taskId: "task-1" });
     expect(parseArgs(["--trace", "task-1:ses_1"])).toMatchObject({ trace: "task-1:ses_1", taskId: "task-1", sessionId: "ses_1" });
+    expect(parseArgs(["vela_trace=task-2:ses_2"])).toMatchObject({ trace: "vela_trace=task-2:ses_2", taskId: "task-2", sessionId: "ses_2" });
+    expect(parseArgs([], { VELA_TRACE: "task-3:ses_3" })).toMatchObject({ trace: "task-3:ses_3", taskId: "task-3", sessionId: "ses_3" });
   });
 
   it("parses full Vela trace values into task and OpenCode session ids", () => {
@@ -179,6 +181,42 @@ describe("track-task operator helper", () => {
     expect(evidence.questionAskedEvidence).toHaveLength(0);
     expect(evidence.planWritePermissions).toHaveLength(1);
     expect(evidence.permissionDenials).toHaveLength(1);
+  });
+
+  it("bounds local trace evidence and calls out plan-write and verification denials", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-trace-bounded-"));
+    const taskId = "task-1";
+    const sessionId = "ses_1";
+    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    mkdirSync(logRoot, { recursive: true });
+    const longPayload = "x".repeat(900);
+    writeFileSync(
+      join(logRoot, "trace.log"),
+      [
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`,
+        `INFO service=session.prompt session.id=${sessionId} command=build-plan agent=vela-build command`,
+        `INFO service=llm session.id=${sessionId} agent=vela-build mode=primary stream`,
+        `INFO service=permission permission=write pattern=.vela/tasks/${taskId}/plan.md action={"permission":"write","pattern":"*","action":"deny"} evaluated ${longPayload}`,
+        `INFO service=permission permission=bash pattern=pnpm test action={"permission":"bash","pattern":"pnpm test","action":"deny"} evaluated ${longPayload}`,
+        ...Array.from({ length: 40 }, (_, index) => `INFO service=permission permission=edit pattern=src/${index}.ts action={"permission":"edit","pattern":"*","action":"deny"} evaluated ${longPayload}`)
+      ].join("\n")
+    );
+
+    const evidence = collectLocalTraceEvidence({ taskId, sessionId, projectRoot: root });
+    const report = buildTaskReport({
+      task: { id: taskId, title: "Task", stage: "unknown", updatedAt: "unknown" },
+      snapshot: { task: { id: taskId }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      localTrace: evidence
+    });
+
+    expect(evidence.permissionDenials.length).toBeLessThanOrEqual(24);
+    expect(evidence.relevantEvents.length).toBeLessThanOrEqual(24);
+    expect(report).toContain("diagnostic findings:");
+    expect(report).toContain("build-plan reached vela-build");
+    expect(report).toContain("plan write permission denied");
+    expect(report).toContain("verification command denied");
+    expect(report).toContain("verification permission denials: 1");
+    expect(report).not.toContain(longPayload);
   });
 
   it("summarizes plan-to-build mixed state without requiring raw log scans", () => {
