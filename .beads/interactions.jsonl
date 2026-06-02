@@ -219,3 +219,6 @@
 {"id":"int-0141148c","kind":"field_change","created_at":"2026-06-02T02:23:42.350201233Z","actor":"Disaster-Terminator","issue_id":"Vela-b5pj.2","extra":{"field":"status","new_value":"open","old_value":"in_progress"}}
 {"id":"int-94760ce2","kind":"field_change","created_at":"2026-06-02T02:23:42.350290918Z","actor":"Disaster-Terminator","issue_id":"Vela-b5pj.2","extra":{"field":"assignee","new_value":"","old_value":"Disaster-Terminator"}}
 {"id":"int-d85ec071","kind":"field_change","created_at":"2026-06-02T02:23:42.350311674Z","actor":"Disaster-Terminator","issue_id":"Vela-b5pj.2","extra":{"field":"priority","new_value":"2","old_value":"0"}}
+{"id":"int-5a04b060","kind":"field_change","created_at":"2026-06-02T02:36:26.798064884Z","actor":"Disaster-Terminator","issue_id":"Vela-x8e","extra":{"field":"status","new_value":"open","old_value":"in_progress"}}
+{"id":"int-e125b90b","kind":"field_change","created_at":"2026-06-02T02:36:26.798178281Z","actor":"Disaster-Terminator","issue_id":"Vela-x8e","extra":{"field":"assignee","new_value":"","old_value":"Disaster-Terminator"}}
+{"id":"int-f9deb827","kind":"field_change","created_at":"2026-06-02T02:36:33.804297697Z","actor":"Disaster-Terminator","issue_id":"Vela-b5pj","extra":{"field":"status","new_value":"deferred","old_value":"open"}}
