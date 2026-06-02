@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.11.0",
   "scripts": {
     "build": "pnpm -r --if-present build",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --filter '!./apps/opencode-shell/vendor/**' --if-present typecheck",
     "test": "pnpm --filter @vela/core --filter @vela/opencode-runner --filter @vela/pr --filter @vela/repo-runner --filter @vela/storage --filter @vela/verifier build && pnpm -r --if-present test",
     "test:api": "pnpm --filter @vela/api test",
     "dev:runtime": "node scripts/dev-runtime.mjs",

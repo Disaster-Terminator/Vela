@@ -18,6 +18,7 @@ const gates = {
     ["pnpm", ["run", "build"]]
   ],
   ci: [
+    ["pnpm", ["run", "typecheck"]],
     ["pnpm", ["run", "test"]],
     ["pnpm", ["run", "build"]]
   ]
@@ -33,8 +34,6 @@ if (process.env.VELA_SKIP_QUALITY_GATES === "1") {
   console.log(`[quality-gate] ${gateName}: skipped because VELA_SKIP_QUALITY_GATES=1`);
   process.exit(0);
 }
-
-console.log(`[quality-gate] ${gateName}: root typecheck is excluded until Vela-8u8 fixes vendored OpenCode typecheck.`);
 
 for (const [command, args] of gates[gateName]) {
   console.log(`[quality-gate] ${gateName}: ${command} ${args.join(" ")}`);
