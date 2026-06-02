@@ -67,6 +67,18 @@ bd close <id>         # Complete work
 - Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
 - Run `bd prime` for detailed command reference and session close protocol
 - Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
+- Before claiming work in a shared branch, sync first to avoid claiming stale issues:
+  ```bash
+  git pull --rebase
+  bd ready
+  bd show <id>
+  bd update <id> --claim
+  git add .beads/issues.jsonl
+  git commit -m "Claim <id>"
+  git push
+  ```
+- If `bd dolt remote list` shows a configured Dolt remote, also run `bd dolt pull` before claiming and `bd dolt push` immediately after claiming. Without a Dolt remote, the claim is only visible to teammates after the `.beads/issues.jsonl` claim commit is pushed.
+- Claiming before pull is prohibited; claiming without promptly pushing the claim is treated as unclaimed work and can cause teammate collisions.
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
 
