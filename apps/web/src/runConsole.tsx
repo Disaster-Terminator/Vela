@@ -178,8 +178,8 @@ export function voiceButtonProps(status: VoiceStatus): {
       return {
         icon: <MicOff size={18} />,
         ariaLabel: "浏览器不支持语音识别",
-        tooltip: "浏览器不支持",
-        disabled: true,
+        tooltip: "浏览器不支持，点击关闭",
+        disabled: false,
         variant: "error"
       };
     case "error":
@@ -203,7 +203,7 @@ export function voiceButtonProps(status: VoiceStatus): {
 }
 
 function voicePreventsCollapse(status: VoiceStatus): boolean {
-  return status !== "idle";
+  return voiceIsActive(status);
 }
 
 function voiceShowsWaveform(status: VoiceStatus): boolean {
@@ -297,6 +297,7 @@ export function HomePage({
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const archivePendingRef = useRef<Set<string>>(new Set());
+  const lastClickInsideComposer = useRef(false);
   const submitState = homeComposerSubmitState(isSubmitting);
   const runtimeBlocked = Boolean(runtimeStatus && runtimeStatus.mode !== "full_runtime" && runtimeStatus.mode !== "checking");
   const visibleTaskTotal = taskTotal ?? tasks.length;
@@ -430,6 +431,11 @@ export function HomePage({
       cancelVoice();
       return;
     }
+    if (voiceState.status === "unsupported" || voiceState.status === "denied") {
+      cancelVoice();
+      setVoiceNotice(null);
+      return;
+    }
 
     setVoiceNotice(null);
     setComposerExpanded(true);
@@ -484,8 +490,16 @@ export function HomePage({
   }
 
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
+    if (lastClickInsideComposer.current) {
+      lastClickInsideComposer.current = false;
+      return;
+    }
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       if (!draftText.trim() && !voicePreventsCollapse(voiceState.status)) {
+        if (voiceState.status !== "idle") {
+          cancelVoice();
+        }
+        setVoiceNotice(null);
         setComposerExpanded(false);
       }
     }
@@ -512,7 +526,7 @@ export function HomePage({
       </header>
 
       <section className="home-console-inner">
-        <div className="home-composer-sticky">
+        <div className="home-composer-sticky" onMouseDown={() => { lastClickInsideComposer.current = true; }}>
           <h1>接下来我们需要编写什么代码？</h1>
           <form
             method="post"
@@ -1611,6 +1625,11 @@ function TaskMessageComposer({
     }
     if (voiceState.status === "starting") {
       cancelVoice();
+      return;
+    }
+    if (voiceState.status === "unsupported" || voiceState.status === "denied") {
+      cancelVoice();
+      setVoiceNotice(null);
       return;
     }
 
