@@ -32,6 +32,14 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
   const databasePath = databasePathFromEnv(env);
   ensureDatabaseDirectory(databasePath);
 
+  const cleanupDeletedTask = env.VELA_SANDBOX_REPO_PATH?.trim()
+    ? ((taskId: string) => {
+        const runner = createRepoRunnerFromEnv(env);
+        const worktreePath = runner.resolveWorktreePath(taskId);
+        runner.cleanupWorktree(worktreePath);
+      })
+    : undefined;
+
   return {
     databasePath,
     clarificationGate: env.VELA_CLARIFICATION_GATE !== "0",
@@ -42,7 +50,8 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
     exposeOpenCodeShell: env.VELA_EXPOSE_OPENCODE_SHELL === "1",
     exposeOpenCodeShellChrome: env.VELA_OPENCODE_SHELL_CHROME === "1",
     opencodeAppUrl: env.VELA_OPENCODE_APP_URL?.trim(),
-    runtimeStatus: runtimeStatusFromEnv(env)
+    runtimeStatus: runtimeStatusFromEnv(env),
+    cleanupDeletedTask
   };
 }
 

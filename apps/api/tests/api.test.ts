@@ -205,6 +205,40 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("calls cleanupDeletedTask after successfully deleting an archived task", async () => {
+    const cleaned: string[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      cleanupDeletedTask: (taskId) => { cleaned.push(taskId); }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "删除时清理文件" } });
+    const taskId = created.json().task.id;
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
+    const result = await app.inject({ method: "DELETE", url: `/api/tasks/${taskId}` });
+
+    expect(result.statusCode).toBe(204);
+    expect(cleaned).toEqual([taskId]);
+    await app.close();
+  });
+
+  it("completes deletion even when cleanupDeletedTask throws", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      cleanupDeletedTask: () => { throw new Error("filesystem unavailable"); }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "清理失败不阻塞删除" } });
+    const taskId = created.json().task.id;
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
+    const result = await app.inject({ method: "DELETE", url: `/api/tasks/${taskId}` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(result.statusCode).toBe(204);
+    expect(snapshot.statusCode).toBe(404);
+    await app.close();
+  });
+
   it("returns an OpenCode app session URL with worktree slug and Vela launch params", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-shell-target-"));
     const app = buildApiApp({
