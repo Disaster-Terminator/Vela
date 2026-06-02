@@ -74,7 +74,8 @@ export async function sendFollowupDraft(input: FollowupSendInput) {
 
   const [head, ...tail] = text.split(" ")
   const cmd = head?.startsWith("/") ? head.slice(1) : undefined
-  if (cmd && input.sync.data.command.find((item) => item.name === cmd)) {
+  const customCommand = cmd ? input.sync.data.command.find((item) => item.name === cmd) : undefined
+  if (cmd && customCommand) {
     setBusy()
     try {
       if (!(await wait())) {
@@ -86,7 +87,7 @@ export async function sendFollowupDraft(input: FollowupSendInput) {
         sessionID: input.draft.sessionID,
         command: cmd,
         arguments: tail.join(" "),
-        agent: input.draft.agent,
+        agent: customCommand.agent ?? input.draft.agent,
         model: `${input.draft.model.providerID}/${input.draft.model.modelID}`,
         variant: input.draft.variant,
         parts: images.map((attachment) => ({
@@ -465,13 +466,15 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       }
       const customCommand = sync.data.command.find((c) => c.name === commandName)
       if (customCommand) {
+        const commandAgent = customCommand.agent ?? agent
         clearInput()
+        local.agent.set(commandAgent)
         client.session
           .command({
             sessionID: session.id,
             command: commandName,
             arguments: args.join(" "),
-            agent,
+            agent: commandAgent,
             model: `${model.providerID}/${model.modelID}`,
             variant,
             parts: images.map((attachment) => ({

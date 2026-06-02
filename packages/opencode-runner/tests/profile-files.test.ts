@@ -84,6 +84,85 @@ describe("Vela OpenCode profile files", () => {
     expect(calls).toEqual([{ input: "http://vela.test/api/tasks/task-from-directory/commands/build-plan/prepare", method: "POST" }]);
   });
 
+  it("stops applying planner write guards after the build-plan command switches the session", async () => {
+    const taskId = "task-from-directory";
+    const sessionID = "ses_build";
+    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-tool-guard.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ accepted: true }), {
+            status: 202,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_plan" }, { args: { filePath: "src/app.ts" } })
+      ).rejects.toThrow("Vela planner can only write the current task plan.md");
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } })
+      ).resolves.toBeUndefined();
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("keeps build-stage tool guards open after plugin reload by reading the Vela snapshot", async () => {
+    const taskId = "task-from-directory";
+    const sessionID = "ses_build_reloaded";
+    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-reload-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-tool-guard-reload.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const originalApiUrl = process.env.VELA_API_URL;
+    const calls: string[] = [];
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async (input: string) => {
+          calls.push(String(input));
+          return new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+      });
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "write", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } })
+      ).resolves.toBeUndefined();
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+
+    expect(calls).toEqual(["http://vela.test/api/tasks/task-from-directory/snapshot"]);
+  });
+
   it("keeps checked-in OpenCode profile files synchronized with the generated profile", () => {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
     const files = buildVelaOpenCodeProfileFiles();

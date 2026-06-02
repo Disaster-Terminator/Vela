@@ -39,6 +39,24 @@ async function prepareBuildPlanCommand(input, directory, ctx) {
   }
 }
 
+async function isBuildStageSession(input, directory, ctx, buildSessions) {
+  if (input.sessionID && buildSessions.has(input.sessionID)) return true
+  const apiUrl = process.env.VELA_API_URL || process.env.VELA_API_PUBLIC_URL
+  if (!apiUrl) return false
+  const taskId = currentTaskId(input, directory)
+  if (!taskId) return false
+  const fetchImpl = ctx.fetch || globalThis.fetch
+  if (!fetchImpl) return false
+  const base = apiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" }).catch(() => undefined)
+  if (!response?.ok) return false
+  const snapshot = await response.json().catch(() => undefined)
+  const stage = snapshot?.task?.stage
+  const buildStage = stage === "executing" || stage === "verifying" || stage === "pr_ready"
+  if (buildStage && input.sessionID) buildSessions.add(input.sessionID)
+  return buildStage
+}
+
 function isPlannerWriteOutsidePlan(input, output, directory) {
   if (input.agent && input.agent !== PLANNER_AGENT) return false
   const filePath = output.args?.filePath || output.args?.path || output.args?.file
@@ -50,14 +68,17 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
 
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
+  const buildSessions = new Set()
   return ({
   "command.execute.before": async (input) => {
     if (input.command === PLAN_TO_BUILD_COMMAND) {
       assertPlanReady(directory, input)
       await prepareBuildPlanCommand(input, directory, ctx)
+      if (input.sessionID) buildSessions.add(input.sessionID)
     }
   },
   "tool.execute.before": async (input, output) => {
+    if (await isBuildStageSession(input, directory, ctx, buildSessions)) return
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
       throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
     }

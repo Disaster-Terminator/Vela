@@ -22,11 +22,12 @@ const promoted: Array<{ directory: string; sessionID: string }> = []
 const sentShell: string[] = []
 const syncedDirectories: string[] = []
 const commandCalls: Array<{ command: string; arguments?: string; agent?: string }> = []
+const selectedAgents: string[] = []
 
 let params: { id?: string } = {}
 let selected = "/repo/worktree-a"
 let variant: string | undefined
-let syncCommands: Array<{ name: string }> = []
+let syncCommands: Array<{ name: string; agent?: string }> = []
 
 let promptValue: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
 
@@ -93,6 +94,9 @@ beforeAll(async () => {
       },
       agent: {
         current: () => ({ name: "agent" }),
+        set: (name: string | undefined) => {
+          if (name) selectedAgents.push(name)
+        },
       },
       session: {
         promote(directory: string, sessionID: string) {
@@ -227,6 +231,7 @@ beforeEach(() => {
   sentShell.length = 0
   syncedDirectories.length = 0
   commandCalls.length = 0
+  selectedAgents.length = 0
   selected = "/repo/worktree-a"
   variant = undefined
   syncCommands = []
@@ -336,7 +341,7 @@ describe("prompt submit worktree selection", () => {
   test("routes build-plan slash submission through OpenCode custom command", async () => {
     params = { id: "session-1" }
     promptValue = [{ type: "text", content: "/build-plan", start: 0, end: 11 }]
-    syncCommands = [{ name: "build-plan" }]
+    syncCommands = [{ name: "build-plan", agent: "vela-build" }]
     const velaCalls: string[] = []
     const originalFetch = globalThis.fetch
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -372,14 +377,15 @@ describe("prompt submit worktree selection", () => {
 
       expect(velaCalls).toEqual([])
       expect(commandCalls).toHaveLength(1)
-      expect(commandCalls[0]).toMatchObject({ command: "build-plan", arguments: "", agent: "agent" })
+      expect(commandCalls[0]).toMatchObject({ command: "build-plan", arguments: "", agent: "vela-build" })
+      expect(selectedAgents).toEqual(["vela-build"])
     } finally {
       globalThis.fetch = originalFetch
     }
   })
 
   test("routes queued build-plan drafts through OpenCode custom command", async () => {
-    syncCommands = [{ name: "build-plan" }]
+    syncCommands = [{ name: "build-plan", agent: "vela-build" }]
     const velaCalls: string[] = []
     const originalFetch = globalThis.fetch
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -405,7 +411,7 @@ describe("prompt submit worktree selection", () => {
           sessionDirectory: "/repo/main",
           prompt: [{ type: "text", content: "/build-plan", start: 0, end: 11 }],
           context: [],
-          agent: "agent",
+          agent: "vela-plan",
           model: { providerID: "provider", modelID: "model" },
         },
       })
@@ -413,7 +419,7 @@ describe("prompt submit worktree selection", () => {
       expect(ok).toBe(true)
       expect(velaCalls).toEqual([])
       expect(commandCalls).toHaveLength(1)
-      expect(commandCalls[0]).toMatchObject({ command: "build-plan", arguments: "", agent: "agent" })
+      expect(commandCalls[0]).toMatchObject({ command: "build-plan", arguments: "", agent: "vela-build" })
     } finally {
       globalThis.fetch = originalFetch
     }
