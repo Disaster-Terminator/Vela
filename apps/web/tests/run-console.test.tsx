@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   HomePage,
   TaskPage,
+  voiceButtonProps,
   homeExampleTasks,
   homeComposerSubmitState,
   nextReviewPanelState,
@@ -50,6 +51,29 @@ describe("Vela React run console", () => {
     expect(iconButtonBlock).toContain("height: 36px;");
     expect(iconButtonBlock).toContain("justify-content: center;");
     expect(iconButtonBlock).toContain("padding: 0;");
+  });
+
+  it("maps voice button states to clear labels, tooltips, and variants", () => {
+    expect(voiceButtonProps("idle")).toMatchObject({ ariaLabel: "开始语音输入", tooltip: "语音输入", disabled: false, variant: "default" });
+    expect(voiceButtonProps("starting")).toMatchObject({ ariaLabel: "正在启动语音识别", tooltip: "正在启动...", disabled: false, variant: "default" });
+    expect(voiceButtonProps("listening")).toMatchObject({ ariaLabel: "停止语音输入", tooltip: "点击停止", disabled: false, variant: "active" });
+    expect(voiceButtonProps("transcribing")).toMatchObject({ ariaLabel: "正在处理语音结果", tooltip: "处理中...", disabled: true, variant: "default" });
+    expect(voiceButtonProps("denied")).toMatchObject({ ariaLabel: "麦克风权限被拒绝", tooltip: "请授权麦克风权限", disabled: false, variant: "error" });
+    expect(voiceButtonProps("unsupported")).toMatchObject({ ariaLabel: "浏览器不支持语音识别", tooltip: "浏览器不支持", disabled: true, variant: "error" });
+    expect(voiceButtonProps("error")).toMatchObject({ ariaLabel: "语音识别错误", tooltip: "语音识别出错，点击重试", disabled: false, variant: "error" });
+  });
+
+  it("aligns expanded home composer side actions on the controls row", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const leadingBlock = css.match(/\.home-task-form-expanded \.composer-leading-action\s*\{[^}]+\}/s)?.[0] ?? "";
+    const quickActionsBlock = css.match(/\.home-task-form-expanded \.composer-quick-actions\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(leadingBlock).toContain("grid-column: 1;");
+    expect(leadingBlock).toContain("grid-row: 2;");
+    expect(leadingBlock).toContain("transform: translateY(0);");
+    expect(quickActionsBlock).toContain("grid-column: 3;");
+    expect(quickActionsBlock).toContain("grid-row: 2;");
+    expect(quickActionsBlock).toContain("transform: translateY(0);");
   });
 
   it("renders the home composer voice control with an accessible label and waveform", () => {

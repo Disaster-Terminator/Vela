@@ -48,7 +48,7 @@ const fixtureSnapshot = {
   task: {
     id: fixtureTaskId,
     title: "Voice fixture",
-    stage: "executing",
+    stage: "failed",
     createdAt: "2026-05-24T00:00:00.000Z",
     updatedAt: "2026-05-24T00:00:00.000Z"
   },
@@ -330,7 +330,7 @@ async function openTaskPage(page: Page, options: VoiceMockOptions = {}) {
   const counters = await setupApiRoutes(page);
   await installVoiceMocks(page, options);
   await page.goto(`${appBaseUrl}/tasks/${fixtureTaskId}`);
-  await expect(page.getByText("文章详情页新增字数统计")).toBeVisible();
+  await expect(page.getByText("文章详情页新增字数统计", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("textbox", { name: "请求更改或提出问题" })).toBeVisible();
   return counters;
 }
@@ -470,7 +470,7 @@ test.describe("browser native voice input", () => {
 
     await expect(requirement).toHaveValue("已有文字");
     await expect(page.locator(".composer-icon-button[data-voice-active=\"true\"]")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "开始网页内语音输入" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "开始语音输入" })).toBeVisible();
     await expect(page.getByRole("button", { name: "添加上下文" })).toBeVisible();
   });
 

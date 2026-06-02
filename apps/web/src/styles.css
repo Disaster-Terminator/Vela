@@ -388,8 +388,10 @@ textarea {
 }
 
 .home-task-form-expanded .composer-leading-action {
+  grid-column: 1;
+  grid-row: 2;
   align-self: center;
-  transform: translateY(46px);
+  transform: translateY(0);
 }
 
 .composer-quick-actions {
@@ -403,8 +405,10 @@ textarea {
 }
 
 .home-task-form-expanded .composer-quick-actions {
+  grid-column: 3;
+  grid-row: 2;
   align-self: center;
-  transform: translateY(46px);
+  transform: translateY(0);
 }
 
 .composer-icon-button,
@@ -2103,8 +2107,22 @@ textarea {
   background-color: #ef4444;
 }
 
-.composer-icon-button[data-voice-active="true"] {
+.composer-icon-button[data-voice-active="true"],
+.composer-icon-button[data-voice-variant="active"] {
   color: #ef4444;
+}
+
+.composer-icon-button[data-voice-variant="error"] {
+  color: #f87171;
+}
+
+.composer-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.animate-spin {
+  animation: composer-submit-spin 900ms linear infinite;
 }
 
 .voice-status-message {

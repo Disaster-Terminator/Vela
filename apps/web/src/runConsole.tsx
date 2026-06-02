@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowUp,
   Archive,
@@ -13,6 +14,7 @@ import {
   LoaderCircle,
   MessageSquare,
   Mic,
+  MicOff,
   Moon,
   Monitor,
   RotateCcw,
@@ -132,32 +134,92 @@ function productReviewPanelTab(tab: TaskPageViewModel["sidePanel"]["activeTab"] 
   return tab === "diff" ? "diff" : "logs";
 }
 
-function homeVoiceAriaLabel(status: VoiceStatus): string {
+export function voiceButtonProps(status: VoiceStatus): {
+  icon: ReactNode;
+  ariaLabel: string;
+  tooltip: string;
+  disabled: boolean;
+  variant: "default" | "active" | "error";
+} {
   switch (status) {
-    case "checking_support":
-      return "正在检查语音识别支持";
-    case "requesting_permission":
-      return "正在请求麦克风权限";
+    case "starting":
+      return {
+        icon: <LoaderCircle size={18} className="animate-spin" />,
+        ariaLabel: "正在启动语音识别",
+        tooltip: "正在启动...",
+        disabled: false,
+        variant: "default"
+      };
     case "listening":
-      return "停止网页内语音输入";
-    case "stopping":
-      return "正在停止网页内语音输入";
+      return {
+        icon: <Mic size={18} />,
+        ariaLabel: "停止语音输入",
+        tooltip: "点击停止",
+        disabled: false,
+        variant: "active"
+      };
+    case "transcribing":
+      return {
+        icon: <LoaderCircle size={18} className="animate-spin" />,
+        ariaLabel: "正在处理语音结果",
+        tooltip: "处理中...",
+        disabled: true,
+        variant: "default"
+      };
+    case "denied":
+      return {
+        icon: <MicOff size={18} />,
+        ariaLabel: "麦克风权限被拒绝",
+        tooltip: "请授权麦克风权限",
+        disabled: false,
+        variant: "error"
+      };
     case "unsupported":
-      return "当前浏览器不支持网页内语音识别";
+      return {
+        icon: <MicOff size={18} />,
+        ariaLabel: "浏览器不支持语音识别",
+        tooltip: "浏览器不支持",
+        disabled: true,
+        variant: "error"
+      };
     case "error":
-      return "网页内语音输入失败";
+      return {
+        icon: <AlertCircle size={18} />,
+        ariaLabel: "语音识别错误",
+        tooltip: "语音识别出错，点击重试",
+        disabled: false,
+        variant: "error"
+      };
     case "idle":
     default:
-      return "开始网页内语音输入";
+      return {
+        icon: <Mic size={18} />,
+        ariaLabel: "开始语音输入",
+        tooltip: "语音输入",
+        disabled: false,
+        variant: "default"
+      };
   }
 }
 
-function homeVoicePreventsCollapse(status: VoiceStatus): boolean {
+function voicePreventsCollapse(status: VoiceStatus): boolean {
   return status !== "idle";
 }
 
-function homeVoiceShowsWaveform(status: VoiceStatus): boolean {
-  return status === "listening" || status === "stopping" || status === "requesting_permission";
+function voiceShowsWaveform(status: VoiceStatus): boolean {
+  return status === "starting" || status === "listening" || status === "transcribing";
+}
+
+function voiceCanCancel(status: VoiceStatus): boolean {
+  return status === "starting" || status === "listening";
+}
+
+function voiceCanStop(status: VoiceStatus): boolean {
+  return status === "listening";
+}
+
+function voiceIsActive(status: VoiceStatus): boolean {
+  return status === "starting" || status === "listening" || status === "transcribing";
 }
 
 function removeInterimFromManualDraft(
@@ -276,7 +338,8 @@ export function HomePage({
   });
   const voiceText = voiceDisplayText(voiceState.insertion) ?? draftText;
   const voiceMessage = voiceState.message ?? voiceNotice;
-  const voiceWaveformActive = homeVoiceShowsWaveform(voiceState.status);
+  const voiceWaveformActive = voiceShowsWaveform(voiceState.status);
+  const voiceProps = voiceButtonProps(voiceState.status);
 
   useEffect(() => {
     const savedTone = window.localStorage.getItem("vela:tone");
@@ -333,7 +396,7 @@ export function HomePage({
   }
 
   function handleHomeKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Escape" && (voiceState.status === "listening" || voiceState.status === "requesting_permission" || voiceState.status === "stopping")) {
+    if (event.key === "Escape" && voiceCanCancel(voiceState.status)) {
       event.preventDefault();
       event.stopPropagation();
       cancelVoice();
@@ -357,11 +420,11 @@ export function HomePage({
 
   async function toggleVoiceInput() {
     captureRequirementSelection();
-    if (voiceState.status === "listening" || voiceState.status === "stopping") {
+    if (voiceCanStop(voiceState.status)) {
       stopVoice();
       return;
     }
-    if (voiceState.status === "checking_support" || voiceState.status === "requesting_permission") {
+    if (voiceState.status === "starting") {
       cancelVoice();
       return;
     }
@@ -420,7 +483,7 @@ export function HomePage({
 
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      if (!draftText.trim() && !homeVoicePreventsCollapse(voiceState.status)) {
+      if (!draftText.trim() && !voicePreventsCollapse(voiceState.status)) {
         setComposerExpanded(false);
       }
     }
@@ -482,12 +545,15 @@ export function HomePage({
             <div className="composer-quick-actions">
               <button
                 type="button"
-                aria-label={homeVoiceAriaLabel(voiceState.status)}
+                aria-label={voiceProps.ariaLabel}
+                title={voiceProps.tooltip}
                 className="composer-icon-button"
-                data-voice-active={voiceState.status === "listening" || voiceState.status === "stopping" ? "true" : "false"}
+                data-voice-active={voiceProps.variant === "active" ? "true" : "false"}
+                data-voice-variant={voiceProps.variant}
+                disabled={voiceProps.disabled}
                 onClick={() => void toggleVoiceInput()}
               >
-                <Mic aria-hidden="true" size={20} />
+                {voiceProps.icon}
               </button>
               <InlineWaveform levels={voiceState.levels} active={voiceWaveformActive} label="语音输入波形" />
               <Button
@@ -518,6 +584,7 @@ export function HomePage({
                 1x
                 <ChevronDown aria-hidden="true" size={15} />
               </span>
+              <span className="sr-only">保存草稿</span>
             </div>
             {voiceMessage ? <p className="home-submit-error voice-status-message" aria-live="polite">{voiceMessage}</p> : null}
             {submitError ? <p className="home-submit-error">{submitError}</p> : null}
@@ -1367,34 +1434,6 @@ function PermissionCards({
   );
 }
 
-function taskVoiceAriaLabel(status: VoiceStatus): string {
-  switch (status) {
-    case "checking_support":
-      return "正在检查语音识别支持";
-    case "requesting_permission":
-      return "正在请求麦克风权限";
-    case "listening":
-      return "停止网页内语音输入";
-    case "stopping":
-      return "正在停止网页内语音输入";
-    case "unsupported":
-      return "当前浏览器不支持网页内语音识别";
-    case "error":
-      return "网页内语音输入失败";
-    case "idle":
-    default:
-      return "开始网页内语音输入";
-  }
-}
-
-function taskVoiceShowsWaveform(status: VoiceStatus): boolean {
-  return status === "listening" || status === "stopping" || status === "requesting_permission";
-}
-
-function taskVoiceIsActive(status: VoiceStatus): boolean {
-  return status === "checking_support" || status === "requesting_permission" || status === "listening" || status === "stopping";
-}
-
 function TaskComposer({
   model,
   endpoints,
@@ -1525,6 +1564,7 @@ function TaskMessageComposer({
   });
   const voiceText = voiceDisplayText(voiceState.insertion) ?? draftText;
   const voiceMessage = voiceState.message ?? voiceNotice;
+  const voiceProps = voiceButtonProps(voiceState.status);
   const hasDraftMessage = draftText.trim().length > 0;
   const primaryAction = hasDraftMessage || !model.controls.canStop ? "send" : "stop";
 
@@ -1541,7 +1581,7 @@ function TaskMessageComposer({
       return;
     }
     setPendingSteeringText(model.controls.canStop ? message : null);
-    if (taskVoiceIsActive(voiceState.status)) {
+    if (voiceIsActive(voiceState.status)) {
       cancelVoice();
     }
     setDraftText("");
@@ -1563,11 +1603,11 @@ function TaskMessageComposer({
 
   async function toggleVoiceInput() {
     captureMessageSelection();
-    if (voiceState.status === "listening" || voiceState.status === "stopping") {
+    if (voiceCanStop(voiceState.status)) {
       stopVoice();
       return;
     }
-    if (voiceState.status === "checking_support" || voiceState.status === "requesting_permission") {
+    if (voiceState.status === "starting") {
       cancelVoice();
       return;
     }
@@ -1577,7 +1617,7 @@ function TaskMessageComposer({
   }
 
   function handleTaskKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Escape" && (voiceState.status === "listening" || voiceState.status === "requesting_permission" || voiceState.status === "stopping")) {
+    if (event.key === "Escape" && voiceCanCancel(voiceState.status)) {
       event.preventDefault();
       event.stopPropagation();
       cancelVoice();
@@ -1639,14 +1679,17 @@ function TaskMessageComposer({
       <div className="task-input-voice-actions">
         <button
           type="button"
-          aria-label={taskVoiceAriaLabel(voiceState.status)}
+          aria-label={voiceProps.ariaLabel}
+          title={voiceProps.tooltip}
           className="composer-icon-button"
-          data-voice-active={voiceState.status === "listening" || voiceState.status === "stopping" ? "true" : "false"}
+          data-voice-active={voiceProps.variant === "active" ? "true" : "false"}
+          data-voice-variant={voiceProps.variant}
+          disabled={voiceProps.disabled}
           onClick={() => void toggleVoiceInput()}
         >
-          <Mic aria-hidden="true" size={18} />
+          {voiceProps.icon}
         </button>
-        <InlineWaveform levels={voiceState.levels} active={taskVoiceShowsWaveform(voiceState.status)} label="任务语音输入波形" />
+        <InlineWaveform levels={voiceState.levels} active={voiceShowsWaveform(voiceState.status)} label="任务语音输入波形" />
         <Button
           type={primaryAction === "send" ? "submit" : "button"}
           variant={primaryAction === "send" ? "default" : "outline"}

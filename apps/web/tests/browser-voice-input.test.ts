@@ -3,7 +3,9 @@ import {
   commitVoiceFinal,
   createVoiceInsertion,
   getSpeechRecognitionConstructor,
-  voiceDisplayText
+  isMicrophonePermissionDenied,
+  voiceDisplayText,
+  voiceStatuses
 } from "../src/browserVoiceInput.js";
 
 describe("browser voice input helpers", () => {
@@ -37,6 +39,24 @@ describe("browser voice input helpers", () => {
     insertion.interimText = "不会提交";
 
     expect(commitVoiceFinal(insertion)).toBe("给文章详情页加字数统计和预计阅读时间");
+  });
+
+  it("exposes the refined voice input statuses", () => {
+    expect(voiceStatuses).toEqual(["idle", "starting", "listening", "transcribing", "denied", "unsupported", "error"]);
+    expect(voiceStatuses).not.toContain("checking_support");
+    expect(voiceStatuses).not.toContain("requesting_permission");
+    expect(voiceStatuses).not.toContain("stopping");
+  });
+
+  it("recognizes browser microphone permission failures as denied", () => {
+    const notAllowed = new Error("blocked");
+    notAllowed.name = "NotAllowedError";
+    const notReadable = new Error("busy");
+    notReadable.name = "NotReadableError";
+
+    expect(isMicrophonePermissionDenied(notAllowed)).toBe(true);
+    expect(isMicrophonePermissionDenied(notReadable)).toBe(true);
+    expect(isMicrophonePermissionDenied(new Error("other"))).toBe(false);
   });
 
   it("returns null when browser speech recognition constructors are unsupported", () => {

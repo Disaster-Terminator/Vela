@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-export type VoiceStatus = "idle" | "checking_support" | "requesting_permission" | "listening" | "stopping" | "unsupported" | "error";
+export type VoiceStatus = "idle" | "starting" | "listening" | "transcribing" | "denied" | "unsupported" | "error";
+
+export const voiceStatuses = ["idle", "starting", "listening", "transcribing", "denied", "unsupported", "error"] as const satisfies readonly VoiceStatus[];
 
 export type ComposerSelection = { start: number; end: number };
 
@@ -87,6 +89,10 @@ const emptyLevels = Array.from({ length: 12 }, () => 0);
 
 export function getSpeechRecognitionConstructor(win: Window): BrowserSpeechRecognitionConstructor | null {
   return ((win as any).SpeechRecognition || (win as any).webkitSpeechRecognition || null) as BrowserSpeechRecognitionConstructor | null;
+}
+
+export function isMicrophonePermissionDenied(error: unknown): boolean {
+  return error instanceof Error && (error.name === "NotAllowedError" || error.name === "NotReadableError");
 }
 
 export function createVoiceInsertion(draftText: string, selection: ComposerSelection): VoiceInsertion {
@@ -204,8 +210,8 @@ export function useBrowserVoiceInput({
       return;
     }
 
-    statusRef.current = "stopping";
-    setVoiceState((current) => ({ ...current, status: "stopping", message: null }));
+    statusRef.current = "transcribing";
+    setVoiceState((current) => ({ ...current, status: "transcribing", message: null }));
     recognitionRef.current.stop();
   }, [clearInsertion, cleanupAudio, updateVoiceState]);
 
@@ -254,7 +260,7 @@ export function useBrowserVoiceInput({
       return;
     }
 
-    updateVoiceState({ status: "checking_support", message: null, levels: emptyLevels });
+    updateVoiceState({ status: "starting", message: null, levels: emptyLevels, insertion: null });
     const SpeechRecognitionConstructor = getSpeechRecognitionConstructor(window);
     if (!SpeechRecognitionConstructor) {
       onUnsupportedMessage?.(unsupportedMessage);
@@ -272,12 +278,17 @@ export function useBrowserVoiceInput({
 
     const insertion = createVoiceInsertion(draftText, getSelection());
     insertionRef.current = insertion;
-    updateVoiceState({ status: "requesting_permission", message: null, levels: emptyLevels, insertion });
+    updateVoiceState({ status: "starting", message: null, levels: emptyLevels, insertion });
 
     let stream: MediaStream;
     try {
       stream = await window.navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
+      clearInsertion();
+      if (isMicrophonePermissionDenied(error)) {
+        updateVoiceState({ status: "denied", message: "麦克风权限被拒绝", levels: emptyLevels, insertion: null });
+        return;
+      }
       setError(error instanceof Error ? error.message : "无法访问麦克风权限");
       return;
     }
@@ -347,7 +358,7 @@ export function useBrowserVoiceInput({
     recognition.onend = () => {
       cleanupAudio();
       clearInsertion();
-      if (statusRef.current === "stopping" || statusRef.current === "listening") {
+      if (statusRef.current === "transcribing" || statusRef.current === "listening") {
         updateVoiceState({ status: "idle", message: null, levels: emptyLevels, insertion: null });
       }
       recognitionRef.current = null;
