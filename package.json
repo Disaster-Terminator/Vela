@@ -7,7 +7,7 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm --filter @vela/core build && pnpm -r --if-present test",
+    "test": "pnpm --filter @vela/core --filter @vela/opencode-runner --filter @vela/pr --filter @vela/repo-runner --filter @vela/storage --filter @vela/verifier build && pnpm -r --if-present test",
     "test:api": "pnpm --filter @vela/api test",
     "dev:runtime": "node scripts/dev-runtime.mjs",
     "dev:opencode-shell": "pnpm --filter @vela/opencode-shell dev",
