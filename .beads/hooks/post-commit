@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm run gate:post-commit
+else
+  echo >&2 "quality-gate: pnpm is required for post-commit"
+  exit 1
+fi
