@@ -92,7 +92,7 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
     ...(requireRuntime && !sandboxRepoConfigured ? ["VELA_SANDBOX_REPO_PATH"] : []),
     ...(requireRuntime && !opencodeServerConfigured ? ["VELA_OPENCODE_SERVER_URL"] : [])
   ];
-  const mode: RuntimeStatusMode = missing.length > 0 ? "misconfigured" : requireRuntime && sandboxRepoConfigured && runtimeAdapterConfigured ? "full_runtime" : "chat_only";
+  const mode: RuntimeStatusMode = missing.length > 0 ? "misconfigured" : sandboxRepoConfigured && runtimeAdapterConfigured ? "full_runtime" : "chat_only";
 
   return {
     mode,

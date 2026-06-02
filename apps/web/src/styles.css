@@ -325,6 +325,7 @@ textarea {
   grid-row: 1;
   height: auto;
   min-height: 40px;
+  max-height: 200px;
   border: 0;
   outline: 0;
   background: transparent;
@@ -332,7 +333,7 @@ textarea {
   font-size: 18px;
   font-weight: 400;
   line-height: 40px;
-  overflow: hidden;
+  overflow-y: auto;
   resize: none;
   box-shadow: none;
   transform: translateX(0);

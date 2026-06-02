@@ -377,13 +377,15 @@ export function HomePage({
     await createTaskFromComposer(draftText.trim());
   }
 
+  const HOME_COMPOSER_MAX_HEIGHT = 200;
+
   function resizeRequirementInput() {
     const input = requirementRef.current;
     if (!input) {
       return;
     }
     input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
+    input.style.height = `${Math.min(input.scrollHeight, HOME_COMPOSER_MAX_HEIGHT)}px`;
   }
 
   function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {

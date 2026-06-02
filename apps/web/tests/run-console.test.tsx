@@ -108,12 +108,12 @@ describe("Vela React run console", () => {
     expect(listBlock).toContain("overflow-anchor: none;");
   });
 
-  it("lets the home composer grow without exposing an inner textarea scrollbar", () => {
+  it("constrains the home composer to a max height with internal scroll for long text", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
     const textareaBlock = css.match(/\.home-task-form \[data-slot="textarea"\]\s*\{[^}]+\}/s)?.[0] ?? "";
 
-    expect(textareaBlock).toContain("overflow: hidden;");
-    expect(textareaBlock).not.toContain("max-height:");
+    expect(textareaBlock).toContain("overflow-y: auto;");
+    expect(textareaBlock).toContain("max-height: 200px;");
   });
 
   it("keeps blocking question cards compact enough to live in the bottom composer dock", () => {
