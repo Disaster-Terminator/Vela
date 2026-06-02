@@ -383,9 +383,8 @@ textarea {
 
 .composer-leading-action {
   grid-column: 1;
-  grid-row: 2;
-  align-self: center;
-  transform: translateY(calc(-1 * var(--composer-row-main, 56px) / 2 - 50%));
+  grid-row: 1;
+  transform: translateY(0);
   transition: transform 160ms ease;
 }
 
@@ -398,12 +397,11 @@ textarea {
 
 .composer-quick-actions {
   grid-column: 3;
-  grid-row: 2;
+  grid-row: 1;
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  align-self: center;
-  transform: translateY(calc(-1 * var(--composer-row-main, 56px) / 2 - 50%));
+  transform: translateY(0);
   transition: transform 160ms ease;
 }
 
