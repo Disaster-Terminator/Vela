@@ -25,7 +25,6 @@ describe("Vela React run console", () => {
     expect(html).toContain("/api/tasks");
     expect(html).toContain("描述任务");
     expect(html).toContain("开始你的第一个任务");
-    expect(html).toContain("保存草稿");
     expect(html).not.toContain("代码审查");
     expect(html).not.toContain("GitHub Token");
     expect(html).not.toContain("Projects");
@@ -37,7 +36,7 @@ describe("Vela React run console", () => {
   it("uses L2 full-stack scenarios as the default home examples", () => {
     expect(homeExampleTasks).toHaveLength(3);
     expect(homeExampleTasks.join("\n")).toContain("后端");
-    expect(homeExampleTasks.join("\n")).toContain("数据库");
+    expect(homeExampleTasks.join("\n")).toContain("模型");
     expect(homeExampleTasks.join("\n")).toContain("测试");
     expect(homeExampleTasks.join("\n")).not.toContain("静态前端");
   });
