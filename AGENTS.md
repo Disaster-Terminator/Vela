@@ -21,6 +21,7 @@ bd show <id>          # View issue details
 bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
 bd dolt remote list   # Check whether beads database sync is configured
+bd dolt pull          # Pull teammates' bead changes before claiming
 bd dolt push          # Push beads data only when a Dolt remote exists
 ```
 
@@ -70,14 +71,13 @@ bd close <id>         # Complete work
 - Before claiming work in a shared branch, sync first to avoid claiming stale issues:
   ```bash
   git pull --rebase
+  bd dolt pull
   bd ready
   bd show <id>
   bd update <id> --claim
-  git add .beads/issues.jsonl
-  git commit -m "Claim <id>"
-  git push
+  bd dolt push
   ```
-- If `bd dolt remote list` shows a configured Dolt remote, also run `bd dolt pull` before claiming and `bd dolt push` immediately after claiming. Without a Dolt remote, the claim is only visible to teammates after the `.beads/issues.jsonl` claim commit is pushed.
+- `bd dolt remote list` should show `origin` for this project. `.beads/issues.jsonl` is ignored and must not be committed; it is only a local export, not the collaboration channel.
 - Claiming before pull is prohibited; claiming without promptly pushing the claim is treated as unclaimed work and can cause teammate collisions.
 
 ## Session Completion
