@@ -69,11 +69,11 @@ describe("Vela React run console", () => {
     const quickActionsBlock = css.match(/\.home-task-form-expanded \.composer-quick-actions\s*\{[^}]+\}/s)?.[0] ?? "";
 
     expect(leadingBlock).toContain("grid-column: 1;");
-    expect(leadingBlock).toContain("grid-row: 2;");
-    expect(leadingBlock).toContain("transform: translateY(0);");
+    expect(leadingBlock).toContain("grid-row: 1;");
+    expect(leadingBlock).toContain("transform: translateY(43px);");
     expect(quickActionsBlock).toContain("grid-column: 3;");
-    expect(quickActionsBlock).toContain("grid-row: 2;");
-    expect(quickActionsBlock).toContain("transform: translateY(0);");
+    expect(quickActionsBlock).toContain("grid-row: 1;");
+    expect(quickActionsBlock).toContain("transform: translateY(43px);");
   });
 
   it("renders the home composer voice control with an accessible label and waveform", () => {

@@ -390,9 +390,8 @@ textarea {
 
 .home-task-form-expanded .composer-leading-action {
   grid-column: 1;
-  grid-row: 2;
-  align-self: center;
-  transform: translateY(0);
+  grid-row: 1;
+  transform: translateY(43px);
 }
 
 .composer-quick-actions {
@@ -407,9 +406,8 @@ textarea {
 
 .home-task-form-expanded .composer-quick-actions {
   grid-column: 3;
-  grid-row: 2;
-  align-self: center;
-  transform: translateY(0);
+  grid-row: 1;
+  transform: translateY(43px);
 }
 
 .composer-icon-button,
