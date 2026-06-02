@@ -137,7 +137,10 @@ export function buildTaskReport(input) {
         lines.push(`LLM agents after command: ${diagnostics.llmAgentsAfterCommand.join(", ")}`);
       }
       if (diagnostics.globalDeniedTools.length > 0) {
-        lines.push(`global denied tools: ${diagnostics.globalDeniedTools.join(", ")}`);
+        lines.push(`session global denied tools: ${diagnostics.globalDeniedTools.join(", ")}`);
+      }
+      if (diagnostics.globalDeniedToolsAfterCommand.length > 0) {
+        lines.push(`post-build-plan denied tools: ${diagnostics.globalDeniedToolsAfterCommand.join(", ")}`);
       }
       lines.push(`planning contract in build request: ${diagnostics.planningContractInBuildRequest ? "yes" : "no"}`);
       for (const issue of diagnostics.mixedState) {
@@ -206,8 +209,14 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
       continue;
     }
     matchedLogs.push(filePath);
+    let activeSessionId;
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim()) {
+        continue;
+      }
+      activeSessionId = updateActiveSessionId(activeSessionId, line);
+      const traceLine = isTraceContextLine(line, { taskId, sessionId, activeSessionId });
+      if (!traceLine) {
         continue;
       }
       if (isQuestionRegistryLine(line)) {
@@ -239,7 +248,9 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
   finalizeAgentStageDiagnostics(agentStageDiagnostics);
   const diagnostics = buildLocalTraceDiagnostics({
     agentStageDiagnostics,
+    planExists: Boolean(planText),
     planWriteDenials,
+    planWritePermissions,
     verificationCommandDenials
   });
 
@@ -440,11 +451,38 @@ function isRelevantTraceLine(line, taskId, sessionId) {
   );
 }
 
+function isTraceContextLine(line, { taskId, sessionId, activeSessionId }) {
+  if (!taskId && !sessionId) {
+    return true;
+  }
+  if (sessionId && line.includes(sessionId)) {
+    return true;
+  }
+  if (taskId && line.includes(taskId)) {
+    return true;
+  }
+  return Boolean(sessionId && activeSessionId === sessionId);
+}
+
+function updateActiveSessionId(activeSessionId, line) {
+  const promptSession = extractField(line, "session.id");
+  if (promptSession) {
+    return promptSession;
+  }
+  if (line.includes("service=session ")) {
+    return extractField(line, "id") ?? activeSessionId;
+  }
+  return activeSessionId;
+}
+
 function isVerificationPermissionLine(line) {
   if (!line.includes("service=permission") || !line.includes("permission=bash")) {
     return false;
   }
-  return /\b(pnpm|npm|yarn|bun|vitest|pytest|ruff|mypy|pyright|tsc|vite|node)\b/.test(line) && /\b(test|build|check|typecheck|lint|-c)\b/.test(line);
+  return (
+    /\b(pnpm|npm|yarn|bun|vitest|pytest|ruff|mypy|pyright|tsc|vite|node)\b/.test(line) &&
+    (/\b(test|build|check|typecheck|lint)\b/.test(line) || line.includes(" -c "))
+  );
 }
 
 function createAgentStageDiagnostics() {
@@ -454,6 +492,7 @@ function createAgentStageDiagnostics() {
     agentSwitchEvents: 0,
     llmAgentsAfterCommand: [],
     globalDeniedTools: [],
+    globalDeniedToolsAfterCommand: [],
     planningContractInBuildRequest: false,
     providerRetryErrors: [],
     mixedState: [],
@@ -488,6 +527,9 @@ function updateAgentStageDiagnostics(diagnostics, line) {
 
   for (const tool of line.matchAll(/"permission":"([^"]+)","pattern":"\*","action":"deny"/g)) {
     addUnique(diagnostics.globalDeniedTools, tool[1]);
+    if (diagnostics.seenBuildPlanCommand) {
+      addUnique(diagnostics.globalDeniedToolsAfterCommand, tool[1]);
+    }
   }
 
   if (line.includes("AI_APICallError") || line.includes("isRetryable")) {
@@ -503,13 +545,17 @@ function finalizeAgentStageDiagnostics(diagnostics) {
   if (buildAgents.has("vela-build") && diagnostics.planningContractInBuildRequest) {
     diagnostics.mixedState.push("build agent inherited planning contract");
   }
-  if (buildAgents.has("vela-build") && diagnostics.globalDeniedTools.some((tool) => tool === "edit" || tool === "write" || tool === "bash")) {
+  if (buildAgents.has("vela-build") && diagnostics.globalDeniedToolsAfterCommand.some((tool) => tool === "edit" || tool === "write")) {
     diagnostics.mixedState.push("build agent still has plan-stage tool denies");
   }
+  if (buildAgents.has("vela-build") && diagnostics.globalDeniedToolsAfterCommand.includes("bash")) {
+    diagnostics.mixedState.push("build-stage bash command denied by allowlist");
+  }
   diagnostics.globalDeniedTools.sort();
+  diagnostics.globalDeniedToolsAfterCommand.sort();
 }
 
-function buildLocalTraceDiagnostics({ agentStageDiagnostics, planWriteDenials, verificationCommandDenials }) {
+function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWriteDenials, planWritePermissions, verificationCommandDenials }) {
   const findings = [];
   const llmAgentsAfterCommand = agentStageDiagnostics.llmAgentsAfterCommand;
   if (agentStageDiagnostics.buildPlanCommandAgents.length > 0) {
@@ -520,6 +566,9 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planWriteDenials, v
   }
   if (planWriteDenials.length > 0) {
     findings.push("plan write permission denied");
+  }
+  if (!planExists && planWritePermissions.length === 0 && !llmAgentsAfterCommand.includes("vela-build")) {
+    findings.push("plan missing and no plan write attempt observed");
   }
   if (verificationCommandDenials.length > 0) {
     findings.push("verification command denied");
@@ -553,6 +602,7 @@ function hasAgentStageDiagnostics(diagnostics) {
       diagnostics.agentSwitchEvents > 0 ||
       diagnostics.llmAgentsAfterCommand.length > 0 ||
       diagnostics.globalDeniedTools.length > 0 ||
+      diagnostics.globalDeniedToolsAfterCommand.length > 0 ||
       diagnostics.planningContractInBuildRequest ||
       diagnostics.providerRetryErrors.length > 0
   );
