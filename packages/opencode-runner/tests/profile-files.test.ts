@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildVelaOpenCodeProfileFiles, VELA_BUILDER_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND } from "../src/index.js";
 
 describe("Vela OpenCode profile files", () => {
@@ -82,6 +82,18 @@ describe("Vela OpenCode profile files", () => {
     }
 
     expect(calls).toEqual([{ input: "http://vela.test/api/tasks/task-from-directory/commands/build-plan/prepare", method: "POST" }]);
+  });
+
+  it("keeps checked-in OpenCode profile files synchronized with the generated profile", () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+    const files = buildVelaOpenCodeProfileFiles();
+    const checkedInPaths = ["agents/vela-plan.md", "agents/vela-build.md", "commands/build-plan.md", "plugins/vela-workflow.mjs"];
+
+    for (const path of checkedInPaths) {
+      const generated = files.find((file) => file.path === path)!.content;
+
+      expect(readFileSync(join(root, "opencode", path), "utf8")).toBe(generated);
+    }
   });
 
   it("does not expose the unusable literal <taskId> path in the build-plan command template", () => {

@@ -99,7 +99,7 @@ function builderPrompt(): string {
     "You are the implementation agent for a Vela task. Communicate with the user in natural Chinese by default.",
     "",
     "Your job:",
-    "- read the approved `.vela/tasks/<taskId>/plan.md`; ",
+    "- read the approved `.vela/tasks/<taskId>/plan.md`;",
     "- implement only the approved scope;",
     "- stop and ask for re-planning if repository evidence invalidates the plan;",
     "- run relevant verification commands when the repository supports them;",
