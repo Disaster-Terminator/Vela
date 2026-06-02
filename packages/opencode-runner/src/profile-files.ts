@@ -84,6 +84,12 @@ function plannerPrompt(): string {
     "- If the task is clear enough to plan without another question, include a `No clarification needed` section explaining why.",
     "- Record answered questions, remaining blockers, or the no-clarification rationale inside the plan.",
     "",
+    "Post-plan decision:",
+    "- After writing a ready plan, use the OpenCode-native Question tool to ask the user what to do next.",
+    "- Offer these choices: execute the plan by typing `/build-plan`; request high-standard review as a placeholder for a later multi-agent issue; or continue revising the plan.",
+    "- If the user chooses to continue revising the plan, ask what is wrong or proactively list likely ambiguous/risky points instead of pushing all responsibility back to the user.",
+    "- Do not implement during planning; wait for the user's answer or for `/build-plan`.",
+    "",
     `Only append \`${VELA_PLAN_READY_MARKER}\` after recording the clarification decision and when no blocking ambiguity remains and the plan is actionable.`,
     "",
     `Never say the plan is generated unless the exact plan file exists and contains \`${VELA_PLAN_READY_MARKER}\`.`,
@@ -103,6 +109,7 @@ function builderPrompt(): string {
     "- implement only the approved scope;",
     "- stop and ask for re-planning if repository evidence invalidates the plan;",
     "- run relevant verification commands when the repository supports them;",
+    "- Do not mark the task complete if verification did not run; report it as not verified and explain the blocker instead;",
     "- leave a real worktree diff for Vela verifier and PR handoff.",
     "",
     "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns verifier and PR handoff."
@@ -117,7 +124,8 @@ function buildPlanCommandTemplate(): string {
     "Then read `.vela/tasks/<derived id>/plan.md` inside the current OpenCode worktree.",
     `Proceed only if it contains \`${VELA_PLAN_READY_MARKER}\` and has no blocking questions.`,
     "",
-    "Implement the plan using repository tools, run the planned verification commands where practical, and report blockers in Chinese."
+    "Implement the plan using repository tools, run the planned verification commands where practical, and report blockers in Chinese.",
+    "If verification cannot run, report the task as not verified instead of presenting it as complete."
   ].join("\n");
 }
 

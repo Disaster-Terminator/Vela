@@ -22,6 +22,25 @@ describe("Vela OpenCode profile files", () => {
     expect(files.map((file) => file.path)).toContain("commands/build-plan.md");
   });
 
+  it("requires build-plan runs to report honest verification status", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
+    const command = files.find((file) => file.path === "commands/build-plan.md")!.content;
+
+    expect(builder).toContain("Do not mark the task complete if verification did not run");
+    expect(command).toContain("If verification cannot run, report the task as not verified");
+  });
+
+  it("requires the planner to ask the user what to do after a ready plan", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
+
+    expect(planner).toContain("After writing a ready plan, use the OpenCode-native Question tool");
+    expect(planner).toContain("/build-plan");
+    expect(planner).toContain("high-standard review");
+    expect(planner).toContain("continue revising the plan");
+  });
+
   it("lets the build-plan plugin resolve the task id from the OpenCode session worktree", async () => {
     const taskId = "task-from-directory";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-plugin-"));
