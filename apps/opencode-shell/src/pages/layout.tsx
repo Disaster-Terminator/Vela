@@ -1235,7 +1235,8 @@ export default function Layout(props: ParentProps) {
     const run = ++dialogRun
     void import("@/components/dialog-settings").then((x) => {
       if (dialogDead || dialogRun !== run) return
-      dialog.show(() => <x.DialogSettings />)
+      const hideServerTab = velaShell().active && !velaShell().debugChrome
+      dialog.show(() => <x.DialogSettings hideServerTab={hideServerTab} />)
     })
   }
 
