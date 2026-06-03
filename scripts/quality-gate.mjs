@@ -11,7 +11,8 @@ const gates = {
     ["pnpm", ["--filter", "@vela/opencode-runner", "build"]]
   ],
   "post-commit": [
-    ["pnpm", ["--filter", "@vela/opencode-runner", "test"]]
+    ["pnpm", ["--filter", "@vela/opencode-runner", "test"]],
+    ["pnpm", ["run", "opencode:refresh"]]
   ],
   "pre-push": [
     ["pnpm", ["run", "test"]],
