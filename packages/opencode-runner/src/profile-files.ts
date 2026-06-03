@@ -116,6 +116,12 @@ function builderPrompt(): string {
     "The Vela workflow plugin will block attempts to signal completion without running verification.",
     "If you cannot run verification due to environment constraints, you must report the task as not verified and explain why.",
     "",
+    "MANDATORY VERIFICATION SEQUENCE:",
+    "1. After making ALL code changes, you MUST invoke a bash tool to run at least one verification command (e.g. pnpm test, npx vitest run, npm run build, etc.).",
+    "2. You MUST NOT end the session or describe the task as complete until verification output is visible in the tool result.",
+    "3. If verification fails, fix the failure and re-run verification.",
+    "4. Only if the environment truly prevents running any verification command, use the Question tool to report 'Not verified: <reason>' — do NOT simply stop responding.",
+    "",
     "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns verifier and PR handoff."
   ].join("\n");
 }
@@ -134,7 +140,7 @@ function buildPlanCommandTemplate(): string {
 }
 
 function velaWorkflowPluginSource(): string {
-  return `import { existsSync, readFileSync } from "node:fs"
+  return `import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, resolve } from "node:path"
 
 const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
@@ -217,6 +223,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const buildSessions = new Set()
   const editedSessions = new Set()
   const verifiedSessions = new Set()
+  const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "command.execute.before": async (input) => {
     if (input.command === PLAN_TO_BUILD_COMMAND) {
@@ -248,6 +255,20 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
       throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
+    }
+  },
+  event: async ({ event }) => {
+    if (event.type === "complete" || event.type === "session.idle") {
+      // Check if any build session had edits without verification
+      for (const sid of editedSessions) {
+        if (buildSessions.has(sid) && !verifiedSessions.has(sid)) {
+          const taskId = currentTaskId({}, directory)
+          const flagDir = resolve(directory, ".vela")
+          try { mkdirSync(flagDir, { recursive: true }) } catch {}
+          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Builder session ended without running verification commands after code edits." }))
+          throw new Error("Vela build session ended without verification. You edited code but never ran test/build/typecheck commands. Run verification before ending the session, or use the Question tool to report 'Not verified: <reason>'.")
+        }
+      }
     }
   },
   })

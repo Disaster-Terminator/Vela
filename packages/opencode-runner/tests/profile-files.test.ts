@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -210,5 +210,51 @@ describe("Vela OpenCode profile files", () => {
     expect(plugin).toContain("isVerificationCommand");
     expect(plugin).toContain("isCompletionCommand");
     expect(plugin).toContain("You reported the task as complete without running verification");
+    expect(plugin).toContain("Vela build session ended without verification");
+  });
+
+  it("checks verification status on complete event and fails if edits exist but no verification was run", async () => {
+    const taskId = "task-for-event-check";
+    const sessionID = "ses_build_event";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-event-test-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-event.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      // Switch to build mode
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+
+      // Simulate file edits
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+
+      // End session without verification -> should throw error and write flag file
+      await expect(
+        hooks["event"]({ event: { type: "complete" } })
+      ).rejects.toThrow("Vela build session ended without verification");
+
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(existsSync(flagPath)).toBe(true);
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
   });
 });
