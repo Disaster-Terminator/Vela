@@ -35,10 +35,10 @@ describe("Vela OpenCode profile files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
 
-    expect(planner).toContain("After writing a ready plan, use the OpenCode-native Question tool");
+    expect(planner).toContain("After appending the plan-ready marker, you MUST immediately call the OpenCode-native Question tool");
     expect(planner).toContain("/build-plan");
-    expect(planner).toContain("high-standard review");
-    expect(planner).toContain("continue revising the plan");
+    expect(planner).toContain("Request Review");
+    expect(planner).toContain("Revise Plan");
   });
 
   it("lets the build-plan plugin resolve the task id from the OpenCode session worktree", async () => {
