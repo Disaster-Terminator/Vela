@@ -3,11 +3,11 @@
   "agent": {
     "plan": {
       "mode": "primary",
-      "hidden": true
+      "hidden": false
     },
     "build": {
       "mode": "primary",
-      "hidden": true
+      "hidden": false
     },
     "vela-plan": {
       "mode": "primary",
