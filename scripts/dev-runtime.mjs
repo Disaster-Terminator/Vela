@@ -126,7 +126,6 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
   const profileEnv = buildVelaOpenCodeProfileEnv(env, root);
   const files =
     deps.profileFiles ??
-    loadRootOpenCodeWorkflowFiles(root) ??
     (await import("../packages/opencode-runner/dist/index.js")).buildVelaOpenCodeProfileFiles();
   for (const file of files) {
     const target = resolve(profileEnv.OPENCODE_CONFIG_DIR, file.path);
@@ -135,34 +134,6 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
     writeFileSync(target, content, "utf8");
   }
   return profileEnv;
-}
-
-function loadRootOpenCodeWorkflowFiles(root) {
-  const configPath = resolve(root, "opencode.json");
-  if (!existsSync(configPath)) {
-    return undefined;
-  }
-
-  const files = [{ path: "opencode.json", content: readFileSync(configPath, "utf8") }];
-  const companionRoot = resolve(root, "opencode");
-  if (existsSync(companionRoot)) {
-    collectProfileCompanionFiles(companionRoot, "opencode", files);
-  }
-  return files;
-}
-
-function collectProfileCompanionFiles(directory, relativeDirectory, files) {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = resolve(directory, entry.name);
-    const relativePath = `${relativeDirectory}/${entry.name}`;
-    if (entry.isDirectory()) {
-      collectProfileCompanionFiles(entryPath, relativePath, files);
-      continue;
-    }
-    if (entry.isFile()) {
-      files.push({ path: relativePath, content: readFileSync(entryPath, "utf8") });
-    }
-  }
 }
 
 function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {

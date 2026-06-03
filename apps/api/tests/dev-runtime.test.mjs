@@ -338,7 +338,7 @@ describe("runtime dev launcher", () => {
     expect(rendered).not.toContain("metered-secret");
   });
 
-  it("syncs the user-facing root OpenCode workflow config into the managed profile", async () => {
+  it("keeps root OpenCode project config out of the Vela-managed profile", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-root-opencode-"));
     const profileRoot = join(root, ".vela/opencode");
     const configDir = join(profileRoot, "xdg/config/opencode");
@@ -382,13 +382,13 @@ describe("runtime dev launcher", () => {
     const env = await ensureVelaOpenCodeWorkflowProfile({ VELA_OPENCODE_PROFILE_ROOT: profileRoot }, root);
     const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
 
-    expect(config.agent["custom-plan"].prompt).toBe(
-      "{file:./opencode/agents/custom-plan.md}"
-    );
-    expect(config.plugin).toEqual(["./plugins/custom-audit.mjs", "./opencode/plugins/custom-workflow.mjs"]);
-    expect(readFileSync(join(configDir, "opencode/agents/custom-plan.md"), "utf8")).toBe("custom planner prompt\n");
-    expect(readFileSync(join(configDir, "opencode/commands/custom-build.md"), "utf8")).toBe("custom command\n");
-    expect(readFileSync(join(configDir, "opencode/plugins/custom-workflow.mjs"), "utf8")).toBe("export default async () => ({})\n");
+    expect(config.agent["custom-plan"]).toBeUndefined();
+    expect(config.command["custom-build"]).toBeUndefined();
+    expect(config.agent["vela-plan"].prompt).toBe("{file:./agents/vela-plan.md}");
+    expect(config.command["build-plan"].template).toBe("{file:./commands/build-plan.md}");
+    expect(config.plugin).toEqual(["./plugins/custom-audit.mjs", "./plugins/vela-workflow.mjs"]);
+    expect(readFileSync(join(configDir, "agents/vela-plan.md"), "utf8")).toContain("# Vela Planner");
+    expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("Switch this Vela task");
   });
 
   it("parses OpenCode refresh arguments", () => {
