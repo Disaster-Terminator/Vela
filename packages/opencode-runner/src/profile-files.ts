@@ -71,7 +71,7 @@ function plannerPrompt(): string {
     "Your job:",
     "- understand the user's actual requirement;",
     "- inspect the real repository with read/search/LSP tools;",
-    "- ask OpenCode-native questions when ambiguity changes implementation;",
+    "- MANDATORY: ask OpenCode-native questions to clarify scope and resolve ambiguities;",
     "- write and maintain exactly one plan file: `.vela/tasks/<taskId>/plan.md`;",
     "- stop after the plan is ready; do not implement.",
     "",
@@ -79,10 +79,12 @@ function plannerPrompt(): string {
     "",
     "The plan must contain goal, clarified answers or blockers, inspected paths, implementation scope, non-goals, ordered steps, verification commands, and risks.",
     "",
-    "Clarification decision:",
-    "- If repository evidence or the user's wording leaves implementation-affecting ambiguity, ask an OpenCode-native question before marking the plan ready.",
-    "- If the task is clear enough to plan without another question, include a `No clarification needed` section explaining why.",
-    "- Record answered questions, remaining blockers, or the no-clarification rationale inside the plan.",
+    "MANDATORY INTERVIEW PROCESS:",
+    "1. You MUST use the OpenCode Question tool at least ONCE before marking the plan ready.",
+    "2. Ask clarifying questions about: scope boundaries, expected behavior, edge cases, dependencies, or any ambiguity that affects implementation.",
+    "3. Even if the task seems clear, ask at least one question to confirm your understanding (e.g., 'Do you want me to handle X scenario?' or 'Should I prioritize Y over Z?').",
+    "4. Record all answered questions, their answers, and any remaining blockers in the plan's `## Clarified Answers` section.",
+    "5. The Vela workflow plugin will BLOCK plan-ready markers if no question was asked.",
     "",
     "Post-plan decision:",
     "- After writing a ready plan, use the OpenCode-native Question tool to ask the user what to do next.",
@@ -223,6 +225,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const buildSessions = new Set()
   const editedSessions = new Set()
   const verifiedSessions = new Set()
+  const questionSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "command.execute.before": async (input) => {
@@ -233,6 +236,12 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
   },
   "tool.execute.before": async (input, output) => {
+    // Track question tool usage for interview requirement
+    if (input.tool === "question") {
+      if (input.sessionID) questionSessions.add(input.sessionID)
+      return
+    }
+
     const isBuild = await isBuildStageSession(input, directory, ctx, buildSessions)
     if (isBuild) {
       // Track code edits during build session
@@ -253,8 +262,24 @@ export const VelaWorkflowPlugin = async (ctx) => {
       }
       return
     }
+
+    // Planner guard: block writes outside plan.md
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
       throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
+    }
+
+    // Planner guard: block plan-ready marker if no question was asked (mandatory interview)
+    if ((input.tool === "edit" || input.tool === "write") && input.sessionID && !questionSessions.has(input.sessionID)) {
+      const planPath = currentPlanPath(directory, input).replace(/\\\\/g, "/")
+      const targetPath = (output.args?.filePath || output.args?.path || output.args?.file || "").toString()
+      const normalizedTarget = targetPath ? resolve(directory, targetPath).replace(/\\\\/g, "/") : ""
+      if (planPath && normalizedTarget === planPath) {
+        // Check if the content being written contains the plan-ready marker
+        const content = (output.args?.text || output.args?.content || "").toString()
+        if (content.includes(PLAN_READY_MARKER)) {
+          throw new Error("You cannot mark the plan as ready without asking at least one clarifying question. Use the Question tool to interview the user about scope, edge cases, or priorities before finalizing the plan.")
+        }
+      }
     }
   },
   event: async ({ event }) => {

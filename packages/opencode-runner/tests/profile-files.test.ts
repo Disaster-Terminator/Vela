@@ -194,9 +194,8 @@ describe("Vela OpenCode profile files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
 
-    expect(planner).toContain("Clarification decision");
-    expect(planner).toContain("No clarification needed");
-    expect(planner).toContain("Only append `<!-- vela:plan-ready -->` after recording the clarification decision");
+    expect(planner).toContain("MANDATORY INTERVIEW PROCESS");
+    expect(planner).toContain("You MUST use the OpenCode Question tool at least ONCE before marking the plan ready");
   });
 
   it("enforces honest verification in builder prompt and plugin", () => {
@@ -206,6 +205,7 @@ describe("Vela OpenCode profile files", () => {
 
     expect(builder).toContain("You must run the verification commands specified in the plan");
     expect(builder).toContain("The Vela workflow plugin will block attempts to signal completion without running verification");
+    expect(builder).toContain("MANDATORY VERIFICATION SEQUENCE");
 
     expect(plugin).toContain("isVerificationCommand");
     expect(plugin).toContain("isCompletionCommand");
@@ -256,5 +256,40 @@ describe("Vela OpenCode profile files", () => {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
     }
+  });
+
+  it("blocks plan-ready marker if no question was asked during planning", async () => {
+    const taskId = "task-for-question-check";
+    const sessionID = "ses_plan_question";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-question-test-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-question.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    // Try to write plan with ready marker WITHOUT asking any question
+    await expect(
+      hooks["tool.execute.before"](
+        { tool: "write", sessionID, callID: "call_plan" },
+        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
+      )
+    ).rejects.toThrow("You cannot mark the plan as ready without asking at least one clarifying question");
+
+    // Now ask a question first
+    await hooks["tool.execute.before"]({ tool: "question", sessionID, callID: "call_question" }, { args: {} });
+
+    // Now writing plan-ready should succeed
+    await expect(
+      hooks["tool.execute.before"](
+        { tool: "write", sessionID, callID: "call_plan2" },
+        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
+      )
+    ).resolves.toBeUndefined();
   });
 });
