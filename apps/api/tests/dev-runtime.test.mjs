@@ -987,4 +987,30 @@ describe("runtime dev launcher", () => {
       )
     ).rejects.toThrow(/OpenCode server is unreachable/);
   });
+
+  it("builds web dev env with VELA_WEB_PORT matching the health probe target", () => {
+    const args = parseDevRuntimeArgs(["--web", "--web-port", "5199"]);
+    expect(args.web).toBe(true);
+    expect(args.webPort).toBe("5199");
+
+    const webEnv = buildWebDevEnv(args);
+    const webPort = webEnv.VELA_WEB_PORT ?? "5173";
+    expect(webPort).toBe("5199");
+  });
+
+  it("propagates VELA_WEB_PORT from environment when not provided as arg", () => {
+    const webEnv = buildWebDevEnv({}, { VELA_WEB_PORT: "6188" });
+    expect(webEnv.VELA_WEB_PORT).toBe("6188");
+  });
+
+  it("defaults web health probe to port 5173 when VELA_WEB_PORT is unset", () => {
+    const webEnv = buildWebDevEnv({ web: true });
+    expect(webEnv.VELA_API_PROXY_TARGET).toMatch(/http/);
+    expect(webEnv.VELA_WEB_PORT).toBeUndefined();
+  });
+
+  it("dev-runtime parseDevRuntimeArgs recognizes --web flag for full dev mode", () => {
+    const args = parseDevRuntimeArgs(["--web"]);
+    expect(args.web).toBe(true);
+  });
 });

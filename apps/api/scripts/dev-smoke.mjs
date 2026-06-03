@@ -11,6 +11,16 @@ const { app, host, port } = await startApiServer({
 });
 
 try {
+  // Check runtime status first - this validates web readiness in full_runtime mode
+  const statusResponse = await fetch(`http://${host}:${port}/api/runtime/status`);
+  if (!statusResponse.ok) {
+    throw new Error(`GET /api/runtime/status failed with ${statusResponse.status}`);
+  }
+  const statusBody = await statusResponse.json();
+  if (statusBody.mode === "full_runtime" && !statusBody.webReachable) {
+    throw new Error(`Web is not reachable in full_runtime mode: ${statusBody.webProbeError ?? "unknown error"}`);
+  }
+
   const response = await fetch(`http://${host}:${port}/api/tasks?view=active`);
   if (!response.ok) {
     throw new Error(`GET /api/tasks?view=active failed with ${response.status}`);
