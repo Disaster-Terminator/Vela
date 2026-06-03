@@ -112,6 +112,10 @@ function builderPrompt(): string {
     "- Do not mark the task complete if verification did not run; report it as not verified and explain the blocker instead;",
     "- leave a real worktree diff for Vela verifier and PR handoff.",
     "",
+    "CRITICAL: You must run the verification commands specified in the plan (test, build, typecheck, etc.) before considering the task complete.",
+    "The Vela workflow plugin will block attempts to signal completion without running verification.",
+    "If you cannot run verification due to environment constraints, you must report the task as not verified and explain why.",
+    "",
     "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns verifier and PR handoff."
   ].join("\n");
 }
@@ -198,9 +202,21 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
   return planPath && normalized !== planPath
 }
 
+function isVerificationCommand(command) {
+  // Match common test/build/verify command patterns
+  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)/.test(command)
+}
+
+function isCompletionCommand(command) {
+  // Commands the model uses to signal completion without proper verification
+  return /^(?:echo|cat|ls|pwd|which|type)\\s|^echo\\s+['"]?(?:完成|done|complete|finished)/i.test(command)
+}
+
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const buildSessions = new Set()
+  const editedSessions = new Set()
+  const verifiedSessions = new Set()
   return ({
   "command.execute.before": async (input) => {
     if (input.command === PLAN_TO_BUILD_COMMAND) {
@@ -210,7 +226,26 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
   },
   "tool.execute.before": async (input, output) => {
-    if (await isBuildStageSession(input, directory, ctx, buildSessions)) return
+    const isBuild = await isBuildStageSession(input, directory, ctx, buildSessions)
+    if (isBuild) {
+      // Track code edits during build session
+      if (input.tool === "edit" || input.tool === "write") {
+        if (input.sessionID) editedSessions.add(input.sessionID)
+        return
+      }
+      // Track verification commands
+      if (input.tool === "bash" && typeof input.command === "string") {
+        if (isVerificationCommand(input.command)) {
+          if (input.sessionID) verifiedSessions.add(input.sessionID)
+          return
+        }
+        // Block completion-signaling commands if edits exist but verification hasn't run
+        if (input.sessionID && editedSessions.has(input.sessionID) && !verifiedSessions.has(input.sessionID) && isCompletionCommand(input.command)) {
+          throw new Error("You reported the task as complete without running verification. Run the planned verification commands first, or if verification truly cannot run, report the task as not verified and explain the blocker.")
+        }
+      }
+      return
+    }
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
       throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
     }

@@ -198,4 +198,17 @@ describe("Vela OpenCode profile files", () => {
     expect(planner).toContain("No clarification needed");
     expect(planner).toContain("Only append `<!-- vela:plan-ready -->` after recording the clarification decision");
   });
+
+  it("enforces honest verification in builder prompt and plugin", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
+    const plugin = files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content;
+
+    expect(builder).toContain("You must run the verification commands specified in the plan");
+    expect(builder).toContain("The Vela workflow plugin will block attempts to signal completion without running verification");
+
+    expect(plugin).toContain("isVerificationCommand");
+    expect(plugin).toContain("isCompletionCommand");
+    expect(plugin).toContain("You reported the task as complete without running verification");
+  });
 });
