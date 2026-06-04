@@ -5,6 +5,7 @@ import { createVelaApiClient, isTaskNotFoundError, VelaApiError, type RuntimeSta
 import { forgetPendingCreatedTask, mergePendingCreatedTasks, rememberPendingCreatedTask, type HomePendingTaskStorage } from "./homePendingTasks.js";
 import { rememberTaskView, taskViewFromSearchParams, type TaskViewStorage } from "./homeViewPreference.js";
 import { HomePage, TaskPage } from "./runConsole.js";
+import { filterTasksByKeyword, taskSearchFromSearchParams } from "./taskSearch.js";
 import {
   applyTaskEventToSnapshot,
   taskPageViewModelFromSnapshot,
@@ -39,8 +40,13 @@ function HomeRoute() {
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatusView>({ mode: "checking" });
   const taskView: "active" | "archived" = taskViewFromSearchParams(searchParams, browserTaskViewStorage());
+  const taskSearch = taskSearchFromSearchParams(searchParams);
   const taskViewRef = useRef(taskView);
+  const taskSearchRef = useRef(taskSearch);
+  const tasksRef = useRef(tasks);
   taskViewRef.current = taskView;
+  taskSearchRef.current = taskSearch;
+  tasksRef.current = tasks;
 
   const setTaskView = useCallback(
     (view: "active" | "archived") => {
@@ -59,18 +65,42 @@ function HomeRoute() {
     [setSearchParams]
   );
 
-  const loadTasks = useCallback(async (view: "active" | "archived", cancelled: () => boolean): Promise<boolean> => {
+  const setTaskSearch = useCallback(
+    (search: string) => {
+      setTasksLoaded(false);
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        const normalized = search.trim();
+        if (normalized) {
+          next.set("search", normalized);
+        } else {
+          next.delete("search");
+        }
+        return next;
+      });
+    },
+    [setSearchParams]
+  );
+
+  const loadTasks = useCallback(async (view: "active" | "archived", search: string, cancelled: () => boolean): Promise<boolean> => {
     try {
-      const response = await api.listTasks(view);
-      if (!cancelled() && taskViewRef.current === view) {
-        const merged = view === "active" ? mergePendingCreatedTasks(response.tasks, response.total, browserPendingTaskStorage()) : response;
+      const response = await api.listTasks(view, search);
+      if (!cancelled() && taskViewRef.current === view && taskSearchRef.current === search) {
+        const merged = view === "active" && !search ? mergePendingCreatedTasks(response.tasks, response.total, browserPendingTaskStorage()) : response;
         setTasks(merged.tasks);
         setTaskTotal(merged.total);
         setTasksLoaded(true);
       }
       return true;
     } catch {
-      if (!cancelled() && taskViewRef.current === view) {
+      if (!cancelled() && taskViewRef.current === view && taskSearchRef.current === search) {
+        if (search) {
+          const filtered = filterTasksByKeyword(tasksRef.current, search);
+          setTasks(filtered);
+          setTaskTotal(filtered.length);
+          setTasksLoaded(true);
+          return true;
+        }
         setTasksLoaded(false);
       }
       return false;
@@ -81,7 +111,7 @@ function HomeRoute() {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const loadWithRetry = async () => {
-      const loaded = await loadTasks(taskView, () => cancelled);
+      const loaded = await loadTasks(taskView, taskSearch, () => cancelled);
       if (!loaded && !cancelled) {
         retryTimer = setTimeout(() => void loadWithRetry(), homeRetryDelayMs);
       }
@@ -93,7 +123,7 @@ function HomeRoute() {
         clearTimeout(retryTimer);
       }
     };
-  }, [loadTasks, taskView]);
+  }, [loadTasks, taskSearch, taskView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,8 +156,10 @@ function HomeRoute() {
       taskTotal={taskTotal}
       tasksLoaded={tasksLoaded}
       taskView={taskView}
+      taskSearch={taskSearch}
       runtimeStatus={runtimeStatus}
       onTaskViewChange={setTaskView}
+      onTaskSearchChange={setTaskSearch}
       onCreateTask={async (requirement) => {
         await assertRuntimeReadyForTaskCreation();
         const response = await api.createTask(requirement);
@@ -151,17 +183,17 @@ function HomeRoute() {
         await api.archiveTask(taskId);
         forgetPendingCreatedTask(taskId, browserPendingTaskStorage());
         setTasks((current) => current.filter((task) => task.id !== taskId));
-        await loadTasks(taskView, () => false);
+        await loadTasks(taskView, taskSearchRef.current, () => false);
       }}
       onUnarchiveTask={async (taskId) => {
         await api.unarchiveTask(taskId);
         setTasks((current) => current.filter((task) => task.id !== taskId));
-        await loadTasks(taskView, () => false);
+        await loadTasks(taskView, taskSearchRef.current, () => false);
       }}
       onDeleteArchivedTask={async (taskId) => {
         await api.deleteTask(taskId);
         setTasks((current) => current.filter((task) => task.id !== taskId));
-        await loadTasks(taskView, () => false);
+        await loadTasks(taskView, taskSearchRef.current, () => false);
       }}
     />
   );

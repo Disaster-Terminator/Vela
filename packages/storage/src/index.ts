@@ -24,6 +24,7 @@ export type SqliteStorageOptions = {
 export type TaskListOptions = {
   limit?: number;
   view?: "active" | "archived";
+  search?: string;
 };
 
 export type SaveArtifactInput<TPayload> = {
@@ -220,7 +221,7 @@ export type SqliteStorage = {
   listTables(): string[];
   createTask(task: Task): Task;
   listTasks(options?: number | TaskListOptions): Task[];
-  countTasks(view?: "active" | "archived"): number;
+  countTasks(options?: "active" | "archived" | TaskListOptions): number;
   getTask(id: string): Task | undefined;
   updateTaskStage(id: string, stage: TaskStage, updatedAt: string): Task;
   archiveTask(id: string, archivedAt: string): Task;
@@ -297,16 +298,46 @@ export function createSqliteStorage(options: SqliteStorageOptions): SqliteStorag
       const normalized = typeof options === "number" ? { limit: options, view: "active" as const } : options;
       const limit = normalized.limit ?? 20;
       const view = normalized.view ?? "active";
+      const search = normalized.search?.trim().toLowerCase();
       const archivedFilter = view === "archived" ? "archived_at IS NOT NULL" : "archived_at IS NULL";
       const orderBy = view === "archived" ? "archived_at DESC, created_at DESC, id DESC" : "updated_at DESC, created_at DESC, id DESC";
+      const searchFilter = search
+        ? ` AND (
+            lower(title) LIKE @search
+            OR EXISTS (
+              SELECT 1
+              FROM task_runtime_bindings trb
+              INNER JOIN worktrees wt ON wt.task_id = trb.task_id
+              WHERE trb.task_id = tasks.id
+                AND lower(wt.branch) LIKE @search
+            )
+          )`
+        : "";
       const rows = sqlite
-        .prepare(`SELECT * FROM tasks WHERE ${archivedFilter} ORDER BY ${orderBy} LIMIT ?`)
-        .all(limit) as TaskRow[];
+        .prepare(`SELECT * FROM tasks WHERE ${archivedFilter}${searchFilter} ORDER BY ${orderBy} LIMIT @limit`)
+        .all({ limit, ...(search ? { search: `%${search}%` } : {}) }) as TaskRow[];
       return rows.map(mapTask);
     },
-    countTasks(view: "active" | "archived" = "active"): number {
+    countTasks(options: "active" | "archived" | TaskListOptions = "active"): number {
+      const normalized = typeof options === "string" ? { view: options } : options;
+      const view = normalized.view ?? "active";
+      const search = normalized.search?.trim().toLowerCase();
       const archivedFilter = view === "archived" ? "archived_at IS NOT NULL" : "archived_at IS NULL";
-      const row = sqlite.prepare(`SELECT COUNT(*) AS count FROM tasks WHERE ${archivedFilter}`).get() as { count: number };
+      const searchFilter = search
+        ? ` AND (
+            lower(title) LIKE @search
+            OR EXISTS (
+              SELECT 1
+              FROM task_runtime_bindings trb
+              INNER JOIN worktrees wt ON wt.task_id = trb.task_id
+              WHERE trb.task_id = tasks.id
+                AND lower(wt.branch) LIKE @search
+            )
+          )`
+        : "";
+      const row = sqlite
+        .prepare(`SELECT COUNT(*) AS count FROM tasks WHERE ${archivedFilter}${searchFilter}`)
+        .get(search ? { search: `%${search}%` } : {}) as { count: number };
       return row.count;
     },
     getTask(id: string): Task | undefined {

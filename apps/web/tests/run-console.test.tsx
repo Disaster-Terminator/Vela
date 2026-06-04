@@ -74,8 +74,8 @@ describe("Vela React run console", () => {
     const leadingBlock = css.match(/\.home-task-form-expanded \.composer-leading-action\s*\{[^}]+\}/s)?.[0] ?? "";
     const quickActionsBlock = css.match(/\.home-task-form-expanded \.composer-quick-actions\s*\{[^}]+\}/s)?.[0] ?? "";
 
-    expect(formBlock).toContain("--composer-actions-shift: 0px;");
-    expect(expandedFormBlock).toContain("--composer-actions-shift:");
+    expect(formBlock).toContain("--composer-actions-shift: -28px;");
+    expect(expandedFormBlock).toContain("--composer-actions-shift: 0px;");
     expect(leadingBaseBlock).toContain("transform: translateY(var(--composer-actions-shift));");
     expect(quickActionsBaseBlock).toContain("transform: translateY(var(--composer-actions-shift));");
     expect(leadingBlock).not.toContain("grid-row: 1;");
@@ -300,6 +300,15 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("开始你的第一个任务");
     expect(html).not.toContain("文章详情页新增字数统计，并展示预计阅读时间。");
     expect(html).toContain("data-recent-tasks-loading=\"true\"");
+  });
+
+  it("renders task search as an inline tabs control instead of a separate modal", () => {
+    const html = renderToStaticMarkup(<HomePage taskSearch="draft" />);
+
+    expect(html).toContain('data-task-search="true"');
+    expect(html).toContain('placeholder="按标题、分支或环境搜索"');
+    expect(html).toContain('data-search-expanded="true"');
+    expect(html).not.toContain(">搜索任务<");
   });
 
   it("renders a Codex Web-shaped completed delivery report and review panel from a Vela snapshot view model", () => {

@@ -71,6 +71,16 @@ describe("Vela API client", () => {
     expect(calls[0].init?.method).toBe("GET");
   });
 
+  it("passes keyword search through the task list endpoint", async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
+    const client = createVelaApiClient(jsonFetch(calls, { tasks: [], total: 0 }));
+
+    await client.listTasks("active", "draft article");
+
+    expect(calls[0].input).toBe("/api/tasks?view=active&search=draft%20article");
+    expect(calls[0].init?.method).toBe("GET");
+  });
+
   it("loads archived tasks and posts archive actions through Vela API", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const client = createVelaApiClient(jsonFetch(calls, { tasks: [{ id: "task-1", title: "Add word count", stage: "pr_created", archivedAt: "now" }] }));

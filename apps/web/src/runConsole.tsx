@@ -50,8 +50,10 @@ export type HomePageProps = {
   taskTotal?: number;
   tasksLoaded?: boolean;
   taskView?: "active" | "archived";
+  taskSearch?: string;
   runtimeStatus?: RuntimeStatusResponse | { mode: "checking" | "unreachable"; missing?: string[] };
   onTaskViewChange?: (view: "active" | "archived") => void;
+  onTaskSearchChange?: (search: string) => void;
   onCreateTask?: (requirement: string) => void | Promise<void>;
   onArchiveTask?: (taskId: string) => void | Promise<void>;
   onUnarchiveTask?: (taskId: string) => void | Promise<void>;
@@ -356,14 +358,17 @@ export function HomePage({
   taskTotal,
   tasksLoaded = true,
   taskView = "active",
+  taskSearch = "",
   runtimeStatus,
   onTaskViewChange,
+  onTaskSearchChange,
   onCreateTask,
   onArchiveTask,
   onUnarchiveTask,
   onDeleteArchivedTask
 }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
+  const [taskSearchExpanded, setTaskSearchExpanded] = useState(Boolean(taskSearch.trim()));
   const [draftText, setDraftText] = useState("");
   const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -371,6 +376,8 @@ export function HomePage({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
+  const taskSearchRef = useRef<HTMLInputElement | null>(null);
+  const taskSearchWrapRef = useRef<HTMLDivElement | null>(null);
   const selectionRef = useRef<ComposerSelection>({ start: 0, end: 0 });
   const archivePendingRef = useRef<Set<string>>(new Set());
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -426,6 +433,28 @@ export function HomePage({
   draftTextRef.current = draftText;
   voiceStatusRef.current = voiceState.status;
   cancelVoiceRef.current = cancelVoice;
+
+  useEffect(() => {
+    if (taskSearch.trim()) {
+      setTaskSearchExpanded(true);
+    }
+  }, [taskSearch]);
+
+  useEffect(() => {
+    function handleClickOutsideSearch(event: MouseEvent) {
+      if (!taskSearchExpanded || !(event.target instanceof Node)) {
+        return;
+      }
+      const search = taskSearchWrapRef.current;
+      if (!search || search.contains(event.target)) {
+        return;
+      }
+      setTaskSearchExpanded(false);
+    }
+
+    document.addEventListener("mousedown", handleClickOutsideSearch);
+    return () => document.removeEventListener("mousedown", handleClickOutsideSearch);
+  }, [taskSearchExpanded]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -578,6 +607,15 @@ export function HomePage({
     }
   }
 
+  function openTaskSearch() {
+    setTaskSearchExpanded(true);
+    requestAnimationFrame(() => taskSearchRef.current?.focus());
+  }
+
+  function handleTaskSearchEscape() {
+    setTaskSearchExpanded(false);
+  }
+
   function collapseIfLeavingComposer(event: FocusEvent<HTMLFormElement>) {
     if (event.relatedTarget instanceof Node) {
       if (event.currentTarget.contains(event.relatedTarget)) return;
@@ -705,7 +743,30 @@ export function HomePage({
             <button type="button" aria-current={taskView === "archived" ? "page" : undefined} onClick={() => onTaskViewChange?.("archived")}>
               归档
             </button>
-            <Search aria-hidden="true" size={18} />
+            <div
+              ref={taskSearchWrapRef}
+              className="recent-task-search"
+              data-task-search="true"
+              data-search-expanded={taskSearchExpanded ? "true" : "false"}
+            >
+              <input
+                ref={taskSearchRef}
+                type="search"
+                value={taskSearch}
+                placeholder="按标题、分支或环境搜索"
+                aria-label="搜索任务"
+                onChange={(event) => onTaskSearchChange?.(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    handleTaskSearchEscape();
+                  }
+                }}
+              />
+              <button type="button" className="recent-task-search-trigger" aria-label="搜索任务" onClick={openTaskSearch}>
+                <Search aria-hidden="true" size={18} />
+              </button>
+            </div>
           </div>
           <div className="recent-task-list">
             {visibleTasks.length > 0 || visibleTaskTotal > 0 || tasksLoaded ? (
@@ -724,7 +785,7 @@ export function HomePage({
                     <span>
                       <strong>{task.title}</strong>
                       <small>
-                        {formatTaskDate(task.updatedAt)} · Conduit sandbox · {task.id.slice(0, 8)}
+                        {formatTaskDate(task.updatedAt)} · {task.environmentLabel ?? "Conduit sandbox"} · {task.id.slice(0, 8)}
                       </small>
                     </span>
                     <span className="recent-task-diff">

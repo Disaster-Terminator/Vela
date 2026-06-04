@@ -219,10 +219,15 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   });
 
   app.get("/api/tasks", async (request) => {
-    const query = request.query as { view?: string; limit?: string };
+    const query = request.query as { view?: string; limit?: string; search?: string };
     const limit = query.limit ? Number(query.limit) : undefined;
-    const tasks = storage.listTasks({ view: query.view === "archived" ? "archived" : "active", ...(Number.isFinite(limit) ? { limit } : {}) });
-    return { tasks, total: storage.countTasks(query.view === "archived" ? "archived" : "active") };
+    const options: { view: "active" | "archived"; limit?: number; search?: string } = {
+      view: query.view === "archived" ? "archived" : "active",
+      ...(Number.isFinite(limit) ? { limit } : {}),
+      ...(query.search?.trim() ? { search: query.search.trim() } : {})
+    };
+    const tasks = storage.listTasks(options).map((task) => taskListItem(storage, task));
+    return { tasks, total: storage.countTasks(options) };
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/archive", async (request, reply) => {
@@ -825,6 +830,15 @@ function publicRuntimeBinding(binding: TaskRuntimeBinding | undefined) {
     ownership: binding.runtime.ownership,
     worktree: { branch: binding.worktree.branch, path: binding.worktree.path },
     sessionBound: isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId)
+  };
+}
+
+function taskListItem(storage: SqliteStorage, task: Task) {
+  const binding = storage.getRuntimeBinding(task.id);
+  return {
+    ...task,
+    branch: binding?.worktree.branch ?? null,
+    environmentLabel: "Conduit sandbox"
   };
 }
 

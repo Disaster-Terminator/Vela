@@ -1,4 +1,5 @@
 import type { TaskSnapshotDto } from "./index.js";
+import { buildTaskListSearchPath } from "./taskSearch.js";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -13,6 +14,8 @@ export type TaskListItemDto = {
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
+  branch?: string | null;
+  environmentLabel?: string | null;
 };
 
 export type ListTasksResponse = {
@@ -44,7 +47,7 @@ export type TaskShellTargetResponse = {
 
 export type VelaApiClient = {
   getRuntimeStatus(): Promise<RuntimeStatusResponse>;
-  listTasks(view?: "active" | "archived"): Promise<ListTasksResponse>;
+  listTasks(view?: "active" | "archived", search?: string): Promise<ListTasksResponse>;
   createTask(requirement: string): Promise<CreateTaskResponse>;
   getTaskShellTarget(taskId: string): Promise<TaskShellTargetResponse>;
   getSnapshot(taskId: string): Promise<TaskSnapshotDto>;
@@ -84,8 +87,8 @@ export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient
     getRuntimeStatus() {
       return requestJson(fetchImpl, "/api/runtime/status", { method: "GET" });
     },
-    listTasks(view = "active") {
-      return requestJson(fetchImpl, `/api/tasks?view=${encodeURIComponent(view)}`, { method: "GET" });
+    listTasks(view = "active", search) {
+      return requestJson(fetchImpl, buildTaskListSearchPath(view, search), { method: "GET" });
     },
     createTask(requirement: string) {
       return requestJson(fetchImpl, "/api/tasks", {

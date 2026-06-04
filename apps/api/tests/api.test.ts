@@ -205,6 +205,22 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("filters task list results with the search query param", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Searchable alpha task" } });
+    await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Background sync cleanup" } });
+
+    const response = await app.inject({ method: "GET", url: "/api/tasks?view=active&search=alpha" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      total: 1,
+      tasks: [expect.objectContaining({ title: "Searchable alpha task" })]
+    });
+    await app.close();
+  });
+
   it("calls cleanupDeletedTask after successfully deleting an archived task", async () => {
     const cleaned: string[] = [];
     const app = buildApiApp({

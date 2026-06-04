@@ -103,6 +103,42 @@ describe("SQLite storage", () => {
     expect(store.countTasks("archived")).toBe(1);
   });
 
+  it("filters tasks by keyword across title and worktree branch", () => {
+    const store = openStore();
+    const articleTask = makeTask();
+    const draftTask = { ...makeTask(), id: "task-2", title: "Support article drafts" };
+
+    store.createTask(articleTask);
+    store.createTask(draftTask);
+    store.createRuntimeBinding({
+      schemaVersion: "vela.runtime_binding.v1",
+      id: "runtime-1",
+      taskId: articleTask.id,
+      worktree: {
+        id: "worktree-1",
+        path: ".vela/worktrees/task-1",
+        branch: "feature/article-search",
+        baseSha: "base"
+      },
+      runtime: {
+        kind: "opencode",
+        status: "ready",
+        ownership: "attached",
+        primarySessionRef: {
+          provider: "opencode",
+          rawId: "ses_search",
+          serverUrl: "http://127.0.0.1:4096"
+        }
+      },
+      createdAt: "2026-05-21T00:00:00.000Z",
+      updatedAt: "2026-05-21T00:00:00.000Z"
+    });
+
+    expect(store.listTasks({ view: "active", search: "draft" }).map((entry) => entry.id)).toEqual([draftTask.id]);
+    expect(store.listTasks({ view: "active", search: "article-search" }).map((entry) => entry.id)).toEqual([articleTask.id]);
+    expect(store.countTasks({ view: "active", search: "article" })).toBe(2);
+  });
+
   it("deletes only archived tasks and cascades task-owned rows", () => {
     const store = openStore();
     const task = makeTask();
