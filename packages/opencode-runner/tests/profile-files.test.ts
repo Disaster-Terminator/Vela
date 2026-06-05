@@ -229,25 +229,27 @@ describe("Vela OpenCode profile files", () => {
     const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
     const hooks = await plugin.default({ directory: worktree });
 
+    writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
+
     await expect(
       hooks["tool.execute.before"](
-        { tool: "write", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot_plan" },
+        { tool: "write", sessionID, callID: "call_pilot_plan" },
         { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Draft plan\n" } }
       )
     ).resolves.toBeUndefined();
 
     await expect(
       hooks["tool.execute.before"](
-        { tool: "edit", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot" },
+        { tool: "edit", sessionID, callID: "call_pilot" },
         { args: { filePath: "src/app.ts" } }
       )
     ).rejects.toThrow("Vela Pilot must ask a clarification question before editing source files");
 
-    await hooks["tool.execute.before"]({ tool: "question", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot_question" }, { args: {} });
+    await hooks["tool.execute.before"]({ tool: "question", sessionID, callID: "call_pilot_question" }, { args: {} });
 
     await expect(
       hooks["tool.execute.before"](
-        { tool: "edit", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot_after_question" },
+        { tool: "edit", sessionID, callID: "call_pilot_after_question" },
         { args: { filePath: "src/app.ts" } }
       )
     ).resolves.toBeUndefined();

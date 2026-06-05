@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { TaskRuntimeBinding } from "@vela/core";
@@ -203,6 +203,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
     async startPlanning(binding, { task, requirement }) {
       const client = clientFor(binding);
       let planningModel = configuredModel;
+      writeVelaAgentMode(binding.worktree.path, { agent: VELA_PILOT_AGENT, taskId: task.id });
       const sessionResolution = await resolveOpenCodeExecutionSession({
         primarySessionRef: binding.runtime.primarySessionRef,
         serverUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
@@ -270,12 +271,17 @@ function buildPilotPrompt(task: { id: string }, requirement: string): string {
     "- Run the Vela Pilot loop: read the task, inspect the repository, plan, clarify, edit, test, verify, and summarize for review.",
     "- For complex tasks, write a draft plan, ask a clarification question, update the plan with the answer, then edit source files.",
     `- Keep the working plan current at ${workspace.files.plan}; this plan is a living artifact, not a handoff boundary.`,
-    "- Do not wait for /build-plan on the default Pilot path. /build-plan is reserved for the legacy plan/build workflow.",
     "- Before claiming completion, report the exact verification commands and outcomes.",
     "",
     "User requirement:",
     requirement
   ].join("\n");
+}
+
+function writeVelaAgentMode(worktreePath: string, mode: { agent: string; taskId: string }) {
+  const markerPath = resolve(worktreePath, ".vela", "agent-mode.json");
+  mkdirSync(dirname(markerPath), { recursive: true });
+  writeFileSync(markerPath, `${JSON.stringify(mode, null, 2)}\n`);
 }
 
 function distinctOpenCodeFallbackModel(

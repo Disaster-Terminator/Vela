@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -280,7 +280,12 @@ describe("API server environment", () => {
     expect(body.parts?.[0]?.text).toContain("Required plan file: .vela/tasks/task-1/plan.md");
     expect(body.parts?.[0]?.text).toContain("Run the Vela Pilot loop");
     expect(body.parts?.[0]?.text).toContain("For complex tasks, write a draft plan, ask a clarification question, update the plan with the answer, then edit source files.");
+    expect(body.parts?.[0]?.text).not.toContain("/build-plan");
     expect(body.parts?.[0]?.text).not.toContain("Stay in planning mode");
+    expect(JSON.parse(readFileSync(join(binding.worktree.path, ".vela/agent-mode.json"), "utf8"))).toEqual({
+      agent: "vela-pilot",
+      taskId: "task-1"
+    });
   });
 
   it("falls back to the configured secondary OpenCode model when planning prompt dispatch fails", async () => {

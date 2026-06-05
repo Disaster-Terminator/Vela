@@ -319,6 +319,18 @@ function currentPlanPath(directory, input) {
   return taskId ? resolve(directory, ".vela", "tasks", taskId, "plan.md") : ""
 }
 
+function currentAgent(input, directory) {
+  if (typeof input?.agent === "string" && input.agent) return input.agent
+  const modePath = resolve(directory, ".vela", "agent-mode.json")
+  if (!existsSync(modePath)) return ""
+  try {
+    const parsed = JSON.parse(readFileSync(modePath, "utf8"))
+    return typeof parsed?.agent === "string" ? parsed.agent : ""
+  } catch {
+    return ""
+  }
+}
+
 function assertPlanReady(directory, input) {
   const taskId = currentTaskId(input, directory)
   if (!taskId) throw new Error("Vela task id is missing; cannot switch from planning to build.")
@@ -363,7 +375,8 @@ async function isBuildStageSession(input, directory, ctx, buildSessions) {
 }
 
 function isPlannerWriteOutsidePlan(input, output, directory) {
-  if (input.agent && input.agent !== PLANNER_AGENT) return false
+  const agent = currentAgent(input, directory)
+  if (agent && agent !== PLANNER_AGENT) return false
   const filePath = output.args?.filePath || output.args?.path || output.args?.file
   if (!filePath) return false
   const normalized = resolve(directory, String(filePath)).replace(/\\\\/g, "/")
@@ -434,7 +447,8 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
   },
   "tool.execute.before": async (input, output) => {
-    if (input.agent === PILOT_AGENT && input.sessionID) pilotSessions.add(input.sessionID)
+    const agent = currentAgent(input, directory)
+    if (agent === PILOT_AGENT && input.sessionID) pilotSessions.add(input.sessionID)
 
     // Track question tool usage for interview requirement
     if (input.tool === "question") {
@@ -468,7 +482,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
       return
     }
 
-    const isPilot = input.agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
+    const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
     if (isPilot && (input.tool === "edit" || input.tool === "write")) {
       if (!isPlanPathTarget(input, output, directory) && !questionSessions.has(input.sessionID)) {
         throw new Error("Vela Pilot must ask a clarification question before editing source files.")
