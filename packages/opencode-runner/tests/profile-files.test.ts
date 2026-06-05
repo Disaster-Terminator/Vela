@@ -63,8 +63,8 @@ describe("Vela OpenCode profile files", () => {
     for (const name of skillNames) {
       expect(pilot).toContain(name);
     }
-    expect(pilot).toContain("For complex tasks, write a draft plan before asking clarification questions");
-    expect(pilot).toContain("Do not edit product source files before the clarification checkpoint");
+    expect(pilot).toContain("For complex or high-ambiguity tasks, proactively call the OpenCode Question tool");
+    expect(pilot).not.toContain("workflow plugin blocks");
   });
 
   it("requires build-plan runs to report honest verification status", () => {
@@ -215,7 +215,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires Vela Pilot to ask a clarification question before source edits", async () => {
+  it("does not apply planner or mandatory-question guards to Vela Pilot source edits", async () => {
     const taskId = "task-pilot";
     const sessionID = "ses_pilot";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tool-guard-"));
@@ -241,15 +241,6 @@ describe("Vela OpenCode profile files", () => {
     await expect(
       hooks["tool.execute.before"](
         { tool: "edit", sessionID, callID: "call_pilot" },
-        { args: { filePath: "src/app.ts" } }
-      )
-    ).rejects.toThrow("Vela Pilot must ask a clarification question before editing source files");
-
-    await hooks["tool.execute.before"]({ tool: "question", sessionID, callID: "call_pilot_question" }, { args: {} });
-
-    await expect(
-      hooks["tool.execute.before"](
-        { tool: "edit", sessionID, callID: "call_pilot_after_question" },
         { args: { filePath: "src/app.ts" } }
       )
     ).resolves.toBeUndefined();

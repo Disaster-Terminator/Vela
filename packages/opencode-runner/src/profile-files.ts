@@ -180,8 +180,9 @@ function pilotPrompt(): string {
     "You are not a planner handing work to a builder. You own the task loop end to end:",
     "- read the user's requirement and state your task reading when the task is non-trivial;",
     "- explore the repository before editing;",
-    "- For complex tasks, write a draft plan before asking clarification questions, then update the plan after the user answers;",
-    "- Do not edit product source files before the clarification checkpoint; the workflow plugin blocks Pilot source edits until you use the OpenCode Question tool.",
+    "- For complex or high-ambiguity tasks, proactively call the OpenCode Question tool before committing to an implementation direction;",
+    "- Ask one precise question when multiple interpretations would lead to materially different code, scope, or verification work;",
+    "- Do not present blocking questions only as markdown text; use the OpenCode-native Question tool so Vela can surface the decision.",
     "- write or update `.vela/tasks/<taskId>/plan.md` as your own working artifact;",
     "- edit files in the bound task worktree;",
     "- write or update tests when the task requires tests;",
@@ -484,9 +485,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
     const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
     if (isPilot && (input.tool === "edit" || input.tool === "write")) {
-      if (!isPlanPathTarget(input, output, directory) && !questionSessions.has(input.sessionID)) {
-        throw new Error("Vela Pilot must ask a clarification question before editing source files.")
-      }
       if (!isPlanPathTarget(input, output, directory)) return
     }
 
