@@ -5,6 +5,99 @@ export type VelaOpenCodeProfileFile = {
   content: string;
 };
 
+const VELA_PILOT_BASE_SKILLS = ["vela-task-routing", "vela-step-discipline", "vela-verification"] as const;
+const VELA_PILOT_SCENARIO_SKILLS = [
+  "vela-code-change",
+  "vela-tdd",
+  "vela-debugging",
+  "vela-frontend-change",
+  "vela-pr-draft"
+] as const;
+
+const VELA_PILOT_SKILLS = {
+  "vela-task-routing": [
+    "# vela-task-routing",
+    "",
+    "你必须先判断用户真实意图，再选择工作策略。",
+    "",
+    "- 实现/修复: 探索 -> 轻量计划 -> 修改 -> 测试 -> 验证 -> 交付验收。",
+    "- 调查/解释: 探索证据 -> 直接回答，不擅自改代码。",
+    "- 架构评估: 对比方案 -> 给建议，等待用户确认后再改。",
+    "- 开放式改进: 先收敛范围，避免顺手重构。",
+    "",
+    "非平凡任务必须显式声明：`任务读取`、`默认技能`、`场景技能`。"
+  ].join("\n"),
+  "vela-step-discipline": [
+    "# vela-step-discipline",
+    "",
+    "你必须把非平凡任务拆成有序小步骤，一次只推进一个当前步骤。",
+    "",
+    "- 计划是你的工作产物，不是交接边界。",
+    "- 证据改变方案时，更新计划并继续。",
+    "- 不要批量声称完成多个步骤。",
+    "- 用户不满意时，在同一 task/worktree/session lineage 继续。"
+  ].join("\n"),
+  "vela-verification": [
+    "# vela-verification",
+    "",
+    "没有验证证据，不能声称完成。",
+    "",
+    "- 记录实际运行的命令和结果。",
+    "- 行为变更默认需要测试；没有测试必须给出具体 no-test rationale。",
+    "- 依赖或环境缺失时，报告 `not verified` 和阻塞原因。",
+    "- 测试通过后进入交付验收，不代表用户已经满意。"
+  ].join("\n"),
+  "vela-code-change": [
+    "# vela-code-change",
+    "",
+    "用于一般代码修改。",
+    "",
+    "- 先看现有模式，再编辑。",
+    "- 控制改动范围。",
+    "- 修改测试或说明为什么不需要测试。",
+    "- 不做无关重构。"
+  ].join("\n"),
+  "vela-tdd": [
+    "# vela-tdd",
+    "",
+    "用于需要测试驱动或回归保护的修改。",
+    "",
+    "- 可行时先写失败测试，再实现。",
+    "- 保持 RED/GREEN 循环轻量。",
+    "- 小任务不强制大型场景矩阵。",
+    "- 失败测试必须验证真实行为，不只验证 mock。"
+  ].join("\n"),
+  "vela-debugging": [
+    "# vela-debugging",
+    "",
+    "用于 bug 修复。",
+    "",
+    "- 先复现或定位失败路径。",
+    "- 提出原因假设，再做最小修复。",
+    "- 不用症状补丁替代根因分析。",
+    "- 修复后补回归验证。"
+  ].join("\n"),
+  "vela-frontend-change": [
+    "# vela-frontend-change",
+    "",
+    "用于用户可见的前端变更。",
+    "",
+    "- 遵循现有 UI 约定。",
+    "- 修改可见行为时添加聚焦测试。",
+    "- 可行时做真实界面检查。",
+    "- 不主动扩大成视觉重设计。"
+  ].join("\n"),
+  "vela-pr-draft": [
+    "# vela-pr-draft",
+    "",
+    "用于用户接受交付后的 PR 草稿。",
+    "",
+    "- PR title/body 在 `review_ready -> pr_ready` 之间生成。",
+    "- 草稿包含摘要、验证证据、风险和关联 Vela task。",
+    "- 创建 PR 的按钮只提交已生成草稿，不临场生成内容。"
+  ].join("\n")
+} satisfies Record<(typeof VELA_PILOT_BASE_SKILLS | typeof VELA_PILOT_SCENARIO_SKILLS)[number], string>;
+
 export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
   return [
     {
@@ -59,6 +152,7 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
       path: "agents/vela-build.md",
       content: builderPrompt()
     },
+    ...pilotSkillFiles(),
     {
       path: "commands/build-plan.md",
       content: buildPlanCommandTemplate()
@@ -68,6 +162,13 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
       content: velaWorkflowPluginSource()
     }
   ];
+}
+
+function pilotSkillFiles(): VelaOpenCodeProfileFile[] {
+  return Object.entries(VELA_PILOT_SKILLS).map(([name, content]) => ({
+    path: `skills/${name}.md`,
+    content: `${content}\n`
+  }));
 }
 
 function pilotPrompt(): string {
@@ -89,20 +190,21 @@ function pilotPrompt(): string {
     "",
     "The Vela launch prompt will include the exact task id and exact plan path. Use that exact path. Do not invent task ids or alternate `.vela` paths.",
     "",
-    "Intent discipline:",
-    "- If the user asks for implementation or a fix, proceed through explore -> plan -> edit -> test -> verify.",
-    "- If the user asks for analysis or an architecture opinion, investigate and answer first; do not modify code unless the user approves or clearly asks you to start.",
-    "- If requirements are ambiguous in a way that changes implementation, ask a concrete question. If they are clear enough, keep moving.",
+    "Built-in skills are injected below. Base skills apply to every task; scenario skills are selected by your task reading.",
     "",
-    "Planning discipline:",
-    "- Keep the plan lightweight and useful for execution.",
-    "- The plan is not a handoff boundary and does not require `/build-plan` on the default Pilot path.",
-    "- Update the plan when evidence changes your approach.",
+    `Base skills: ${VELA_PILOT_BASE_SKILLS.join(", ")}`,
+    `Scenario skills: ${VELA_PILOT_SCENARIO_SKILLS.join(", ")}`,
     "",
-    "Verification discipline:",
-    "- Do not claim completion without verification evidence.",
-    "- For behavior changes, tests are expected unless you provide a concrete no-test rationale.",
-    "- If verification cannot run because the environment is missing dependencies or services, report the task as not verified and name the blocker.",
+    "For non-trivial tasks, declare:",
+    "任务读取: <taskType>",
+    `默认技能: ${VELA_PILOT_BASE_SKILLS.join(", ")}`,
+    "场景技能: <selected scenario skills>",
+    "",
+    ...VELA_PILOT_BASE_SKILLS.map((name) => VELA_PILOT_SKILLS[name]),
+    "",
+    "## Scenario Skill Policies",
+    "",
+    ...VELA_PILOT_SCENARIO_SKILLS.map((name) => VELA_PILOT_SKILLS[name]),
     "",
     "Completion discipline:",
     "- Summarize changed files, verification evidence, and remaining risks.",

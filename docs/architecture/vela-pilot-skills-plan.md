@@ -137,12 +137,24 @@ First implementation should be profile-level and small:
   `packages/opencode-runner/src/profile-files.ts`.
 - Put them under the Vela-managed OpenCode profile, for example:
   `skills/vela-task-routing.md`.
-- Update `agents/vela-pilot.md` to reference the base skills and require
-  explicit scenario skill declaration.
+- Build `agents/vela-pilot.md` from the same skill text at profile generation
+  time. Do not rely on recursive `{file:...}` includes inside an agent prompt
+  unless OpenCode's implementation is verified to support that.
+- Require explicit scenario skill declaration in the Pilot prompt.
 - Keep legacy `vela-plan`, `vela-build`, and `/build-plan` unchanged.
 
-If OpenCode's native skill loader requires a different directory shape, follow
-OpenCode's existing convention instead of inventing a new loader.
+This is not a dynamic skill loader. In the single-agent MVP, task routing is a
+prompt policy:
+
+```text
+taskType -> strategy
+```
+
+The worker reads the task, declares the selected strategy/skills, and then
+executes. Vela code does not classify user input.
+
+If OpenCode later provides a native skill-loader path for the current agent
+session, follow OpenCode's existing convention instead of inventing a new loader.
 
 ## Gate Integration Later
 

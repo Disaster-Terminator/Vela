@@ -44,6 +44,27 @@ describe("Vela OpenCode profile files", () => {
     expect(files.map((file) => file.path)).toContain("agents/vela-pilot.md");
   });
 
+  it("generates Vela Pilot built-in skill files and injects their names into the pilot prompt", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const paths = files.map((file) => file.path);
+    const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
+    const skillNames = [
+      "vela-task-routing",
+      "vela-step-discipline",
+      "vela-verification",
+      "vela-code-change",
+      "vela-tdd",
+      "vela-debugging",
+      "vela-frontend-change",
+      "vela-pr-draft"
+    ];
+
+    expect(paths).toEqual(expect.arrayContaining(skillNames.map((name) => `skills/${name}.md`)));
+    for (const name of skillNames) {
+      expect(pilot).toContain(name);
+    }
+  });
+
   it("requires build-plan runs to report honest verification status", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
