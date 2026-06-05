@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildTaskReport,
+  collectOpenCodeSessionEvidence,
   collectLocalTraceEvidence,
+  isBlockingPlainTextPrompt,
   loadTraceInspection,
   loadTaskInspection,
   parseArgs,
@@ -12,6 +15,8 @@ import {
   resolveApiBaseUrl,
   selectTask
 } from "../scripts/track-task.mjs";
+
+const require = createRequire(import.meta.url);
 
 describe("track-task operator helper", () => {
   it("resolves the API base URL from CLI, env, or local dev defaults", () => {
@@ -336,6 +341,95 @@ describe("track-task operator helper", () => {
     expect(report).toContain("plan exists: false");
     expect(report).toContain("plan write permissions: 0");
     expect(report).toContain("plan missing and no plan write attempt observed");
+  });
+
+  it("collects compact OpenCode session evidence without dumping the full transcript", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-session-evidence-"));
+    const dbDir = join(root, ".vela/opencode/xdg/data/opencode");
+    mkdirSync(dbDir, { recursive: true });
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const dbPath = join(dbDir, "opencode.db");
+    const db = new Database(dbPath);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+    `);
+    db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)").run(
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ role: "assistant", finish: "tool-calls" })
+    );
+    db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)").run(
+      "part_1",
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ type: "tool", tool: "skill" })
+    );
+    db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)").run(
+      "msg_2",
+      "ses_1",
+      2,
+      JSON.stringify({ role: "assistant", finish: "stop" })
+    );
+    db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)").run(
+      "part_2",
+      "msg_2",
+      "ses_1",
+      2,
+      JSON.stringify({ type: "text", text: "这个方案是否符合你的预期？确认后我就开始写详细实现计划。" })
+    );
+    db.close();
+
+    const evidence = collectOpenCodeSessionEvidence({ sessionId: "ses_1", projectRoot: root });
+
+    expect(evidence).toMatchObject({
+      messageCount: 2,
+      toolCounts: { skill: 1 },
+      assistantTextStop: true,
+      blockingPlainText: true
+    });
+    expect(evidence.finalAssistantText).toContain("是否符合你的预期");
+  });
+
+  it("reports blocking plain-text prompts in the compact task report", () => {
+    const report = buildTaskReport({
+      task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },
+      snapshot: { task: { id: "task-1" }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      localTrace: {
+        taskId: "task-1",
+        sessionId: "ses_1",
+        matchedLogFiles: [],
+        plan: { path: "/tmp/plan.md", exists: false, ready: false },
+        questionAskedEvidence: [],
+        questionRegistryLines: [],
+        permissionDenials: [],
+        planWritePermissions: [],
+        planWriteDenials: [],
+        verificationCommandPermissions: [],
+        verificationCommandDenials: [],
+        relevantEvents: [],
+        openCodeSession: {
+          toolCounts: { skill: 2 },
+          finalAssistantText: "这个方案是否符合你的预期？确认后继续。",
+          assistantTextStop: true,
+          blockingPlainText: true
+        }
+      }
+    });
+
+    expect(report).toContain("opencode session evidence:");
+    expect(report).toContain("blocking plain-text prompt: yes");
+    expect(report).toContain("tool counts: {\"skill\":2}");
+  });
+
+  it("recognizes plain-text approval gates that must use the Question tool", () => {
+    expect(isBlockingPlainTextPrompt("这个方案是否符合你的预期？")).toBe(true);
+    expect(isBlockingPlainTextPrompt("确认后我就开始写详细实现计划。")).toBe(true);
+    expect(isBlockingPlainTextPrompt("请问你希望选择哪个方案？")).toBe(true);
+    expect(isBlockingPlainTextPrompt("你倾向于哪种方案：1. 随机 slug 2. 保持当前逻辑")).toBe(true);
+    expect(isBlockingPlainTextPrompt("我将继续写计划并验证。")).toBe(false);
   });
 
   it("falls back to local trace evidence when the task is not in the current API database", async () => {

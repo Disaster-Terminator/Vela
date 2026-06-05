@@ -62,6 +62,15 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided");
     expect(pilot).toContain("When a Superpowers skill says to save plans under docs/superpowers, write the Vela task plan path instead");
     expect(pilot).toContain("When a Superpowers skill requires asking the user, call the OpenCode-native question tool");
+    expect(pilot).toContain("The OpenCode tool name is `question`; call it with a `questions` array");
+    expect(pilot).toContain("Every option object must include both `label` and non-empty `description`");
+    expect(pilot).toContain("If you present alternatives such as 方案A/方案B");
+    expect(pilot).toContain("When `superpowers/brainstorming` says to ask clarifying questions, propose approaches, present a design, get approval, or request spec review");
+    expect(pilot).toContain("Plain assistant text is not a valid waiting state");
+    expect(pilot).toContain("For non-trivial product features, full-stack changes, data model changes, permission changes, user-facing behavior changes, or architecture choices");
+    expect(pilot).toContain("Before that first question tool call on non-trivial product work, do not write files");
+    expect(pilot).toContain("If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan");
+    expect(pilot).toContain("Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks");
     expect(pilot).not.toContain("workflow plugin blocks");
     expect(pilot).not.toContain("CLEARANCE CHECKLIST");
     expect(pilot).not.toContain("Question({");
@@ -72,10 +81,21 @@ describe("Vela OpenCode profile files", () => {
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
 
     expect(pilot).toContain("REQUIRED SUB-SKILL");
+    expect(pilot).toContain("Plans must be written in Chinese");
     expect(pilot).toContain("checkbox");
     expect(pilot).toContain("No placeholders");
     expect(pilot).not.toContain("schemaVersion");
     expect(pilot).not.toContain("verifyCommands");
+  });
+
+  it("vendors the Superpowers brainstorming skill with Vela question-tool gates", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
+
+    expect(brainstorming).toContain("<VELA-OPENCODE-ADAPTATION>");
+    expect(brainstorming).toContain("every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool");
+    expect(brainstorming).toContain("If you present 2-3 approaches, call the `question` tool in that same turn with those options");
+    expect(brainstorming).toContain("do not write design docs, specs, plans, or any other files before the first `question` tool call");
   });
 
   it("requires build-plan runs to report honest verification status", () => {

@@ -9,6 +9,7 @@
     "test": "pnpm --filter @vela/core --filter @vela/opencode-runner --filter @vela/pr --filter @vela/repo-runner --filter @vela/storage --filter @vela/verifier build && vitest run --passWithNoTests --exclude '**/.vela/**'",
     "smoke:dev": "pnpm run build && node scripts/dev-smoke.mjs",
     "smoke:p0-live": "node scripts/live-p0-smoke.mjs",
+    "smoke:pilot-gate": "node scripts/live-pilot-gate-smoke.mjs",
     "eval:workflow": "node scripts/workflow-eval.mjs",
     "track-task": "node scripts/track-task.mjs",
     "start": "node dist/server.js",

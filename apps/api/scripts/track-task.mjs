@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,6 +10,8 @@ const defaultPort = "8787";
 const defaultProjectRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const maxEvidenceItems = 24;
 const maxEvidenceLineLength = 260;
+const maxSessionTextLength = 600;
+const require = createRequire(import.meta.url);
 
 export function resolveApiBaseUrl(argv = [], env = process.env) {
   const apiIndex = argv.indexOf("--api");
@@ -157,6 +160,27 @@ export function buildTaskReport(input) {
     lines.push(`plan write denials: ${localTrace.planWriteDenials?.length ?? 0}`);
     lines.push(`permission denials: ${localTrace.permissionDenials.length}`);
     lines.push(`verification permission denials: ${localTrace.verificationCommandDenials?.length ?? 0}`);
+    if (localTrace.openCodeSession) {
+      lines.push("opencode session evidence:");
+      lines.push(`assistant final text present: ${Boolean(localTrace.openCodeSession.finalAssistantText)}`);
+      if (localTrace.openCodeSession.finalAssistantText) {
+        lines.push(`assistant final text: ${localTrace.openCodeSession.finalAssistantText}`);
+      }
+      lines.push(`assistant text stop: ${localTrace.openCodeSession.assistantTextStop ? "yes" : "no"}`);
+      lines.push(`tool counts: ${compactJson(localTrace.openCodeSession.toolCounts)}`);
+      if (localTrace.openCodeSession.toolDetails?.length > 0) {
+        lines.push("tool details:");
+        for (const detail of localTrace.openCodeSession.toolDetails) {
+          lines.push(`- ${detail}`);
+        }
+      }
+      if (localTrace.openCodeSession.blockingPlainText) {
+        lines.push("blocking plain-text prompt: yes");
+      }
+      if (localTrace.openCodeSession.error) {
+        lines.push(`opencode session evidence error: ${localTrace.openCodeSession.error}`);
+      }
+    }
     const findings = localTrace.diagnostics?.findings ?? [];
     if (findings.length > 0) {
       lines.push("diagnostic findings:");
@@ -201,6 +225,7 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
   const verificationCommandDenials = [];
   const relevantEvents = [];
   const agentStageDiagnostics = createAgentStageDiagnostics();
+  const inferredSessionIds = [];
   const needles = [taskId, sessionId].filter(Boolean);
 
   for (const filePath of listLogFiles(resolvedLogRoot)) {
@@ -242,9 +267,14 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
       if (isRelevantTraceLine(line, taskId, sessionId)) {
         pushEvidence(relevantEvents, line);
       }
+      const lineSessionId = extractLineSessionId(line);
+      if (lineSessionId && (sessionId ? lineSessionId === sessionId : traceLine)) {
+        addUnique(inferredSessionIds, lineSessionId);
+      }
       updateAgentStageDiagnostics(agentStageDiagnostics, line);
     }
   }
+  const resolvedSessionId = sessionId ?? inferredSessionIds[0];
   finalizeAgentStageDiagnostics(agentStageDiagnostics);
   const diagnostics = buildLocalTraceDiagnostics({
     agentStageDiagnostics,
@@ -256,7 +286,8 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
 
   return {
     taskId,
-    sessionId,
+    sessionId: resolvedSessionId ?? sessionId,
+    inferredSessionIds,
     matchedLogFiles: matchedLogs,
     plan: {
       path: planPath,
@@ -272,9 +303,76 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
     verificationCommandPermissions,
     verificationCommandDenials,
     relevantEvents,
+    openCodeSession: collectOpenCodeSessionEvidence({ sessionId: resolvedSessionId, projectRoot: root }),
     agentStageDiagnostics,
     diagnostics
   };
+}
+
+export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaultProjectRoot, dbPath } = {}) {
+  if (!sessionId) {
+    return undefined;
+  }
+  const resolvedDbPath = resolve(projectRoot, dbPath ?? ".vela/opencode/xdg/data/opencode/opencode.db");
+  if (!existsSync(resolvedDbPath)) {
+    return { dbPath: resolvedDbPath, error: "opencode db missing", toolCounts: {} };
+  }
+
+  let Database;
+  try {
+    Database = require(require.resolve("better-sqlite3", { paths: [join(projectRoot, "packages/storage"), projectRoot] }));
+  } catch (error) {
+    return {
+      dbPath: resolvedDbPath,
+      error: `better-sqlite3 unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      toolCounts: {}
+    };
+  }
+
+  let db;
+  try {
+    db = new Database(resolvedDbPath, { readonly: true });
+    const messages = db.prepare("SELECT id, data FROM message WHERE session_id = ? ORDER BY time_created ASC, id ASC").all(sessionId);
+    const toolCounts = {};
+    const toolDetails = [];
+    let finalAssistantText = "";
+    let assistantTextStop = false;
+
+    for (const message of messages) {
+      const messageData = parseJsonValue(message.data);
+      if (messageData?.role !== "assistant") {
+        continue;
+      }
+      const parts = db.prepare("SELECT data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created ASC, id ASC").all(sessionId, message.id);
+      for (const part of parts) {
+        const partData = parseJsonValue(part.data);
+        if (partData?.type === "tool") {
+          toolCounts[partData.tool] = (toolCounts[partData.tool] ?? 0) + 1;
+          if (["invalid", "write", "edit", "question"].includes(String(partData.tool)) && toolDetails.length < 8) {
+            toolDetails.push(summarizeToolPart(partData));
+          }
+        }
+        if (partData?.type === "text" && typeof partData.text === "string") {
+          finalAssistantText = truncateSessionText(partData.text);
+          assistantTextStop = messageData.finish === "stop";
+        }
+      }
+    }
+
+    return {
+      dbPath: resolvedDbPath,
+      messageCount: messages.length,
+      toolCounts,
+      toolDetails,
+      finalAssistantText,
+      assistantTextStop,
+      blockingPlainText: Boolean(finalAssistantText && assistantTextStop && isBlockingPlainTextPrompt(finalAssistantText))
+    };
+  } catch (error) {
+    return { dbPath: resolvedDbPath, error: error instanceof Error ? error.message : String(error), toolCounts: {} };
+  } finally {
+    db?.close();
+  }
 }
 
 function selectPlanPath(root, resolvedWorktreeRoot, taskId) {
@@ -399,6 +497,50 @@ function parseJson(text, url) {
   }
 }
 
+function parseJsonValue(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function truncateSessionText(text) {
+  const normalized = String(text).replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxSessionTextLength) {
+    return normalized;
+  }
+  return `${normalized.slice(0, maxSessionTextLength)}... [truncated ${normalized.length - maxSessionTextLength} chars]`;
+}
+
+function summarizeToolPart(partData) {
+  const input = partData.input ?? partData.args ?? partData.state?.input ?? partData.state?.args ?? {};
+  const filePath = input.filePath ?? input.path ?? input.file ?? input.target;
+  const status = partData.state?.status ?? partData.status;
+  const error = partData.error ?? partData.state?.error ?? partData.metadata?.error ?? partData.output;
+  const pieces = [`tool=${partData.tool}`];
+  if (partData.callID) {
+    pieces.push(`call=${partData.callID}`);
+  }
+  if (status) {
+    pieces.push(`status=${status}`);
+  }
+  if (filePath) {
+    pieces.push(`file=${filePath}`);
+  }
+  if (error) {
+    pieces.push(`error=${truncateSessionText(typeof error === "string" ? error : JSON.stringify(error))}`);
+  }
+  if (!filePath && !error) {
+    pieces.push(`data=${truncateSessionText(JSON.stringify(partData))}`);
+  }
+  return pieces.join(" ");
+}
+
+export function isBlockingPlainTextPrompt(text) {
+  return /(?:是否符合(?:你的)?预期|确认后|请确认|请选择|请问.*方案|你希望选择哪个方案|倾向于哪种方案|哪种方案|let me know if|does this look right|符合预期|确认这个方案)/i.test(String(text));
+}
+
 export function parseArgs(argv, env = process.env) {
   const taskIndex = argv.indexOf("--task");
   const traceIndex = argv.indexOf("--trace");
@@ -482,6 +624,10 @@ function updateActiveSessionId(activeSessionId, line) {
     return extractField(line, "id") ?? activeSessionId;
   }
   return activeSessionId;
+}
+
+function extractLineSessionId(line) {
+  return extractField(line, "session.id") ?? (line.includes("service=session ") ? extractField(line, "id") : undefined);
 }
 
 function isVerificationPermissionLine(line) {

@@ -98,7 +98,7 @@ test.slow();
 
 test.skip(!process.env.VELA_E2E, "set VELA_E2E=1 to run. Requires pnpm dev.");
 
-test("full E2E agent cycle with state machine", async ({ page }) => {
+test("legacy plan/build E2E agent cycle with state machine", async ({ page }) => {
   const rec = new Recorder();
   rec.push("test_started", { requirement });
   lastRecorder = rec;

@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+import { pathToFileURL } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+import { loadTraceInspection, parseTraceArg, resolveApiBaseUrl } from "./track-task.mjs";
+
+const defaultRequirement =
+  "Article 增加 status 枚举（draft/published），编辑器新增“保存草稿”，列表默认过滤 draft，个人主页增加 Drafts Tab";
+
+export function parsePilotGateArgs(argv = []) {
+  const valueAfter = (flag) => {
+    const index = argv.indexOf(flag);
+    return index >= 0 ? argv[index + 1] : undefined;
+  };
+  return {
+    apiBaseUrl: valueAfter("--api"),
+    trace: valueAfter("--trace"),
+    requirement: valueAfter("--requirement") ?? defaultRequirement,
+    requireQuestion: !argv.includes("--allow-plan-without-question"),
+    timeoutMs: Math.max(1_000, Number.parseInt(valueAfter("--timeout-ms") ?? "180000", 10) || 180000),
+    intervalMs: Math.max(500, Number.parseInt(valueAfter("--interval-ms") ?? "2000", 10) || 2000),
+    help: argv.includes("--help") || argv.includes("-h")
+  };
+}
+
+export async function runPilotGateTraceSmoke({
+  apiBaseUrl,
+  trace,
+  requireQuestion = true,
+  fetchImpl = fetch,
+  loadInspection = loadTraceInspection
+} = {}) {
+  const parsed = parseTraceArg(trace);
+  const taskId = requireString(parsed.taskId, "trace task id");
+  const baseUrl = (apiBaseUrl ?? resolveApiBaseUrl([], process.env)).replace(/\/+$/, "");
+  const inspection = await loadInspection({
+    apiBaseUrl: baseUrl,
+    taskId,
+    sessionId: parsed.sessionId,
+    fetchImpl
+  });
+  const verdict = evaluatePilotGateEvidence(inspection.localTrace, { requireQuestion });
+  if (verdict.status === "passed") {
+    return { ok: true, apiBaseUrl: baseUrl, taskId, verdict, localTrace: summarizeLocalTrace(inspection.localTrace) };
+  }
+  throw new Error(formatPilotGateFailure({ taskId, verdict, localTrace: inspection.localTrace }));
+}
+
+export async function runLivePilotGateSmoke({
+  apiBaseUrl,
+  requirement = defaultRequirement,
+  requireQuestion = true,
+  timeoutMs = 180_000,
+  intervalMs = 2_000,
+  fetchImpl = fetch
+} = {}) {
+  const baseUrl = (apiBaseUrl ?? resolveApiBaseUrl([], process.env)).replace(/\/+$/, "");
+  const created = await requestJson(fetchImpl, "POST", `${baseUrl}/api/tasks`, { requirement });
+  const taskId = requireString(created.task?.id, "task.id");
+  const deadline = Date.now() + timeoutMs;
+  let lastInspection;
+
+  while (Date.now() <= deadline) {
+    lastInspection = await loadTraceInspection({ apiBaseUrl: baseUrl, taskId, fetchImpl });
+    const verdict = evaluatePilotGateEvidence(lastInspection.localTrace, { requireQuestion });
+    if (verdict.status === "passed") {
+      return { ok: true, apiBaseUrl: baseUrl, taskId, verdict, localTrace: summarizeLocalTrace(lastInspection.localTrace) };
+    }
+    if (verdict.status === "failed") {
+      throw new Error(formatPilotGateFailure({ taskId, verdict, localTrace: lastInspection.localTrace }));
+    }
+    await sleep(Math.min(intervalMs, Math.max(0, deadline - Date.now())));
+  }
+
+  const finalInspection = await loadTraceInspection({ apiBaseUrl: baseUrl, taskId, fetchImpl });
+  const finalVerdict = evaluatePilotGateEvidence(finalInspection.localTrace, { requireQuestion });
+  if (finalVerdict.status === "passed") {
+    return { ok: true, apiBaseUrl: baseUrl, taskId, verdict: finalVerdict, localTrace: summarizeLocalTrace(finalInspection.localTrace) };
+  }
+  const finalTrace = finalInspection.localTrace ?? lastInspection?.localTrace;
+  throw new Error(
+    formatPilotGateFailure({
+      taskId,
+      verdict: {
+        status: "failed",
+        reason: "timeout",
+        detail: "Pilot gate did not observe a question tool call or a Vela plan before timeout."
+      },
+      localTrace: finalTrace
+    })
+  );
+}
+
+export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false } = {}) {
+  if (!localTrace) {
+    return { status: "pending", reason: "missing_trace" };
+  }
+  if (localTrace.agentStageDiagnostics?.sessionCreatedAgent && localTrace.agentStageDiagnostics.sessionCreatedAgent !== "vela-pilot") {
+    return {
+      status: "failed",
+      reason: "wrong_agent",
+      detail: `expected vela-pilot, saw ${localTrace.agentStageDiagnostics.sessionCreatedAgent}`
+    };
+  }
+  if (localTrace.questionAskedEvidence?.length > 0) {
+    return { status: "passed", reason: "question_tool_called" };
+  }
+  if (requireQuestion && localTrace.plan?.exists) {
+    return {
+      status: "failed",
+      reason: "plan_without_question",
+      detail: "Pilot wrote a Vela plan for a non-trivial product task before using the OpenCode question tool."
+    };
+  }
+  const toolCounts = localTrace.openCodeSession?.toolCounts ?? {};
+  if (requireQuestion && ((toolCounts.write ?? 0) > 0 || (toolCounts.edit ?? 0) > 0)) {
+    return {
+      status: "failed",
+      reason: "write_before_question",
+      detail: "Pilot wrote files for a non-trivial product task before using the OpenCode question tool."
+    };
+  }
+  if (localTrace.plan?.exists) {
+    return { status: "passed", reason: localTrace.plan.ready ? "plan_ready" : "plan_written" };
+  }
+  if (localTrace.openCodeSession?.blockingPlainText) {
+    return {
+      status: "failed",
+      reason: "blocking_plain_text",
+      detail: "Pilot stopped on plain assistant text instead of using the OpenCode question tool or writing the Vela plan."
+    };
+  }
+  if (localTrace.openCodeSession?.assistantTextStop && !localTrace.plan?.exists && (localTrace.questionAskedEvidence?.length ?? 0) === 0) {
+    return {
+      status: "failed",
+      reason: "assistant_text_stop_without_gate",
+      detail: "Pilot stopped with assistant text but no question tool evidence and no Vela plan."
+    };
+  }
+  return { status: "pending", reason: "agent_still_working" };
+}
+
+export function formatPilotGateSmokeSummary(summary) {
+  return [
+    "Vela live Pilot gate smoke",
+    `ok: ${summary.ok}`,
+    `api: ${summary.apiBaseUrl}`,
+    `taskId: ${summary.taskId}`,
+    `verdict: ${summary.verdict.reason}`,
+    `session: ${summary.localTrace.sessionId ?? "(unknown)"}`,
+    `plan.exists: ${summary.localTrace.planExists}`,
+    `plan.ready: ${summary.localTrace.planReady}`,
+    `question.calls: ${summary.localTrace.questionAskedEvidence}`,
+    `assistant.text.stop: ${summary.localTrace.assistantTextStop}`,
+    `blocking.plain.text: ${summary.localTrace.blockingPlainText}`
+  ].join("\n");
+}
+
+function summarizeLocalTrace(localTrace) {
+  return {
+    sessionId: localTrace?.sessionId,
+    planExists: Boolean(localTrace?.plan?.exists),
+    planReady: Boolean(localTrace?.plan?.ready),
+    questionAskedEvidence: localTrace?.questionAskedEvidence?.length ?? 0,
+    assistantTextStop: Boolean(localTrace?.openCodeSession?.assistantTextStop),
+    blockingPlainText: Boolean(localTrace?.openCodeSession?.blockingPlainText),
+    toolCounts: localTrace?.openCodeSession?.toolCounts ?? {}
+  };
+}
+
+function formatPilotGateFailure({ taskId, verdict, localTrace }) {
+  return [
+    `Pilot gate smoke failed for task ${taskId}: ${verdict.reason}`,
+    verdict.detail,
+    `session: ${localTrace?.sessionId ?? "(unknown)"}`,
+    `plan.exists: ${Boolean(localTrace?.plan?.exists)}`,
+    `question.calls: ${localTrace?.questionAskedEvidence?.length ?? 0}`,
+    `assistant.text.stop: ${Boolean(localTrace?.openCodeSession?.assistantTextStop)}`,
+    `blocking.plain.text: ${Boolean(localTrace?.openCodeSession?.blockingPlainText)}`,
+    localTrace?.openCodeSession?.finalAssistantText ? `assistant.final: ${localTrace.openCodeSession.finalAssistantText}` : undefined
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function requestJson(fetchImpl, method, url, payload = undefined) {
+  const response = await fetchImpl(url, {
+    method,
+    ...(payload === undefined
+      ? {}
+      : {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+  });
+  const text = await response.text();
+  const body = text ? JSON.parse(text) : {};
+  if (!response.ok) {
+    throw new Error(`${method} ${url} failed ${response.status}: ${body?.error ?? text}`);
+  }
+  return body;
+}
+
+function requireString(value, field) {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`Pilot gate smoke missing string field: ${field}`);
+  }
+  return value;
+}
+
+function printHelp() {
+  console.log(`Usage: pnpm run smoke:pilot-gate -- [--api <base-url>] [--trace <vela_trace>] [--requirement <text>] [--allow-plan-without-question] [--timeout-ms <ms>] [--interval-ms <ms>]
+
+Examples:
+  pnpm run smoke:pilot-gate -- --api http://127.0.0.1:8787
+  pnpm run smoke:pilot-gate -- --trace vela_trace=<task-id>:<session-id>
+`);
+}
+
+async function main(argv = process.argv.slice(2), env = process.env) {
+  const args = parsePilotGateArgs(argv);
+  if (args.help) {
+    printHelp();
+    return;
+  }
+  if (args.trace) {
+    const summary = await runPilotGateTraceSmoke({
+      apiBaseUrl: args.apiBaseUrl ?? resolveApiBaseUrl(argv, env),
+      trace: args.trace,
+      requireQuestion: args.requireQuestion
+    });
+    console.log(formatPilotGateSmokeSummary(summary));
+    return;
+  }
+  const summary = await runLivePilotGateSmoke({
+    apiBaseUrl: args.apiBaseUrl ?? resolveApiBaseUrl(argv, env),
+    requirement: args.requirement,
+    requireQuestion: args.requireQuestion,
+    timeoutMs: args.timeoutMs,
+    intervalMs: args.intervalMs
+  });
+  console.log(formatPilotGateSmokeSummary(summary));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}

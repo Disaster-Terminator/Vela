@@ -190,7 +190,8 @@ describe("runtime dev launcher", () => {
       XDG_STATE_HOME: join(root, ".vela/opencode/xdg/state"),
       XDG_CACHE_HOME: join(root, ".vela/opencode/xdg/cache"),
       OPENCODE_CONFIG_DIR: join(root, ".vela/opencode/xdg/config/opencode"),
-      OPENCODE_DISABLE_PROJECT_CONFIG: "true"
+      OPENCODE_DISABLE_PROJECT_CONFIG: "true",
+      OPENCODE_ENABLE_QUESTION_TOOL: "true"
     });
     expect(JSON.stringify(env)).not.toContain("/home/raystorm/gateway/litellm/.env");
     expect(JSON.stringify(env)).not.toContain("VOLCANO_ARK_API_KEY");
@@ -878,7 +879,8 @@ describe("runtime dev launcher", () => {
           detached: process.platform !== "win32",
           env: expect.objectContaining({
             OPENCODE_CONFIG_DIR: expect.stringContaining(".vela/opencode/xdg/config/opencode"),
-            OPENCODE_DISABLE_PROJECT_CONFIG: "true"
+            OPENCODE_DISABLE_PROJECT_CONFIG: "true",
+            OPENCODE_ENABLE_QUESTION_TOOL: "true"
           })
         })
       })
