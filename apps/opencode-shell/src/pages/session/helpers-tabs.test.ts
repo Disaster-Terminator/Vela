@@ -26,4 +26,48 @@ describe("createSessionTabs Vela artifacts", () => {
       dispose()
     })
   })
+
+  test("keeps pinned context visible without making it the default fallback over review", () => {
+    createRoot((dispose) => {
+      const [state] = createStore({
+        active: undefined as string | undefined,
+        all: [] as string[],
+      })
+      const tabs = createMemo(() => ({ active: () => state.active, all: () => state.all }))
+      const result = createSessionTabs({
+        tabs,
+        pathFromTab: () => undefined,
+        normalizeTab: (tab) => tab,
+        review: () => true,
+        hasReview: () => true,
+        context: () => true,
+      })
+
+      expect(result.contextOpen()).toBe(true)
+      expect(result.activeTab()).toBe("review")
+      expect(result.closableTab()).toBeUndefined()
+      dispose()
+    })
+  })
+
+  test("does not mark pinned context as closable when it is active", () => {
+    createRoot((dispose) => {
+      const [state] = createStore({
+        active: "context" as string | undefined,
+        all: [] as string[],
+      })
+      const tabs = createMemo(() => ({ active: () => state.active, all: () => state.all }))
+      const result = createSessionTabs({
+        tabs,
+        pathFromTab: () => undefined,
+        normalizeTab: (tab) => tab,
+        context: () => true,
+      })
+
+      expect(result.contextOpen()).toBe(true)
+      expect(result.activeTab()).toBe("context")
+      expect(result.closableTab()).toBeUndefined()
+      dispose()
+    })
+  })
 })

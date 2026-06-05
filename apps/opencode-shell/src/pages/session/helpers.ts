@@ -14,6 +14,7 @@ type TabsInput = {
   tabs: Accessor<Tabs>
   pathFromTab: (tab: string) => string | undefined
   normalizeTab: (tab: string) => string
+  context?: Accessor<boolean>
   review?: Accessor<boolean>
   hasReview?: Accessor<boolean>
   artifacts?: Accessor<boolean>
@@ -22,10 +23,13 @@ type TabsInput = {
 export const getSessionKey = (dir: string | undefined, id: string | undefined) => `${dir ?? ""}${id ? `/${id}` : ""}`
 
 export const createSessionTabs = (input: TabsInput) => {
+  const context = input.context ?? (() => false)
   const review = input.review ?? (() => false)
   const hasReview = input.hasReview ?? (() => false)
   const artifacts = input.artifacts ?? (() => false)
-  const contextOpen = createMemo(() => input.tabs().active() === "context" || input.tabs().all().includes("context"))
+  const contextOpen = createMemo(
+    () => context() || input.tabs().active() === "context" || input.tabs().all().includes("context"),
+  )
   const artifactsOpen = createMemo(
     () => artifacts() && (input.tabs().active() === "artifact" || input.tabs().all().includes("artifact")),
   )
@@ -48,16 +52,16 @@ export const createSessionTabs = (input: TabsInput) => {
   )
   const activeTab = createMemo(() => {
     const active = input.tabs().active()
-    if (active === "context") return active
+    if (active === "context" && contextOpen()) return active
     if (active === "review" && review()) return active
     if (active === "artifact" && artifacts()) return active
     if (active && input.pathFromTab(active)) return input.normalizeTab(active)
 
     const first = openedTabs()[0]
     if (first) return first
-    if (contextOpen()) return "context"
     if (artifactsOpen()) return "artifact"
     if (review() && hasReview()) return "review"
+    if (contextOpen()) return "context"
     return "empty"
   })
   const activeFileTab = createMemo(() => {
@@ -67,7 +71,10 @@ export const createSessionTabs = (input: TabsInput) => {
   })
   const closableTab = createMemo(() => {
     const active = activeTab()
-    if (active === "context") return active
+    if (active === "context") {
+      if (context()) return
+      return active
+    }
     if (active === "artifact") return active
     if (!openedTabs().includes(active)) return
     return active
