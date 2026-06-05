@@ -6,8 +6,8 @@ Issue: `Vela-0hxs`
 
 Vela currently mixes task state across:
 
-- Vela DB rows in `.vela/*.db`
-- git worktrees under `.vela/worktrees/<taskId>`
+- Vela DB rows in `.vela/runtime/*.db`
+- git worktrees under `.vela/tasks/<taskId>/worktree`
 - task-authored artifacts inside each worktree at `.vela/tasks/<taskId>/plan.md`
 - OpenCode profile and session data under `.vela/opencode`
 
@@ -28,17 +28,16 @@ The plan file remains inside the worktree at:
 .vela/tasks/<taskId>/worktree/.vela/tasks/<taskId>/plan.md
 ```
 
-This keeps OpenCode file preview/comment behavior in the real workspace while giving Vela one task-owned root for future lifecycle operations. Existing `.vela/worktrees/<taskId>` paths remain compatible for old tasks and explicit `VELA_WORKTREE_ROOT` configurations.
+This keeps OpenCode file preview/comment behavior in the real workspace while giving Vela one task-owned root for future lifecycle operations. Existing `.vela/worktrees/<taskId>` paths remain compatible only for explicit legacy `VELA_WORKTREE_ROOT` configurations.
 
 ## First Slice
 
 1. Update repo-runner defaults so new env-created task worktrees use `.vela/tasks/<taskId>/worktree`.
-2. Keep explicit `VELA_WORKTREE_ROOT` as the legacy flat layout unless `VELA_WORKTREE_LAYOUT=task-root` is set.
+2. Use `.vela/tasks` with `VELA_WORKTREE_LAYOUT=task-root` from Vela's own dev launcher.
 3. Use the DB-recorded worktree path when deleting a task, instead of recomputing a path after the DB row is gone.
 4. Tighten the OpenCode workflow plugin so planned verification commands are parsed from the ready plan and a builder must run the planned commands, not just any `build`.
 
 ## Non-goals
 
-- Do not migrate or delete old `.vela/worktrees/*` in this slice.
 - Do not move OpenCode profile data in this slice.
 - Do not add the UI “clear archive” button until lifecycle cleanup has a reliable backend contract.

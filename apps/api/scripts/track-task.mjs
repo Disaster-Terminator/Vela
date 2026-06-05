@@ -188,8 +188,8 @@ export function parseTraceArg(value) {
 export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = defaultProjectRoot, logRoot, worktreeRoot } = {}) {
   const root = resolve(projectRoot);
   const resolvedLogRoot = resolve(root, logRoot ?? ".vela/opencode/xdg/data/opencode/log");
-  const resolvedWorktreeRoot = resolve(root, worktreeRoot ?? ".vela/worktrees");
-  const planPath = taskId ? join(resolvedWorktreeRoot, taskId, ".vela/tasks", taskId, "plan.md") : "";
+  const resolvedWorktreeRoot = resolve(root, worktreeRoot ?? ".vela/tasks");
+  const planPath = taskId ? selectPlanPath(root, resolvedWorktreeRoot, taskId) : "";
   const planText = planPath && existsSync(planPath) ? readFileSync(planPath, "utf8") : "";
   const matchedLogs = [];
   const questionAskedEvidence = [];
@@ -275,6 +275,15 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
     agentStageDiagnostics,
     diagnostics
   };
+}
+
+function selectPlanPath(root, resolvedWorktreeRoot, taskId) {
+  const candidates = [
+    join(resolvedWorktreeRoot, taskId, "worktree", ".vela/tasks", taskId, "plan.md"),
+    join(resolvedWorktreeRoot, taskId, ".vela/tasks", taskId, "plan.md"),
+    join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId, "plan.md")
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0];
 }
 
 function eventDetail(event) {

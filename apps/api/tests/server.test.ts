@@ -109,7 +109,7 @@ describe("API server environment", () => {
     const databasePath = databasePathFromEnv({});
 
     expect(isAbsolute(databasePath)).toBe(true);
-    expect(databasePath.endsWith("/.vela/vela.db")).toBe(true);
+    expect(databasePath.endsWith("/.vela/runtime/vela.db")).toBe(true);
     expect(databasePath).not.toContain("/apps/api/.vela/");
   });
 

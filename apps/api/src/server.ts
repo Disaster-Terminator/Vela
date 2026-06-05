@@ -26,7 +26,7 @@ export type StartApiServerInput = {
   env?: ApiServerEnv;
 };
 
-const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", ".vela/vela.db");
+const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", ".vela/runtime/vela.db");
 
 export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppOptions {
   const databasePath = databasePathFromEnv(env);

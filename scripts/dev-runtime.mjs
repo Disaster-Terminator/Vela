@@ -71,14 +71,17 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   }
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
   const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
+  const worktreeRoot = runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/tasks";
+  const worktreeLayout = env.VELA_WORKTREE_LAYOUT ?? (!runtimeArgs.worktrees && !env.VELA_WORKTREE_ROOT ? "task-root" : undefined);
 
   return buildVelaOpenCodeProfileEnv({
     ...env,
     VELA_PROJECT_ROOT: env.VELA_PROJECT_ROOT ?? root,
     VELA_REQUIRE_RUNTIME: "1",
-    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `.vela/dev-${apiPort}.db`, root),
+    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `.vela/runtime/dev-${apiPort}.db`, root),
     VELA_SANDBOX_REPO_PATH: repoPath,
-    VELA_WORKTREE_ROOT: runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/worktrees",
+    VELA_WORKTREE_ROOT: worktreeRoot,
+    ...(worktreeLayout ? { VELA_WORKTREE_LAYOUT: worktreeLayout } : {}),
     VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096",
     ...(exposeOpenCodeShell ? { VELA_EXPOSE_OPENCODE_SHELL: "1" } : {}),
     ...(exposeOpenCodeShell
@@ -370,7 +373,7 @@ export async function ensureLoopbackPortAvailableForDev(port, deps = {}) {
  * @param {string} [root]
  */
 export function devRuntimeStatePath(root = projectRoot) {
-  return resolve(root, ".vela/dev-runtime.json");
+  return resolve(root, ".vela/runtime/dev-runtime.json");
 }
 
 /**
@@ -378,8 +381,9 @@ export function devRuntimeStatePath(root = projectRoot) {
  * @param {string} [root]
  */
 function writeDevRuntimeState(state, root = projectRoot) {
-  mkdirSync(resolve(root, ".vela"), { recursive: true });
-  writeFileSync(devRuntimeStatePath(root), `${JSON.stringify(state, null, 2)}\n`);
+  const statePath = devRuntimeStatePath(root);
+  mkdirSync(dirname(statePath), { recursive: true });
+  writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 }
 
 /**

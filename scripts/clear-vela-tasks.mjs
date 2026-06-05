@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const root = resolve(new URL("..", import.meta.url).pathname);
 const velaRoot = join(root, ".vela");
+const runtimeRoot = join(velaRoot, "runtime");
 const execute = process.argv.includes("--execute");
 const pruneExtraDbs = process.argv.includes("--prune-extra-dbs");
 const dryRun = !execute;
@@ -16,12 +17,16 @@ function loadDatabase() {
   return require(require.resolve("better-sqlite3", { paths: [join(root, "packages/storage"), root] }));
 }
 
-function listTopLevelDbFiles() {
-  if (!existsSync(velaRoot)) return [];
-  return readdirSync(velaRoot, { withFileTypes: true })
+function listDbFilesIn(directory) {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => join(velaRoot, entry.name))
+    .map((entry) => join(directory, entry.name))
     .filter((file) => /\.(db|sqlite)(?:-(?:wal|shm))?$/.test(file));
+}
+
+function listVelaDbFiles() {
+  return [...listDbFilesIn(runtimeRoot), ...listDbFilesIn(velaRoot)];
 }
 
 function listTopLevelTaskWorkspaceDirs() {
@@ -35,7 +40,9 @@ function listTopLevelTaskWorkspaceDirs() {
 
 function activeDevDatabaseNames() {
   const names = new Set(["dev.db", "vela.db", "live-opencode-events.sqlite"]);
-  const runtimePath = join(velaRoot, "dev-runtime.json");
+  const runtimePath = existsSync(join(runtimeRoot, "dev-runtime.json"))
+    ? join(runtimeRoot, "dev-runtime.json")
+    : join(velaRoot, "dev-runtime.json");
   if (!existsSync(runtimePath)) return names;
   try {
     const runtime = JSON.parse(readFileSync(runtimePath, "utf8"));
@@ -65,7 +72,7 @@ function countRows(db, table) {
   return db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
 }
 
-const dbFiles = listTopLevelDbFiles();
+const dbFiles = listVelaDbFiles();
 const primaryDbFiles = dbFiles.filter((file) => /\.(db|sqlite)$/.test(file));
 const sidecarDbFiles = dbFiles.filter((file) => /\.(db|sqlite)-(?:wal|shm)$/.test(file));
 const workspaceDirs = listTopLevelTaskWorkspaceDirs();

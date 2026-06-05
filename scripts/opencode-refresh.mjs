@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildVelaOpenCodeProfileEnv, devRuntimeStatePath, ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
 import {
@@ -147,7 +147,7 @@ export function resolveOpenCodeRefreshPlan(input) {
   const env = input.env ?? process.env;
   const args = { directories: [], ...(input.args ?? {}) };
   const state = readDevRuntimeState(root);
-  const worktreeRoot = resolvePath(args.worktreeRoot ?? env.VELA_WORKTREE_ROOT ?? ".vela/worktrees", root);
+  const worktreeRoot = resolvePath(args.worktreeRoot ?? env.VELA_WORKTREE_ROOT ?? ".vela/tasks", root);
   const directories =
     args.directories.length > 0
       ? args.directories.map((directory) => resolvePath(directory, root))
@@ -182,9 +182,14 @@ export function discoverWorktreeDirectories(worktreeRoot) {
   if (!existsSync(worktreeRoot)) {
     return [];
   }
-  return readdirSync(worktreeRoot, { withFileTypes: true })
+  const directWorktrees = readdirSync(worktreeRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(worktreeRoot, entry.name))
+    .filter((directory) => basename(directory) !== "worktree");
+  const taskRootWorktrees = directWorktrees
+    .map((directory) => join(directory, "worktree"))
+    .filter((directory) => existsSync(directory));
+  return [...directWorktrees.filter((directory) => !existsSync(join(directory, "worktree"))), ...taskRootWorktrees]
     .sort();
 }
 
