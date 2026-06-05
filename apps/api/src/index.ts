@@ -316,7 +316,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/commands/build-plan/prepare", async (request, reply) =>
     prepareBuildPlanCommand(storage, options, request.params.id, reply).then((prepared) => {
       if (!prepared) return;
-      return reply.code(202).send({ accepted: true, task: prepared.task, executionRunId: prepared.executionRunId });
+      return reply.code(202).send({ accepted: true, task: prepared.task, executionRunId: prepared.executionRunId, repaired: prepared.repaired });
     })
   );
   app.post<{ Params: { id: string } }>("/api/tasks/:id/execute-plan", async (request, reply) => executePlan(storage, options, request.params.id, reply));
@@ -558,15 +558,34 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
     reply.code(409).send({ error: "task does not have a ready plan" });
     return undefined;
   }
-  if (task.stage === "executing") {
-    reply.code(202).send({ accepted: true, task, idempotent: true });
-    return undefined;
-  }
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) {
     reply.code(409).send({ error: "task has no runtime binding" });
     return undefined;
   }
+  const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
+  if (!serverUrl) throw new Error("OpenCode server URL is not configured");
+  const client = createOpenCodeHttpClient({ baseUrl: serverUrl, worktreePath: binding.worktree.path, fetch: options.fetch });
+
+  if (task.stage === "executing") {
+    await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildStagePermissionRules("execution"));
+    const currentExecutionRunId =
+      binding.runtime.currentExecutionRunId ??
+      storage
+        .listExecutionRuns(task.id)
+        .filter((run) => run.status === "running")
+        .at(-1)?.id;
+    const repairedBinding = storage.updateRuntimeBinding(task.id, {
+      runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId },
+      updatedAt: new Date().toISOString()
+    });
+    appendEvent(storage, task.id, "runtime_event", "executing", {
+      subtype: "runtime.permission.repaired",
+      sessionId: binding.runtime.primarySessionRef.rawId
+    });
+    return { task, binding: repairedBinding, executionRunId: currentExecutionRunId, repaired: true };
+  }
+
   const updated = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
   appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "build_plan_command_started" });
   const run = storage.createExecutionRun({
@@ -583,9 +602,6 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
     payload: { schemaVersion: "vela.execution_run.v1", taskId: task.id, executionRunId: run.id, status: "running" }
   });
 
-  const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
-  if (!serverUrl) throw new Error("OpenCode server URL is not configured");
-  const client = createOpenCodeHttpClient({ baseUrl: serverUrl, worktreePath: binding.worktree.path, fetch: options.fetch });
   await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildStagePermissionRules("execution"));
   const activeBinding = storage.updateRuntimeBinding(task.id, {
     runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run.id },
@@ -598,6 +614,9 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
 async function executePlan(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
   const prepared = await prepareBuildPlanCommand(storage, options, taskId, reply);
   if (!prepared) return;
+  if (!prepared.executionRunId) {
+    return reply.code(202).send({ accepted: true, task: prepared.task, repaired: prepared.repaired, idempotent: true });
+  }
   void dispatchBuildPlanCommand(storage, options, prepared.task, prepared.binding, prepared.executionRunId);
   return reply.code(202).send({ accepted: true, task: prepared.task, executionRunId: prepared.executionRunId });
 }

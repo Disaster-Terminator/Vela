@@ -113,7 +113,14 @@ export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoo
     XDG_STATE_HOME: resolve(xdgRoot, "state"),
     XDG_CACHE_HOME: resolve(xdgRoot, "cache"),
     OPENCODE_CONFIG_DIR: resolve(xdgConfigHome, "opencode"),
-    OPENCODE_DISABLE_PROJECT_CONFIG: env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "true"
+    OPENCODE_DISABLE_PROJECT_CONFIG: env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "true",
+    // The vela-workflow plugin (see packages/opencode-runner/src/profile-files.ts)
+    // calls Vela API on command.execute.before to swap session permissions when
+    // the user runs the /build-plan slash command. Without these vars the plugin
+    // silently no-ops, the build session inherits the planner's deny permissions,
+    // and every edit/write/bash from the build agent gets rejected.
+    VELA_API_URL: env.VELA_API_URL ?? env.VELA_API_PUBLIC_URL,
+    VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? env.VELA_API_URL
   };
 }
 

@@ -28,6 +28,7 @@ let params: { id?: string } = {}
 let selected = "/repo/worktree-a"
 let variant: string | undefined
 let syncCommands: Array<{ name: string; agent?: string }> = []
+let commandReject = false
 
 let promptValue: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
 
@@ -52,6 +53,7 @@ const clientFor = (directory: string) => {
       promptAsync: async () => ({ data: undefined }),
       command: async (input: { command: string; arguments?: string; agent?: string }) => {
         commandCalls.push(input)
+        if (commandReject) throw new Error("command failed")
         return { data: undefined }
       },
       abort: async () => ({ data: undefined }),
@@ -63,6 +65,7 @@ const clientFor = (directory: string) => {
 }
 
 beforeAll(async () => {
+  globalThis.requestAnimationFrame ??= ((callback: FrameRequestCallback) => setTimeout(() => callback(Date.now()), 0) as unknown as number)
   const rootClient = clientFor("/repo/main")
 
   mock.module("@solidjs/router", () => ({
@@ -235,6 +238,7 @@ beforeEach(() => {
   selected = "/repo/worktree-a"
   variant = undefined
   syncCommands = []
+  commandReject = false
   promptValue = [{ type: "text", content: "ls", start: 0, end: 2 }]
   for (const key of Object.keys(storedSessions)) delete storedSessions[key]
 })
@@ -382,6 +386,38 @@ describe("prompt submit worktree selection", () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  test("restores the selected agent when a custom command fails", async () => {
+    params = { id: "session-1" }
+    promptValue = [{ type: "text", content: "/build-plan", start: 0, end: 11 }]
+    syncCommands = [{ name: "build-plan", agent: "vela-build" }]
+    commandReject = true
+
+    const submit = createPromptSubmit({
+      info: () => ({ id: "session-1" }),
+      imageAttachments: () => [],
+      commentCount: () => 0,
+      autoAccept: () => false,
+      mode: () => "normal",
+      working: () => false,
+      editor: () => undefined,
+      queueScroll: () => undefined,
+      promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
+      addToHistory: () => undefined,
+      resetHistoryNavigation: () => undefined,
+      setMode: () => undefined,
+      setPopover: () => undefined,
+      onSubmit: () => undefined,
+      shouldQueue: () => false,
+    })
+
+    const event = { preventDefault: () => undefined } as unknown as Event
+    await submit.handleSubmit(event)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(commandCalls).toHaveLength(1)
+    expect(selectedAgents).toEqual(["vela-build", "agent"])
   })
 
   test("routes queued build-plan drafts through OpenCode custom command", async () => {

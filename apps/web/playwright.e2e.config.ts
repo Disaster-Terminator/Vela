@@ -5,6 +5,7 @@ const webBaseUrl = process.env.VELA_WEB_BASE_URL ?? `http://127.0.0.1:${webPort}
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['live-agent-cycle.spec.ts'],
   outputDir: '../../.vela/evidence/playwright-results',
   reporter: [['list'], ['html', { outputFolder: '../../.vela/evidence/playwright-report' }]],
   use: {

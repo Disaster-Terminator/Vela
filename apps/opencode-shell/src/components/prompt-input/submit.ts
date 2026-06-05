@@ -467,6 +467,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       const customCommand = sync.data.command.find((c) => c.name === commandName)
       if (customCommand) {
         const commandAgent = customCommand.agent ?? agent
+        const previousAgent = agent
         clearInput()
         local.agent.set(commandAgent)
         client.session
@@ -490,6 +491,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
               title: language.t("prompt.toast.commandSendFailed.title"),
               description: formatServerError(err, language.t, language.t("common.requestFailed")),
             })
+            local.agent.set(previousAgent)
             restoreInput()
           })
         return

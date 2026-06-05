@@ -22,13 +22,16 @@
     "opencode:doctor": "node scripts/opencode-profile.mjs",
     "opencode:refresh": "node scripts/opencode-refresh.mjs",
     "e2e:browser": "pnpm --filter @vela/web exec playwright test --config=playwright.e2e.config.ts",
+    "e2e:live-agent": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts --headed",
+    "e2e:live-agent:headless": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts",
+    "e2e:live-agent:debug": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts --debug",
     "dev": "node scripts/dev-runtime.mjs --web"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "@types/node": "^22.15.21",
     "node-gyp": "^12.3.0",
-    "opencode-ai": "^1.15.11",
+    "opencode-ai": "1.15.11",
     "typescript": "^5.8.3",
     "vitest": "^3.1.4"
   }

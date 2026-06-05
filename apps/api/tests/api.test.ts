@@ -188,6 +188,57 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("repairs an executing build-plan task by reapplying execution permissions", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-repair-"));
+    const patchedSessions: unknown[] = [];
+    let patchAttempts = 0;
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
+          patchAttempts += 1;
+          patchedSessions.push(JSON.parse(String(init?.body)));
+          if (patchAttempts === 1) {
+            return new Response(JSON.stringify({ error: "session patch failed" }), { status: 500, headers: { "content-type": "application/json" } });
+          }
+          return json({ id: "ses_task" });
+        }
+        if (requestUrl.includes("/api/session/ses_task/command")) {
+          return new Response(null, { status: 204 });
+        }
+        if (requestUrl.includes("/session") && init?.method === "POST") {
+          throw new Error("prepare must not create a separate build session");
+        }
+        throw new Error(`unexpected request ${requestUrl}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const firstPrepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
+    const secondPrepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
+
+    expect(firstPrepare.statusCode).toBe(500);
+    expect(secondPrepare.statusCode).toBe(202);
+    expect(patchedSessions).toHaveLength(2);
+    expect(patchedSessions[1]).toMatchObject({
+      permission: expect.arrayContaining([
+        { permission: "edit", action: "allow", pattern: "*" },
+        { permission: "write", action: "allow", pattern: "*" },
+        { permission: "bash", action: "allow", pattern: "pnpm *" }
+      ])
+    });
+    expect(secondPrepare.json()).toMatchObject({ accepted: true, task: { stage: "executing" }, repaired: true });
+    await app.close();
+  });
+
   it("deletes archived tasks but rejects active task deletion", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "清理归档任务" } });

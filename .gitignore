@@ -21,3 +21,9 @@ npm-debug.log*
 .env.*
 !.env.example
 .vela/
+
+# Vendored third-party source snapshots — kept locally for e2e debugging
+# and to match the pinned opencode-ai@1.15.11 binary. Regenerate with
+# `git -C /home/raystorm/projects/opencode archive v1.15.11 packages/opencode/src
+#  | tar -xf - -C third_party/opencode-1.15.11/`.
+third_party/
