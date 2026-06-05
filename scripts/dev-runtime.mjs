@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const pinnedOpenCodeVersion = "1.15.11";
 
 /**
  * @typedef {{
@@ -545,10 +546,19 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
  *   isOwnedProcess?: (pid: number, root: string) => boolean;
  *   isPortAvailable?: (port: number) => Promise<boolean>;
  *   kill?: (pid: number, signal: NodeJS.Signals) => void;
+ *   inspectOpenCodeDataSchema?: (input: { root: string; env: Record<string, string | undefined>; profileRoot?: string }) => Promise<import("./opencode-profile.mjs").OpenCodeDataSchemaReport>;
  * }} [deps]
  */
 export async function ensureOpenCodeServer(env, deps = {}) {
   const managedEnv = await ensureVelaOpenCodeWorkflowProfile(env, deps.root ?? projectRoot, { profileFiles: deps.profileFiles });
+  const inspectDataSchema = deps.inspectOpenCodeDataSchema ?? (await import("./opencode-profile.mjs")).inspectOpenCodeDataSchema;
+  assertOpenCodeDataSchemaCompatible(
+    await inspectDataSchema({
+      root: deps.root ?? projectRoot,
+      env: managedEnv,
+      profileRoot: managedEnv.VELA_OPENCODE_PROFILE_ROOT
+    })
+  );
   const serverUrl = env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096";
   const probeTimeoutMs = deps.probeTimeoutMs ?? 1000;
   if (env.VELA_OPENCODE_ATTACH_EXISTING === "1" && await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
@@ -603,6 +613,23 @@ export async function ensureOpenCodeServer(env, deps = {}) {
   }
 
   throw new Error(`OpenCode server could not be started for ${serverUrl}. Tried ${errors.join("; ")}`);
+}
+
+/**
+ * @param {import("./opencode-profile.mjs").OpenCodeDataSchemaReport} report
+ */
+export function assertOpenCodeDataSchemaCompatible(report) {
+  if (report.compatible) {
+    return;
+  }
+  throw new Error(
+    [
+      `OpenCode data schema is incompatible with pinned opencode-ai ${pinnedOpenCodeVersion}.`,
+      `dbPath: ${report.dbPath}`,
+      `issues: ${report.issues.join("; ")}`,
+      "repair: stop the Vela dev runtime, then run `pnpm run opencode:refresh -- --repair-schema`"
+    ].join("\n")
+  );
 }
 
 /**

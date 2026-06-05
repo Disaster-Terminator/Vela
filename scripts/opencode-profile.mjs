@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const require = createRequire(import.meta.url);
+export const pinnedOpenCodeVersion = "1.15.11";
 
 /**
  * @typedef {{
@@ -101,6 +104,129 @@ export function formatOpenCodeProfileInspection(report) {
     }
   }
   return lines.join("\n");
+}
+
+/**
+ * @typedef {{
+ *   dbPath: string;
+ *   exists: boolean;
+ *   compatible: boolean;
+ *   issues: string[];
+ *   columns?: Array<{ name: string; type?: string; notnull?: number; dflt_value?: unknown }>;
+ * }} OpenCodeDataSchemaReport
+ */
+
+/**
+ * @param {{
+ *   root?: string;
+ *   env?: Record<string, string | undefined>;
+ *   profileRoot?: string;
+ * }} [input]
+ * @returns {Promise<OpenCodeDataSchemaReport>}
+ */
+export async function inspectOpenCodeDataSchema(input = {}) {
+  const root = input.root ?? projectRoot;
+  const env = input.env ?? process.env;
+  const profileRoot = resolvePath(input.profileRoot ?? env.VELA_OPENCODE_PROFILE_ROOT ?? ".vela/opencode", root);
+  const dbPath = join(profileRoot, "xdg/data/opencode/opencode.db");
+  if (!existsSync(dbPath)) {
+    return diagnoseOpenCodeSessionMessageColumns({ dbPath, exists: false, columns: [] });
+  }
+
+  let db;
+  try {
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(root, "packages/storage"), root] }));
+    db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const columns = db.prepare("PRAGMA table_info(session_message)").all();
+    return diagnoseOpenCodeSessionMessageColumns({ dbPath, exists: true, columns });
+  } catch (error) {
+    return {
+      dbPath,
+      exists: true,
+      compatible: false,
+      issues: [`could not inspect OpenCode data schema: ${error instanceof Error ? error.message : String(error)}`]
+    };
+  } finally {
+    db?.close?.();
+  }
+}
+
+/**
+ * @param {{
+ *   dbPath: string;
+ *   exists: boolean;
+ *   columns?: Array<{ name: string; type?: string; notnull?: number; dflt_value?: unknown }>;
+ * }} input
+ * @returns {OpenCodeDataSchemaReport}
+ */
+export function diagnoseOpenCodeSessionMessageColumns(input) {
+  const columns = input.columns ?? [];
+  const issues = [];
+  const seq = columns.find((column) => column.name === "seq");
+  if (seq && Number(seq.notnull) === 1 && seq.dflt_value == null) {
+    issues.push(`session_message.seq is NOT NULL without a default; opencode-ai ${pinnedOpenCodeVersion} does not write this column`);
+  }
+
+  return {
+    dbPath: input.dbPath,
+    exists: input.exists,
+    compatible: issues.length === 0,
+    issues,
+    columns
+  };
+}
+
+/**
+ * @param {OpenCodeDataSchemaReport} report
+ */
+export function formatOpenCodeDataSchemaInspection(report) {
+  const lines = [
+    "Vela OpenCode data",
+    `dbPath: ${report.dbPath}`,
+    `dbExists: ${report.exists ? "yes" : "no"}`,
+    `compatible: ${report.compatible ? "yes" : "no"}`,
+    `pinnedOpenCode: ${pinnedOpenCodeVersion}`
+  ];
+  if (report.issues.length > 0) {
+    lines.push("issues:");
+    for (const issue of report.issues) {
+      lines.push(`  - ${issue}`);
+    }
+    lines.push("repair: stop the Vela dev runtime, then run `pnpm run opencode:refresh -- --repair-schema` to back up the incompatible DB and let OpenCode recreate it");
+  }
+  return lines.join("\n");
+}
+
+/**
+ * @param {OpenCodeDataSchemaReport} report
+ * @param {{ timestamp?: string }} [options]
+ */
+export function repairOpenCodeDataSchema(report, options = {}) {
+  if (report.compatible || !report.exists) {
+    return {
+      repaired: false,
+      skipped: true,
+      reason: report.compatible ? "schema is already compatible" : "database does not exist",
+      moved: []
+    };
+  }
+
+  const timestamp = options.timestamp ?? new Date().toISOString().replace(/[-:.]/g, "").replace(/Z$/, "Z");
+  const moved = [];
+  for (const path of [report.dbPath, `${report.dbPath}-wal`, `${report.dbPath}-shm`]) {
+    if (!existsSync(path)) {
+      continue;
+    }
+    const backupPath = `${path}.backup-${timestamp}`;
+    renameSync(path, backupPath);
+    moved.push({ from: path, to: backupPath });
+  }
+  return {
+    repaired: moved.length > 0,
+    skipped: moved.length === 0,
+    reason: moved.length > 0 ? undefined : "no database files found",
+    moved
+  };
 }
 
 function inspectProvider(id, value, configDir) {
@@ -223,8 +349,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     process.exit(0);
   }
   ensureVelaOpenCodeWorkflowProfile({ ...process.env, ...(args.profileRoot ? { VELA_OPENCODE_PROFILE_ROOT: args.profileRoot } : {}) }, projectRoot)
-    .then(() => {
-      console.log(formatOpenCodeProfileInspection(inspectOpenCodeProfile(args)));
+    .then(async () => {
+      const profile = inspectOpenCodeProfile(args);
+      const data = await inspectOpenCodeDataSchema({ ...args, root: projectRoot });
+      console.log(`${formatOpenCodeProfileInspection(profile)}\n\n${formatOpenCodeDataSchemaInspection(data)}`);
     })
     .catch((error) => {
       console.error(error instanceof Error ? error.message : String(error));

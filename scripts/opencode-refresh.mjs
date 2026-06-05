@@ -3,7 +3,13 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildVelaOpenCodeProfileEnv, devRuntimeStatePath, ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
-import { formatOpenCodeProfileInspection, inspectOpenCodeProfile } from "./opencode-profile.mjs";
+import {
+  formatOpenCodeDataSchemaInspection,
+  formatOpenCodeProfileInspection,
+  inspectOpenCodeDataSchema,
+  inspectOpenCodeProfile,
+  repairOpenCodeDataSchema
+} from "./opencode-profile.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -11,6 +17,7 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  * @typedef {{
  *   help?: boolean;
  *   json?: boolean;
+ *   repairSchema?: boolean;
  *   skipDispose?: boolean;
  *   profileRoot?: string;
  *   configDir?: string;
@@ -28,6 +35,7 @@ export function parseOpenCodeRefreshArgs(argv) {
   const args = {
     help: false,
     json: false,
+    repairSchema: false,
     skipDispose: false,
     directories: []
   };
@@ -39,6 +47,10 @@ export function parseOpenCodeRefreshArgs(argv) {
     }
     if (token === "--json") {
       args.json = true;
+      continue;
+    }
+    if (token === "--repair-schema") {
+      args.repairSchema = true;
       continue;
     }
     if (token === "--skip-dispose") {
@@ -79,6 +91,8 @@ export function parseOpenCodeRefreshArgs(argv) {
  *   deps?: {
  *     ensureProfile?: typeof ensureVelaOpenCodeWorkflowProfile;
  *     inspectProfile?: typeof inspectOpenCodeProfile;
+ *     inspectDataSchema?: typeof inspectOpenCodeDataSchema;
+ *     repairDataSchema?: typeof repairOpenCodeDataSchema;
  *     fetch?: typeof fetch;
  *   };
  * }} [input]
@@ -93,9 +107,16 @@ export async function refreshOpenCodeDev(input = {}) {
   };
   const ensureProfile = input.deps?.ensureProfile ?? ensureVelaOpenCodeWorkflowProfile;
   const inspectProfile = input.deps?.inspectProfile ?? inspectOpenCodeProfile;
+  const inspectDataSchema = input.deps?.inspectDataSchema ?? inspectOpenCodeDataSchema;
+  const repairDataSchema = input.deps?.repairDataSchema ?? repairOpenCodeDataSchema;
 
   await ensureProfile(profileEnv, root);
   const report = inspectProfile({ root, env: profileEnv, profileRoot: args.profileRoot, configDir: args.configDir });
+  let dataSchema = await inspectDataSchema({ root, env: profileEnv, profileRoot: args.profileRoot });
+  const schemaRepair = args.repairSchema ? repairDataSchema(dataSchema) : undefined;
+  if (schemaRepair?.repaired) {
+    dataSchema = await inspectDataSchema({ root, env: profileEnv, profileRoot: args.profileRoot });
+  }
 
   const plan = resolveOpenCodeRefreshPlan({ args, root, env });
   const dispose = args.skipDispose
@@ -108,6 +129,8 @@ export async function refreshOpenCodeDev(input = {}) {
 
   return {
     profile: report,
+    dataSchema,
+    schemaRepair,
     dispose
   };
 }
@@ -215,7 +238,14 @@ export function buildOpenCodeDisposeUrl(baseUrl, directory) {
  * @param {Awaited<ReturnType<typeof refreshOpenCodeDev>>} result
  */
 export function formatOpenCodeRefreshResult(result) {
-  const lines = [formatOpenCodeProfileInspection(result.profile), ""];
+  const lines = [formatOpenCodeProfileInspection(result.profile), "", formatOpenCodeDataSchemaInspection(result.dataSchema), ""];
+  if (result.schemaRepair) {
+    lines.push(`OpenCode schema repair: ${result.schemaRepair.repaired ? "backed up incompatible DB" : `skipped (${result.schemaRepair.reason})`}`);
+    for (const item of result.schemaRepair.moved) {
+      lines.push(`  ${item.from} -> ${item.to}`);
+    }
+    lines.push("");
+  }
   if (result.dispose.skipped) {
     lines.push("OpenCode instance dispose: skipped");
     return lines.join("\n");
@@ -237,7 +267,8 @@ function usage() {
     "  node scripts/opencode-refresh.mjs [--profile-root <path>] [--server-url <url>] [--directory <path>] [--skip-dispose]",
     "",
     "Refreshes the Vela-managed OpenCode profile/plugin files and disposes running task worktree instances.",
-    "After dispose, the OpenCode server recreates the instance on the next request with the refreshed profile."
+    "After dispose, the OpenCode server recreates the instance on the next request with the refreshed profile.",
+    "Use --repair-schema to back up an incompatible local OpenCode DB before restarting."
   ].join("\n");
 }
 

@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   assertLoopbackPortAvailable,
+  assertOpenCodeDataSchemaCompatible,
   buildOpenCodeAppDevProcess,
   buildOpenCodeAppDevEnv,
   buildRuntimeDevEnv,
@@ -22,7 +23,13 @@ import {
   stopVelaDevRuntime,
   stopRecordedDevRuntime
 } from "../../../scripts/dev-runtime.mjs";
-import { inspectOpenCodeProfile, formatOpenCodeProfileInspection } from "../../../scripts/opencode-profile.mjs";
+import {
+  diagnoseOpenCodeSessionMessageColumns,
+  formatOpenCodeDataSchemaInspection,
+  repairOpenCodeDataSchema,
+  inspectOpenCodeProfile,
+  formatOpenCodeProfileInspection
+} from "../../../scripts/opencode-profile.mjs";
 import {
   buildOpenCodeDisposeUrl,
   parseOpenCodeRefreshArgs,
@@ -30,6 +37,13 @@ import {
   resolveOpenCodeRefreshPlan
 } from "../../../scripts/opencode-refresh.mjs";
 import { syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
+
+const compatibleOpenCodeDataSchema = async () => ({
+  dbPath: "/tmp/opencode.db",
+  exists: false,
+  compatible: true,
+  issues: []
+});
 
 describe("runtime dev launcher", () => {
   it("parses explicit runtime dev arguments", () => {
@@ -408,10 +422,17 @@ describe("runtime dev launcher", () => {
     ).toEqual({
       help: false,
       json: true,
+      repairSchema: false,
       skipDispose: true,
       profileRoot: ".vela/custom-opencode",
       serverUrl: "http://127.0.0.1:4097",
       directories: [".vela/worktrees/a", "/tmp/vela-b"]
+    });
+  });
+
+  it("parses OpenCode schema repair as an explicit refresh action", () => {
+    expect(parseOpenCodeRefreshArgs(["--repair-schema"])).toMatchObject({
+      repairSchema: true
     });
   });
 
@@ -476,6 +497,65 @@ describe("runtime dev launcher", () => {
       ["fetch", buildOpenCodeDisposeUrl("http://127.0.0.1:4099", join(root, ".vela/worktrees/task-a")), "POST"]
     ]);
     expect(result.dispose.results).toEqual([{ directory: join(root, ".vela/worktrees/task-a"), ok: true, status: 200 }]);
+  });
+
+  it("flags Vela-managed OpenCode data created by an incompatible session_message schema", () => {
+    const report = diagnoseOpenCodeSessionMessageColumns({
+      dbPath: "/tmp/opencode.db",
+      exists: true,
+      columns: [
+        { name: "id", type: "TEXT", notnull: 0, dflt_value: null },
+        { name: "session_id", type: "TEXT", notnull: 1, dflt_value: null },
+        { name: "type", type: "TEXT", notnull: 1, dflt_value: null },
+        { name: "time_created", type: "INTEGER", notnull: 1, dflt_value: null },
+        { name: "time_updated", type: "INTEGER", notnull: 1, dflt_value: null },
+        { name: "data", type: "TEXT", notnull: 1, dflt_value: null },
+        { name: "seq", type: "INTEGER", notnull: 1, dflt_value: null }
+      ]
+    });
+
+    expect(report.compatible).toBe(false);
+    expect(report.issues).toEqual([
+      "session_message.seq is NOT NULL without a default; opencode-ai 1.15.11 does not write this column"
+    ]);
+    expect(formatOpenCodeDataSchemaInspection(report)).toContain("compatible: no");
+  });
+
+  it("fails fast before starting managed OpenCode when its data schema is incompatible", () => {
+    expect(() =>
+      assertOpenCodeDataSchemaCompatible({
+        dbPath: "/tmp/opencode.db",
+        exists: true,
+        compatible: false,
+        issues: ["session_message.seq is NOT NULL without a default; opencode-ai 1.15.11 does not write this column"]
+      })
+    ).toThrow(/OpenCode data schema is incompatible with pinned opencode-ai 1\.15\.11/);
+  });
+
+  it("repairs an incompatible OpenCode data schema by backing up local database files", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-schema-repair-"));
+    const dataDir = join(root, ".vela/opencode/xdg/data/opencode");
+    mkdirSync(dataDir, { recursive: true });
+    const dbPath = join(dataDir, "opencode.db");
+    writeFileSync(dbPath, "db");
+    writeFileSync(`${dbPath}-wal`, "wal");
+    writeFileSync(`${dbPath}-shm`, "shm");
+
+    const result = repairOpenCodeDataSchema(
+      {
+        dbPath,
+        exists: true,
+        compatible: false,
+        issues: ["session_message.seq is NOT NULL without a default"]
+      },
+      { timestamp: "20260605T000000Z" }
+    );
+
+    expect(result.repaired).toBe(true);
+    expect(existsSync(dbPath)).toBe(false);
+    expect(existsSync(`${dbPath}.backup-20260605T000000Z`)).toBe(true);
+    expect(existsSync(`${dbPath}-wal.backup-20260605T000000Z`)).toBe(true);
+    expect(existsSync(`${dbPath}-shm.backup-20260605T000000Z`)).toBe(true);
   });
 
   it("exposes the OpenCode app as the task-detail shell when the Vela web entry is requested", () => {
@@ -719,6 +799,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async (url) => {
           calls.push(String(url));
           if (calls.length === 1) {
@@ -765,6 +846,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async (url) => {
           if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097"))) {
             return new Response("{}", { status: 200 });
@@ -800,6 +882,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async (url) => {
           if (String(url).includes(":4096/")) {
             return new Response("{}", { status: 200 });
@@ -835,6 +918,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async () => new Response("{}", { status: 200 }),
         spawn: (command, args, options) => {
           spawned.push({ command, args, options });
@@ -859,6 +943,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async () => {
           if (!existingStopped) {
             return new Response("{}", { status: 200 });
@@ -901,6 +986,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async (url, init) => {
           calls.push({ url: String(url), signal: init?.signal });
           if (calls.length === 1) {
@@ -945,6 +1031,7 @@ describe("runtime dev launcher", () => {
         VELA_SANDBOX_REPO_PATH: "/repo"
       },
       {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         root,
         fetch: async () => {
           probeAttempts += 1;
@@ -976,8 +1063,9 @@ describe("runtime dev launcher", () => {
     await expect(
       ensureOpenCodeServer(
         { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
-        {
-          fetch: async () => {
+      {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
+        fetch: async () => {
             throw new TypeError("fetch failed");
           },
           spawn: () => {
