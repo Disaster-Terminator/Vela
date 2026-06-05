@@ -195,6 +195,13 @@ function HomeRoute() {
         setTasks((current) => current.filter((task) => task.id !== taskId));
         await loadTasks(taskView, taskSearchRef.current, () => false);
       }}
+      onDeleteArchivedTasks={async () => {
+        await api.deleteArchivedTasks();
+        setTasks([]);
+        setTaskTotal(0);
+        setTasksLoaded(true);
+        await loadTasks(taskView, taskSearchRef.current, () => false);
+      }}
     />
   );
 }

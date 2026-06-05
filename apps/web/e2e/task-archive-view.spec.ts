@@ -17,14 +17,24 @@ const archivedTask = {
   updatedAt: "2026-05-24T00:00:00.000Z",
   archivedAt: "2026-05-24T00:00:00.000Z"
 };
+const secondArchivedTask = {
+  id: "second-archived-task-fixture",
+  title: "Second archived task fixture",
+  stage: "executing",
+  createdAt: "2026-05-22T00:00:00.000Z",
+  updatedAt: "2026-05-24T00:00:00.000Z",
+  archivedAt: "2026-05-24T00:00:00.000Z"
+};
 
-async function installTaskListRoutes(page: Page) {
+async function installTaskListRoutes(page: Page, options: { archived?: boolean; secondArchived?: boolean } = {}) {
   const requestedTaskListUrls: string[] = [];
   const archiveRequests: string[] = [];
   const unarchiveRequests: string[] = [];
   const deleteRequests: string[] = [];
-  let archived = false;
+  const bulkDeleteRequests: string[] = [];
+  let archived = options.archived ?? false;
   let deleted = false;
+  let secondArchivedVisible = options.secondArchived ?? false;
 
   await page.route("**/api/tasks**", async (route) => {
     const request = route.request();
@@ -37,11 +47,13 @@ async function installTaskListRoutes(page: Page) {
 
     requestedTaskListUrls.push(`${url.pathname}${url.search}`);
     if (url.searchParams.get("view") === "archived") {
-      await route.fulfill({ json: { tasks: archived && !deleted ? [archivedTask] : [] } });
+      const tasks = archived && !deleted ? [archivedTask, ...(secondArchivedVisible ? [secondArchivedTask] : [])] : [];
+      await route.fulfill({ json: { tasks, total: tasks.length } });
       return;
     }
 
-    await route.fulfill({ json: { tasks: archived || deleted ? [] : [activeTask] } });
+    const tasks = archived || deleted ? [] : [activeTask];
+    await route.fulfill({ json: { tasks, total: tasks.length } });
   });
 
   await page.route(`**/api/tasks/${activeTask.id}/archive`, async (route) => {
@@ -68,7 +80,26 @@ async function installTaskListRoutes(page: Page) {
     await route.fulfill({ status: 204, body: "" });
   });
 
-  return { archiveRequests, deleteRequests, requestedTaskListUrls, unarchiveRequests };
+  await page.route("**/api/tasks/archived", async (route) => {
+    if (route.request().method() !== "DELETE") {
+      await route.fallback();
+      return;
+    }
+    bulkDeleteRequests.push(route.request().url());
+    const deletedCount = secondArchivedVisible ? 2 : 1;
+    deleted = true;
+    archived = false;
+    secondArchivedVisible = false;
+    await route.fulfill({ json: { deleted: deletedCount } });
+  });
+
+  return {
+    archiveRequests,
+    bulkDeleteRequests,
+    deleteRequests,
+    requestedTaskListUrls,
+    unarchiveRequests
+  };
 }
 
 test("home task and archive tabs request and render separate task views", async ({ page }) => {
@@ -115,6 +146,19 @@ test("archive view can delete an archived task after confirmation", async ({ pag
   await page.getByRole("button", { name: "删除归档任务" }).click();
   await expect(page.getByText(archivedTask.title)).toHaveCount(0);
   expect(routes.deleteRequests).toHaveLength(1);
+});
+
+test("archive view can delete all archived tasks in one action", async ({ page }) => {
+  const routes = await installTaskListRoutes(page, { archived: true, secondArchived: true });
+
+  await page.goto(`${appBaseUrl}/?view=archived`);
+  await expect(page.getByText(archivedTask.title, { exact: true })).toBeVisible();
+  await expect(page.getByText(secondArchivedTask.title, { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "清空归档" }).click();
+  await expect(page.getByText(archivedTask.title, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(secondArchivedTask.title, { exact: true })).toHaveCount(0);
+  expect(routes.bulkDeleteRequests).toHaveLength(1);
 });
 
 test("home task and archive tab state is addressable from the URL", async ({ page }) => {

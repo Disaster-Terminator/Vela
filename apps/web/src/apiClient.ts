@@ -25,6 +25,10 @@ export type ListTasksResponse = {
 
 export type TaskActionResponse = Record<string, unknown>;
 
+export type DeleteArchivedTasksResponse = {
+  deleted: number;
+};
+
 export type RuntimeStatusResponse = {
   mode: "chat_only" | "misconfigured" | "unreachable" | "full_runtime";
   requireRuntime?: boolean;
@@ -54,6 +58,7 @@ export type VelaApiClient = {
   archiveTask(taskId: string): Promise<TaskActionResponse>;
   unarchiveTask(taskId: string): Promise<TaskActionResponse>;
   deleteTask(taskId: string): Promise<void>;
+  deleteArchivedTasks(): Promise<DeleteArchivedTasksResponse>;
   postAction(endpoint: string, body?: Record<string, unknown>): Promise<TaskActionResponse>;
   sendMessage(taskId: string, message: string): Promise<TaskActionResponse>;
   submitClarification(taskId: string, message: string): Promise<TaskActionResponse>;
@@ -110,6 +115,9 @@ export function createVelaApiClient(fetchImpl: FetchLike = fetch): VelaApiClient
     },
     deleteTask(taskId: string) {
       return requestVoid(fetchImpl, `/api/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+    },
+    deleteArchivedTasks() {
+      return requestJson(fetchImpl, "/api/tasks/archived", { method: "DELETE" });
     },
     postAction(endpoint: string, body?: Record<string, unknown>) {
       return requestJson(fetchImpl, endpoint, { method: "POST", body });

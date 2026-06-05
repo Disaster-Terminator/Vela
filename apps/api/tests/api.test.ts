@@ -291,6 +291,35 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("bulk deletes archived tasks while keeping active tasks and cleanup semantics", async () => {
+    const cleaned: Array<{ taskId: string; worktreePath?: string }> = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, mkdtempSync(join(tmpdir(), `vela-bulk-delete-${task.id}-`))),
+      cleanupDeletedTask: (input) => { cleaned.push(input); }
+    });
+    const active = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "保留活跃任务" } });
+    const archivedOne = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "删除归档任务一" } });
+    const archivedTwo = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "删除归档任务二" } });
+    const activeId = active.json().task.id;
+    const archivedIds = [archivedOne.json().task.id, archivedTwo.json().task.id];
+
+    for (const taskId of archivedIds) {
+      await app.inject({ method: "POST", url: `/api/tasks/${taskId}/archive` });
+    }
+    const result = await app.inject({ method: "DELETE", url: "/api/tasks/archived" });
+    const activeSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${activeId}/snapshot` });
+    const archivedList = await app.inject({ method: "GET", url: "/api/tasks?view=archived" });
+
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ deleted: 2 });
+    expect(activeSnapshot.statusCode).toBe(200);
+    expect(archivedList.json()).toMatchObject({ total: 0, tasks: [] });
+    expect(cleaned.map((entry) => entry.taskId).sort()).toEqual([...archivedIds].sort());
+    expect(cleaned.every((entry) => entry.worktreePath)).toBe(true);
+    await app.close();
+  });
+
   it("completes deletion even when cleanupDeletedTask throws", async () => {
     const app = buildApiApp({
       databasePath: ":memory:",

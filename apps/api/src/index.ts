@@ -154,7 +154,7 @@ function installLocalCors(app: FastifyInstance) {
     if (typeof origin === "string" && isAllowedLocalOrigin(origin)) {
       reply.header("Access-Control-Allow-Origin", origin);
       reply.header("Vary", "Origin");
-      reply.header("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      reply.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
       reply.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
     }
     if (request.method === "OPTIONS") return reply.code(204).send();
@@ -240,6 +240,24 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);
     return { task: storage.unarchiveTask(task.id, new Date().toISOString()) };
+  });
+
+  app.delete("/api/tasks/archived", async () => {
+    const archivedTotal = storage.countTasks("archived");
+    const archivedTasks = archivedTotal > 0 ? storage.listTasks({ view: "archived", limit: archivedTotal }) : [];
+    let deleted = 0;
+    for (const task of archivedTasks) {
+      const worktree = storage.getWorktreeForTask(task.id);
+      if (storage.deleteArchivedTask(task.id)) {
+        deleted += 1;
+        try {
+          options.cleanupDeletedTask?.({ taskId: task.id, worktreePath: worktree?.path });
+        } catch {
+          // best-effort: DB row is already removed; filesystem cleanup failure is non-fatal
+        }
+      }
+    }
+    return { deleted };
   });
 
   app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (request, reply) => {

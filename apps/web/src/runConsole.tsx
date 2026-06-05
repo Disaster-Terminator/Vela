@@ -58,6 +58,7 @@ export type HomePageProps = {
   onArchiveTask?: (taskId: string) => void | Promise<void>;
   onUnarchiveTask?: (taskId: string) => void | Promise<void>;
   onDeleteArchivedTask?: (taskId: string) => void | Promise<void>;
+  onDeleteArchivedTasks?: () => void | Promise<void>;
 };
 
 export type TaskPageProps = {
@@ -365,7 +366,8 @@ export function HomePage({
   onCreateTask,
   onArchiveTask,
   onUnarchiveTask,
-  onDeleteArchivedTask
+  onDeleteArchivedTask,
+  onDeleteArchivedTasks
 }: HomePageProps) {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [taskSearchExpanded, setTaskSearchExpanded] = useState(Boolean(taskSearch.trim()));
@@ -373,6 +375,7 @@ export function HomePage({
   const [selection, setSelection] = useState<ComposerSelection>({ start: 0, end: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [archivePendingIds, setArchivePendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkDeletePending, setBulkDeletePending] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
@@ -607,6 +610,18 @@ export function HomePage({
     }
   }
 
+  async function deleteArchivedTasks() {
+    if (bulkDeletePending || visibleTaskTotal <= 0) {
+      return;
+    }
+    setBulkDeletePending(true);
+    try {
+      await onDeleteArchivedTasks?.();
+    } finally {
+      setBulkDeletePending(false);
+    }
+  }
+
   function openTaskSearch() {
     setTaskSearchExpanded(true);
     requestAnimationFrame(() => taskSearchRef.current?.focus());
@@ -743,6 +758,12 @@ export function HomePage({
             <button type="button" aria-current={taskView === "archived" ? "page" : undefined} onClick={() => onTaskViewChange?.("archived")}>
               归档
             </button>
+            {taskView === "archived" && visibleTaskTotal > 0 ? (
+              <button type="button" className="recent-task-danger-action" disabled={bulkDeletePending} onClick={() => void deleteArchivedTasks()}>
+                <Trash2 aria-hidden="true" size={16} />
+                清空归档
+              </button>
+            ) : null}
             <div
               ref={taskSearchWrapRef}
               className="recent-task-search"
