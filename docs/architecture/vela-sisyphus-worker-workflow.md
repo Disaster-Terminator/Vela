@@ -33,6 +33,38 @@ two agents, that model creates a handoff surface:
 Vela's MVP needs a lighter default: one task worker that can plan, execute,
 verify, revise, and prepare PR handoff inside one task lineage.
 
+## Default User Flow
+
+The default Vela entry point is not "create a plan, then hand it to build." The
+default entry point is:
+
+```text
+user enters a requirement
+  -> Vela starts or resumes the task worker
+  -> the worker explores the repository
+  -> the worker asks clarifying questions when needed
+  -> the worker writes or updates the task plan
+  -> the worker edits files
+  -> the worker writes or updates tests when the task requires tests
+  -> the worker runs verification
+  -> the worker summarizes evidence and asks for review
+  -> the worker revises, prepares PR handoff, or continues based on user choice
+```
+
+The plan is an artifact owned by the worker. It is not a boundary between two
+product actors.
+
+The worker may pause for user approval before risky execution, but approval is a
+decision gate inside the same worker loop. It is not a handoff to another agent.
+
+For MVP, a successful task should feel like:
+
+> I described the feature or bug. Vela explored, clarified, planned, changed the
+> code, verified it, showed me the evidence, and got it ready for review or PR.
+
+If the user asks for changes after review, the same task worker continues in the
+same task/worktree/session lineage.
+
 ## Target Abstraction
 
 The default Vela task is handled by one Sisyphus-style worker:
@@ -40,7 +72,8 @@ The default Vela task is handled by one Sisyphus-style worker:
 ```text
 read_task
   -> plan
-  -> user_decision
+  -> clarify_when_needed
+  -> user_decision_when_needed
   -> execute
   -> verify
   -> review_with_user
@@ -67,6 +100,10 @@ target meaning changes:
 - `plan` means low-risk planning/research/question mode;
 - `build` means execution mode with write and verification authority;
 - switching modes must preserve the same task, session lineage, and worktree.
+
+The default Sisyphus path should not require the user to know whether Vela is in
+`plan` or `build`. That distinction is runtime plumbing. The user gives the task;
+the worker owns the loop.
 
 `/build-plan` can remain as a compatibility command, but its product meaning must
 be:
