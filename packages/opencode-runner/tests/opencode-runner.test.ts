@@ -751,8 +751,8 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("execution")).toEqual(
       expect.arrayContaining([
         { permission: "edit", pattern: "*", action: "allow" },
-        { permission: "bash", pattern: "npm install*", action: "deny" },
-        { permission: "bash", pattern: "pnpm add *", action: "deny" },
+        { permission: "bash", pattern: "npm install*", action: "ask" },
+        { permission: "bash", pattern: "pnpm add *", action: "ask" },
         { permission: "bash", pattern: "git push*", action: "ask" },
         { permission: "external_directory", pattern: "*", action: "deny" }
       ])
@@ -777,8 +777,8 @@ describe("OpenCode runner adapter", () => {
     expect(Object.isFrozen(openCodePermissionProfiles.execution.rules)).toBe(true);
     expect(openCodePermissionProfiles.execution.rules).toEqual(
       expect.arrayContaining([
-        { permission: "bash", pattern: "npm install*", action: "deny" },
-        { permission: "bash", pattern: "pnpm add *", action: "deny" },
+        { permission: "bash", pattern: "npm install*", action: "ask" },
+        { permission: "bash", pattern: "pnpm add *", action: "ask" },
         { permission: "bash", pattern: "git push*", action: "ask" },
         { permission: "bash", pattern: "rm *", action: "ask" }
       ])

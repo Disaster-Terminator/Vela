@@ -25,11 +25,13 @@
     "e2e:live-agent": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts --headed",
     "e2e:live-agent:headless": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts",
     "e2e:live-agent:debug": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts --debug",
+    "tasks:clear": "node scripts/clear-vela-tasks.mjs",
     "dev": "node scripts/dev-runtime.mjs --web"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "@types/node": "^22.15.21",
+    "jsdom": "^29.1.1",
     "node-gyp": "^12.3.0",
     "opencode-ai": "1.15.11",
     "typescript": "^5.8.3",
