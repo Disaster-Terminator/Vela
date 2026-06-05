@@ -3,7 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildVelaOpenCodeProfileFiles, VELA_BUILDER_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND } from "../src/index.js";
+import {
+  buildVelaOpenCodeProfileFiles,
+  VELA_BUILDER_AGENT,
+  VELA_PILOT_AGENT,
+  VELA_PLANNER_AGENT,
+  VELA_PLAN_TO_BUILD_COMMAND
+} from "../src/index.js";
 
 describe("Vela OpenCode profile files", () => {
   it("defines planner, builder, command, and plugin files", () => {
@@ -20,6 +26,22 @@ describe("Vela OpenCode profile files", () => {
     expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
     expect(files.map((file) => file.path)).toContain("agents/vela-plan.md");
     expect(files.map((file) => file.path)).toContain("commands/build-plan.md");
+  });
+
+  it("defines Vela Pilot as the default single-worker agent without removing legacy plan/build", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
+    const agentNames = Object.keys(config.agent);
+
+    expect(agentNames.slice(0, 5)).toEqual(["plan", "build", VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_BUILDER_AGENT]);
+    expect(config.agent[VELA_PILOT_AGENT]).toMatchObject({
+      mode: "primary",
+      prompt: "{file:./agents/vela-pilot.md}"
+    });
+    expect(config.agent[VELA_PILOT_AGENT].hidden).toBeUndefined();
+    expect(config.agent[VELA_PLANNER_AGENT]).toBeDefined();
+    expect(config.agent[VELA_BUILDER_AGENT]).toBeDefined();
+    expect(files.map((file) => file.path)).toContain("agents/vela-pilot.md");
   });
 
   it("requires build-plan runs to report honest verification status", () => {
@@ -168,6 +190,26 @@ describe("Vela OpenCode profile files", () => {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
     }
+  });
+
+  it("does not apply legacy planner write guards to Vela Pilot", async () => {
+    const taskId = "task-pilot";
+    const sessionID = "ses_pilot";
+    const root = mkdtempSync(join(tmpdir(), "vela-pilot-tool-guard-"));
+    const worktree = join(root, taskId);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-pilot.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    await expect(
+      hooks["tool.execute.before"](
+        { tool: "edit", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot" },
+        { args: { filePath: "src/app.ts" } }
+      )
+    ).resolves.toBeUndefined();
   });
 
   it("keeps build-stage tool guards open after plugin reload by reading the Vela snapshot", async () => {
