@@ -63,6 +63,8 @@ describe("Vela OpenCode profile files", () => {
     for (const name of skillNames) {
       expect(pilot).toContain(name);
     }
+    expect(pilot).toContain("For complex tasks, write a draft plan before asking clarification questions");
+    expect(pilot).toContain("Do not edit product source files before the clarification checkpoint");
   });
 
   it("requires build-plan runs to report honest verification status", () => {
@@ -213,11 +215,13 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("does not apply legacy planner write guards to Vela Pilot", async () => {
+  it("requires Vela Pilot to ask a clarification question before source edits", async () => {
     const taskId = "task-pilot";
     const sessionID = "ses_pilot";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tool-guard-"));
     const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-pilot.mjs");
@@ -227,7 +231,23 @@ describe("Vela OpenCode profile files", () => {
 
     await expect(
       hooks["tool.execute.before"](
+        { tool: "write", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot_plan" },
+        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Draft plan\n" } }
+      )
+    ).resolves.toBeUndefined();
+
+    await expect(
+      hooks["tool.execute.before"](
         { tool: "edit", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot" },
+        { args: { filePath: "src/app.ts" } }
+      )
+    ).rejects.toThrow("Vela Pilot must ask a clarification question before editing source files");
+
+    await hooks["tool.execute.before"]({ tool: "question", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot_question" }, { args: {} });
+
+    await expect(
+      hooks["tool.execute.before"](
+        { tool: "edit", agent: VELA_PILOT_AGENT, sessionID, callID: "call_pilot_after_question" },
         { args: { filePath: "src/app.ts" } }
       )
     ).resolves.toBeUndefined();

@@ -279,6 +279,7 @@ describe("API server environment", () => {
     expect(body.parts?.[0]?.text).toContain("Vela task id: task-1");
     expect(body.parts?.[0]?.text).toContain("Required plan file: .vela/tasks/task-1/plan.md");
     expect(body.parts?.[0]?.text).toContain("Run the Vela Pilot loop");
+    expect(body.parts?.[0]?.text).toContain("For complex tasks, write a draft plan, ask a clarification question, update the plan with the answer, then edit source files.");
     expect(body.parts?.[0]?.text).not.toContain("Stay in planning mode");
   });
 

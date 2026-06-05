@@ -180,7 +180,8 @@ function pilotPrompt(): string {
     "You are not a planner handing work to a builder. You own the task loop end to end:",
     "- read the user's requirement and state your task reading when the task is non-trivial;",
     "- explore the repository before editing;",
-    "- ask clarifying questions only when needed to avoid a wrong implementation;",
+    "- For complex tasks, write a draft plan before asking clarification questions, then update the plan after the user answers;",
+    "- Do not edit product source files before the clarification checkpoint; the workflow plugin blocks Pilot source edits until you use the OpenCode Question tool.",
     "- write or update `.vela/tasks/<taskId>/plan.md` as your own working artifact;",
     "- edit files in the bound task worktree;",
     "- write or update tests when the task requires tests;",
@@ -302,6 +303,7 @@ function velaWorkflowPluginSource(): string {
 import { basename, dirname, resolve } from "node:path"
 
 const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
+const PILOT_AGENT = ${JSON.stringify(VELA_PILOT_AGENT)}
 const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
 const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
 
@@ -369,6 +371,17 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
   return planPath && normalized !== planPath
 }
 
+function targetPathForTool(output, directory) {
+  const filePath = output.args?.filePath || output.args?.path || output.args?.file
+  return filePath ? resolve(directory, String(filePath)).replace(/\\\\/g, "/") : ""
+}
+
+function isPlanPathTarget(input, output, directory) {
+  const normalized = targetPathForTool(output, directory)
+  const planPath = currentPlanPath(directory, input).replace(/\\\\/g, "/")
+  return !!normalized && !!planPath && normalized === planPath
+}
+
 function isVerificationCommand(command) {
   // Match common test/build/verify command patterns
   return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)/.test(command)
@@ -407,6 +420,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const plannedVerificationBySession = new Map()
   const ranVerificationBySession = new Map()
   const questionSessions = new Set()
+  const pilotSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "command.execute.before": async (input) => {
@@ -420,6 +434,8 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
   },
   "tool.execute.before": async (input, output) => {
+    if (input.agent === PILOT_AGENT && input.sessionID) pilotSessions.add(input.sessionID)
+
     // Track question tool usage for interview requirement
     if (input.tool === "question") {
       if (input.sessionID) questionSessions.add(input.sessionID)
@@ -450,6 +466,14 @@ export const VelaWorkflowPlugin = async (ctx) => {
         }
       }
       return
+    }
+
+    const isPilot = input.agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
+    if (isPilot && (input.tool === "edit" || input.tool === "write")) {
+      if (!isPlanPathTarget(input, output, directory) && !questionSessions.has(input.sessionID)) {
+        throw new Error("Vela Pilot must ask a clarification question before editing source files.")
+      }
+      if (!isPlanPathTarget(input, output, directory)) return
     }
 
     // Planner guard: block writes outside plan.md
