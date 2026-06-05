@@ -800,7 +800,7 @@ export function isLikelyVelaDevProcess(pid, root = projectRoot) {
  * @param {{ child?: { once?: Function; kill?: Function }; fetch: typeof fetch; sleep: (ms: number) => Promise<void>; probeTimeoutMs?: number }} deps
  */
 async function waitForOpenCodeServer(serverUrl, deps) {
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + 60000;
   let childFailure;
   deps.child?.once?.("error", (error) => {
     childFailure = error;

@@ -27,3 +27,6 @@ npm-debug.log*
 # `git -C /home/raystorm/projects/opencode archive v1.15.11 packages/opencode/src
 #  | tar -xf - -C third_party/opencode-1.15.11/`.
 third_party/
+
+# Local developer helpers
+dev.fullstack.local.sh
