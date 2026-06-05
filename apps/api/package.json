@@ -13,7 +13,7 @@
     "eval:workflow": "node scripts/workflow-eval.mjs",
     "track-task": "node scripts/track-task.mjs",
     "start": "node dist/server.js",
-    "dev": "pnpm run build && node dist/server.js"
+    "dev": "node ../../scripts/api-dev-watch.mjs"
   },
   "dependencies": {
     "@vela/core": "workspace:*",

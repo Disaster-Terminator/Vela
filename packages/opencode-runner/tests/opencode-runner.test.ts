@@ -134,7 +134,7 @@ describe("OpenCode runner adapter", () => {
 
     expect(calls).toEqual([
       "factory:http://127.0.0.1:4096:/tmp/vela-worktree",
-      "create:Task root:16",
+      "create:Task root:17",
       "prompt:ses_sdk:build",
       "status",
       "abort:ses_sdk",
@@ -750,7 +750,9 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("planning")).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
     expect(buildStagePermissionRules("execution")).toEqual(
       expect.arrayContaining([
+        { permission: "question", pattern: "*", action: "allow" },
         { permission: "edit", pattern: "*", action: "allow" },
+        { permission: "write", pattern: "*", action: "allow" },
         { permission: "bash", pattern: "npm install*", action: "ask" },
         { permission: "bash", pattern: "pnpm add *", action: "ask" },
         { permission: "bash", pattern: "git push*", action: "ask" },

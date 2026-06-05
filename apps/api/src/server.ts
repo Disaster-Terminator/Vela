@@ -271,6 +271,7 @@ function buildPilotPrompt(task: { id: string }, requirement: string): string {
     "- Run the Vela Pilot loop: read the task, inspect the repository, plan, clarify, edit, test, verify, and summarize for review.",
     "- For complex or high-ambiguity tasks, call the OpenCode Question tool before committing to an implementation direction.",
     "- Ask one precise question when multiple interpretations would lead to materially different code, scope, or verification work.",
+    `- Treat ${workspace.files.plan} as relative to the current OpenCode worktree. Do not write /home, parent-directory, or repository-root .vela task paths for this plan.`,
     `- Keep the working plan current at ${workspace.files.plan}; this plan is a living artifact, not a handoff boundary.`,
     "- Before claiming completion, report the exact verification commands and outcomes.",
     "",

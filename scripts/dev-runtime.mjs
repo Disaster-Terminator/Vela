@@ -542,6 +542,14 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
   };
 }
 
+export function buildApiDevProcess(root = projectRoot) {
+  return {
+    command: "pnpm",
+    args: ["--filter", "@vela/api", "dev"],
+    cwd: root
+  };
+}
+
 /**
  * @param {Record<string, string | undefined>} env
  * @param {{
@@ -981,8 +989,9 @@ async function main(argv, env = process.env) {
   if (opencodeServer.child) {
     children.push(opencodeServer.child);
   }
-  const apiChild = spawn("pnpm", ["--filter", "@vela/api", "dev"], {
-    cwd: projectRoot,
+  const apiProcess = buildApiDevProcess(projectRoot);
+  const apiChild = spawn(apiProcess.command, apiProcess.args, {
+    cwd: apiProcess.cwd,
     env: runtimeEnv,
     detached: canUseProcessGroups(),
     stdio: "inherit"

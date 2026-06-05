@@ -31,6 +31,7 @@ const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
 ]);
 
 const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
+  { permission: "question", pattern: "*", action: "allow" },
   { permission: "edit", pattern: "*", action: "allow" },
   { permission: "write", pattern: "*", action: "allow" },
   { permission: "bash", pattern: "npm install*", action: "ask" },

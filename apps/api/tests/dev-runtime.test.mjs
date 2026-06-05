@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertLoopbackPortAvailable,
   assertOpenCodeDataSchemaCompatible,
+  buildApiDevProcess,
   buildOpenCodeAppDevProcess,
   buildOpenCodeAppDevEnv,
   buildRuntimeDevEnv,
@@ -821,6 +822,19 @@ describe("runtime dev launcher", () => {
       cwd: join(root, "../opencode"),
       port: "5199"
     });
+  });
+
+  it("starts the API through the hot-reload development entrypoint", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-api-process-"));
+
+    expect(buildApiDevProcess(root)).toEqual({
+      command: "pnpm",
+      args: ["--filter", "@vela/api", "dev"],
+      cwd: root
+    });
+
+    const apiPackage = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(apiPackage.scripts.dev).toBe("node ../../scripts/api-dev-watch.mjs");
   });
 
   it("does not start a vendored shell when an external OpenCode app URL is already managed", () => {
