@@ -570,8 +570,18 @@ export async function ensureOpenCodeServer(env, deps = {}) {
   );
   const serverUrl = env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096";
   const probeTimeoutMs = deps.probeTimeoutMs ?? 1000;
-  if (env.VELA_OPENCODE_ATTACH_EXISTING === "1" && await probeOpenCodeServer(serverUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
-    return { url: serverUrl, managed: false, child: undefined };
+  const fetchImpl = deps.fetch ?? fetch;
+  if (env.VELA_OPENCODE_ATTACH_EXISTING === "1") {
+    const readiness = await probeOpenCodeServerReadiness(serverUrl, fetchImpl, probeTimeoutMs);
+    if (readiness.reachable) {
+      if (!readiness.questionToolAvailable) {
+        throw new Error(
+          `OpenCode question tool is unavailable on attached server: ${serverUrl}. ` +
+            "Restart OpenCode with OPENCODE_ENABLE_QUESTION_TOOL=true or use the Vela-managed server."
+        );
+      }
+      return { url: serverUrl, managed: false, child: undefined };
+    }
   }
 
   const url = new URL(serverUrl);
@@ -582,7 +592,8 @@ export async function ensureOpenCodeServer(env, deps = {}) {
   const errors = [];
   for (const candidateUrl of openCodeServerUrlCandidates(env, serverUrl)) {
     const candidate = new URL(candidateUrl);
-    if (await probeOpenCodeServer(candidateUrl, deps.fetch ?? fetch, probeTimeoutMs)) {
+    const readiness = await probeOpenCodeServerReadiness(candidateUrl, fetchImpl, probeTimeoutMs);
+    if (readiness.reachable) {
       try {
         await ensureLoopbackPortAvailableForDev(candidate.port || "4096", {
           root: deps.root ?? projectRoot,
@@ -594,7 +605,11 @@ export async function ensureOpenCodeServer(env, deps = {}) {
           sleep: deps.sleep
         });
       } catch {
-        errors.push(`${candidateUrl}: existing OpenCode server is reachable and not Vela-owned; set VELA_OPENCODE_ATTACH_EXISTING=1 to reuse it`);
+        errors.push(
+          `${candidateUrl}: existing OpenCode server is reachable` +
+            (readiness.questionToolAvailable ? "" : " but the question tool is unavailable") +
+            "; stop it before starting Vela or set VELA_OPENCODE_ATTACH_EXISTING=1 to reuse a compatible server"
+        );
         continue;
       }
     }
@@ -610,7 +625,7 @@ export async function ensureOpenCodeServer(env, deps = {}) {
 
         await waitForOpenCodeServer(candidateUrl, {
           child,
-          fetch: deps.fetch ?? fetch,
+          fetch: fetchImpl,
           sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
           probeTimeoutMs
         });
@@ -675,12 +690,12 @@ export function openCodeServerCommandCandidates(env, root = projectRoot) {
  * @param {typeof fetch} fetchImpl
  * @param {number} [timeoutMs]
  */
-async function probeOpenCodeServer(serverUrl, fetchImpl, timeoutMs = 1000) {
+async function fetchOpenCodeProbe(serverUrl, path, fetchImpl, timeoutMs = 1000) {
   const controller = new AbortController();
   let timeout;
   try {
-    const response = await Promise.race([
-      fetchImpl(new URL("/session/status", serverUrl).toString(), { method: "GET", signal: controller.signal }),
+    return await Promise.race([
+      fetchImpl(new URL(path, serverUrl).toString(), { method: "GET", signal: controller.signal }),
       new Promise((_, reject) => {
         const timeoutError = new Error(`OpenCode readiness probe timed out after ${timeoutMs}ms`);
         timeoutError.name = "TimeoutError";
@@ -691,13 +706,35 @@ async function probeOpenCodeServer(serverUrl, fetchImpl, timeoutMs = 1000) {
         timeout.unref?.();
       })
     ]);
-    return response.ok;
-  } catch {
-    return false;
   } finally {
     if (timeout) {
       clearTimeout(timeout);
     }
+  }
+}
+
+async function probeOpenCodeServer(serverUrl, fetchImpl, timeoutMs = 1000) {
+  try {
+    const response = await fetchOpenCodeProbe(serverUrl, "/session/status", fetchImpl, timeoutMs);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function probeOpenCodeServerReadiness(serverUrl, fetchImpl, timeoutMs = 1000) {
+  if (!await probeOpenCodeServer(serverUrl, fetchImpl, timeoutMs)) {
+    return { reachable: false, questionToolAvailable: false };
+  }
+  try {
+    const response = await fetchOpenCodeProbe(serverUrl, "/experimental/tool/ids", fetchImpl, timeoutMs);
+    if (!response.ok) {
+      return { reachable: true, questionToolAvailable: false };
+    }
+    const toolIds = await response.json();
+    return { reachable: true, questionToolAvailable: Array.isArray(toolIds) && toolIds.includes("question") };
+  } catch {
+    return { reachable: true, questionToolAvailable: false };
   }
 }
 
@@ -817,7 +854,8 @@ async function waitForOpenCodeServer(serverUrl, deps) {
     if (childFailure) {
       throw childFailure;
     }
-    if (await probeOpenCodeServer(serverUrl, deps.fetch, deps.probeTimeoutMs ?? 1000)) {
+    const readiness = await probeOpenCodeServerReadiness(serverUrl, deps.fetch, deps.probeTimeoutMs ?? 1000);
+    if (readiness.reachable && readiness.questionToolAvailable) {
       await deps.sleep(50);
       if (childFailure) {
         throw childFailure;
@@ -827,7 +865,7 @@ async function waitForOpenCodeServer(serverUrl, deps) {
     await deps.sleep(250);
   }
   deps.child?.kill?.("SIGTERM");
-  throw new Error(`OpenCode server did not become reachable: ${serverUrl}`);
+  throw new Error(`OpenCode server did not become reachable with the question tool enabled: ${serverUrl}`);
 }
 
 function canUseProcessGroups() {

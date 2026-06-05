@@ -45,6 +45,17 @@ const compatibleOpenCodeDataSchema = async () => ({
   issues: []
 });
 
+function openCodeReadyResponse(url, toolIds = ["question", "bash", "read", "write"]) {
+  const pathname = new URL(String(url)).pathname;
+  if (pathname === "/session/status") {
+    return new Response("{}", { status: 200 });
+  }
+  if (pathname === "/experimental/tool/ids") {
+    return new Response(JSON.stringify(toolIds), { status: 200 });
+  }
+  return undefined;
+}
+
 describe("runtime dev launcher", () => {
   it("parses explicit runtime dev arguments", () => {
     expect(
@@ -855,7 +866,7 @@ describe("runtime dev launcher", () => {
           if (calls.length === 1) {
             throw new TypeError("fetch failed");
           }
-          return new Response("{}", { status: 200 });
+          return openCodeReadyResponse(url) ?? new Response("{}", { status: 404 });
         },
         spawn: (command, args, options) => {
           spawned.push({ command, args, options });
@@ -899,8 +910,9 @@ describe("runtime dev launcher", () => {
       {
         inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async (url) => {
-          if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097"))) {
-            return new Response("{}", { status: 200 });
+          const readyResponse = openCodeReadyResponse(url);
+          if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097")) && readyResponse) {
+            return readyResponse;
           }
           throw new TypeError("fetch failed");
         },
@@ -935,11 +947,12 @@ describe("runtime dev launcher", () => {
       {
         inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         fetch: async (url) => {
+          const readyResponse = openCodeReadyResponse(url);
           if (String(url).includes(":4096/")) {
-            return new Response("{}", { status: 200 });
+            return readyResponse ?? new Response("{}", { status: 404 });
           }
-          if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097"))) {
-            return new Response("{}", { status: 200 });
+          if (String(url).includes(":4097/") && spawned.some((entry) => entry.args.includes("4097")) && readyResponse) {
+            return readyResponse;
           }
           throw new TypeError("fetch failed");
         },
@@ -970,7 +983,7 @@ describe("runtime dev launcher", () => {
       },
       {
         inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
-        fetch: async () => new Response("{}", { status: 200 }),
+        fetch: async (url) => openCodeReadyResponse(url) ?? new Response("{}", { status: 404 }),
         spawn: (command, args, options) => {
           spawned.push({ command, args, options });
           throw new Error("spawn must not be called for attached OpenCode");
@@ -980,6 +993,85 @@ describe("runtime dev launcher", () => {
 
     expect(result).toMatchObject({ url: "http://127.0.0.1:4098", managed: false, child: undefined });
     expect(spawned).toEqual([]);
+  });
+
+  it("rejects an explicit existing OpenCode server when the question tool is unavailable", async () => {
+    await expect(
+      ensureOpenCodeServer(
+        {
+          VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4098",
+          VELA_OPENCODE_ATTACH_EXISTING: "1",
+          VELA_OPENCODE_BIN: "opencode",
+          VELA_SANDBOX_REPO_PATH: "/repo"
+        },
+        {
+          inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
+          fetch: async (url) => {
+            if (String(url).endsWith("/session/status")) {
+              return new Response("{}", { status: 200 });
+            }
+            if (String(url).endsWith("/experimental/tool/ids")) {
+              return new Response(JSON.stringify(["bash", "read", "write"]), { status: 200 });
+            }
+            throw new Error(`unexpected fetch ${url}`);
+          },
+          spawn: () => {
+            throw new Error("spawn must not be called for attached OpenCode");
+          }
+        }
+      )
+    ).rejects.toThrow(/question tool is unavailable/);
+  });
+
+  it("restarts a reachable Vela-owned OpenCode server when the question tool is unavailable", async () => {
+    const spawned = [];
+    const killed = [];
+    let existingStopped = false;
+    const result = await ensureOpenCodeServer(
+      {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_PORT_ATTEMPTS: "1",
+        VELA_OPENCODE_BIN: "opencode",
+        VELA_SANDBOX_REPO_PATH: "/repo"
+      },
+      {
+        inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
+        fetch: async (url) => {
+          const path = new URL(String(url)).pathname;
+          if (path === "/session/status") {
+            if (!existingStopped) {
+              return new Response("{}", { status: 200 });
+            }
+            if (spawned.length > 0) {
+              return new Response("{}", { status: 200 });
+            }
+          }
+          if (path === "/experimental/tool/ids") {
+            return new Response(JSON.stringify(existingStopped ? ["question", "bash", "read"] : ["bash", "read"]), { status: 200 });
+          }
+          throw new TypeError("fetch failed");
+        },
+        spawn: (command, args, options) => {
+          spawned.push({ command, args, options });
+          const child = new EventEmitter();
+          child.kill = () => true;
+          return child;
+        },
+        listenerPids: () => [1234],
+        isOwnedProcess: () => true,
+        isPortAvailable: async () => existingStopped,
+        kill: (pid, signal) => {
+          killed.push({ pid, signal });
+          existingStopped = true;
+        },
+        sleep: async () => {}
+      }
+    );
+
+    const expectedPid = process.platform === "win32" ? 1234 : -1234;
+    expect(killed).toEqual([{ pid: expectedPid, signal: "SIGTERM" }]);
+    expect(spawned.map((entry) => entry.args.at(-1))).toEqual(["4096"]);
+    expect(result).toMatchObject({ url: "http://127.0.0.1:4096", managed: true });
   });
 
   it("stops a reachable Vela-owned OpenCode server before starting the managed server", async () => {
@@ -995,13 +1087,10 @@ describe("runtime dev launcher", () => {
       },
       {
         inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
-        fetch: async () => {
-          if (!existingStopped) {
-            return new Response("{}", { status: 200 });
-          }
-          if (spawned.length > 0) {
-            return new Response("{}", { status: 200 });
-          }
+        fetch: async (url) => {
+          const readyResponse = openCodeReadyResponse(url);
+          if (!existingStopped && readyResponse) return readyResponse;
+          if (spawned.length > 0 && readyResponse) return readyResponse;
           throw new TypeError("fetch failed");
         },
         spawn: (command, args, options) => {
@@ -1048,7 +1137,7 @@ describe("runtime dev launcher", () => {
               init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
             });
           }
-          return new Response("{}", { status: 200 });
+          return openCodeReadyResponse(url) ?? new Response("{}", { status: 404 });
         },
         spawn: (command, args, options) => {
           spawned.push({ command, args, options });
@@ -1063,7 +1152,7 @@ describe("runtime dev launcher", () => {
 
     expect(result).toMatchObject({ url: "http://127.0.0.1:4099", managed: true });
     expect(spawned).toHaveLength(1);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     expect(calls[1]?.signal).toBeTruthy();
   });
 
@@ -1084,10 +1173,11 @@ describe("runtime dev launcher", () => {
       {
         inspectOpenCodeDataSchema: compatibleOpenCodeDataSchema,
         root,
-        fetch: async () => {
+        fetch: async (url) => {
+          const readyResponse = openCodeReadyResponse(url);
           probeAttempts += 1;
-          if (spawned.at(-1)?.command === bundledBin && probeAttempts > 3) {
-            return new Response("{}", { status: 200 });
+          if (spawned.at(-1)?.command === bundledBin && probeAttempts > 3 && readyResponse) {
+            return readyResponse;
           }
           throw new TypeError("fetch failed");
         },
