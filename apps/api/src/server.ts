@@ -33,9 +33,9 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
   ensureDatabaseDirectory(databasePath);
 
   const cleanupDeletedTask = env.VELA_SANDBOX_REPO_PATH?.trim()
-    ? ((taskId: string) => {
+    ? ((input: { taskId: string; worktreePath?: string }) => {
         const runner = createRepoRunnerFromEnv(env);
-        const worktreePath = runner.resolveWorktreePath(taskId);
+        const worktreePath = input.worktreePath ?? runner.resolveWorktreePath(input.taskId);
         runner.cleanupWorktree(worktreePath);
       })
     : undefined;

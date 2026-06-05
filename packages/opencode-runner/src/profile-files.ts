@@ -148,7 +148,7 @@ function buildPlanCommandTemplate(): string {
 
 function velaWorkflowPluginSource(): string {
   return `import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 
 const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
 const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
@@ -156,7 +156,9 @@ const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
 
 function currentTaskId(input, directory) {
   const arg = typeof input?.arguments === "string" ? input.arguments.trim() : ""
-  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || basename(resolve(directory))
+  const resolvedDirectory = resolve(directory)
+  const inferred = basename(resolvedDirectory) === "worktree" ? basename(dirname(resolvedDirectory)) : basename(resolvedDirectory)
+  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || inferred
 }
 
 function currentPlanPath(directory, input) {
@@ -172,6 +174,7 @@ function assertPlanReady(directory, input) {
   const planText = readFileSync(planPath, "utf8")
   if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
   if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
+  return planText
 }
 
 async function prepareBuildPlanCommand(input, directory, ctx) {
@@ -220,6 +223,26 @@ function isVerificationCommand(command) {
   return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)/.test(command)
 }
 
+function normalizeCommand(command) {
+  return String(command).trim().replace(/\\s+/g, " ")
+}
+
+function extractPlannedVerificationCommands(planText) {
+  return Array.from(planText.matchAll(new RegExp("\`([^\`]+)\`", "g")))
+    .map((match) => normalizeCommand(match[1]))
+    .filter((command) => isVerificationCommand(command))
+}
+
+function plannedCommandsForSession(sessionID, directory, input, plannedVerificationBySession) {
+  if (!sessionID) return []
+  if (!plannedVerificationBySession.has(sessionID)) {
+    const planPath = currentPlanPath(directory, input)
+    const planText = planPath && existsSync(planPath) ? readFileSync(planPath, "utf8") : ""
+    plannedVerificationBySession.set(sessionID, extractPlannedVerificationCommands(planText))
+  }
+  return plannedVerificationBySession.get(sessionID) || []
+}
+
 function isCompletionCommand(command) {
   // Commands the model uses to signal completion without proper verification
   return /^(?:echo|cat|ls|pwd|which|type)\\s|^echo\\s+['"]?(?:完成|done|complete|finished)/i.test(command)
@@ -230,14 +253,19 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const buildSessions = new Set()
   const editedSessions = new Set()
   const verifiedSessions = new Set()
+  const plannedVerificationBySession = new Map()
+  const ranVerificationBySession = new Map()
   const questionSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "command.execute.before": async (input) => {
     if (input.command === PLAN_TO_BUILD_COMMAND) {
-      assertPlanReady(directory, input)
+      const planText = assertPlanReady(directory, input)
       await prepareBuildPlanCommand(input, directory, ctx)
-      if (input.sessionID) buildSessions.add(input.sessionID)
+      if (input.sessionID) {
+        buildSessions.add(input.sessionID)
+        plannedVerificationBySession.set(input.sessionID, extractPlannedVerificationCommands(planText))
+      }
     }
   },
   "tool.execute.before": async (input, output) => {
@@ -257,7 +285,12 @@ export const VelaWorkflowPlugin = async (ctx) => {
       // Track verification commands
       if (input.tool === "bash" && typeof input.command === "string") {
         if (isVerificationCommand(input.command)) {
-          if (input.sessionID) verifiedSessions.add(input.sessionID)
+          if (input.sessionID) {
+            verifiedSessions.add(input.sessionID)
+            const ran = ranVerificationBySession.get(input.sessionID) || new Set()
+            ran.add(normalizeCommand(input.command))
+            ranVerificationBySession.set(input.sessionID, ran)
+          }
           return
         }
         // Block completion-signaling commands if edits exist but verification hasn't run
@@ -297,6 +330,18 @@ export const VelaWorkflowPlugin = async (ctx) => {
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Builder session ended without running verification commands after code edits." }))
           throw new Error("Vela build session ended without verification. You edited code but never ran test/build/typecheck commands. Run verification before ending the session, or use the Question tool to report 'Not verified: <reason>'.")
+        }
+        if (buildSessions.has(sid)) {
+          const planned = plannedCommandsForSession(sid, directory, { sessionID: sid }, plannedVerificationBySession)
+          const ran = ranVerificationBySession.get(sid) || new Set()
+          const missing = planned.filter((command) => !ran.has(command))
+          if (missing.length > 0) {
+            const taskId = currentTaskId({}, directory)
+            const flagDir = resolve(directory, ".vela")
+            try { mkdirSync(flagDir, { recursive: true }) } catch {}
+            writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: \`Missing planned verification commands: \${missing.join(", ")}\` }))
+            throw new Error(\`Missing planned verification commands: \${missing.join(", ")}\`)
+          }
         }
       }
     }

@@ -164,7 +164,7 @@ describe("API server environment", () => {
     });
 
     expect(binding?.runtime.status).toBe("ready");
-    expect(binding?.worktree.path).toContain(".vela/worktrees");
+    expect(binding?.worktree.path).toContain(`.vela/tasks/${taskId}/worktree`);
     expect(binding?.worktree.branch).toBe(`vela/${taskId}`);
   });
 

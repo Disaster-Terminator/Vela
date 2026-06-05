@@ -8,6 +8,7 @@ export type RepoRunnerOptions = {
   baseRepoPath: string;
   worktreeRoot: string;
   linkDependencyDirs?: boolean;
+  worktreeLayout?: "flat" | "task-root";
 };
 
 export type CreateTaskWorktreeInput = {
@@ -37,6 +38,7 @@ export type RepoRunner = {
 export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
   const baseRepoPath = resolve(options.baseRepoPath);
   const worktreeRoot = resolve(options.worktreeRoot);
+  const worktreeLayout = options.worktreeLayout ?? "flat";
 
   if (!existsSync(baseRepoPath)) {
     throw new Error(`Base repo path does not exist: ${baseRepoPath}`);
@@ -49,7 +51,7 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
   return {
     createTaskWorktree(input: CreateTaskWorktreeInput): TaskWorktree {
       const safeTaskId = sanitizeTaskId(input.taskId);
-      const worktreePath = resolveManagedPath(worktreeRoot, safeTaskId);
+      const worktreePath = resolveTaskWorktreePath(worktreeRoot, safeTaskId, worktreeLayout);
       const baseRef = input.baseRef ?? "HEAD";
       const baseSha = git(baseRepoPath, "rev-parse", baseRef);
       const branch = `vela/${safeTaskId}`;
@@ -78,14 +80,15 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
       git(baseRepoPath, "worktree", "remove", "--force", managedPath);
     },
     resolveWorktreePath(taskId: string): string {
-      return resolveManagedPath(worktreeRoot, sanitizeTaskId(taskId));
+      return resolveTaskWorktreePath(worktreeRoot, sanitizeTaskId(taskId), worktreeLayout);
     }
   };
 }
 
 export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): RepoRunner {
   const baseRepoPath = env.VELA_SANDBOX_REPO_PATH ?? env.VELA_BASE_REPO_PATH;
-  const configuredWorktreeRoot = env.VELA_WORKTREE_ROOT || ".vela/worktrees";
+  const configuredWorktreeRoot = env.VELA_WORKTREE_ROOT || ".vela/tasks";
+  const worktreeLayout = env.VELA_WORKTREE_LAYOUT === "task-root" || !env.VELA_WORKTREE_ROOT ? "task-root" : "flat";
 
   if (!baseRepoPath) {
     throw new Error("VELA_SANDBOX_REPO_PATH is required");
@@ -95,7 +98,11 @@ export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): R
     ? configuredWorktreeRoot
     : resolve(env.VELA_PROJECT_ROOT ?? env.INIT_CWD ?? process.cwd(), configuredWorktreeRoot);
 
-  return createRepoRunner({ baseRepoPath, worktreeRoot, linkDependencyDirs: env.VELA_WORKTREE_LINK_DEPENDENCIES !== "0" });
+  return createRepoRunner({ baseRepoPath, worktreeRoot, worktreeLayout, linkDependencyDirs: env.VELA_WORKTREE_LINK_DEPENDENCIES !== "0" });
+}
+
+function resolveTaskWorktreePath(worktreeRoot: string, safeTaskId: string, layout: "flat" | "task-root"): string {
+  return layout === "task-root" ? resolveManagedPath(worktreeRoot, safeTaskId, "worktree") : resolveManagedPath(worktreeRoot, safeTaskId);
 }
 
 function linkDependencyDirs(baseRepoPath: string, worktreePath: string): void {
@@ -151,8 +158,8 @@ function sanitizeTaskId(taskId: string): string {
   return sanitized;
 }
 
-function resolveManagedPath(root: string, childName: string): string {
-  return assertInsideRoot(root, resolve(root, childName));
+function resolveManagedPath(root: string, ...parts: string[]): string {
+  return assertInsideRoot(root, resolve(root, ...parts));
 }
 
 function assertInsideRoot(root: string, target: string): string {

@@ -116,7 +116,7 @@ export type BuildApiAppOptions = {
   exposeOpenCodeShellChrome?: boolean;
   opencodeAppUrl?: string;
   runtimeStatus?: RuntimeStatusReport;
-  cleanupDeletedTask?: (taskId: string) => void;
+  cleanupDeletedTask?: (input: { taskId: string; worktreePath?: string }) => void;
 };
 
 type VelaPlanArtifact = {
@@ -248,9 +248,10 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (!task.archivedAt) {
       return reply.code(409).send({ error: "task must be archived before deletion", code: "TASK_NOT_ARCHIVED" });
     }
+    const worktree = storage.getWorktreeForTask(task.id);
     storage.deleteArchivedTask(task.id);
     try {
-      options.cleanupDeletedTask?.(task.id);
+      options.cleanupDeletedTask?.({ taskId: task.id, worktreePath: worktree?.path });
     } catch {
       // best-effort: DB row is already removed; filesystem cleanup failure is non-fatal
     }

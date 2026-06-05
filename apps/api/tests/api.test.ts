@@ -272,11 +272,13 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("calls cleanupDeletedTask after successfully deleting an archived task", async () => {
-    const cleaned: string[] = [];
+  it("calls cleanupDeletedTask with the recorded worktree path after successfully deleting an archived task", async () => {
+    const cleaned: Array<{ taskId: string; worktreePath?: string }> = [];
+    const worktree = mkdtempSync(join(tmpdir(), "vela-delete-cleanup-"));
     const app = buildApiApp({
       databasePath: ":memory:",
-      cleanupDeletedTask: (taskId) => { cleaned.push(taskId); }
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      cleanupDeletedTask: (input) => { cleaned.push(input); }
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "删除时清理文件" } });
     const taskId = created.json().task.id;
@@ -285,7 +287,7 @@ describe("Vela OpenCode-native API", () => {
     const result = await app.inject({ method: "DELETE", url: `/api/tasks/${taskId}` });
 
     expect(result.statusCode).toBe(204);
-    expect(cleaned).toEqual([taskId]);
+    expect(cleaned).toEqual([{ taskId, worktreePath: worktree }]);
     await app.close();
   });
 
