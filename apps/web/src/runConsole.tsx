@@ -614,6 +614,9 @@ export function HomePage({
     if (bulkDeletePending || visibleTaskTotal <= 0) {
       return;
     }
+    if (!window.confirm(`删除所有 ${visibleTaskTotal} 个归档任务？`)) {
+      return;
+    }
     setBulkDeletePending(true);
     try {
       await onDeleteArchivedTasks?.();

@@ -154,6 +154,7 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 }
 
 if (root instanceof HTMLElement) {
+  root.replaceChildren()
   const params = new URLSearchParams(location.search)
   const auth = authFromToken(params.get("auth_token"))
   const launch = resolveVelaLaunch({

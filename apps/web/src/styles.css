@@ -505,8 +505,7 @@ textarea {
 }
 
 .recent-task-tabs {
-  display: grid;
-  grid-template-columns: auto auto auto 1fr;
+  display: flex;
   align-items: end;
   gap: 28px;
   border-bottom: 1px solid var(--border);
@@ -547,7 +546,7 @@ textarea {
 }
 
 .recent-task-search {
-  justify-self: end;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -557,7 +556,6 @@ textarea {
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  margin-bottom: 0;
   padding: 0 6px 0 10px;
   transition:
     border-color 160ms ease,

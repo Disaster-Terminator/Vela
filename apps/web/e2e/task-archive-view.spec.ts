@@ -150,6 +150,10 @@ test("archive view can delete an archived task after confirmation", async ({ pag
 
 test("archive view can delete all archived tasks in one action", async ({ page }) => {
   const routes = await installTaskListRoutes(page, { archived: true, secondArchived: true });
+  page.on("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("删除所有 2 个归档任务");
+    await dialog.accept();
+  });
 
   await page.goto(`${appBaseUrl}/?view=archived`);
   await expect(page.getByText(archivedTask.title, { exact: true })).toBeVisible();

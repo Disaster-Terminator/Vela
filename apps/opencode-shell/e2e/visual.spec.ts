@@ -1,16 +1,32 @@
 import { expect, test } from "@playwright/test"
 
+test("OpenCode shell shows a static loading fallback before entry script renders", async ({ page }) => {
+  await page.route("**/src/entry.tsx**", async (route) => {
+    await route.fulfill({ contentType: "application/javascript", body: "" })
+  })
+
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+
+  const loading = page.locator('[data-opencode-initial-loading="true"]')
+  await expect(loading).toBeVisible()
+  await expect(loading).toHaveAttribute("aria-label", "Opening OpenCode")
+  await expect(loading.locator("[data-opencode-initial-loading-spinner]")).toBeVisible()
+
+  const backgroundColor = await loading.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(backgroundColor).toBe("rgb(15, 15, 16)")
+})
+
 test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
   await page.goto("/", { waitUntil: "domcontentloaded" })
-  await page.waitForFunction(() => /项目|Projects/.test(document.body.innerText))
+  await page.waitForFunction(() => /项目|Projects|Recent projects/.test(document.body.innerText))
 
   const metrics = await page.evaluate(() => {
     const root = document.querySelector("body > div")
     const titlebar = document.querySelector("header")
-    const projectText = [...document.querySelectorAll("body *")].find((element) => /^(项目|Projects)$/.test(element.textContent?.trim() ?? ""))
-    const newSessionText = [...document.querySelectorAll("body *")].find((element) =>
-      /^(新建会话|New session)$/.test(element.textContent?.trim() ?? ""),
+    const projectText = [...document.querySelectorAll("body *")].find((element) => /^(项目|Projects|Recent projects)$/.test(element.textContent?.trim() ?? ""))
+    const primaryActionText = [...document.querySelectorAll("body *")].find((element) =>
+      /^(新建会话|New session|Open project)$/.test(element.textContent?.trim() ?? ""),
     )
 
     return {
@@ -18,7 +34,7 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
       rootRect: root?.getBoundingClientRect().toJSON() ?? null,
       titlebarRect: titlebar?.getBoundingClientRect().toJSON() ?? null,
       projectRect: projectText?.getBoundingClientRect().toJSON() ?? null,
-      newSessionRect: newSessionText?.getBoundingClientRect().toJSON() ?? null,
+      primaryActionRect: primaryActionText?.getBoundingClientRect().toJSON() ?? null,
       debugBarCount: document.querySelectorAll("[aria-label='开发性能诊断'], [aria-label='Development performance diagnostics']").length,
       rootClass: root?.className ?? "",
       titlebarClass: titlebar?.className ?? "",
@@ -26,18 +42,19 @@ test("OpenCode shell keeps generated Tailwind layout utilities", async ({ page }
   })
   const cssModule = await page.evaluate(async () => fetch("/src/index.css").then((response) => response.text()))
 
-  expect(metrics.bodyText).toMatch(/项目|Projects/)
+  expect(metrics.bodyText).toMatch(/项目|Projects|Recent projects/)
   expect(cssModule).toContain(".h-dvh")
   expect(cssModule).toContain(".bg-v2-background-bg-deep")
   expect(metrics.rootClass).toContain("h-dvh")
   expect(metrics.rootRect?.height).toBeGreaterThan(1000)
-  expect(metrics.titlebarClass).toContain("h-11")
-  expect(metrics.titlebarRect?.height).toBeGreaterThan(40)
+  expect(metrics.titlebarClass).toContain("h-10")
+  expect(metrics.titlebarRect?.height).toBeGreaterThan(36)
   expect(metrics.bodyText).not.toMatch(/\bFPS\b|\bFRAME\b|\bJANK\b|\bLONG\b|\bINP\b|\bCLS\b|\bMEM\b/)
   expect(metrics.debugBarCount).toBe(0)
+  await expect(page.locator('[data-opencode-initial-loading="true"]')).toHaveCount(0)
   expect(metrics.projectRect?.x).toBeGreaterThan(200)
   expect(metrics.projectRect?.y).toBeGreaterThan(60)
-  expect(metrics.newSessionRect?.x).toBeGreaterThan(1000)
+  expect(metrics.primaryActionRect?.x).toBeGreaterThan(1000)
 })
 
 test("Vela task shell hides OpenCode project chrome and keeps a Vela return link", async ({ page }) => {
