@@ -1,50 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runQualityGate } from "./quality-gate-lib.mjs";
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
-const gates = {
-  "pre-commit": [
-    ["pnpm", ["--filter", "@vela/opencode-runner", "test"]],
-    ["pnpm", ["--filter", "@vela/opencode-runner", "build"]]
-  ],
-  "post-commit": [
-    ["pnpm", ["--filter", "@vela/opencode-runner", "test"]],
-    ["pnpm", ["run", "opencode:refresh"]]
-  ],
-  "pre-push": [
-    ["pnpm", ["run", "test"]],
-    ["pnpm", ["run", "build"]]
-  ],
-  ci: [
-    ["pnpm", ["run", "typecheck"]],
-    ["pnpm", ["run", "test"]],
-    ["pnpm", ["run", "build"]]
-  ]
-};
-
-const gateName = process.argv[2];
-if (!gateName || !Object.prototype.hasOwnProperty.call(gates, gateName)) {
-  console.error(`Usage: node scripts/quality-gate.mjs <${Object.keys(gates).join("|")}>`);
-  process.exit(2);
-}
-
-if (process.env.VELA_SKIP_QUALITY_GATES === "1") {
-  console.log(`[quality-gate] ${gateName}: skipped because VELA_SKIP_QUALITY_GATES=1`);
-  process.exit(0);
-}
-
-for (const [command, args] of gates[gateName]) {
-  console.log(`[quality-gate] ${gateName}: ${command} ${args.join(" ")}`);
-  const result = spawnSync(command, args, {
-    cwd: projectRoot,
-    env: process.env,
-    shell: false,
-    stdio: "inherit"
-  });
-  if (result.status !== 0) {
-    process.exit(result.status ?? 1);
-  }
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const gateName = args.find((arg) => !arg.startsWith("-"));
+  const quiet = args.includes("--quiet") || process.env.VELA_QUALITY_GATE_QUIET === "1";
+  const result = runQualityGate(gateName, { quiet });
+  process.exit(result.status);
 }

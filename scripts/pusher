@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+import { runPusherWorkflow } from "./git-workflow.mjs";
+
+const args = process.argv.slice(2);
+if (args.includes("--help") || args.includes("-h")) {
+  console.log("Usage: node scripts/pusher [git push args]");
+  process.exit(0);
+}
+
+const result = runPusherWorkflow(args);
+process.exit(result.status);

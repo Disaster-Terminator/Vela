@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { runQualityGate } from "../../../scripts/quality-gate-lib.mjs";
+import { runCommitterWorkflow, runPusherWorkflow } from "../../../scripts/git-workflow.mjs";
+
+function spawnStub(results = []) {
+  const calls = [];
+  const spawnSync = (command, args, options) => {
+    calls.push({ command, args, options });
+    return results.shift() ?? { status: 0, stdout: "", stderr: "" };
+  };
+  return { calls, spawnSync };
+}
+
+describe("workflow automation scripts", () => {
+  it("summarizes successful quiet quality gates without streaming child output", () => {
+    const logs = [];
+    const errors = [];
+    const { calls, spawnSync } = spawnStub([
+      { status: 0, stdout: "very noisy test output\n", stderr: "" },
+      { status: 0, stdout: "very noisy build output\n", stderr: "" }
+    ]);
+
+    const result = runQualityGate("pre-commit", {
+      quiet: true,
+      spawnSync,
+      log: (line) => logs.push(line),
+      error: (line) => errors.push(line),
+      env: {}
+    });
+
+    expect(result.status).toBe(0);
+    expect(logs).toEqual([
+      "[quality-gate] pre-commit: running 2 checks",
+      "[quality-gate] pre-commit: ok pnpm --filter @vela/opencode-runner test",
+      "[quality-gate] pre-commit: ok pnpm --filter @vela/opencode-runner build"
+    ]);
+    expect(errors).toEqual([]);
+    expect(calls.every((call) => call.options.stdio === "pipe")).toBe(true);
+  });
+
+  it("prints captured output when a quiet quality gate fails", () => {
+    const logs = [];
+    const errors = [];
+    const { spawnSync } = spawnStub([
+      { status: 1, stdout: "failing test output\n", stderr: "stack trace\n" }
+    ]);
+
+    const result = runQualityGate("pre-push", {
+      quiet: true,
+      spawnSync,
+      log: (line) => logs.push(line),
+      error: (line) => errors.push(line),
+      env: {}
+    });
+
+    expect(result.status).toBe(1);
+    expect(logs).toEqual(["[quality-gate] pre-push: running 2 checks"]);
+    expect(errors.join("\n")).toContain("failed pnpm run test");
+    expect(errors.join("\n")).toContain("failing test output");
+    expect(errors.join("\n")).toContain("stack trace");
+  });
+
+  it("runs commit through git with the provided message and reports the new sha", () => {
+    const logs = [];
+    const { calls, spawnSync } = spawnStub([
+      { status: 0, stdout: "M scripts/quality-gate.mjs\n", stderr: "" },
+      { status: 0, stdout: "", stderr: "" },
+      { status: 0, stdout: "abc1234\n", stderr: "" }
+    ]);
+
+    const result = runCommitterWorkflow(["-m", "fix: quiet workflow"], {
+      spawnSync,
+      log: (line) => logs.push(line),
+      error: () => {}
+    });
+
+    expect(result.status).toBe(0);
+    expect(calls.map((call) => [call.command, call.args])).toEqual([
+      ["git", ["status", "--short"]],
+      ["git", ["commit", "-m", "fix: quiet workflow"]],
+      ["git", ["rev-parse", "--short", "HEAD"]]
+    ]);
+    expect(logs.at(-1)).toBe("[committer] committed abc1234");
+  });
+
+  it("runs the push workflow in the collaboration-safe order", () => {
+    const logs = [];
+    const { calls, spawnSync } = spawnStub([
+      { status: 0, stdout: "Current branch main is up to date.\n", stderr: "" },
+      { status: 0, stdout: "Push complete.\n", stderr: "" },
+      { status: 0, stdout: "main -> main\n", stderr: "" },
+      { status: 0, stdout: "## main...origin/main\n", stderr: "" }
+    ]);
+
+    const result = runPusherWorkflow([], {
+      spawnSync,
+      log: (line) => logs.push(line),
+      error: () => {}
+    });
+
+    expect(result.status).toBe(0);
+    expect(calls.map((call) => [call.command, call.args])).toEqual([
+      ["git", ["pull", "--rebase"]],
+      ["bd", ["dolt", "push"]],
+      ["git", ["push"]],
+      ["git", ["status", "--short", "--branch"]]
+    ]);
+    expect(logs).toEqual([
+      "[pusher] ok git pull --rebase",
+      "[pusher] ok bd dolt push",
+      "[pusher] ok git push",
+      "[pusher] clean and up to date"
+    ]);
+  });
+});

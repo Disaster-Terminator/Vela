@@ -23,9 +23,9 @@ if command -v bd >/dev/null 2>&1; then
 fi
 # --- END BEADS INTEGRATION v1.0.3 ---
 
-if command -v pnpm >/dev/null 2>&1; then
-  pnpm run gate:pre-push
+if command -v node >/dev/null 2>&1; then
+  node scripts/quality-gate.mjs pre-push --quiet
 else
-  echo >&2 "quality-gate: pnpm is required for pre-push"
+  echo >&2 "quality-gate: node is required for pre-push"
   exit 1
 fi

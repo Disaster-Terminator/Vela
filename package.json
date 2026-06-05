@@ -17,6 +17,8 @@
     "gate:post-commit": "node scripts/quality-gate.mjs post-commit",
     "gate:pre-push": "node scripts/quality-gate.mjs pre-push",
     "gate:ci": "node scripts/quality-gate.mjs ci",
+    "commit:quiet": "node scripts/committer",
+    "push:quiet": "node scripts/pusher",
     "observe:shell": "pnpm --filter @vela/opencode-shell observe:shell",
     "track-task": "pnpm --filter @vela/api track-task",
     "opencode:doctor": "node scripts/opencode-profile.mjs",
