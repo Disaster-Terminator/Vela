@@ -441,9 +441,15 @@ describe("runtime dev launcher", () => {
     expect(config.command["custom-build"]).toBeUndefined();
     expect(config.agent["vela-plan"].prompt).toBe("{file:./agents/vela-plan.md}");
     expect(config.command["build-plan"].template).toBe("{file:./commands/build-plan.md}");
-    expect(config.plugin).toEqual(["./plugins/custom-audit.mjs", "./plugins/vela-workflow.mjs"]);
+    expect(config.plugin).toEqual([
+      "./plugins/custom-audit.mjs",
+      "./plugins/vela-workflow.mjs"
+    ]);
     expect(readFileSync(join(configDir, "agents/vela-plan.md"), "utf8")).toContain("# Vela Planner");
     expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("Switch this Vela task");
+    const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
+    expect(usingSuperpowersSkill).toContain("name: using-superpowers");
+    expect(usingSuperpowersSkill).toContain("# Using Skills");
   });
 
   it("parses OpenCode refresh arguments", () => {

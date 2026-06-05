@@ -12,7 +12,7 @@ import {
 } from "../src/index.js";
 
 describe("Vela OpenCode profile files", () => {
-  it("defines planner, builder, command, and plugin files", () => {
+  it("defines planner, builder, command, vendored Superpowers skills, and plugin files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
 
@@ -24,8 +24,11 @@ describe("Vela OpenCode profile files", () => {
     expect(config.agent[VELA_BUILDER_AGENT].hidden).toBeUndefined();
     expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
     expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
+    expect(JSON.stringify(config)).not.toContain("github.com/obra/superpowers");
     expect(files.map((file) => file.path)).toContain("agents/vela-plan.md");
     expect(files.map((file) => file.path)).toContain("commands/build-plan.md");
+    expect(files.map((file) => file.path)).toContain("skills/superpowers/using-superpowers/SKILL.md");
+    expect(files.map((file) => file.path)).toContain("skills/superpowers/test-driven-development/SKILL.md");
   });
 
   it("defines Vela Pilot as the default single-worker agent without removing legacy plan/build", () => {
@@ -44,27 +47,35 @@ describe("Vela OpenCode profile files", () => {
     expect(files.map((file) => file.path)).toContain("agents/vela-pilot.md");
   });
 
-  it("generates Vela Pilot built-in skill files and injects their names into the pilot prompt", () => {
+  it("adapts Superpowers discipline to the Vela workflow envelope", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const paths = files.map((file) => file.path);
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
-    const skillNames = [
-      "vela-task-routing",
-      "vela-step-discipline",
-      "vela-verification",
-      "vela-code-change",
-      "vela-tdd",
-      "vela-debugging",
-      "vela-frontend-change",
-      "vela-pr-draft"
-    ];
 
-    expect(paths).toEqual(expect.arrayContaining(skillNames.map((name) => `skills/${name}.md`)));
-    for (const name of skillNames) {
-      expect(pilot).toContain(name);
-    }
-    expect(pilot).toContain("For complex or high-ambiguity tasks, proactively call the OpenCode Question tool");
+    expect(paths).not.toEqual(expect.arrayContaining(["skills/vela-task-routing.md", "skills/vela-step-discipline.md"]));
+    expect(pilot).toContain("Superpowers provides the discipline; Vela provides the control plane");
+    expect(pilot).toContain("Use the OpenCode-native skill tool");
+    expect(pilot).toContain("superpowers/brainstorming");
+    expect(pilot).toContain("superpowers/writing-plans");
+    expect(pilot).toContain("superpowers/test-driven-development");
+    expect(pilot).toContain("superpowers/verification-before-completion");
+    expect(pilot).toContain("When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided");
+    expect(pilot).toContain("When a Superpowers skill says to save plans under docs/superpowers, write the Vela task plan path instead");
+    expect(pilot).toContain("When a Superpowers skill requires asking the user, call the OpenCode-native question tool");
     expect(pilot).not.toContain("workflow plugin blocks");
+    expect(pilot).not.toContain("CLEARANCE CHECKLIST");
+    expect(pilot).not.toContain("Question({");
+  });
+
+  it("uses Superpowers plans instead of a Vela-owned schema checklist", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
+
+    expect(pilot).toContain("REQUIRED SUB-SKILL");
+    expect(pilot).toContain("checkbox");
+    expect(pilot).toContain("No placeholders");
+    expect(pilot).not.toContain("schemaVersion");
+    expect(pilot).not.toContain("verifyCommands");
   });
 
   it("requires build-plan runs to report honest verification status", () => {
@@ -293,12 +304,16 @@ describe("Vela OpenCode profile files", () => {
     expect(command).toContain("current OpenCode worktree");
   });
 
-  it("requires a recorded clarification decision before marking a plan ready", () => {
+  it("uses Superpowers planning discipline instead of mandatory performative questions", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
 
-    expect(planner).toContain("MANDATORY INTERVIEW PROCESS");
-    expect(planner).toContain("You MUST use the OpenCode Question tool at least ONCE before marking the plan ready");
+    expect(planner).toContain("superpowers/writing-plans");
+    expect(planner).toContain("superpowers/brainstorming");
+    expect(planner).toContain("The OpenCode tool name is `question`; call it with a `questions` array");
+    expect(planner).toContain("Do not write questions as markdown and answer them yourself");
+    expect(planner).not.toContain("at least ONCE");
+    expect(planner).not.toContain("workflow plugin will BLOCK");
   });
 
   it("enforces honest verification in builder prompt and plugin", () => {
@@ -412,7 +427,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("blocks plan-ready marker if no question was asked during planning", async () => {
+  it("does not block plan-ready marker solely because no question was asked during planning", async () => {
     const taskId = "task-for-question-check";
     const sessionID = "ses_plan_question";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-question-test-"));
@@ -427,21 +442,9 @@ describe("Vela OpenCode profile files", () => {
     const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
     const hooks = await plugin.default({ directory: worktree });
 
-    // Try to write plan with ready marker WITHOUT asking any question
     await expect(
       hooks["tool.execute.before"](
         { tool: "write", sessionID, callID: "call_plan" },
-        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
-      )
-    ).rejects.toThrow("You cannot mark the plan as ready without asking at least one clarifying question");
-
-    // Now ask a question first
-    await hooks["tool.execute.before"]({ tool: "question", sessionID, callID: "call_question" }, { args: {} });
-
-    // Now writing plan-ready should succeed
-    await expect(
-      hooks["tool.execute.before"](
-        { tool: "write", sessionID, callID: "call_plan2" },
         { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
       )
     ).resolves.toBeUndefined();

@@ -790,7 +790,7 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("execution")).not.toContainEqual({ permission: "bash", pattern: "curl *", action: "allow" });
   });
 
-  it("defines the Vela OpenCode profile as agents, command, and plugin", () => {
+  it("defines the Vela OpenCode profile as agents, command, plugin, and vendored skills", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
 
@@ -803,7 +803,14 @@ describe("OpenCode runner adapter", () => {
     expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
     expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
     expect(files.map((file) => file.path)).toEqual(
-      expect.arrayContaining(["agents/vela-plan.md", "agents/vela-build.md", "commands/build-plan.md", "plugins/vela-workflow.mjs"])
+      expect.arrayContaining([
+        "agents/vela-plan.md",
+        "agents/vela-build.md",
+        "commands/build-plan.md",
+        "plugins/vela-workflow.mjs",
+        "skills/superpowers/using-superpowers/SKILL.md",
+        "skills/superpowers/verification-before-completion/SKILL.md"
+      ])
     );
     expect(files.find((file) => file.path === "agents/vela-plan.md")?.content).toContain("write and maintain exactly one plan file");
   });

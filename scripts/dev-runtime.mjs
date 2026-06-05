@@ -151,7 +151,7 @@ function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
   const existing = parseJsonObject(existingContent);
   const workflow = parseJsonObject(workflowContent);
   const existingPlugins = Array.isArray(existing.plugin)
-    ? existing.plugin.filter((item) => typeof item === "string" && !isVelaWorkflowPluginPath(item))
+    ? existing.plugin.filter((item) => typeof item === "string" && !isVelaManagedPluginPath(item))
     : [];
   const workflowPlugins = Array.isArray(workflow.plugin) ? workflow.plugin.filter((item) => typeof item === "string") : [];
   return `${JSON.stringify({
@@ -164,9 +164,13 @@ function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
   }, null, 2)}\n`;
 }
 
-function isVelaWorkflowPluginPath(value) {
+function isVelaManagedPluginPath(value) {
   const normalized = value.replace(/\\/g, "/");
-  return normalized === "vela-workflow.mjs" || normalized.endsWith("/vela-workflow.mjs");
+  return (
+    normalized === "vela-workflow.mjs" ||
+    normalized.endsWith("/vela-workflow.mjs") ||
+    normalized.startsWith("superpowers@git+https://github.com/obra/superpowers.git")
+  );
 }
 
 function parseJsonObject(content) {

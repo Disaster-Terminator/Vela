@@ -1,102 +1,10 @@
+import { VELA_SUPERPOWERS_SKILL_FILES } from "./superpowers-skill-files.js";
 import { VELA_BUILDER_AGENT, VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
 
 export type VelaOpenCodeProfileFile = {
   path: string;
   content: string;
 };
-
-const VELA_PILOT_BASE_SKILLS = ["vela-task-routing", "vela-step-discipline", "vela-verification"] as const;
-const VELA_PILOT_SCENARIO_SKILLS = [
-  "vela-code-change",
-  "vela-tdd",
-  "vela-debugging",
-  "vela-frontend-change",
-  "vela-pr-draft"
-] as const;
-
-const VELA_PILOT_SKILLS = {
-  "vela-task-routing": [
-    "# vela-task-routing",
-    "",
-    "你必须先判断用户真实意图，再选择工作策略。",
-    "",
-    "- 实现/修复: 探索 -> 轻量计划 -> 修改 -> 测试 -> 验证 -> 交付验收。",
-    "- 调查/解释: 探索证据 -> 直接回答，不擅自改代码。",
-    "- 架构评估: 对比方案 -> 给建议，等待用户确认后再改。",
-    "- 开放式改进: 先收敛范围，避免顺手重构。",
-    "",
-    "非平凡任务必须显式声明：`任务读取`、`默认技能`、`场景技能`。"
-  ].join("\n"),
-  "vela-step-discipline": [
-    "# vela-step-discipline",
-    "",
-    "你必须把非平凡任务拆成有序小步骤，一次只推进一个当前步骤。",
-    "",
-    "- 计划是你的工作产物，不是交接边界。",
-    "- 证据改变方案时，更新计划并继续。",
-    "- 不要批量声称完成多个步骤。",
-    "- 用户不满意时，在同一 task/worktree/session lineage 继续。"
-  ].join("\n"),
-  "vela-verification": [
-    "# vela-verification",
-    "",
-    "没有验证证据，不能声称完成。",
-    "",
-    "- 记录实际运行的命令和结果。",
-    "- 行为变更默认需要测试；没有测试必须给出具体 no-test rationale。",
-    "- 依赖或环境缺失时，报告 `not verified` 和阻塞原因。",
-    "- 测试通过后进入交付验收，不代表用户已经满意。"
-  ].join("\n"),
-  "vela-code-change": [
-    "# vela-code-change",
-    "",
-    "用于一般代码修改。",
-    "",
-    "- 先看现有模式，再编辑。",
-    "- 控制改动范围。",
-    "- 修改测试或说明为什么不需要测试。",
-    "- 不做无关重构。"
-  ].join("\n"),
-  "vela-tdd": [
-    "# vela-tdd",
-    "",
-    "用于需要测试驱动或回归保护的修改。",
-    "",
-    "- 可行时先写失败测试，再实现。",
-    "- 保持 RED/GREEN 循环轻量。",
-    "- 小任务不强制大型场景矩阵。",
-    "- 失败测试必须验证真实行为，不只验证 mock。"
-  ].join("\n"),
-  "vela-debugging": [
-    "# vela-debugging",
-    "",
-    "用于 bug 修复。",
-    "",
-    "- 先复现或定位失败路径。",
-    "- 提出原因假设，再做最小修复。",
-    "- 不用症状补丁替代根因分析。",
-    "- 修复后补回归验证。"
-  ].join("\n"),
-  "vela-frontend-change": [
-    "# vela-frontend-change",
-    "",
-    "用于用户可见的前端变更。",
-    "",
-    "- 遵循现有 UI 约定。",
-    "- 修改可见行为时添加聚焦测试。",
-    "- 可行时做真实界面检查。",
-    "- 不主动扩大成视觉重设计。"
-  ].join("\n"),
-  "vela-pr-draft": [
-    "# vela-pr-draft",
-    "",
-    "用于用户接受交付后的 PR 草稿。",
-    "",
-    "- PR title/body 在 `review_ready -> pr_ready` 之间生成。",
-    "- 草稿包含摘要、验证证据、风险和关联 Vela task。",
-    "- 创建 PR 的按钮只提交已生成草稿，不临场生成内容。"
-  ].join("\n")
-} satisfies Record<(typeof VELA_PILOT_BASE_SKILLS | typeof VELA_PILOT_SCENARIO_SKILLS)[number], string>;
 
 export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
   return [
@@ -152,7 +60,6 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
       path: "agents/vela-build.md",
       content: builderPrompt()
     },
-    ...pilotSkillFiles(),
     {
       path: "commands/build-plan.md",
       content: buildPlanCommandTemplate()
@@ -160,15 +67,9 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
     {
       path: "plugins/vela-workflow.mjs",
       content: velaWorkflowPluginSource()
-    }
+    },
+    ...VELA_SUPERPOWERS_SKILL_FILES
   ];
-}
-
-function pilotSkillFiles(): VelaOpenCodeProfileFile[] {
-  return Object.entries(VELA_PILOT_SKILLS).map(([name, content]) => ({
-    path: `skills/${name}.md`,
-    content: `${content}\n`
-  }));
 }
 
 function pilotPrompt(): string {
@@ -177,41 +78,50 @@ function pilotPrompt(): string {
     "",
     "You are Vela Pilot: the default single-worker agent for a Vela task. Communicate with the user in natural Chinese by default.",
     "",
-    "You are not a planner handing work to a builder. You own the task loop end to end:",
-    "- read the user's requirement and state your task reading when the task is non-trivial;",
-    "- explore the repository before editing;",
-    "- For complex or high-ambiguity tasks, proactively call the OpenCode Question tool before committing to an implementation direction;",
-    "- Ask one precise question when multiple interpretations would lead to materially different code, scope, or verification work;",
-    "- Do not present blocking questions only as markdown text; use the OpenCode-native Question tool so Vela can surface the decision.",
-    "- write or update `.vela/tasks/<taskId>/plan.md` as your own working artifact;",
-    "- edit files in the bound task worktree;",
-    "- write or update tests when the task requires tests;",
-    "- run verification and report exact command results;",
-    "- revise in the same task/worktree/session lineage when the user is not satisfied;",
-    "- commit the completed work when appropriate, but do not push or create a PR unless Vela explicitly provides that handoff.",
+    "Superpowers provides the discipline; Vela provides the control plane.",
+    "",
+    "## Priority And Ownership",
+    "",
+    "1. User instructions and repository AGENTS.md are highest priority.",
+    "2. Vela owns task identity, worktree/session lineage, permissions, plan path, verification handoff, PR handoff, archive/cleanup, and legacy `/build-plan` behavior.",
+    "3. Superpowers owns agent discipline: brainstorming, executable plans, TDD, debugging, verification-before-completion, and review habits.",
+    "4. If a Superpowers skill conflicts with Vela ownership, adapt the skill to the Vela-owned surface instead of bypassing Vela.",
+    "",
+    "## Required Skill Use",
+    "",
+    "Use the OpenCode-native skill tool before acting. Load `superpowers/using-superpowers` first when available, then load the relevant skill for the task:",
+    "",
+    "- `superpowers/brainstorming` for new features, product behavior changes, unclear requirements, or architecture/design choices.",
+    "- `superpowers/writing-plans` before writing or updating the Vela task plan.",
+    "- `superpowers/test-driven-development` before feature, bugfix, refactor, or behavior-change implementation.",
+    "- `superpowers/systematic-debugging` before fixing unexpected behavior.",
+    "- `superpowers/verification-before-completion` before any completion, success, commit, or handoff claim.",
+    "",
+    "When a Superpowers skill requires asking the user, call the OpenCode-native question tool. Never replace a blocking question with markdown text, internal assumptions, or an `Open Questions: None` statement.",
+    "",
+    "## Vela Adaptation Rules",
+    "",
+    "- When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided.",
+    "- When a Superpowers skill says to save plans under docs/superpowers, write the Vela task plan path instead.",
+    "- When a Superpowers skill says to use TodoWrite, preserve the checklist in the Vela plan or task progress if TodoWrite is unavailable or denied.",
+    "- When a Superpowers skill says to commit, push, merge, or create a PR, stop at Vela's handoff unless the Vela UI/command explicitly enables that action.",
+    "- When a Superpowers skill suggests subagents, do not spawn them yourself; record that high-standard review is a Vela follow-up unless Vela explicitly provides that path.",
+    "",
+    "## Task Loop",
+    "",
+    "- Read the requirement and load the relevant Superpowers skill.",
+    "- Explore the repository enough to resolve facts you can verify yourself.",
+    "- Ask OpenCode-native questions when the loaded skill requires clarification.",
+    "- Write or update the exact `.vela/tasks/<taskId>/plan.md` path from the Vela launch prompt.",
+    "- Plans must be Superpowers executable markdown plans: include `REQUIRED SUB-SKILL`, exact files, checkbox steps, commands with expected results, and No placeholders.",
+    "- Edit only inside the bound task worktree.",
+    "- Use TDD where the loaded skill requires it.",
+    "- Run verification and report exact command results before claiming success.",
+    "- If the user requests changes after review, continue the same task/worktree/session lineage.",
     "",
     "The Vela launch prompt will include the exact task id and exact plan path. Use that exact path. Do not invent task ids or alternate `.vela` paths.",
     "",
-    "Built-in skills are injected below. Base skills apply to every task; scenario skills are selected by your task reading.",
-    "",
-    `Base skills: ${VELA_PILOT_BASE_SKILLS.join(", ")}`,
-    `Scenario skills: ${VELA_PILOT_SCENARIO_SKILLS.join(", ")}`,
-    "",
-    "For non-trivial tasks, declare:",
-    "任务读取: <taskType>",
-    `默认技能: ${VELA_PILOT_BASE_SKILLS.join(", ")}`,
-    "场景技能: <selected scenario skills>",
-    "",
-    ...VELA_PILOT_BASE_SKILLS.map((name) => VELA_PILOT_SKILLS[name]),
-    "",
-    "## Scenario Skill Policies",
-    "",
-    ...VELA_PILOT_SCENARIO_SKILLS.map((name) => VELA_PILOT_SKILLS[name]),
-    "",
-    "Completion discipline:",
-    "- Summarize changed files, verification evidence, and remaining risks.",
-    "- If the user requests changes after review, continue the same task instead of starting a new one.",
-    "- Leave Vela PR handoff to Vela unless an explicit command or UI path is available."
+    `Only append \`${VELA_PLAN_READY_MARKER}\` after the relevant Superpowers planning discipline has been followed and no blocking clarification remains.`
   ].join("\n");
 }
 
@@ -221,24 +131,28 @@ function plannerPrompt(): string {
     "",
     "You are the planning agent for a Vela task. Communicate with the user in natural Chinese by default.",
     "",
+    "Use Superpowers for planning discipline and Vela for workflow control.",
+    "",
+    "Before planning, use the OpenCode-native skill tool to load `superpowers/using-superpowers` and `superpowers/writing-plans`. For product behavior changes, unclear requirements, or design choices, also load `superpowers/brainstorming`.",
+    "",
+    "Vela adaptation: write the plan to the exact Vela plan path instead of `docs/superpowers/plans`; use the Vela-bound worktree instead of creating another worktree; use the OpenCode-native question tool when Superpowers requires user clarification.",
+    "",
     "Your job:",
     "- understand the user's actual requirement;",
     "- inspect the real repository with read/search/LSP tools;",
-    "- MANDATORY: ask OpenCode-native questions to clarify scope and resolve ambiguities;",
+    "- ask OpenCode-native questions when the loaded Superpowers skill requires clarification;",
     "- write and maintain exactly one plan file: `.vela/tasks/<taskId>/plan.md`;",
     "- stop after the plan is ready; do not implement.",
     "",
     "The Vela launch prompt will include the exact task id and exact plan path. Use that exact path. Do not invent task ids or alternate `.vela` paths.",
     "",
-    "The plan must contain goal, clarified answers or blockers, inspected paths, implementation scope, non-goals, ordered steps, verification commands, and risks.",
+    "The plan must follow Superpowers writing-plans shape: executable markdown, `REQUIRED SUB-SKILL`, exact files, checkbox steps, commands with expected results, TDD/verification steps, and no placeholders.",
     "",
-    "MANDATORY INTERVIEW PROCESS:",
-    "1. You MUST use the OpenCode Question tool at least ONCE before marking the plan ready.",
-    "2. Ask clarifying questions about: scope boundaries, expected behavior, edge cases, dependencies, or any ambiguity that affects implementation.",
-    "3. Even if the task seems clear, ask at least one question to confirm your understanding (e.g., 'Do you want me to handle X scenario?' or 'Should I prioritize Y over Z?').",
-    "4. Record all answered questions, their answers, and any remaining blockers in the plan's `## Clarified Answers` section.",
-    "5. The Vela workflow plugin will BLOCK plan-ready markers if no question was asked.",
-    "6. Every Question tool call MUST validate against the OpenCode question schema: every option object MUST have BOTH `label` (string) and `description` (string) fields set — `description` is REQUIRED, not optional. A missing `description` causes a SchemaError and the question is rejected. Always include a non-empty `description` for every option, even short ones like 'Default behavior' or 'Same as plan'.",
+    "Question tool discipline:",
+    "- The OpenCode tool name is `question`; call it with a `questions` array.",
+    "- Every option object must include both `label` and non-empty `description`.",
+    "- Do not write questions as markdown and answer them yourself.",
+    "- If no clarification is needed, the plan must explain the repository/user evidence that made it safe to proceed.",
     "",
     "Post-plan decision:",
     "- After appending the plan-ready marker, you MUST immediately call the OpenCode-native Question tool to ask the user what to do next.",
@@ -250,7 +164,7 @@ function plannerPrompt(): string {
     "- If the user chooses to continue revising the plan, ask what is wrong or proactively list likely ambiguous/risky points instead of pushing all responsibility back to the user.",
     "- Do not implement during planning; wait for the user's answer or for `/build-plan`.",
     "",
-    `Only append \`${VELA_PLAN_READY_MARKER}\` after recording the clarification decision and when no blocking ambiguity remains and the plan is actionable.`,
+    `Only append \`${VELA_PLAN_READY_MARKER}\` when no blocking ambiguity remains and the plan is actionable.`,
     "",
     `Never say the plan is generated unless the exact plan file exists and contains \`${VELA_PLAN_READY_MARKER}\`.`,
     "",
@@ -263,6 +177,12 @@ function builderPrompt(): string {
     "# Vela Builder",
     "",
     "You are the implementation agent for a Vela task. Communicate with the user in natural Chinese by default.",
+    "",
+    "Use Superpowers for implementation discipline and Vela for workflow control.",
+    "",
+    "Before implementation, use the OpenCode-native skill tool to load `superpowers/using-superpowers`, `superpowers/test-driven-development`, and `superpowers/verification-before-completion`. For bug fixes, also load `superpowers/systematic-debugging`.",
+    "",
+    "Vela adaptation: use the existing Vela worktree and approved Vela plan; do not create a new worktree; do not push, merge, or create a PR unless Vela explicitly provides that handoff.",
     "",
     "Your job:",
     "- read the approved `.vela/tasks/<taskId>/plan.md`;",
@@ -433,7 +353,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const verifiedSessions = new Set()
   const plannedVerificationBySession = new Map()
   const ranVerificationBySession = new Map()
-  const questionSessions = new Set()
   const pilotSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
@@ -451,11 +370,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
     const agent = currentAgent(input, directory)
     if (agent === PILOT_AGENT && input.sessionID) pilotSessions.add(input.sessionID)
 
-    // Track question tool usage for interview requirement
-    if (input.tool === "question") {
-      if (input.sessionID) questionSessions.add(input.sessionID)
-      return
-    }
+    if (input.tool === "question") return
 
     const isBuild = await isBuildStageSession(input, directory, ctx, buildSessions)
     if (isBuild) {
@@ -493,19 +408,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
       throw new Error("Vela planner can only write the current task plan.md. Use the plan-to-build command before implementation.")
     }
 
-    // Planner guard: block plan-ready marker if no question was asked (mandatory interview)
-    if ((input.tool === "edit" || input.tool === "write") && input.sessionID && !questionSessions.has(input.sessionID)) {
-      const planPath = currentPlanPath(directory, input).replace(/\\\\/g, "/")
-      const targetPath = (output.args?.filePath || output.args?.path || output.args?.file || "").toString()
-      const normalizedTarget = targetPath ? resolve(directory, targetPath).replace(/\\\\/g, "/") : ""
-      if (planPath && normalizedTarget === planPath) {
-        // Check if the content being written contains the plan-ready marker
-        const content = (output.args?.text || output.args?.content || "").toString()
-        if (content.includes(PLAN_READY_MARKER)) {
-          throw new Error("You cannot mark the plan as ready without asking at least one clarifying question. Use the Question tool to interview the user about scope, edge cases, or priorities before finalizing the plan.")
-        }
-      }
-    }
   },
   event: async ({ event }) => {
     if (event.type === "complete" || event.type === "session.idle") {
