@@ -42,10 +42,16 @@ export type VelaArtifactWorkspace = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
+export const VELA_PILOT_AGENT = "vela-pilot"
+
 const VELA_INTERNAL_AGENTS = new Set(["plan", "build"])
 
 export function isVelaInternalAgent(agentName: string | undefined) {
   return !!agentName && VELA_INTERNAL_AGENTS.has(agentName)
+}
+
+export function preferredVelaAgent<T extends { name: string }>(agents: readonly T[]): T | undefined {
+  return agents.find((agent) => agent.name === VELA_PILOT_AGENT) ?? agents[0]
 }
 
 export async function fetchVelaArtifactGates(

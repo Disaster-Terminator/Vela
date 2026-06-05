@@ -6,7 +6,7 @@ import { createStore } from "solid-js/store"
 import { useModels } from "@/context/models"
 import { useProviders } from "@/hooks/use-providers"
 import { Persist, persisted } from "@/utils/persist"
-import { isVelaInternalAgent } from "@/vela/vela-api"
+import { isVelaInternalAgent, preferredVelaAgent } from "@/vela/vela-api"
 import { cycleModelVariant, getConfiguredAgentVariant, resolveModelVariant } from "./model-variant"
 import { useSDK } from "./sdk"
 import { useSync } from "./sync"
@@ -87,7 +87,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         variant?: string | null
       }
     }>({
-      current: list()[0]?.name,
+      current: preferredVelaAgent(list())?.name,
       draft: undefined,
       last: undefined,
     })
@@ -108,7 +108,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const pickAgent = (name: string | undefined) => {
       const items = list()
       if (items.length === 0) return
-      return items.find((item) => item.name === name) ?? items[0]
+      return items.find((item) => item.name === name) ?? preferredVelaAgent(items)
     }
 
     createEffect(() => {
@@ -118,7 +118,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return
       }
       if (items.some((item) => item.name === store.current)) return
-      setStore("current", items[0]?.name)
+      setStore("current", preferredVelaAgent(items)?.name)
     })
 
     const scope = createMemo<State | undefined>(() => {

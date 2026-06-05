@@ -11,8 +11,7 @@ import {
   parseOpenCodeModelRef,
   resolveOpenCodeExecutionSession,
   toOpenCodeSessionModelRef,
-  VELA_PLAN_READY_MARKER,
-  VELA_PLANNER_AGENT,
+  VELA_PILOT_AGENT,
   type OpenCodeHttpClient,
   type OpenCodePromptModelRef,
   type PromptAsyncInput
@@ -212,8 +211,8 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
             client,
             {
               title: task.title,
-              agent: VELA_PLANNER_AGENT,
-              permission: buildStagePermissionRules("planning", { worktreePath: binding.worktree.path, taskId: task.id })
+              agent: VELA_PILOT_AGENT,
+              permission: buildStagePermissionRules("execution", { worktreePath: binding.worktree.path, taskId: task.id })
             },
             configuredModel,
             configuredFallbackModel,
@@ -223,15 +222,15 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
           )
       });
       const prompt = {
-        agent: VELA_PLANNER_AGENT,
-        parts: [{ type: "text", text: buildPlanningPrompt(task, requirement) }]
+        agent: VELA_PILOT_AGENT,
+        parts: [{ type: "text", text: buildPilotPrompt(task, requirement) }]
       } satisfies PromptAsyncInput;
       await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel, promptVerify);
       return { primarySessionRef: sessionResolution.primarySessionRef };
     },
     async steer(binding, message, delivery = "deferred") {
       await clientFor(binding).prompt(binding.runtime.primarySessionRef.rawId, {
-        agent: VELA_PLANNER_AGENT,
+        agent: VELA_PILOT_AGENT,
         ...(configuredModel ? { model: configuredModel } : {}),
         parts: [{ type: "text", text: message }]
       }, delivery);
@@ -260,19 +259,18 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   };
 }
 
-function buildPlanningPrompt(task: { id: string }, requirement: string): string {
+function buildPilotPrompt(task: { id: string }, requirement: string): string {
   const workspace = buildVelaArtifactWorkspace(task.id);
   return [
-    "Vela planning contract:",
+    "Vela Pilot task contract:",
     `Vela task id: ${task.id}`,
     `Required plan file: ${workspace.files.plan}`,
     "",
     "Rules:",
-    "- Stay in planning mode. Research the repository and ask OpenCode-native questions when ambiguity affects implementation.",
-    `- Write exactly one plan file at ${workspace.files.plan}.`,
-    `- Append ${VELA_PLAN_READY_MARKER} only when no blocking ambiguity remains and the plan is actionable.`,
-    `- Do not claim the plan is generated unless that exact file exists and contains ${VELA_PLAN_READY_MARKER}.`,
-    "- Do not edit source, tests, dependency manifests, lockfiles, or repository configuration.",
+    "- Run the Vela Pilot loop: read the task, inspect the repository, clarify only when blocked, plan, edit, test, verify, and summarize for review.",
+    `- Keep the working plan current at ${workspace.files.plan}; this plan is a living artifact, not a handoff boundary.`,
+    "- Do not wait for /build-plan on the default Pilot path. /build-plan is reserved for the legacy plan/build workflow.",
+    "- Before claiming completion, report the exact verification commands and outcomes.",
     "",
     "User requirement:",
     requirement

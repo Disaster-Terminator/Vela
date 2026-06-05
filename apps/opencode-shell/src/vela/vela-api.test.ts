@@ -5,6 +5,7 @@ import {
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
   isVelaInternalAgent,
+  preferredVelaAgent,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -109,9 +110,18 @@ describe("Vela artifact gate API", () => {
   it("hides native OpenCode plan/build agents without hiding Vela agents", () => {
     expect(isVelaInternalAgent("plan")).toBe(true)
     expect(isVelaInternalAgent("build")).toBe(true)
+    expect(isVelaInternalAgent("vela-pilot")).toBe(false)
     expect(isVelaInternalAgent("vela-plan")).toBe(false)
     expect(isVelaInternalAgent("vela-build")).toBe(false)
     expect(isVelaInternalAgent("general")).toBe(false)
+  })
+
+  it("prefers Vela Pilot when selecting the default visible agent", () => {
+    expect(preferredVelaAgent([{ name: "vela-plan" }, { name: "vela-pilot" }, { name: "vela-build" }])).toEqual({
+      name: "vela-pilot",
+    })
+    expect(preferredVelaAgent([{ name: "vela-plan" }, { name: "vela-build" }])).toEqual({ name: "vela-plan" })
+    expect(preferredVelaAgent([])).toBeUndefined()
   })
 
 })
