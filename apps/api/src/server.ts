@@ -232,7 +232,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
       }
       const prompt = {
         agent: VELA_PILOT_AGENT,
-        parts: [{ type: "text", text: buildPilotPrompt(task, requirement) }]
+        parts: [{ type: "text", text: buildPilotPrompt(task, requirement, binding.worktree.path) }]
       } satisfies PromptAsyncInput;
       await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel, promptVerify);
       return { primarySessionRef: sessionResolution.primarySessionRef };
@@ -268,18 +268,24 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   };
 }
 
-function buildPilotPrompt(task: { id: string }, requirement: string): string {
+function buildPilotPrompt(task: { id: string }, requirement: string, worktreePath: string): string {
   const workspace = buildVelaArtifactWorkspace(task.id);
+  const absolutePlanPath = resolve(worktreePath, workspace.files.plan);
+  const parentTaskPlanPath = resolve(worktreePath, "..", "plan.md");
   return [
     "Vela Pilot task contract:",
     `Vela task id: ${task.id}`,
-    `Required plan file: ${workspace.files.plan}`,
+    `Current OpenCode worktree: ${worktreePath}`,
+    `Required relative plan file: ${workspace.files.plan}`,
+    `Required absolute plan file: ${absolutePlanPath}`,
     "",
     "Rules:",
     "- Run the Vela Pilot loop: read the task, inspect the repository, plan, clarify, edit, test, verify, and summarize for review.",
     "- For complex or high-ambiguity tasks, call the OpenCode Question tool before committing to an implementation direction.",
     "- Ask one precise question when multiple interpretations would lead to materially different code, scope, or verification work.",
-    `- Treat ${workspace.files.plan} as relative to the current OpenCode worktree. Do not write /home, parent-directory, or repository-root .vela task paths for this plan.`,
+    `- Write the plan with the relative path ${workspace.files.plan}, or with the exact absolute path ${absolutePlanPath}.`,
+    `- Do not write the parent task metadata plan path ${parentTaskPlanPath}; it is outside the current OpenCode worktree and will be denied.`,
+    "- Do not write repository-root, /home, or other parent-directory .vela task paths for this plan.",
     `- Keep the working plan current at ${workspace.files.plan}; this plan is a living artifact, not a handoff boundary.`,
     "- Before claiming completion, report the exact verification commands and outcomes.",
     "",

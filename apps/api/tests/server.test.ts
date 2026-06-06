@@ -277,9 +277,11 @@ describe("API server environment", () => {
     expect(body.agent).toBe("vela-pilot");
     expect(body.parts?.[0]?.text).toContain("全量审查这个作业");
     expect(body.parts?.[0]?.text).toContain("Vela task id: task-1");
-    expect(body.parts?.[0]?.text).toContain("Required plan file: .vela/tasks/task-1/plan.md");
-    expect(body.parts?.[0]?.text).toContain("relative to the current OpenCode worktree");
-    expect(body.parts?.[0]?.text).toContain("Do not write /home");
+    expect(body.parts?.[0]?.text).toContain(`Current OpenCode worktree: ${binding.worktree.path}`);
+    expect(body.parts?.[0]?.text).toContain("Required relative plan file: .vela/tasks/task-1/plan.md");
+    expect(body.parts?.[0]?.text).toContain(`Required absolute plan file: ${join(binding.worktree.path, ".vela/tasks/task-1/plan.md")}`);
+    expect(body.parts?.[0]?.text).toContain(`Do not write the parent task metadata plan path ${join(binding.worktree.path, "../plan.md")}`);
+    expect(body.parts?.[0]?.text).toContain("Do not write repository-root, /home, or other parent-directory .vela task paths");
     expect(body.parts?.[0]?.text).toContain("Run the Vela Pilot loop");
     expect(body.parts?.[0]?.text).toContain("For complex or high-ambiguity tasks, call the OpenCode Question tool");
     expect(body.parts?.[0]?.text).not.toContain("/build-plan");
