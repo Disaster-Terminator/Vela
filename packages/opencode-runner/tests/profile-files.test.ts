@@ -68,8 +68,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("superpowers/executing-plans");
     expect(pilot).toContain("superpowers/test-driven-development");
     expect(pilot).toContain("superpowers/verification-before-completion");
-    expect(pilot).toContain("Load `superpowers/test-driven-development` before `superpowers/writing-plans`");
-    expect(pilot).toContain("Do not write or update the Vela plan before loading `superpowers/test-driven-development`");
+    expect(pilot).toContain("If the user message starts with `vela:` or `vela `");
     expect(pilot).toContain("When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided");
     expect(pilot).toContain("When a Superpowers skill says to save plans under docs/superpowers, write the Vela task plan path instead");
     expect(pilot).toContain("When a Superpowers skill requires asking the user, call the OpenCode-native question tool");
@@ -308,7 +307,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires Vela Pilot to write tests before production source edits", async () => {
+  it("does not apply planner or mandatory-question guards to Vela Pilot source edits", async () => {
     const taskId = "task-pilot";
     const sessionID = "ses_pilot";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tool-guard-"));
@@ -324,11 +323,6 @@ describe("Vela OpenCode profile files", () => {
 
     writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
 
-    await hooks["tool.execute.before"](
-      { tool: "skill", sessionID, callID: "call_tdd_skill" },
-      { args: { name: "test-driven-development" } }
-    );
-
     await expect(
       hooks["tool.execute.before"](
         { tool: "write", sessionID, callID: "call_pilot_plan" },
@@ -338,19 +332,7 @@ describe("Vela OpenCode profile files", () => {
 
     await expect(
       hooks["tool.execute.before"](
-        { tool: "edit", sessionID, callID: "call_pilot_source_before_test" },
-        { args: { filePath: "src/app.ts" } }
-      )
-    ).rejects.toThrow("Vela Pilot execution must write or edit a relevant test file before editing production source files");
-
-    await hooks["tool.execute.before"](
-      { tool: "write", sessionID, callID: "call_pilot_test" },
-      { args: { filePath: "src/app.test.ts", text: "test('x', () => {})\n" } }
-    );
-
-    await expect(
-      hooks["tool.execute.before"](
-        { tool: "edit", sessionID, callID: "call_pilot_source_after_test" },
+        { tool: "edit", sessionID, callID: "call_pilot" },
         { args: { filePath: "src/app.ts" } }
       )
     ).resolves.toBeUndefined();
@@ -380,42 +362,7 @@ describe("Vela OpenCode profile files", () => {
     ).rejects.toThrow("Vela Pilot must not write docs/superpowers/specs files");
   });
 
-  it("requires Vela Pilot to load TDD before writing the task plan", async () => {
-    const taskId = "task-pilot-plan-tdd";
-    const sessionID = "ses_pilot_plan_tdd";
-    const root = mkdtempSync(join(tmpdir(), "vela-pilot-plan-tdd-gate-"));
-    const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
-
-    const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow-pilot-plan-tdd.mjs");
-    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
-    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
-    const hooks = await plugin.default({ directory: worktree });
-
-    await expect(
-      hooks["tool.execute.before"](
-        { tool: "write", sessionID, callID: "call_pilot_plan_without_tdd" },
-        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n" } }
-      )
-    ).rejects.toThrow("Vela Pilot must load superpowers/test-driven-development before writing the task plan");
-
-    await hooks["tool.execute.before"](
-      { tool: "skill", sessionID, callID: "call_tdd_skill" },
-      { args: { name: "test-driven-development" } }
-    );
-
-    await expect(
-      hooks["tool.execute.before"](
-        { tool: "write", sessionID, callID: "call_pilot_plan_after_tdd" },
-        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n" } }
-      )
-    ).resolves.toBeUndefined();
-  });
-
-  it("requires Vela Pilot execution sessions to load TDD before source edits", async () => {
+  it("allows Vela Pilot execution sessions to edit source without TDD write-time gates", async () => {
     const taskId = "task-pilot-tdd";
     const sessionID = "ses_pilot_tdd";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tdd-gate-"));
@@ -444,7 +391,7 @@ describe("Vela OpenCode profile files", () => {
 
       await expect(
         hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit" }, { args: { filePath: "src/app.ts" } })
-      ).rejects.toThrow("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing source files");
+      ).resolves.toBeUndefined();
 
       await hooks["tool.execute.before"](
         { tool: "skill", sessionID, callID: "call_exec_skill" },
@@ -452,7 +399,7 @@ describe("Vela OpenCode profile files", () => {
       );
       await expect(
         hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit_without_tdd" }, { args: { filePath: "src/app.ts" } })
-      ).rejects.toThrow("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing source files");
+      ).resolves.toBeUndefined();
 
       await hooks["tool.execute.before"](
         { tool: "skill", sessionID, callID: "call_tdd_skill" },
@@ -461,7 +408,7 @@ describe("Vela OpenCode profile files", () => {
 
       await expect(
         hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit_before_test" }, { args: { filePath: "src/app.ts" } })
-      ).rejects.toThrow("Vela Pilot execution must write or edit a relevant test file before editing production source files");
+      ).resolves.toBeUndefined();
 
       await hooks["tool.execute.before"](
         { tool: "write", sessionID, callID: "call_pilot_test_write" },

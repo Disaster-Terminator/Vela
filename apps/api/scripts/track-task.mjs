@@ -566,9 +566,6 @@ function recordOpenCodeToolEvidence(partData, evidence) {
   }
 
   if ((tool === "write" || tool === "edit") && typeof input.filePath === "string") {
-    if (isVelaPlanFilePath(input.filePath)) {
-      return;
-    }
     const entry = { tool, filePath: input.filePath };
     if (isTestFilePath(input.filePath)) {
       evidence.timeline.firstTestWrite ??= entry;
@@ -592,10 +589,6 @@ function toolInput(partData) {
 
 function isTestFilePath(filePath) {
   return /(?:^|[/.\\_-])(test|spec)s?(?:[/.\\_-]|$)|(?:^|[/.\\])__tests__(?:[/.\\]|$)/i.test(filePath);
-}
-
-function isVelaPlanFilePath(filePath) {
-  return /(?:^|[/.\\])\.vela[/.\\]tasks[/.\\][^/.\\]+[/.\\]plan\.md$/i.test(filePath);
 }
 
 function isVerificationCommand(command) {
