@@ -190,6 +190,7 @@ describe("Vela OpenCode profile files", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-system-transform-"));
     const worktree = join(root, taskId);
     mkdirSync(join(worktree, ".vela"), { recursive: true });
+    writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT, taskId }));
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-system-transform.mjs");
@@ -206,6 +207,9 @@ describe("Vela OpenCode profile files", () => {
 
     const system = output.system.join("\n");
     expect(system).toContain("Vela Pilot contract");
+    expect(system).toContain(`Vela task id: ${taskId}`);
+    expect(system).toContain(`Required plan file: .vela/tasks/${taskId}/plan.md`);
+    expect(system).toContain("If the user message starts with `vela:` or `vela `");
     expect(system).toContain("Use OpenCode `question` for user gates");
     expect(system).toContain("Include `## 计划前自检` before marking a Vela plan ready");
     expect(system).toContain("Normal proactive questions happen only after exploration before the ready plan");

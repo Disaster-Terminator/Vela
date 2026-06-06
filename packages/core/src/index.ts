@@ -4,6 +4,7 @@ export const workspacePackageName = "@vela/core";
 
 export const TaskStageSchema = z.enum([
   "created",
+  "requirement_ready",
   "planning",
   "waiting_question",
   "plan_ready",

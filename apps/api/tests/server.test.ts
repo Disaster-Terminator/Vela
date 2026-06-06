@@ -290,6 +290,59 @@ describe("API server environment", () => {
     });
   });
 
+  it("prepares a manual OpenCode shell session without dispatching a prompt or env model", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body: typeof init?.body === "string" ? init.body : undefined,
+          directory: request.headers.get("x-opencode-directory")
+        });
+        if (request.url.endsWith("/session") && request.method === "POST") {
+          return new Response(JSON.stringify({ id: "ses_manual" }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(null, { status: 204 });
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
+    });
+    const baseBinding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+    const binding = {
+      ...baseBinding,
+      runtime: {
+        ...baseBinding.runtime,
+        primarySessionRef: { provider: "opencode" as const, rawId: "pending-task-1", serverUrl: "http://127.0.0.1:4097" }
+      }
+    };
+
+    const planned = await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "requirement_ready",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业",
+      autoPrompt: false
+    });
+
+    expect(planned?.primarySessionRef?.rawId).toBe("ses_manual");
+    expect(requests.some((request) => request.url.includes("/prompt_async"))).toBe(false);
+    const createSession = requests.find((request) => request.url.endsWith("/session"));
+    expect(createSession?.body).toBeTruthy();
+    expect(JSON.parse(createSession?.body ?? "{}")).not.toHaveProperty("model");
+  });
+
   it("falls back to the configured secondary OpenCode model when planning prompt dispatch fails", async () => {
     const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
     vi.stubGlobal(

@@ -48,7 +48,7 @@ type TaskEventSubscriber = (event: TaskEvent) => void;
 export type RuntimeAdapter = {
   startPlanning?(
     binding: TaskRuntimeBinding,
-    input: { task: Task; requirement: string }
+    input: { task: Task; requirement: string; autoPrompt?: boolean }
   ): Promise<{ primarySessionRef?: OpenCodeSessionRef } | void>;
   steer(binding: TaskRuntimeBinding, message: string, delivery?: PromptDelivery): Promise<void>;
   abort(binding: TaskRuntimeBinding): Promise<boolean | void>;
@@ -210,9 +210,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
     const binding = bindRuntimeForTask(storage, options, task, requirement);
     if (binding && options.runtimeAdapter?.startPlanning) {
-      task = storage.updateTaskStage(task.id, "planning", new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", "planning", { reason: "opencode_planning_started" });
-      void startPlanning(storage, options, task, requirement, binding);
+      const autoPrompt = options.exposeOpenCodeShell !== true;
+      const nextStage = autoPrompt ? "planning" : "requirement_ready";
+      task = storage.updateTaskStage(task.id, nextStage, new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", nextStage, { reason: autoPrompt ? "opencode_planning_started" : "opencode_manual_prompt_ready" });
+      void startPlanning(storage, options, task, requirement, binding, autoPrompt);
     }
 
     return reply.code(202).send({ task, runtime: publicRuntimeBinding(storage.getRuntimeBinding(task.id)) });
@@ -518,10 +520,11 @@ async function startPlanning(
   options: BuildApiAppOptions,
   task: Task,
   requirement: string,
-  binding: TaskRuntimeBinding
+  binding: TaskRuntimeBinding,
+  autoPrompt = true
 ) {
   try {
-    const result = await options.runtimeAdapter?.startPlanning?.(binding, { task, requirement });
+    const result = await options.runtimeAdapter?.startPlanning?.(binding, { task, requirement, autoPrompt });
     if (result?.primarySessionRef) {
       storage.updateRuntimeBinding(task.id, {
         runtime: { ...binding.runtime, status: "ready", primarySessionRef: result.primarySessionRef },
@@ -890,17 +893,24 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
   const runtimeStatus = binding?.runtime.status ?? "not_bound";
   const sessionBound = Boolean(binding && isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId));
   const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "";
+  const prompt = task.stage === "requirement_ready" ? initialOpenCodePrompt(storage, task) : undefined;
   return {
     schemaVersion: "vela.task_shell_target.v1",
     taskId: task.id,
     mode: options.exposeOpenCodeShell ? "opencode_app" : "vela_shell",
-    href: base && binding && sessionBound ? opencodeAppSessionHref(base, binding, task, options) : `/tasks/${encodeURIComponent(task.id)}`,
+    href: base && binding && sessionBound ? opencodeAppSessionHref(base, binding, task, options, prompt) : `/tasks/${encodeURIComponent(task.id)}`,
     runtimeStatus,
     sessionBound
   };
 }
 
-function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions): string {
+function initialOpenCodePrompt(storage: SqliteStorage, task: Task): string {
+  const event = storage.listEvents(task.id).find((item) => item.type === "message_received");
+  const requirement = typeof event?.payload.requirement === "string" ? event.payload.requirement : task.title;
+  return `vela: ${requirement.trim()}`;
+}
+
+function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions, prompt?: string): string {
   const url = new URL(
     `${base64UrlEncode(binding.worktree.path)}/session/${encodeURIComponent(binding.runtime.primarySessionRef.rawId)}`,
     `${base}/`
@@ -908,6 +918,7 @@ function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task:
   const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
   if (serverUrl) url.searchParams.set("server_url", serverUrl);
   url.searchParams.set("vela_task_id", task.id);
+  if (prompt?.trim()) url.searchParams.set("prompt", prompt.trim());
   const apiUrl = options.githubEnv?.VELA_API_PUBLIC_URL || options.githubEnv?.VELA_API_URL;
   if (apiUrl) url.searchParams.set("vela_api_url", apiUrl);
   if (options.exposeOpenCodeShellChrome) url.searchParams.set("vela_debug_chrome", "1");

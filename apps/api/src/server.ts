@@ -200,7 +200,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   }
 
   return {
-    async startPlanning(binding, { task, requirement }) {
+    async startPlanning(binding, { task, requirement, autoPrompt = true }) {
       const client = clientFor(binding);
       let planningModel = configuredModel;
       writeVelaAgentMode(binding.worktree.path, { agent: VELA_PILOT_AGENT, taskId: task.id });
@@ -208,20 +208,28 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
         primarySessionRef: binding.runtime.primarySessionRef,
         serverUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
         createSession: () =>
-          createOpenCodeSessionWithModelFallback(
-            client,
-            {
-              title: task.title,
-              agent: VELA_PILOT_AGENT,
-              permission: buildStagePermissionRules("execution", { worktreePath: binding.worktree.path, taskId: task.id })
-            },
-            configuredModel,
-            configuredFallbackModel,
-            (model) => {
-              planningModel = model;
-            }
-          )
+          autoPrompt
+            ? createOpenCodeSessionWithModelFallback(
+                client,
+                {
+                  title: task.title,
+                  agent: VELA_PILOT_AGENT,
+                  permission: buildStagePermissionRules("execution", { worktreePath: binding.worktree.path, taskId: task.id })
+                },
+                configuredModel,
+                configuredFallbackModel,
+                (model) => {
+                  planningModel = model;
+                }
+              )
+            : client.createSession({
+                title: task.title,
+                permission: buildStagePermissionRules("execution", { worktreePath: binding.worktree.path, taskId: task.id })
+              })
       });
+      if (!autoPrompt) {
+        return { primarySessionRef: sessionResolution.primarySessionRef };
+      }
       const prompt = {
         agent: VELA_PILOT_AGENT,
         parts: [{ type: "text", text: buildPilotPrompt(task, requirement) }]

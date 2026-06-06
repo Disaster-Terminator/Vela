@@ -30,6 +30,39 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("prepares an OpenCode shell task without auto-sending the prompt when shell is exposed", async () => {
+    const calls: string[] = [];
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, `pending-${task.id}`),
+      runtimeAdapter: {
+        async startPlanning(_binding, input) {
+          calls.push(`planning:${input.autoPrompt === false ? "manual" : "auto"}:${input.requirement}`);
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
+    await waitFor(() => calls.length === 1);
+    const taskId = created.json().task.id;
+    const shellTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
+    const href = new URL(shellTarget.json().href);
+
+    expect(created.statusCode).toBe(202);
+    expect(created.json().task.stage).toBe("requirement_ready");
+    expect(calls).toEqual(["planning:manual:Article 增加 status 枚举"]);
+    expect(href.searchParams.get("prompt")).toBe("vela: Article 增加 status 枚举");
+    expect(shellTarget.json()).toMatchObject({ mode: "opencode_app", sessionBound: true });
+    await app.close();
+  });
+
   it("promotes a task when the OpenCode planner writes the single plan file", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-sync-"));
     const app = buildApiApp({

@@ -501,11 +501,24 @@ const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
 const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
 const VELA_WORKFLOW_CONTRACT_ID = ${JSON.stringify(VELA_WORKFLOW_CONTRACT_ID)}
 
+function currentTaskMode(directory) {
+  const modePath = resolve(directory, ".vela", "agent-mode.json")
+  if (!existsSync(modePath)) return {}
+  try {
+    const parsed = JSON.parse(readFileSync(modePath, "utf8"))
+    return parsed && typeof parsed === "object" ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
 function currentTaskId(input, directory) {
   const arg = typeof input?.arguments === "string" ? input.arguments.trim() : ""
+  const mode = currentTaskMode(directory)
+  const modeTaskId = typeof mode?.taskId === "string" ? mode.taskId : ""
   const resolvedDirectory = resolve(directory)
   const inferred = basename(resolvedDirectory) === "worktree" ? basename(dirname(resolvedDirectory)) : basename(resolvedDirectory)
-  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || inferred
+  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || modeTaskId || inferred
 }
 
 function currentPlanPath(directory, input) {
@@ -515,14 +528,8 @@ function currentPlanPath(directory, input) {
 
 function currentAgent(input, directory) {
   if (typeof input?.agent === "string" && input.agent) return input.agent
-  const modePath = resolve(directory, ".vela", "agent-mode.json")
-  if (!existsSync(modePath)) return ""
-  try {
-    const parsed = JSON.parse(readFileSync(modePath, "utf8"))
-    return typeof parsed?.agent === "string" ? parsed.agent : ""
-  } catch {
-    return ""
-  }
+  const mode = currentTaskMode(directory)
+  return typeof mode?.agent === "string" ? mode.agent : ""
 }
 
 function assertPlanReady(directory, input) {
@@ -762,9 +769,14 @@ export const VelaWorkflowPlugin = async (ctx) => {
   return ({
   "experimental.chat.system.transform": async (_input, output) => {
     if (!Array.isArray(output.system)) return
+    const taskId = currentTaskId({}, directory)
+    const planPath = taskId ? ".vela/tasks/" + taskId + "/plan.md" : ""
     output.system.push([
       "## Vela Pilot contract",
       "contract: " + VELA_WORKFLOW_CONTRACT_ID,
+      taskId ? "Vela task id: " + taskId : "Vela task id: unknown",
+      planPath ? "Required plan file: " + planPath : "Required plan file: .vela/tasks/<taskId>/plan.md",
+      "- If the user message starts with \`vela:\` or \`vela \`, treat it as the Vela Pilot activation phrase and use the remaining text as the user's requirement.",
       "- Use OpenCode \`question\` for user gates.",
       "- Follow the Sisyphus-style single-agent flow: read task, classify intent, explore, clarify, plan, execute, verify, hand off.",
       "- Normal proactive questions happen only after exploration before the ready plan, and immediately after the ready plan. During execution, ask only for blockers.",
