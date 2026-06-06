@@ -373,11 +373,12 @@ describe("API server environment", () => {
     expect(body.agent).toBe("vela-pilot");
     expect(body.parts?.[0]?.text).toContain("全量审查这个作业");
     expect(body.parts?.[0]?.text).toContain("Vela task id: task-1");
-    expect(body.parts?.[0]?.text).toContain(`Current OpenCode worktree: ${binding.worktree.path}`);
-    expect(body.parts?.[0]?.text).toContain("Required relative plan file: .vela/tasks/task-1/plan.md");
-    expect(body.parts?.[0]?.text).toContain(`Required absolute plan file: ${join(binding.worktree.path, ".vela/tasks/task-1/plan.md")}`);
-    expect(body.parts?.[0]?.text).toContain(`Do not write the parent task metadata plan path ${join(binding.worktree.path, "../plan.md")}`);
-    expect(body.parts?.[0]?.text).toContain("Do not write repository-root, /home, or other parent-directory .vela task paths");
+    expect(body.parts?.[0]?.text).toContain("Current OpenCode cwd is the task repo worktree");
+    expect(body.parts?.[0]?.text).toContain("Required plan file, relative to cwd: .vela/plan.md");
+    expect(body.parts?.[0]?.text).toContain("Write the plan only with the relative path .vela/plan.md");
+    expect(body.parts?.[0]?.text).toContain("Do not use an absolute path");
+    expect(body.parts?.[0]?.text).toContain("Do not create nested `.vela/tasks/<taskId>` artifact directories");
+    expect(body.parts?.[0]?.text).not.toContain(binding.worktree.path);
     expect(body.parts?.[0]?.text).toContain("Communicate with the user in Chinese");
     expect(body.parts?.[0]?.text).toContain("Write the Vela plan in Chinese");
     expect(body.parts?.[0]?.text).toContain("Run the Vela Pilot loop");

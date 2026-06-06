@@ -11,6 +11,16 @@ import {
   VELA_PLAN_TO_BUILD_COMMAND
 } from "../src/index.js";
 
+function writePlan(worktree: string, content = "# Plan\n\n<!-- vela:plan-ready -->\n") {
+  mkdirSync(join(worktree, ".vela"), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "plan.md"), content);
+}
+
+function writePrHandoff(worktree: string, content = "# PR\n\n## 验证\n- pnpm test passed\n") {
+  mkdirSync(join(worktree, ".vela"), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "pr.md"), content);
+}
+
 describe("Vela OpenCode profile files", () => {
   it("defines planner, builder, command, vendored Superpowers skills, and plugin files", () => {
     const files = buildVelaOpenCodeProfileFiles();
@@ -80,8 +90,11 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("For non-trivial product features, full-stack changes, data model changes, permission changes, user-facing behavior changes, or architecture choices");
     expect(pilot).toContain("Before that first question tool call on non-trivial product work, do not write files");
     expect(pilot).toContain("A single architecture-direction question is not enough for non-trivial product work");
-    expect(pilot).toContain("ask one focused OpenCode question per unresolved dimension");
+    expect(pilot).toContain("use a short batched OpenCode `question` tool call with multiple focused question entries");
+    expect(pilot).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
+    expect(pilot).not.toContain("ask one focused OpenCode question per unresolved dimension");
     expect(pilot).toContain("Do not treat choosing an approach as completion of brainstorming");
+    expect(pilot).toContain("Do not add a separate design-summary approval gate before the Vela plan");
     expect(pilot).toContain("If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan");
     expect(pilot).toContain("Do not ask whether to write the plan");
     expect(pilot).toContain("Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks");
@@ -116,12 +129,17 @@ describe("Vela OpenCode profile files", () => {
     const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
 
     expect(brainstorming).toContain("<VELA-OPENCODE-ADAPTATION>");
-    expect(brainstorming).toContain("every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool");
+    expect(brainstorming).toContain("every clarifying question, approach choice, and post-plan review gate MUST use the OpenCode-native `question` tool");
     expect(brainstorming).toContain("If you present 2-3 approaches, call the `question` tool in that same turn with those options");
-    expect(brainstorming).toContain("ask a short batch of focused questions in one `question` tool call");
+    expect(brainstorming).toContain("ask short batches of focused questions through the `question` tool");
+    expect(brainstorming).toContain("Multiple question batches are allowed when earlier answers reveal new ambiguity");
+    expect(brainstorming).toContain("do not ask for a separate design-summary approval");
     expect(brainstorming).not.toContain("one question at a time");
+    expect(brainstorming).not.toContain("User reviews design summary");
     expect(brainstorming).toContain("do not write design docs, specs, plans, or any other files before the first `question` tool call");
-    expect(brainstorming).toContain("capture the approved design decisions inside the Vela plan");
+    expect(brainstorming).toContain("capture the design decisions inside the Vela plan");
+    expect(brainstorming).toContain("the Vela plan is ready and the post-plan decision gate chooses execution");
+    expect(brainstorming).toContain("Ask multiple currently known questions in one OpenCode `question` call");
     expect(brainstorming).not.toContain("docs/superpowers/specs");
   });
 
@@ -183,9 +201,7 @@ describe("Vela OpenCode profile files", () => {
     const taskId = "task-from-directory";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-plugin-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow.mjs");
@@ -210,9 +226,7 @@ describe("Vela OpenCode profile files", () => {
     const taskId = "task-root-layout";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-plugin-task-root-"));
     const worktree = join(root, ".vela/tasks", taskId, "worktree");
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-task-root.mjs");
@@ -237,9 +251,7 @@ describe("Vela OpenCode profile files", () => {
     const taskId = "task-from-directory";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-prepare-plugin-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-prepare.mjs");
@@ -273,9 +285,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_build";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-tool-guard.mjs");
@@ -313,8 +323,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_pilot";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tool-guard-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-pilot.mjs");
@@ -327,7 +336,7 @@ describe("Vela OpenCode profile files", () => {
     await expect(
       hooks["tool.execute.before"](
         { tool: "write", sessionID, callID: "call_pilot_plan" },
-        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Draft plan\n" } }
+        { args: { filePath: ".vela/plan.md", text: "# Draft plan\n" } }
       )
     ).resolves.toBeUndefined();
 
@@ -344,8 +353,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_pilot_spec";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-spec-guard-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-pilot-spec.mjs");
@@ -368,9 +376,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_pilot_tdd";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tdd-gate-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
     writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
 
     const files = buildVelaOpenCodeProfileFiles();
@@ -430,9 +436,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_build_reloaded";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-reload-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-tool-guard-reload.mjs");
@@ -504,9 +508,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_build_event";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-event-test-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writePlan(worktree);
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-event.mjs");
@@ -544,15 +546,93 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("requires build sessions to create a local commit before completion", async () => {
+    const taskId = "task-for-commit-check";
+    const sessionID = "ses_build_commit_check";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-commit-check-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-commit-check.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("without a local git commit");
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("requires build sessions to write the PR handoff after committing", async () => {
+    const taskId = "task-for-pr-handoff-check";
+    const sessionID = "ses_build_pr_handoff_check";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-pr-handoff-check-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-pr-handoff-check.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("without .vela/pr.md");
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
   it("requires build sessions to run all verification commands listed in the ready plan", async () => {
     const taskId = "task-for-planned-verification";
     const sessionID = "ses_build_planned_verify";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-planned-verification-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(
-      join(planDir, "plan.md"),
+    writePlan(
+      worktree,
       [
         "# Plan",
         "",
@@ -596,6 +676,11 @@ describe("Vela OpenCode profile files", () => {
         { tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      writePrHandoff(worktree);
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
@@ -608,10 +693,8 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_build_failed_test";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-failed-test-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(
-      join(planDir, "plan.md"),
+    writePlan(
+      worktree,
       [
         "# Plan",
         "",
@@ -670,9 +753,8 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_build_plan_checkbox";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-plan-checkbox-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    const planPath = join(planDir, "plan.md");
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+    const planPath = join(worktree, ".vela", "plan.md");
     writeFileSync(
       planPath,
       [
@@ -729,6 +811,11 @@ describe("Vela OpenCode profile files", () => {
           "<!-- vela:plan-ready -->"
         ].join("\n")
       );
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      writePrHandoff(worktree);
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
@@ -741,8 +828,7 @@ describe("Vela OpenCode profile files", () => {
     const sessionID = "ses_plan_question";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-question-test-"));
     const worktree = join(root, taskId);
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
+    mkdirSync(worktree, { recursive: true });
 
     const files = buildVelaOpenCodeProfileFiles();
     const pluginFile = join(root, "vela-workflow-question.mjs");
@@ -754,7 +840,7 @@ describe("Vela OpenCode profile files", () => {
     await expect(
       hooks["tool.execute.before"](
         { tool: "write", sessionID, callID: "call_plan" },
-        { args: { filePath: `.vela/tasks/${taskId}/plan.md`, text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
+        { args: { filePath: ".vela/plan.md", text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
       )
     ).resolves.toBeUndefined();
   });

@@ -313,14 +313,11 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
 
 function buildPilotPrompt(task: { id: string }, requirement: string, worktreePath: string): string {
   const workspace = buildVelaArtifactWorkspace(task.id);
-  const absolutePlanPath = resolve(worktreePath, workspace.files.plan);
-  const parentTaskPlanPath = resolve(worktreePath, "..", "plan.md");
   return [
     "Vela Pilot task contract:",
     `Vela task id: ${task.id}`,
-    `Current OpenCode worktree: ${worktreePath}`,
-    `Required relative plan file: ${workspace.files.plan}`,
-    `Required absolute plan file: ${absolutePlanPath}`,
+    "Current OpenCode cwd is the task repo worktree. Treat cwd as the repository root.",
+    `Required plan file, relative to cwd: ${workspace.files.plan}`,
     "",
     "Rules:",
     "- Communicate with the user in Chinese throughout this task.",
@@ -329,9 +326,8 @@ function buildPilotPrompt(task: { id: string }, requirement: string, worktreePat
     "- For complex or high-ambiguity tasks, call the OpenCode Question tool before committing to an implementation direction.",
     "- Ask a short batch of focused questions in one OpenCode Question tool call when multiple details would materially change code, scope, tests, data, permissions, or UX.",
     "- Do not ask whether you should write the plan. If blocking ambiguity remains, ask clarifying questions with the OpenCode Question tool; once clear enough, write the Chinese plan artifact directly.",
-    `- Write the plan with the relative path ${workspace.files.plan}, or with the exact absolute path ${absolutePlanPath}.`,
-    `- Do not write the parent task metadata plan path ${parentTaskPlanPath}; it is outside the current OpenCode worktree and will be denied.`,
-    "- Do not write repository-root, /home, or other parent-directory .vela task paths for this plan.",
+    `- Write the plan only with the relative path ${workspace.files.plan}. Do not use an absolute path.`,
+    "- The plan file is a Vela runtime artifact inside the worktree-local `.vela/` directory, not a source file. Do not create nested `.vela/tasks/<taskId>` artifact directories.",
     `- Keep the working plan current at ${workspace.files.plan}; this plan is a living artifact, not a handoff boundary.`,
     "- Before claiming completion, report the exact verification commands and outcomes.",
     "",

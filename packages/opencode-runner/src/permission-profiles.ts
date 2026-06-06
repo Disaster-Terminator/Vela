@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 export type OpenCodeStage = "planning" | "execution";
 
 export type PermissionAction = "allow" | "deny" | "ask";
@@ -77,13 +79,12 @@ export function buildStagePermissionRules(stage: OpenCodeStage, options: { workt
     return rules;
   }
 
-  const artifactPattern = `${worktreePath}/.vela/tasks/${taskId}/plan.md`;
-  const relativeArtifactPattern = `.vela/tasks/${taskId}/plan.md`;
+  const artifactPattern = resolve(worktreePath, ".vela", "plan.md");
+  const relativeArtifactPattern = ".vela/plan.md";
   return [
     ...rules,
     { permission: "edit", pattern: artifactPattern, action: "allow" },
     { permission: "write", pattern: artifactPattern, action: "allow" },
-    { permission: "external_directory", pattern: artifactPattern, action: "allow" },
     { permission: "edit", pattern: relativeArtifactPattern, action: "allow" },
     { permission: "write", pattern: relativeArtifactPattern, action: "allow" }
   ];

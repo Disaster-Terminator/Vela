@@ -162,11 +162,11 @@ function adaptSuperpowersSkillForVela(file: VelaOpenCodeProfileFile): VelaOpenCo
       content: file.content
         .replace(
           "Start by understanding the current project context, then ask questions one at a time to refine the idea. Once you understand what you're building, present the design and get user approval.",
-          "Start by understanding the current project context, then ask a short batch of focused questions in one `question` tool call when several requirements are ambiguous. Once you understand what you're building, present the design and get user approval."
+          "Start by understanding the current project context, then ask short batches of focused questions through the `question` tool when several requirements are ambiguous. Multiple question batches are allowed when earlier answers reveal new ambiguity. Once the answers and repository evidence make the design clear enough, invoke writing-plans and write the Vela plan. The Vela plan is the user-review artifact."
         )
         .replace(
           "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call.",
-          "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If several details are unclear, ask a short batch of focused questions in one `question` tool call using the tool's `questions` array. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call. After design approval, capture the approved design decisions inside the Vela plan instead of creating a separate Superpowers spec document."
+          "When running inside Vela/OpenCode, every clarifying question, approach choice, and post-plan review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If several details are unclear, ask a short batch of focused questions in one `question` tool call using the tool's `questions` array. Multiple batches are allowed when earlier answers expose new ambiguity; each batch should cover the currently known unresolved decisions instead of drip-feeding single-question turns. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call. After the answers make the design clear enough, do not ask for a separate design-summary approval; capture the design decisions inside the Vela plan and use Vela's post-plan decision gate for review or revision."
         )
         .replace(
           "6. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and commit",
@@ -174,14 +174,41 @@ function adaptSuperpowersSkillForVela(file: VelaOpenCodeProfileFile): VelaOpenCo
         )
         .replace(
           "8. **User reviews written spec** — ask user to review the spec file before proceeding through the OpenCode `question` tool in Vela/OpenCode",
-          "8. **User reviews design summary** — ask user to review the design summary before proceeding through the OpenCode `question` tool in Vela/OpenCode"
+          "8. **Vela plan review gate** — do not ask for a separate design-summary review; write the Vela plan, then use Vela's post-plan OpenCode `question` gate"
+        )
+        .replace(
+          "5. **Present design** — in sections scaled to their complexity, get user approval after each section through the OpenCode `question` tool in Vela/OpenCode",
+          "5. **Resolve design shape** — synthesize answers and repository evidence into concrete decisions; do not add a separate design approval gate in Vela/OpenCode"
+        )
+        .replace(
+          "9. **Transition to implementation** — invoke writing-plans skill to create implementation plan",
+          "9. **Transition to Vela planning** — invoke writing-plans skill to write the Vela plan"
+        )
+        .replace(
+          "Do NOT invoke any implementation skill, write any code, scaffold any project, or take any implementation action until you have presented a design and the user has approved it. This applies to EVERY project regardless of perceived simplicity.",
+          "Do NOT invoke any implementation skill, write any code, scaffold any project, or take any implementation action until the Vela plan is ready and the post-plan decision gate chooses execution. This applies to EVERY project regardless of perceived simplicity."
         )
         .replaceAll("Write design doc", "Capture design decisions")
         .replaceAll("Write the validated design (spec) to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`\n  - (User preferences for spec location override this default)\n- Use elements-of-style:writing-clearly-and-concisely skill if available\n- Commit the design document to git", "Capture the validated design decisions in the Vela plan. Do not write separate spec documents, commit, push, or create extra handoff files from brainstorming.")
-        .replaceAll("After writing the spec document", "After writing the design summary")
-        .replaceAll("written spec", "design summary")
-        .replaceAll("spec document", "design summary")
-        .replaceAll("docs/superpowers/specs", ".vela/tasks/<taskId>/plan.md")
+        .replaceAll("For appropriately-scoped projects, ask questions one at a time to refine the idea", "For appropriately-scoped projects, ask short focused batches of questions to refine the idea; multiple batches are allowed when answers reveal new ambiguity")
+        .replaceAll("Only one question per message - if a topic needs more exploration, break it into multiple questions", "Use one OpenCode `question` tool call with multiple question entries when several answers are needed. If a topic needs more exploration after the answer, ask another focused batch.")
+        .replaceAll("Once you believe you understand what you're building, present the design", "Once you believe you understand what you're building, invoke writing-plans and write the Vela plan")
+        .replaceAll("**Presenting the design:**", "**Writing the Vela plan:**")
+        .replaceAll("Scale each section to its complexity: a few sentences if straightforward, up to 200-300 words if nuanced\n- Ask after each section whether it looks right so far\n- Cover: architecture, components, data flow, error handling, testing\n- Be ready to go back and clarify if something doesn't make sense\n- In Vela/OpenCode, approval requests are `question` tool calls, not plain assistant text.", "Make the plan concrete enough to review: architecture, components, data flow, error handling, testing, exact files, and commands. If it is not concrete enough, ask another focused OpenCode question batch before writing the plan.")
+        .replaceAll("After writing the spec document", "Before writing the Vela plan")
+        .replaceAll("After the spec review loop passes, ask the user to review the written spec before proceeding. In Vela/OpenCode, use the OpenCode `question` tool for this gate; do not stop on ordinary assistant text.", "After the design-decision self-review loop passes, invoke writing-plans and write the Vela plan. Do not stop for a separate design-summary review; the Vela post-plan question gate is the review point.")
+        .replaceAll("written spec", "Vela plan")
+        .replaceAll("spec document", "Vela plan")
+        .replaceAll("User reviews design summary", "Vela plan review gate")
+        .replaceAll("ask user to review the design summary before proceeding", "write the Vela plan instead of asking for a separate design-summary review")
+        .replaceAll("Present design sections", "Resolve design shape")
+        .replaceAll("Present design", "Resolve design shape")
+        .replaceAll("User approves design?", "Design clear enough for plan?")
+        .replaceAll("get user approval", "make the Vela plan concrete enough for review")
+        .replaceAll("**One question at a time** - Don't overwhelm with multiple questions", "**Short focused batches** - Ask multiple currently known questions in one OpenCode `question` call, and use another batch only when new ambiguity appears")
+        .replaceAll("**Incremental validation** - Resolve design shape, get approval before moving on", "**Incremental validation** - Resolve enough design shape for a concrete Vela plan, then use the post-plan gate for review or revision")
+        .replaceAll("design summarys", "design summaries")
+        .replaceAll("docs/superpowers/specs", ".vela/plan.md")
         .replaceAll("one question at a time", "a short focused batch when multiple answers are needed")
         .replaceAll("Only one question per message", "Use one OpenCode `question` tool call with multiple question entries when several answers are needed")
     };
@@ -202,7 +229,7 @@ function velaWritingPlansSkill(content: string): string {
         "<VELA-OPENCODE-ADAPTATION>",
         "When running inside Vela/OpenCode, Vela owns the task, worktree, session, plan path, and post-plan decision gate. Keep the Superpowers planning discipline below, but adapt the surfaces as follows:",
         "",
-        "- Save plans to the exact Vela plan path from the launch prompt: `.vela/tasks/<taskId>/plan.md`.",
+        "- Save plans to the exact Vela plan path from the launch prompt: `.vela/plan.md`, relative to the current repo worktree cwd.",
         "- Plans must be written in Chinese unless the user explicitly asks otherwise.",
         "- Do not create extra design docs, extra worktrees, subagent handoffs, commits, PRs, or branch-completion flows from this skill.",
         "- Every plan header must name `REQUIRED SUB-SKILL: executing-plans`, `REQUIRED SUB-SKILL: test-driven-development`, and `REQUIRED SUB-SKILL: verification-before-completion`.",
@@ -230,7 +257,7 @@ function velaWritingPlansSkill(content: string): string {
       "After saving the plan and passing Self-Review, append `<!-- vela:plan-ready -->` and immediately use the OpenCode-native `question` tool for Vela's post-plan decision gate."
     ].join("\n"))
     .replaceAll("subagent-driven-development", "executing-plans")
-    .replaceAll("docs/superpowers/plans", ".vela/tasks/<taskId>/plan.md");
+    .replaceAll("docs/superpowers/plans", ".vela/plan.md");
 }
 
 function velaExecutingPlansSkill(content: string): string {
@@ -247,7 +274,7 @@ function velaExecutingPlansSkill(content: string): string {
         "Load plan, review critically, execute all tasks, report when complete.",
         "",
         "<VELA-OPENCODE-ADAPTATION>",
-        "Execute the current Vela plan in the same Vela Pilot session. Do not switch agents, create another worktree, commit, push, or create a PR from this skill.",
+        "Execute the current Vela plan in the same Vela Pilot session. Do not switch agents, create another worktree, push, or create a PR from this skill. After verification passes, create a local git commit and write the PR handoff to `.vela/pr.md`.",
         "",
         "- Load `superpowers/test-driven-development` before source edits.",
         "- Load `superpowers/verification-before-completion` before any completion claim.",
@@ -303,14 +330,15 @@ function pilotPrompt(): string {
     "- When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided.",
     "- When a Superpowers skill says to save plans under docs/superpowers, write the Vela task plan path instead.",
     "- When a Superpowers skill says to use TodoWrite, preserve the checklist in the Vela plan or task progress if TodoWrite is unavailable or denied.",
-    "- When a Superpowers skill says to commit, push, merge, or create a PR, stop at Vela's handoff unless the Vela UI/command explicitly enables that action.",
+    "- When a Superpowers skill says to commit, create a local git commit in the bound worktree after verification passes. When it says to push, merge, or create a PR, stop at Vela's `.vela/pr.md` handoff unless the Vela UI/command explicitly enables that action.",
     "- When a Superpowers skill suggests subagents, do not spawn them yourself; record that high-standard review is a Vela follow-up unless Vela explicitly provides that path.",
     "- When `superpowers/brainstorming` says to ask clarifying questions, propose approaches, present a design, get approval, or request spec review, map that user gate to Vela by calling the OpenCode-native question tool. Do not convert those gates into ordinary assistant text.",
     "- Plain assistant text is not a valid waiting state. Never end a turn with phrases like `是否符合你的预期`, `确认后`, `请确认`, `请选择`, `你希望选择哪个方案`, or `let me know if this looks right` unless the same turn also called the OpenCode-native question tool.",
     "- For non-trivial product features, full-stack changes, data model changes, permission changes, user-facing behavior changes, or architecture choices, do not go directly from repository exploration to `superpowers/writing-plans`. Call the OpenCode-native question tool first with the key choice, assumption, or approval gate. This still applies when you have a recommendation.",
     "- Before that first question tool call on non-trivial product work, do not write files, including `docs/superpowers/specs/*`, `docs/superpowers/plans/*`, or the Vela plan. Exploration may read files and run read-only commands only.",
-    "- A single architecture-direction question is not enough for non-trivial product work. After the answer, continue the Superpowers brainstorming loop and ask one focused OpenCode question per unresolved dimension such as data semantics, visibility, migration/backfill, UI behavior, permissions, validation, and success criteria.",
+    "- A single architecture-direction question is not enough for non-trivial product work. When multiple unresolved dimensions remain, use a short batched OpenCode `question` tool call with multiple focused question entries covering data semantics, visibility, migration/backfill, UI behavior, permissions, validation, and success criteria. Multiple batches are allowed when earlier answers reveal new ambiguity; do not drip-feed one known question at a time.",
     "- Do not treat choosing an approach as completion of brainstorming. Only write the Vela plan after the design is clear enough that the plan can name concrete files, tests, and acceptance behavior without guessing.",
+    "- Do not add a separate design-summary approval gate before the Vela plan. If the batched question rounds make the design clear enough, invoke writing-plans and write the plan; the plan is the review artifact.",
     "",
     "## Task Loop",
     "",
@@ -323,7 +351,7 @@ function pilotPrompt(): string {
     "- If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan.",
     "- Do not ask whether to write the plan. If blocking ambiguity remains, ask clarifying questions with the OpenCode-native question tool; once clear enough, write the Chinese Vela plan artifact directly.",
     "- Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks for a separate design doc; Vela's primary durable artifact is the Chinese task plan after the question gate.",
-    "- Write or update the exact `.vela/tasks/<taskId>/plan.md` path from the Vela launch prompt.",
+    "- Write or update the exact `.vela/plan.md` path from the Vela launch prompt, relative to the current repo worktree cwd.",
     "- Plans must be written in Chinese unless the user's requirement explicitly asks for another language.",
     "- Plans must be Superpowers executable markdown plans: include `REQUIRED SUB-SKILL`, exact files, checkbox steps, commands with expected results, and No placeholders.",
     "- For feature, bugfix, refactor, or behavior-change implementation, the plan must include `REQUIRED SUB-SKILL: test-driven-development` and concrete RED/GREEN verification steps before production edits.",
@@ -371,7 +399,7 @@ function plannerPrompt(): string {
     "- understand the user's actual requirement;",
     "- inspect the real repository with read/search/LSP tools;",
     "- ask OpenCode-native questions when the loaded Superpowers skill requires clarification;",
-    "- write and maintain exactly one plan file: `.vela/tasks/<taskId>/plan.md`;",
+    "- write and maintain exactly one plan file: `.vela/plan.md`, relative to the current repo worktree cwd;",
     "- stop after the plan is ready; do not implement.",
     "",
     "The Vela launch prompt will include the exact task id and exact plan path. Use that exact path. Do not invent task ids or alternate `.vela` paths.",
@@ -388,7 +416,7 @@ function plannerPrompt(): string {
     "- After appending the plan-ready marker, you MUST immediately call the OpenCode-native Question tool to ask the user what to do next.",
     "- CRITICAL: DO NOT output the choices as plain text or markdown lists. Outputting options as inline text is a severe violation. You MUST ONLY present choices by executing the Question tool.",
     "- Populate the Question tool options exactly as follows (every option MUST include both `label` and a non-empty `description`):",
-    "  1. Label: '执行计划' or 'Execute Plan' (Recommended) -> description: 'Type /build-plan to start implementing the plan'",
+    "  1. Label: '执行计划' or 'Execute Plan' (Recommended) -> description: 'Start implementing the plan in this same Vela Pilot session'",
     "  2. Label: '高规格复查' or 'Request Review' -> description: 'Request high-standard review as a placeholder for a later multi-agent issue'",
     "  3. Label: '完善计划' or 'Revise Plan' -> description: 'Continue revising the plan based on feedback'",
     "- If the user chooses to continue revising the plan, ask what is wrong or proactively list likely ambiguous/risky points instead of pushing all responsibility back to the user.",
@@ -415,12 +443,12 @@ function builderPrompt(): string {
     "Vela adaptation: use the existing Vela worktree and approved Vela plan; do not create a new worktree; do not push, merge, or create a PR unless Vela explicitly provides that handoff.",
     "",
     "Your job:",
-    "- read the approved `.vela/tasks/<taskId>/plan.md`;",
+    "- read the approved `.vela/plan.md`; it is relative to the current repo worktree cwd;",
     "- implement only the approved scope;",
     "- stop and ask for re-planning if repository evidence invalidates the plan;",
     "- run relevant verification commands when the repository supports them;",
     "- Do not mark the task complete if verification did not run; report it as not verified and explain the blocker instead;",
-    "- leave a real worktree diff for Vela verifier and PR handoff.",
+    "- after verification passes, create a local git commit in the bound worktree and write `.vela/pr.md` for Vela's PR handoff.",
     "",
     "CRITICAL: You must run the verification commands specified in the plan (test, build, typecheck, etc.) before considering the task complete.",
     "The Vela workflow plugin will block attempts to signal completion without running verification.",
@@ -432,7 +460,7 @@ function builderPrompt(): string {
     "3. If verification fails, fix the failure and re-run verification.",
     "4. Only if the environment truly prevents running any verification command, use the Question tool to report 'Not verified: <reason>' — do NOT simply stop responding.",
     "",
-    "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns verifier and PR handoff."
+    "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns the PR API; you own the local commit and `.vela/pr.md` handoff."
   ].join("\n");
 }
 
@@ -441,7 +469,7 @@ function buildPlanCommandTemplate(): string {
     "Switch this Vela task from planning to implementation.",
     "",
     "Before editing, derive the task id from this command's argument or the current OpenCode worktree directory name.",
-    "Then read `.vela/tasks/<derived id>/plan.md` inside the current OpenCode worktree.",
+    "Then read `.vela/plan.md` relative to the current repo worktree cwd.",
     `Proceed only if it contains \`${VELA_PLAN_READY_MARKER}\` and has no blocking questions.`,
     "",
     "Implement the plan using repository tools, run the planned verification commands where practical, and report blockers in Chinese.",
@@ -467,7 +495,11 @@ function currentTaskId(input, directory) {
 
 function currentPlanPath(directory, input) {
   const taskId = currentTaskId(input, directory)
-  return taskId ? resolve(directory, ".vela", "tasks", taskId, "plan.md") : ""
+  return taskId ? resolve(directory, ".vela", "plan.md") : ""
+}
+
+function currentPrHandoffPath(directory) {
+  return resolve(directory, ".vela", "pr.md")
 }
 
 function currentAgent(input, directory) {
@@ -486,7 +518,7 @@ function assertPlanReady(directory, input) {
   const taskId = currentTaskId(input, directory)
   if (!taskId) throw new Error("Vela task id is missing; cannot switch from planning to build.")
   const planPath = currentPlanPath(directory, input)
-  if (!existsSync(planPath)) throw new Error("Vela plan is missing; planner must write .vela/tasks/<taskId>/plan.md first.")
+  if (!existsSync(planPath)) throw new Error("Vela plan is missing; planner must write .vela/plan.md first.")
   const planText = readFileSync(planPath, "utf8")
   if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
   if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
@@ -607,6 +639,14 @@ function isCompletionCommand(command) {
   return /^(?:echo|cat|ls|pwd|which|type)\\s|^echo\\s+['"]?(?:完成|done|complete|finished)/i.test(command)
 }
 
+function isCommitCommand(command) {
+  return /(?:^|[;&|]\\s*)git\\s+commit\\b/.test(command)
+}
+
+function isForbiddenExternalHandoffCommand(command) {
+  return /(?:^|[;&|]\\s*)(?:git\\s+push\\b|gh\\s+pr\\s+create\\b)/.test(command)
+}
+
 function isSuperpowersSpecPath(path) {
   return /(^|\\/)docs\\/superpowers\\/specs\\//.test(path)
 }
@@ -620,11 +660,18 @@ function hasPlanProgress(directory, input) {
   return /- \\[[xX]\\]/.test(planText)
 }
 
+function hasPrHandoff(directory) {
+  const prPath = currentPrHandoffPath(directory)
+  if (!existsSync(prPath)) return false
+  return readFileSync(prPath, "utf8").trim().length > 0
+}
+
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const buildSessions = new Set()
   const editedSessions = new Set()
   const verifiedSessions = new Set()
+  const committedSessions = new Set()
   const plannedVerificationBySession = new Map()
   const ranVerificationBySession = new Map()
   const failedVerificationBySession = new Map()
@@ -667,6 +714,9 @@ export const VelaWorkflowPlugin = async (ctx) => {
       }
       // Track verification commands
       if (input.tool === "bash" && typeof input.command === "string") {
+        if (isForbiddenExternalHandoffCommand(input.command)) {
+          throw new Error("Vela Pilot must not push branches or create GitHub PRs directly. Create a local commit and write .vela/pr.md; Vela creates the PR from the UI/API.")
+        }
         if (isVerificationCommand(input.command)) {
           return
         }
@@ -695,6 +745,13 @@ export const VelaWorkflowPlugin = async (ctx) => {
   },
   "tool.execute.after": async (input, output) => {
     if (input.tool !== "bash" || typeof input.command !== "string" || !input.sessionID) return
+    if (isCommitCommand(input.command)) {
+      const exitCode = toolExitCode(output)
+      const text = toolOutputText(output)
+      const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:fatal:|error:|nothing to commit)/i.test(text)
+      if (!failed) committedSessions.add(input.sessionID)
+      else committedSessions.delete(input.sessionID)
+    }
     if (!isVerificationCommand(input.command)) return
     const command = normalizeCommand(input.command)
     const exitCode = toolExitCode(output)
@@ -735,7 +792,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Plan checklist was not updated during execution." }))
-          throw new Error("Vela plan checklist was not updated. Mark completed plan steps in .vela/tasks/<taskId>/plan.md before reporting completion.")
+          throw new Error("Vela plan checklist was not updated. Mark completed plan steps in .vela/plan.md before reporting completion.")
         }
         if (buildSessions.has(sid) && !verifiedSessions.has(sid)) {
           const taskId = currentTaskId({}, directory)
@@ -755,6 +812,20 @@ export const VelaWorkflowPlugin = async (ctx) => {
             writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: \`Missing planned verification commands: \${missing.join(", ")}\` }))
             throw new Error(\`Missing planned verification commands: \${missing.join(", ")}\`)
           }
+        }
+        if (buildSessions.has(sid) && !committedSessions.has(sid)) {
+          const taskId = currentTaskId({}, directory)
+          const flagDir = resolve(directory, ".vela")
+          try { mkdirSync(flagDir, { recursive: true }) } catch {}
+          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without a local git commit." }))
+          throw new Error("Vela build session ended without a local git commit. After verification passes, run git status/diff, git add, and git commit in the current worktree before reporting completion.")
+        }
+        if (buildSessions.has(sid) && !hasPrHandoff(directory)) {
+          const taskId = currentTaskId({}, directory)
+          const flagDir = resolve(directory, ".vela")
+          try { mkdirSync(flagDir, { recursive: true }) } catch {}
+          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without .vela/pr.md PR handoff." }))
+          throw new Error("Vela build session ended without .vela/pr.md. After the local commit, write a Chinese PR handoff containing title, body, verification evidence, commit SHA, branch, and Vela task id.")
         }
       }
     }

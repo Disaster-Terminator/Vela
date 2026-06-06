@@ -16,7 +16,7 @@ worktree delivery step after execution:
 - the agent edits code;
 - the agent runs the planned verification commands;
 - the agent creates the git commit in the task worktree;
-- the agent writes the PR title and body to `.vela/tasks/<taskId>/pr.md`;
+- the agent writes the PR title and body to `.vela/pr.md` relative to the task worktree cwd;
 - Vela syncs artifacts, validates state, and exposes the frontend Create PR
   button;
 - the user clicks the frontend button, and Vela creates the GitHub PR from the
@@ -33,7 +33,7 @@ skills, permissions, plugins, and Vela's task state machine.
 Pilot runs in the bound OpenCode task worktree and writes exactly one plan file:
 
 ```text
-.vela/tasks/<taskId>/plan.md
+.vela/plan.md
 ```
 
 The plan becomes actionable only after it contains:
@@ -62,14 +62,14 @@ into execution. The execution prompt/skill contract should require:
 - run the planned verification commands;
 - record exact verification evidence in the PR draft;
 - create a git commit after verification passes;
-- write `.vela/tasks/<taskId>/pr.md` only after code changes are committed.
+- write `.vela/pr.md` only after code changes are committed.
 
 ### PR Stage
 
 The PR draft file is the agent-owned handoff:
 
 ```text
-.vela/tasks/<taskId>/pr.md
+.vela/pr.md
 ```
 
 The file should be Chinese by default and include:
@@ -134,7 +134,7 @@ The plugin should constrain behavior, not replace agent work:
 - block completion claims after edits without verification;
 - allow `git status`, `git diff`, `git add`, and `git commit` in execution;
 - block `git push` and `gh pr create` unless Vela explicitly enables them;
-- require `.vela/tasks/<taskId>/pr.md` after a successful commit.
+- require `.vela/pr.md` after a successful commit.
 
 ## Current Trace Finding
 
@@ -288,7 +288,7 @@ Behavior:
 - The plugin can write a task-local status file such as:
 
 ```text
-.vela/tasks/<taskId>/plan-status.json
+../plan-status.json
 ```
 
 Suggested payload:
@@ -300,7 +300,7 @@ Suggested payload:
   "status": "blocked",
   "reason": "plan_ready_gate_failed",
   "message": "Vela Pilot plan must include ...",
-  "planPath": ".vela/tasks/<taskId>/plan.md"
+  "planPath": ".vela/plan.md"
 }
 ```
 
@@ -356,7 +356,7 @@ Files:
 
 Behavior:
 
-- Vela syncs `.vela/tasks/<taskId>/pr.md` as `pr_handoff`.
+- Vela syncs `.vela/pr.md` as `pr_handoff`.
 - `pr_ready` requires a committed branch and `pr_handoff`.
 - PR API defaults title/body/head branch from `pr_handoff`.
 - Vela creates PR on frontend button click.

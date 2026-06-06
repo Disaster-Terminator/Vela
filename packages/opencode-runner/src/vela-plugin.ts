@@ -17,7 +17,8 @@ export function evaluatePlanToBuildGate(input: VelaCommandGateInput): VelaComman
     return { ok: false, reason: "missing_task_id" };
   }
 
-  if (!input.planPath?.replace(/\\/g, "/").endsWith(`.vela/tasks/${taskId}/plan.md`)) {
+  const planPath = input.planPath?.replace(/\\/g, "/");
+  if (planPath !== ".vela/plan.md") {
     return { ok: false, reason: "wrong_plan_path" };
   }
 

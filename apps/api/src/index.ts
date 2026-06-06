@@ -560,7 +560,7 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) return { synced: false, task };
   const workspace = buildVelaArtifactWorkspace(task.id);
-  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.plan);
+  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.plan) ?? readWorkspaceArtifactText(binding.worktree.path, `.vela/tasks/${task.id}/plan.md`);
   if (!content?.trim()) return { synced: false, task };
   const ready = content.includes(VELA_PLAN_READY_MARKER);
   if (!ready) return { synced: false, task };
@@ -600,7 +600,7 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) return { synced: false, task };
   const workspace = buildVelaArtifactWorkspace(task.id);
-  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.pr);
+  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.pr) ?? readWorkspaceArtifactText(binding.worktree.path, `.vela/tasks/${task.id}/pr.md`);
   if (!content?.trim()) return { synced: false, task };
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const commitSha = currentWorktreeHeadAfterBase(binding, options);
@@ -737,7 +737,6 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
   });
   const workspace = buildVelaArtifactWorkspace(task.id);
   const prHandoffPath = workspace.files.pr;
-  const absolutePrHandoffPath = resolvePath(activeBinding.worktree.path, prHandoffPath);
   await options.runtimeAdapter?.steer(
     activeBinding,
     [
@@ -745,7 +744,7 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
       `读取并执行当前计划文件：${workspace.files.plan}`,
       `当前状态：executing。只有完成代码修改并通过验证后，才写入中文 PR handoff 文件。`,
       `PR handoff 相对路径：${prHandoffPath}`,
-      `PR handoff 绝对路径：${absolutePrHandoffPath}`,
+      "不要使用绝对路径；计划和 PR handoff 都是相对当前 repo worktree cwd 的 `.vela/` runtime artifact。",
       "继续前先用 OpenCode-native skill 工具加载 `superpowers/executing-plans`、`superpowers/test-driven-development` 和 `superpowers/verification-before-completion`。",
       "严格按 TDD 执行：先写失败测试并确认 RED，再做最小实现并确认 GREEN；没有测试框架或缺依赖时，先用可用包管理器安装/修复测试依赖，仍阻塞才用 OpenCode question 工具提问。",
       "按计划修改代码，先写失败测试，再实现，运行计划中的验证命令。",
@@ -1111,8 +1110,13 @@ function publicLogLines(events: TaskEvent[]) {
 
 function readWorkspaceArtifactText(worktreePath: string, relativePath: string): string | undefined {
   const absolute = resolvePath(worktreePath, relativePath);
-  if (!absolute.startsWith(resolvePath(worktreePath))) return undefined;
+  const worktreeRoot = resolvePath(worktreePath);
+  if (!isSameOrInside(worktreeRoot, absolute)) return undefined;
   return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
+}
+
+function isSameOrInside(root: string, target: string) {
+  return target === root || target.startsWith(`${root}/`);
 }
 
 function titleFromRequirement(requirement: string) {

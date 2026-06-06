@@ -169,9 +169,8 @@ describe("OpenCode runner adapter", () => {
   it("can scope planning writes to one absolute task plan without opening source edits", () => {
     const rules = buildStagePermissionRules("planning", { worktreePath: "/tmp/vela-worktree", taskId: "task-1" });
 
-    expect(rules).toContainEqual({ permission: "edit", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" });
-    expect(rules).toContainEqual({ permission: "write", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" });
-    expect(rules).toContainEqual({ permission: "external_directory", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" });
+    expect(rules).toContainEqual({ permission: "edit", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" });
+    expect(rules).toContainEqual({ permission: "write", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" });
     expect(rules).toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
     expect(rules).toContainEqual({ permission: "write", pattern: "*", action: "deny" });
     expect(rules).not.toContainEqual({ permission: "external_directory", pattern: "*", action: "allow" });
@@ -764,10 +763,10 @@ describe("OpenCode runner adapter", () => {
   it("allows the current task plan file through both relative and absolute planner paths", () => {
     expect(buildStagePermissionRules("planning", { worktreePath: "/tmp/vela-worktree", taskId: "task-1" })).toEqual(
       expect.arrayContaining([
-        { permission: "edit", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" },
-        { permission: "write", pattern: "/tmp/vela-worktree/.vela/tasks/task-1/plan.md", action: "allow" },
-        { permission: "edit", pattern: ".vela/tasks/task-1/plan.md", action: "allow" },
-        { permission: "write", pattern: ".vela/tasks/task-1/plan.md", action: "allow" }
+        { permission: "edit", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" },
+        { permission: "write", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" },
+        { permission: "edit", pattern: ".vela/plan.md", action: "allow" },
+        { permission: "write", pattern: ".vela/plan.md", action: "allow" }
       ])
     );
   });
@@ -831,7 +830,7 @@ describe("OpenCode runner adapter", () => {
       evaluatePlanToBuildGate({
         command: VELA_PLAN_TO_BUILD_COMMAND,
         taskId: "task-1",
-        planPath: ".vela/tasks/task-1/plan.md",
+        planPath: ".vela/plan.md",
         planText: `# Plan\n\n${VELA_PLAN_READY_MARKER}`
       })
     ).toEqual({ ok: true });
@@ -839,13 +838,13 @@ describe("OpenCode runner adapter", () => {
 
   it("builds a safe task-scoped artifact workspace path", () => {
     expect(buildVelaArtifactWorkspace("task-1")).toEqual({
-      root: ".vela/tasks/task-1",
+      root: ".vela",
       files: {
-        plan: ".vela/tasks/task-1/plan.md",
-        pr: ".vela/tasks/task-1/pr.md"
+        plan: ".vela/plan.md",
+        pr: ".vela/pr.md"
       }
     });
-    expect(buildVelaArtifactWorkspace("../bad task")).toMatchObject({ root: ".vela/tasks/bad-task" });
+    expect(buildVelaArtifactWorkspace("../bad task")).toMatchObject({ root: ".vela" });
   });
 
   it("resolves execution to the bound primary session unless the binding is pending", async () => {

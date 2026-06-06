@@ -46,18 +46,13 @@ export type VelaArtifactWorkspace = {
   };
 };
 
-export function buildVelaArtifactWorkspace(taskId: string): VelaArtifactWorkspace {
-  const safeTaskId = taskId
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 120);
-  const root = `.vela/tasks/${safeTaskId || "task"}`;
+export function buildVelaArtifactWorkspace(_taskId: string): VelaArtifactWorkspace {
+  const root = ".vela";
   return {
     root,
     files: {
-      plan: `${root}/plan.md`,
-      pr: `${root}/pr.md`
+      plan: ".vela/plan.md",
+      pr: ".vela/pr.md"
     }
   };
 }

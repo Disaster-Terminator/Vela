@@ -5,6 +5,16 @@ import { describe, expect, it } from "vitest";
 import type { ChangeArtifact, PrArtifact, Task, TaskRuntimeBinding, VerifyReport } from "@vela/core";
 import { buildApiApp, type CreatePrInput } from "../src/index.js";
 
+function writePlan(worktree: string, content = "# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n") {
+  mkdirSync(join(worktree, ".vela"), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "plan.md"), content);
+}
+
+function writePrHandoff(worktree: string, content: string) {
+  mkdirSync(join(worktree, ".vela"), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "pr.md"), content);
+}
+
 describe("Vela OpenCode-native API", () => {
   it("creates a runtime task and starts the OpenCode planning stage", async () => {
     const calls: string[] = [];
@@ -71,10 +81,8 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
     const taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(
-      join(planDir, "plan.md"),
+    writePlan(
+      worktree,
       [
         "# Article word count plan",
         "",
@@ -95,7 +103,7 @@ describe("Vela OpenCode-native API", () => {
     expect(snapshot.json().task.stage).toBe("plan_ready");
     expect(snapshot.json().plan).toMatchObject({
       schemaVersion: "vela.plan.v1",
-      path: `.vela/tasks/${taskId}/plan.md`,
+      path: ".vela/plan.md",
       ready: true,
       verifyCommands: ["pnpm test"]
     });
@@ -110,10 +118,8 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
     const taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(
-      join(planDir, "plan.md"),
+    writePlan(
+      worktree,
       [
         "# Draft plan",
         "",
@@ -157,9 +163,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     const taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    writePlan(worktree);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
@@ -223,9 +227,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     const taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    writePlan(worktree);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const response = await app.inject({
@@ -242,9 +244,9 @@ describe("Vela OpenCode-native API", () => {
     expect(steers).toHaveLength(1);
     expect(steers[0]).toMatchObject({ sessionId: "ses_task" });
     expect((steers[0] as { message: string }).message).toContain("用户已选择执行计划");
-    expect((steers[0] as { message: string }).message).toContain(`.vela/tasks/${taskId}/plan.md`);
-    expect((steers[0] as { message: string }).message).toContain(`.vela/tasks/${taskId}/pr.md`);
-    expect((steers[0] as { message: string }).message).toContain(join(worktree, ".vela/tasks", taskId, "pr.md"));
+    expect((steers[0] as { message: string }).message).toContain(".vela/plan.md");
+    expect((steers[0] as { message: string }).message).toContain(".vela/pr.md");
+    expect((steers[0] as { message: string }).message).not.toContain(join(worktree, ".vela", "pr.md"));
     expect((steers[0] as { message: string }).message).toContain("当前状态：executing");
     expect((steers[0] as { message: string }).message).toContain("中文 PR");
     expect((steers[0] as { message: string }).message).toContain("superpowers/executing-plans");
@@ -279,10 +281,8 @@ describe("Vela OpenCode-native API", () => {
         throw new Error(`unexpected git command ${args.join(" ")}`);
       },
       async runTask() {
-        const prDir = join(worktree, ".vela/tasks", taskId);
-        mkdirSync(prDir, { recursive: true });
-        writeFileSync(
-          join(prDir, "pr.md"),
+        writePrHandoff(
+          worktree,
           [
             "# 修复导航状态同步",
             "",
@@ -337,9 +337,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    writePlan(worktree, `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
@@ -388,10 +386,8 @@ describe("Vela OpenCode-native API", () => {
         throw new Error(`unexpected git command ${args.join(" ")}`);
       },
       async runTask() {
-        const prDir = join(worktree, ".vela/tasks", taskId);
-        mkdirSync(prDir, { recursive: true });
-        writeFileSync(
-          join(prDir, "pr.md"),
+        writePrHandoff(
+          worktree,
           [
             "# 修复导航状态同步",
             "",
@@ -432,9 +428,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    writePlan(worktree, `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
@@ -476,9 +470,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     const taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    writePlan(worktree);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const prepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
@@ -519,9 +511,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     const taskId = created.json().task.id;
-    const planDir = join(worktree, ".vela/tasks", taskId);
-    mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    writePlan(worktree);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const firstPrepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });

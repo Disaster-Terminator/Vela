@@ -45,15 +45,14 @@ The intended Pilot flow is:
 1. User enters a requirement through Vela, which launches or opens an OpenCode shell session.
 2. Pilot receives a launch prompt with:
    - task id
-   - current OpenCode worktree
-   - exact relative plan path: `.vela/tasks/<taskId>/plan.md`
-   - exact absolute plan path inside the worktree
+   - current OpenCode cwd is the task repo worktree
+   - exact relative plan path from cwd: `.vela/plan.md`
    - Chinese communication and Chinese plan requirements
-   - warning not to write the parent `.vela/tasks/<id>/plan.md` outside the worktree
+   - warning not to use absolute paths or create nested `.vela/tasks/<taskId>` artifact directories
 3. Pilot explores the repo.
 4. If the task is complex or materially ambiguous, Pilot should use the OpenCode-native `question` tool before writing the plan.
 5. Pilot must not ask "should I write the plan?" Writing the plan is the planning artifact, not a user approval gate.
-6. Once clear enough, Pilot writes the Chinese plan to `.vela/tasks/<taskId>/plan.md` and appends `<!-- vela:plan-ready -->`.
+6. Once clear enough, Pilot writes the Chinese plan to `.vela/plan.md` and appends `<!-- vela:plan-ready -->`.
 7. Immediately after the ready plan marker, Pilot should use the OpenCode-native `question` tool with the Vela three-option decision:
    - `执行计划`
    - `请求高标准审查`
@@ -64,7 +63,7 @@ The intended Pilot flow is:
    - load `superpowers/executing-plans`, `superpowers/test-driven-development`, and `superpowers/verification-before-completion`
    - write tests where appropriate
    - run verification
-   - only after code changes and verification pass, write Chinese PR draft to `.vela/tasks/<taskId>/pr.md`
+   - only after code changes, verification, and a local commit, write Chinese PR draft to `.vela/pr.md`
 10. Vela syncs artifacts. When `change_summary`, passed `verify_report`, and `pr_handoff` exist, task can become `pr_ready`.
 11. PR creation defaults to the `pr_handoff` title/body/head branch.
 
@@ -80,8 +79,8 @@ Artifact workspace:
 
 - `packages/opencode-runner/src/prompt-packet.ts`
   - `buildVelaArtifactWorkspace(taskId)` now includes:
-    - `.vela/tasks/<taskId>/plan.md`
-    - `.vela/tasks/<taskId>/pr.md`
+    - `.vela/plan.md`
+    - `.vela/pr.md`
 
 Pilot profile:
 
@@ -102,7 +101,7 @@ API workflow:
 
 - `apps/api/src/index.ts`
   - `syncArtifacts()` now syncs plan and PR handoff.
-  - `syncPrHandoffArtifact()` reads `.vela/tasks/<taskId>/pr.md` from the worktree.
+  - `syncPrHandoffArtifact()` reads `.vela/pr.md` relative to the worktree cwd; the old nested `.vela/tasks/<taskId>/pr.md` path is only a compatibility fallback.
   - `promotePrReadyWhenArtifactsComplete()` promotes to `pr_ready` only when:
     - stage is `executing`, `verifying`, or `verified`
     - `change_summary` exists
@@ -220,11 +219,11 @@ This is partially prompt/profile enforced, not a hard parser gate.
 2. Use trace infrastructure, not broad log scanning, to confirm:
    - did Pilot use the OpenCode `question` tool before plan when ambiguity exists?
    - did it avoid asking "should I write the plan?"
-   - did it write `.vela/tasks/<taskId>/plan.md` inside worktree?
+   - did it write `.vela/plan.md` relative to the worktree cwd, without creating a nested `.vela/tasks/<taskId>` artifact path?
    - did it call the three-option post-plan question after ready marker?
    - after `执行计划`, did it load executing/TDD/verification skills?
    - did it write tests where appropriate?
-   - did it write `.vela/tasks/<taskId>/pr.md` only after verification?
+   - did it write `.vela/pr.md` only after verification and local commit?
 3. If live behavior still fails, first decide whether the issue is:
    - prompt wording
    - missing OpenCode tool availability

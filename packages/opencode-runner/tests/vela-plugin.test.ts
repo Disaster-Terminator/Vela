@@ -22,7 +22,7 @@ describe("plan-to-build gate", () => {
       evaluatePlanToBuildGate({
         command: "build-plan",
         taskId: "task-1",
-        planPath: ".vela/tasks/task-1/plan.md",
+        planPath: ".vela/plan.md",
         planText: `# Plan\n\n${VELA_PLAN_READY_MARKER}`
       })
     ).toEqual({ ok: true });
