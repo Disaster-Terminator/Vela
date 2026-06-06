@@ -395,12 +395,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       const decision = velaPlanDecisionAnswer(pendingQuestion, request.body.answers ?? []);
       await options.runtimeAdapter?.respondQuestion?.(binding, request.params.questionId, request.body.answers ?? []);
       if (decision === "execute_plan") {
-        const prepared = await prepareBuildPlanCommand(storage, options, task.id, reply);
-        if (!prepared) return;
-        if (prepared.executionRunId) {
-          void dispatchBuildPlanCommand(storage, options, prepared.task, prepared.binding, prepared.executionRunId);
-        }
-        return reply.code(202).send({ accepted: true, action: "execute_plan", task: prepared.task, executionRunId: prepared.executionRunId });
+        const started = await startPilotExecution(storage, options, task.id, reply);
+        if (!started) return;
+        return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
       }
       return { accepted: true };
     }
@@ -586,6 +583,65 @@ function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, a
   if (answers[0]?.includes("请求高标准审查")) return "request_review";
   if (answers[0]?.includes("修改计划")) return "revise_plan";
   return undefined;
+}
+
+async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
+  let task = storage.getTask(taskId);
+  if (!task) {
+    taskNotFound(reply);
+    return undefined;
+  }
+  const synced = syncPlanArtifact(storage, task);
+  task = synced.task;
+  if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
+    reply.code(409).send({ error: "task does not have a ready plan" });
+    return undefined;
+  }
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding) {
+    reply.code(409).send({ error: "task has no runtime binding" });
+    return undefined;
+  }
+
+  const currentExecutionRunId =
+    binding.runtime.currentExecutionRunId ??
+    storage
+      .listExecutionRuns(task.id)
+      .filter((run) => run.status === "running")
+      .at(-1)?.id;
+  const run =
+    currentExecutionRunId ??
+    storage.createExecutionRun({
+      id: randomUUID(),
+      taskId: task.id,
+      worktreeId: binding.worktree.id,
+      opencodeSessionId: binding.runtime.primarySessionRef.rawId,
+      status: "running",
+      startedAt: new Date().toISOString()
+    }).id;
+  const updatedTask = task.stage === "executing" ? task : storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+  if (task.stage !== "executing") {
+    appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "pilot_plan_execution_started" });
+    storage.saveArtifact({
+      taskId: task.id,
+      kind: "execution_run",
+      payload: { schemaVersion: "vela.execution_run.v1", taskId: task.id, executionRunId: run, status: "running" }
+    });
+  }
+  const activeBinding = storage.updateRuntimeBinding(task.id, {
+    runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run },
+    updatedAt: new Date().toISOString()
+  });
+  await options.runtimeAdapter?.steer(
+    activeBinding,
+    [
+      "用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行，不要切换到 legacy Vela Build。",
+      `读取并执行当前计划文件：${buildVelaArtifactWorkspace(task.id).files.plan}`,
+      "按计划修改代码，先写/补测试，再实现，运行计划中的验证命令。",
+      "完成后生成中文结果摘要，并准备 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
+    ].join("\n")
+  );
+  return { task: updatedTask, binding: activeBinding, executionRunId: run };
 }
 
 async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {

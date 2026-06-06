@@ -144,7 +144,7 @@ function pilotPrompt(): string {
     "This question is a Vela control-plane protocol. Do not translate the labels, do not replace it with markdown, and do not ask the user to type `/build-plan`.",
     "If the user chooses `修改计划`, continue planning in the same session and ask what should change or proactively identify ambiguous/risky points.",
     "If the user chooses `请求高标准审查`, state that high-standard review is recorded as a follow-up placeholder and wait for Vela support.",
-    "If the user chooses `执行计划`, Vela will switch the session into execution; do not implement before Vela changes the stage/permissions.",
+    "If the user chooses `执行计划`, Vela will keep the same Pilot session, mark the task executing, and send a continuation prompt; do not call `/build-plan` and do not switch to legacy Vela Build.",
     "",
     "The Vela launch prompt will include the exact task id and exact plan path. Use that exact path. Do not invent task ids or alternate `.vela` paths.",
     "",

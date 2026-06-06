@@ -150,9 +150,8 @@ describe("Vela OpenCode-native API", () => {
 
   it("maps the native Vela post-plan question answer to plan execution", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-decision-"));
-    const patchedSessions: unknown[] = [];
-    const commandBodies: unknown[] = [];
     const questionReplies: unknown[] = [];
+    const steers: unknown[] = [];
     const pendingQuestions = [
       {
         id: "que_plan_decision",
@@ -182,21 +181,11 @@ describe("Vela OpenCode-native API", () => {
         async respondQuestion(_binding, questionId, answers) {
           questionReplies.push({ questionId, answers });
         },
-        async steer() {},
+        async steer(binding, message) {
+          steers.push({ sessionId: binding.runtime.primarySessionRef.rawId, message });
+        },
         async abort() {},
         async respondPermission() {}
-      },
-      fetch: async (url, init) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
-          patchedSessions.push(JSON.parse(String(init?.body)));
-          return json({ id: "ses_task" });
-        }
-        if (requestUrl.includes("/api/session/ses_task/command")) {
-          commandBodies.push(JSON.parse(String(init?.body)));
-          return new Response(null, { status: 204 });
-        }
-        throw new Error(`unexpected request ${requestUrl}`);
       }
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
@@ -211,18 +200,18 @@ describe("Vela OpenCode-native API", () => {
       url: `/api/tasks/${taskId}/questions/que_plan_decision/respond`,
       payload: { answers: [["执行计划"]] }
     });
-    await waitFor(() => commandBodies.length === 1);
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
     expect(response.statusCode).toBe(202);
-    expect(response.json()).toMatchObject({ accepted: true, action: "execute_plan", task: { stage: "executing" } });
+    expect(response.json()).toMatchObject({ accepted: true, action: "pilot_execute_plan", task: { stage: "executing" } });
+    expect(snapshot.json().runtime.status).toBe("executing");
     expect(questionReplies).toEqual([{ questionId: "que_plan_decision", answers: [["执行计划"]] }]);
-    expect(patchedSessions[0]).toMatchObject({
-      permission: expect.arrayContaining([
-        { permission: "edit", action: "allow", pattern: "*" },
-        { permission: "write", action: "allow", pattern: "*" }
-      ])
-    });
-    expect(commandBodies[0]).toMatchObject({ command: "build-plan", arguments: taskId, agent: "vela-build" });
+    expect(steers).toHaveLength(1);
+    expect(steers[0]).toMatchObject({ sessionId: "ses_task" });
+    expect((steers[0] as { message: string }).message).toContain("用户已选择执行计划");
+    expect((steers[0] as { message: string }).message).toContain(`.vela/tasks/${taskId}/plan.md`);
+    expect((steers[0] as { message: string }).message).not.toContain("/build-plan");
+    expect((steers[0] as { message: string }).message).not.toContain("vela-build");
     await app.close();
   });
 

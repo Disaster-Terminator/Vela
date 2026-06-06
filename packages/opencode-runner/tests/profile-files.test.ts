@@ -77,7 +77,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
-    expect(pilot).toContain("Vela will switch the session into execution");
+    expect(pilot).toContain("Vela will keep the same Pilot session");
+    expect(pilot).toContain("do not switch to legacy Vela Build");
     expect(pilot).not.toContain("workflow plugin blocks");
     expect(pilot).not.toContain("CLEARANCE CHECKLIST");
     expect(pilot).not.toContain("Question({");
