@@ -90,6 +90,7 @@ export type CreatePrRequest = {
 export type CreatePrInput = {
   task: Task;
   binding: TaskRuntimeBinding;
+  prHandoff?: PrHandoffArtifact;
   changeArtifact: ChangeArtifact;
   verifyReport: VerifyReport;
   request: CreatePrRequest;
@@ -460,6 +461,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       const pr = await options.createPr({
         task,
         binding,
+        prHandoff: handoff,
         changeArtifact: latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary") ?? emptyChangeArtifact(binding.worktree.baseSha),
         verifyReport: latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report") ?? emptyVerifyReport(binding.worktree.path),
         request: prRequest

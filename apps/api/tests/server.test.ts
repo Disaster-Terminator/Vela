@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiOptionsFromEnv,
+  createPrProviderFromEnv,
   databasePathFromEnv,
   renderRuntimeStatusReport,
   runtimeBinderFromEnv,
@@ -166,6 +167,101 @@ describe("API server environment", () => {
     expect(binding?.runtime.status).toBe("ready");
     expect(binding?.worktree.path).toContain(`.vela/tasks/${taskId}/worktree`);
     expect(binding?.worktree.branch).toBe(`vela/${taskId}`);
+  });
+
+  it("creates a GitHub PR provider from env that pushes the task branch before gh pr create", async () => {
+    const gitCalls: Array<{ cwd: string; args: string[] }> = [];
+    const ghCalls: Array<{ cwd: string; args: string[] }> = [];
+    const provider = createPrProviderFromEnv(
+      {
+        VELA_GITHUB_OWNER: "Disaster-Terminator",
+        VELA_GITHUB_REPO: "conduit-realworld-example-app",
+        VELA_GITHUB_BASE_BRANCH: "main",
+        VELA_GITHUB_REMOTE: "origin"
+      },
+      {
+        gitRun(cwd, args) {
+          gitCalls.push({ cwd, args });
+          return { stdout: "" };
+        },
+        ghRun(cwd, args) {
+          ghCalls.push({ cwd, args });
+          return { stdout: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/12\n" };
+        }
+      }
+    );
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    const artifact = await provider?.({
+      task: {
+        id: "task-1",
+        title: "实现文章阅读信息",
+        stage: "pr_ready",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      binding,
+      prHandoff: {
+        schemaVersion: "vela.pr_handoff.v1",
+        taskId: "task-1",
+        title: "实现文章阅读信息",
+        body: "## 概要\n- 增加文章阅读信息",
+        headBranch: "vela/task-1",
+        commitSha: "head",
+        verificationSummary: "pnpm test: passed"
+      },
+      changeArtifact: {
+        schemaVersion: "vela.change.v1",
+        baseSha: "base",
+        headSha: "head",
+        filesChanged: [],
+        diffSummary: "",
+        patch: "",
+        forbiddenFilesTouched: [],
+        riskFlags: [],
+        auditStatus: "passed"
+      },
+      verifyReport: {
+        schemaVersion: "vela.verify.v1",
+        commands: [],
+        status: "passed"
+      },
+      request: {}
+    });
+
+    expect(gitCalls).toEqual([{ cwd: "/tmp/vela/task-1", args: ["push", "origin", "vela/task-1"] }]);
+    expect(ghCalls[0]).toEqual({
+      cwd: "/tmp/vela/task-1",
+      args: [
+        "pr",
+        "create",
+        "--repo",
+        "Disaster-Terminator/conduit-realworld-example-app",
+        "--head",
+        "vela/task-1",
+        "--base",
+        "main",
+        "--title",
+        "实现文章阅读信息",
+        "--body",
+        "## 概要\n- 增加文章阅读信息"
+      ]
+    });
+    expect(artifact).toMatchObject({
+      branch: "vela/task-1",
+      commitSha: "head",
+      url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/12"
+    });
+  });
+
+  it("wires the GitHub PR provider into API options when PR env is configured", () => {
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_GITHUB_OWNER: "Disaster-Terminator",
+      VELA_GITHUB_REPO: "conduit-realworld-example-app"
+    });
+
+    expect(options.createPr).toBeDefined();
   });
 
   it("creates a default OpenCode runtime adapter from env for steering, abort, and permission replies", async () => {

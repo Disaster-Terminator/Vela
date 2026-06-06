@@ -16,6 +16,7 @@ import {
   type OpenCodePromptModelRef,
   type PromptAsyncInput
 } from "@vela/opencode-runner";
+import { createPullRequestArtifactWithGh, type GhRunner, type GitRunner } from "@vela/pr";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
 import { buildApiApp, type BuildApiAppOptions, type RuntimeStatusMode, type RuntimeStatusReport } from "./index.js";
 
@@ -46,12 +47,54 @@ export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppO
     githubEnv: env,
     bindRuntime: runtimeBinderFromEnv(env),
     runtimeAdapter: runtimeAdapterFromEnv(env),
+    createPr: createPrProviderFromEnv(env),
     exposeOpenCodeShell: env.VELA_EXPOSE_OPENCODE_SHELL === "1",
     exposeOpenCodeShellChrome: env.VELA_OPENCODE_SHELL_CHROME === "1",
     opencodeAppUrl: env.VELA_OPENCODE_APP_URL?.trim(),
     runtimeStatus: runtimeStatusFromEnv(env),
     cleanupDeletedTask
   };
+}
+
+export function createPrProviderFromEnv(
+  env: ApiServerEnv = process.env,
+  deps: { gitRun?: GitRunner; ghRun?: GhRunner } = {}
+): BuildApiAppOptions["createPr"] | undefined {
+  const repo = githubRepoFromEnv(env);
+  if (!repo) return undefined;
+  const gitRun = deps.gitRun ?? runGit;
+  const ghRun = deps.ghRun ?? runGh;
+  const remote = env.VELA_GITHUB_REMOTE?.trim() || env.VELA_PR_REMOTE?.trim() || "origin";
+  const configuredBase = env.VELA_GITHUB_BASE_BRANCH?.trim() || env.VELA_PR_BASE_BRANCH?.trim() || "main";
+
+  return async (input) => {
+    const headBranch = input.request.headBranch || input.prHandoff?.headBranch || input.binding.worktree.branch;
+    const baseBranch = input.request.baseBranch || input.prHandoff?.baseBranch || configuredBase;
+    const title = input.request.title || input.prHandoff?.title || input.task.title;
+    const body = input.request.body || input.prHandoff?.body;
+    const commitSha = input.prHandoff?.commitSha || input.changeArtifact.headSha;
+
+    gitRun(input.binding.worktree.path, ["push", remote, headBranch]);
+    return createPullRequestArtifactWithGh({
+      cwd: input.binding.worktree.path,
+      owner: repo.owner,
+      repo: repo.repo,
+      headBranch,
+      baseBranch,
+      title,
+      body,
+      commitSha,
+      run: ghRun
+    });
+  };
+}
+
+function githubRepoFromEnv(env: ApiServerEnv): { owner: string; repo: string } | undefined {
+  const repository = env.VELA_GITHUB_REPOSITORY?.trim() || env.VELA_PR_REPOSITORY?.trim() || env.GITHUB_REPOSITORY?.trim();
+  const [repositoryOwner, repositoryName] = repository?.split("/", 2) ?? [];
+  const owner = env.VELA_GITHUB_OWNER?.trim() || repositoryOwner;
+  const repo = env.VELA_GITHUB_REPO?.trim() || env.VELA_GITHUB_REPOSITORY_NAME?.trim() || repositoryName;
+  return owner && repo ? { owner, repo } : undefined;
 }
 
 export function databasePathFromEnv(env: ApiServerEnv): string {
@@ -430,6 +473,26 @@ function runPrepareCommand(command: string, cwd: string, env: ApiServerEnv): voi
   if (result.status !== 0) {
     throw new Error(`VELA_WORKTREE_PREPARE_COMMAND failed (${result.status ?? "signal"}): ${result.stderr || result.stdout || command}`);
   }
+}
+
+function runGit(cwd: string, args: string[]) {
+  return runCapturedCommand("git", cwd, args);
+}
+
+function runGh(cwd: string, args: string[]) {
+  return runCapturedCommand("gh", cwd, args);
+}
+
+function runCapturedCommand(command: string, cwd: string, args: string[]) {
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr || result.stdout || result.error?.message || "unknown error"}`);
+  }
+  return { stdout: result.stdout ?? "" };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

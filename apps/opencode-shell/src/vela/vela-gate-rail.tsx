@@ -1,5 +1,14 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { artifactGateSummary, artifactWorkspaceEntries, fetchVelaArtifactGates, type VelaArtifactGates } from "./vela-api"
+import {
+  artifactGateSummary,
+  artifactWorkspaceEntries,
+  createVelaPullRequest,
+  fetchVelaArtifactGates,
+  fetchVelaTaskSnapshot,
+  velaPrActionState,
+  type VelaArtifactGates,
+  type VelaTaskSnapshot,
+} from "./vela-api"
 import type { VelaMetadataInput } from "./vela-metadata"
 
 export function VelaGateRail(
@@ -10,6 +19,9 @@ export function VelaGateRail(
     return { taskId: props.taskId, apiUrl: props.apiUrl }
   })
   const [gates, setGates] = createSignal<VelaArtifactGates>()
+  const [snapshot, setSnapshot] = createSignal<VelaTaskSnapshot>()
+  const [creatingPr, setCreatingPr] = createSignal(false)
+  const [prError, setPrError] = createSignal<string>()
   let requestSeq = 0
   const summary = createMemo(() => {
     const value = gates()
@@ -19,16 +31,46 @@ export function VelaGateRail(
     const value = gates()
     return value ? artifactWorkspaceEntries(value) : []
   })
+  const prAction = createMemo(() => velaPrActionState(snapshot()))
+  const prViewAction = createMemo(() => {
+    const action = prAction()
+    return action.kind === "view" ? action : undefined
+  })
   async function refreshGates() {
     const input = source()
     if (!input) {
       requestSeq += 1
       setGates(undefined)
+      setSnapshot(undefined)
       return
     }
     const seq = ++requestSeq
-    const next = await fetchVelaArtifactGates(input.apiUrl, input.taskId)
-    if (seq === requestSeq) setGates(next)
+    const [nextGates, nextSnapshot] = await Promise.all([
+      fetchVelaArtifactGates(input.apiUrl, input.taskId),
+      fetchVelaTaskSnapshot(input.apiUrl, input.taskId),
+    ])
+    if (seq === requestSeq) {
+      setGates(nextGates)
+      setSnapshot(nextSnapshot)
+    }
+  }
+
+  async function createPr() {
+    const input = source()
+    if (!input || creatingPr()) return
+    setCreatingPr(true)
+    setPrError(undefined)
+    try {
+      const result = await createVelaPullRequest(input.apiUrl, input.taskId)
+      if (!result?.pr) {
+        setPrError("PR 创建失败")
+      }
+      await refreshGates()
+    } catch (error) {
+      setPrError(error instanceof Error ? error.message : "PR 创建失败")
+    } finally {
+      setCreatingPr(false)
+    }
   }
 
   createEffect(() => {
@@ -58,6 +100,27 @@ export function VelaGateRail(
               )}
             </For>
           </div>
+          <Show when={prAction().kind !== "none"}>
+            <div data-vela-pr-actions>
+              <Show
+                when={prViewAction()}
+                fallback={
+                  <button type="button" data-vela-create-pr disabled={creatingPr()} onClick={() => void createPr()}>
+                    {creatingPr() ? "创建中" : "创建 PR"}
+                  </button>
+                }
+              >
+                {(action) => (
+                  <a data-vela-view-pr href={action().url} target="_blank" rel="noreferrer">
+                    查看 PR
+                  </a>
+                )}
+              </Show>
+            </div>
+          </Show>
+          <Show when={prError()}>
+            <div data-vela-pr-error>{prError()}</div>
+          </Show>
           <Show when={workspaceEntries().length > 0}>
             <button
               type="button"

@@ -40,6 +40,25 @@ export type VelaArtifactWorkspace = {
   files: VelaArtifactWorkspaceFile[]
 }
 
+export type VelaTaskSnapshot = {
+  task: {
+    stage: string
+  }
+  controls?: {
+    canCreatePr?: boolean
+  }
+  pr?: {
+    status?: string
+    url?: string | null
+    title?: string
+  } | null
+}
+
+export type VelaPrAction =
+  | { kind: "none" }
+  | { kind: "create"; label: "创建 PR" }
+  | { kind: "view"; label: "查看 PR"; url: string }
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export const VELA_PILOT_AGENT = "vela-pilot"
@@ -86,6 +105,44 @@ export async function fetchVelaArtifactWorkspace(
   } catch {
     return undefined
   }
+}
+
+export async function fetchVelaTaskSnapshot(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<VelaTaskSnapshot | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  try {
+    await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-gates/sync`, { method: "POST" })
+    const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/snapshot`, { method: "GET" })
+    if (!response.ok) return undefined
+    return (await response.json()) as VelaTaskSnapshot
+  } catch {
+    return undefined
+  }
+}
+
+export async function createVelaPullRequest(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ pr?: { url?: string | null; status?: string } } | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/pr`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  })
+  if (!response.ok) return undefined
+  return (await response.json()) as { pr?: { url?: string | null; status?: string } }
+}
+
+export function velaPrActionState(snapshot: VelaTaskSnapshot | undefined): VelaPrAction {
+  const url = snapshot?.pr?.url
+  if (url) return { kind: "view", label: "查看 PR", url }
+  if (snapshot?.controls?.canCreatePr) return { kind: "create", label: "创建 PR" }
+  return { kind: "none" }
 }
 
 export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {

@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest"
 import {
   artifactGateSummary,
   artifactWorkspaceEntries,
+  createVelaPullRequest,
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
+  fetchVelaTaskSnapshot,
   isVelaInternalAgent,
   preferredVelaAgent,
+  velaPrActionState,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -105,6 +108,71 @@ describe("Vela artifact gate API", () => {
     ])
     expect(result?.files.map((file) => `${file.label}:${file.path}`)).toEqual(["计划:.vela/tasks/task-1/plan.md"])
     expect(JSON.stringify(result)).not.toContain("provider")
+  })
+
+  it("fetches a task snapshot after syncing artifacts for PR controls", async () => {
+    const calls: string[] = []
+    const result = await fetchVelaTaskSnapshot("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
+      if (init?.method === "POST") {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(
+        JSON.stringify({
+          task: { id: "task-1", stage: "pr_ready" },
+          controls: { canCreatePr: true },
+          pr: { status: "ready", url: null, title: "实现 PR 闭环" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(calls).toEqual([
+      "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
+      "GET http://vela.test/api/tasks/task-1/snapshot",
+    ])
+    expect(result?.controls.canCreatePr).toBe(true)
+    expect(velaPrActionState(result)).toEqual({ kind: "create", label: "创建 PR" })
+  })
+
+  it("creates a Vela PR through the task-bound API without calling GitHub directly from the shell", async () => {
+    const calls: string[] = []
+    const result = await createVelaPullRequest("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(
+        JSON.stringify({
+          pr: {
+            status: "created",
+            url: "https://github.com/owner/repo/pull/1",
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+
+    expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/pr {}"])
+    expect(result?.pr.url).toBe("https://github.com/owner/repo/pull/1")
+  })
+
+  it("derives the PR rail action from the Vela task snapshot", () => {
+    expect(velaPrActionState(undefined)).toEqual({ kind: "none" })
+    expect(velaPrActionState({ task: { stage: "executing" }, controls: { canCreatePr: false }, pr: null })).toEqual({
+      kind: "none",
+    })
+    expect(
+      velaPrActionState({
+        task: { stage: "pr_ready" },
+        controls: { canCreatePr: true },
+        pr: { status: "ready", url: null, title: "实现 PR 闭环" },
+      }),
+    ).toEqual({ kind: "create", label: "创建 PR" })
+    expect(
+      velaPrActionState({
+        task: { stage: "pr_created" },
+        controls: { canCreatePr: true },
+        pr: { status: "created", url: "https://github.com/owner/repo/pull/1" },
+      }),
+    ).toEqual({ kind: "view", label: "查看 PR", url: "https://github.com/owner/repo/pull/1" })
   })
 
   it("hides native OpenCode plan/build agents without hiding Vela agents", () => {
