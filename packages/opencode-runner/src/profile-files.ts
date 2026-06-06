@@ -166,8 +166,22 @@ function adaptSuperpowersSkillForVela(file: VelaOpenCodeProfileFile): VelaOpenCo
         )
         .replace(
           "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call.",
-          "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If several details are unclear, ask a short batch of focused questions in one `question` tool call using the tool's `questions` array. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call."
+          "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If several details are unclear, ask a short batch of focused questions in one `question` tool call using the tool's `questions` array. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call. After design approval, capture the approved design decisions inside the Vela plan instead of creating a separate Superpowers spec document."
         )
+        .replace(
+          "6. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and commit",
+          "6. **Capture design decisions** — record the approved design decisions inside the Vela plan; do not create a separate spec file or commit"
+        )
+        .replace(
+          "8. **User reviews written spec** — ask user to review the spec file before proceeding through the OpenCode `question` tool in Vela/OpenCode",
+          "8. **User reviews design summary** — ask user to review the design summary before proceeding through the OpenCode `question` tool in Vela/OpenCode"
+        )
+        .replaceAll("Write design doc", "Capture design decisions")
+        .replaceAll("Write the validated design (spec) to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`\n  - (User preferences for spec location override this default)\n- Use elements-of-style:writing-clearly-and-concisely skill if available\n- Commit the design document to git", "Capture the validated design decisions in the Vela plan. Do not write separate spec documents, commit, push, or create extra handoff files from brainstorming.")
+        .replaceAll("After writing the spec document", "After writing the design summary")
+        .replaceAll("written spec", "design summary")
+        .replaceAll("spec document", "design summary")
+        .replaceAll("docs/superpowers/specs", ".vela/tasks/<taskId>/plan.md")
         .replaceAll("one question at a time", "a short focused batch when multiple answers are needed")
         .replaceAll("Only one question per message", "Use one OpenCode `question` tool call with multiple question entries when several answers are needed")
     };
@@ -534,6 +548,37 @@ function isVerificationCommand(command) {
   return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)/.test(command)
 }
 
+function isTestCommand(command) {
+  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?test|(?:^|\\s+)(?:vitest|jest|mocha|ava|tape|nyc)/.test(command)
+}
+
+function isDependencyFailureText(text) {
+  return /Cannot find (?:package|module)|MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|missing dependency|Cannot resolve dependency|jsdom/i.test(text)
+}
+
+function toolOutputText(output) {
+  const state = output?.state || {}
+  const chunks = []
+  for (const value of [state.error, state.output, state.stdout, state.stderr, output?.error]) {
+    if (typeof value === "string") chunks.push(value)
+  }
+  if (Array.isArray(state.content)) {
+    for (const item of state.content) {
+      if (typeof item === "string") chunks.push(item)
+      else if (typeof item?.text === "string") chunks.push(item.text)
+    }
+  }
+  try { chunks.push(JSON.stringify(state.structured || {})) } catch {}
+  return chunks.join("\\n")
+}
+
+function toolExitCode(output) {
+  const structured = output?.state?.structured
+  if (typeof structured?.exitCode === "number") return structured.exitCode
+  if (typeof output?.exitCode === "number") return output.exitCode
+  return undefined
+}
+
 function normalizeCommand(command) {
   return String(command).trim().replace(/\\s+/g, " ")
 }
@@ -564,6 +609,23 @@ function skillNameForTool(input, output) {
   return typeof name === "string" ? name : ""
 }
 
+function isTestPath(path) {
+  return /(^|\\/)(__tests__|tests?)\\/|\\.(?:test|spec)\\.[cm]?[jt]sx?$|\\btest\\b/i.test(path)
+}
+
+function isSuperpowersSpecPath(path) {
+  return /(^|\\/)docs\\/superpowers\\/specs\\//.test(path)
+}
+
+function hasPlanProgress(directory, input) {
+  const planPath = currentPlanPath(directory, input)
+  if (!planPath || !existsSync(planPath)) return true
+  const planText = readFileSync(planPath, "utf8")
+  const checkboxMatches = planText.match(/- \\[[ xX]\\]/g) || []
+  if (checkboxMatches.length === 0) return true
+  return /- \\[[xX]\\]/.test(planText)
+}
+
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const buildSessions = new Set()
@@ -573,6 +635,8 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const tddSkillSessions = new Set()
   const plannedVerificationBySession = new Map()
   const ranVerificationBySession = new Map()
+  const failedVerificationBySession = new Map()
+  const testTouchedSessions = new Set()
   const pilotSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
@@ -607,18 +671,22 @@ export const VelaWorkflowPlugin = async (ctx) => {
         if (isPilot && input.sessionID && (!executingSkillSessions.has(input.sessionID) || !tddSkillSessions.has(input.sessionID))) {
           throw new Error("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing source files.")
         }
-        if (input.sessionID) editedSessions.add(input.sessionID)
+        const targetPath = targetPathForTool(output, directory)
+        if (isPilot && targetPath && isSuperpowersSpecPath(targetPath)) {
+          throw new Error("Vela Pilot must not write docs/superpowers/specs files. Capture design decisions inside the Vela plan instead.")
+        }
+        if (isPilot && input.sessionID && targetPath && !isTestPath(targetPath) && !isPlanPathTarget(input, output, directory) && !testTouchedSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot execution must write or edit a relevant test file before editing production source files. If this task truly cannot be tested first, use the OpenCode question tool to ask for an explicit TDD exception.")
+        }
+        if (input.sessionID) {
+          editedSessions.add(input.sessionID)
+          if (targetPath && isTestPath(targetPath)) testTouchedSessions.add(input.sessionID)
+        }
         return
       }
       // Track verification commands
       if (input.tool === "bash" && typeof input.command === "string") {
         if (isVerificationCommand(input.command)) {
-          if (input.sessionID) {
-            verifiedSessions.add(input.sessionID)
-            const ran = ranVerificationBySession.get(input.sessionID) || new Set()
-            ran.add(normalizeCommand(input.command))
-            ranVerificationBySession.set(input.sessionID, ran)
-          }
           return
         }
         // Block completion-signaling commands if edits exist but verification hasn't run
@@ -631,6 +699,10 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
     const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
     if (isPilot && (input.tool === "edit" || input.tool === "write")) {
+      const targetPath = targetPathForTool(output, directory)
+      if (targetPath && isSuperpowersSpecPath(targetPath)) {
+        throw new Error("Vela Pilot must not write docs/superpowers/specs files. Capture design decisions inside the Vela plan instead.")
+      }
       if (!isPlanPathTarget(input, output, directory)) return
     }
 
@@ -640,10 +712,50 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
 
   },
+  "tool.execute.after": async (input, output) => {
+    if (input.tool !== "bash" || typeof input.command !== "string" || !input.sessionID) return
+    if (!isVerificationCommand(input.command)) return
+    const command = normalizeCommand(input.command)
+    const exitCode = toolExitCode(output)
+    const text = toolOutputText(output)
+    const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:FAIL|ERROR|Error:|ERR_|Cannot find)/.test(text)
+    if (failed) {
+      const dependency = isTestCommand(command) && isDependencyFailureText(text)
+      failedVerificationBySession.set(input.sessionID, {
+        command,
+        reason: dependency ? "missing dependency" : "failed",
+        detail: text.split("\\n").find(Boolean) || "exitCode=" + (exitCode ?? "unknown")
+      })
+      verifiedSessions.delete(input.sessionID)
+      return
+    }
+    if (input.sessionID) {
+      verifiedSessions.add(input.sessionID)
+      failedVerificationBySession.delete(input.sessionID)
+      const ran = ranVerificationBySession.get(input.sessionID) || new Set()
+      ran.add(command)
+      ranVerificationBySession.set(input.sessionID, ran)
+    }
+  },
   event: async ({ event }) => {
     if (event.type === "complete" || event.type === "session.idle") {
       // Check if any build session had edits without verification
       for (const sid of editedSessions) {
+        if (buildSessions.has(sid) && failedVerificationBySession.has(sid)) {
+          const failure = failedVerificationBySession.get(sid)
+          const taskId = currentTaskId({}, directory)
+          const flagDir = resolve(directory, ".vela")
+          try { mkdirSync(flagDir, { recursive: true }) } catch {}
+          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Verification command failed: " + failure.command, detail: failure.detail }))
+          throw new Error("Verification command failed: " + failure.command + (failure.reason === "missing dependency" ? " (missing dependency)" : "") + ". Do not replace failed tests with syntax checks; fix/install the dependency or use the Question tool to report the blocker.")
+        }
+        if (buildSessions.has(sid) && !hasPlanProgress(directory, { sessionID: sid })) {
+          const taskId = currentTaskId({}, directory)
+          const flagDir = resolve(directory, ".vela")
+          try { mkdirSync(flagDir, { recursive: true }) } catch {}
+          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Plan checklist was not updated during execution." }))
+          throw new Error("Vela plan checklist was not updated. Mark completed plan steps in .vela/tasks/<taskId>/plan.md before reporting completion.")
+        }
         if (buildSessions.has(sid) && !verifiedSessions.has(sid)) {
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")

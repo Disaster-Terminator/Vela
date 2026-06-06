@@ -119,6 +119,8 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("ask a short batch of focused questions in one `question` tool call");
     expect(brainstorming).not.toContain("one question at a time");
     expect(brainstorming).toContain("do not write design docs, specs, plans, or any other files before the first `question` tool call");
+    expect(brainstorming).toContain("capture the approved design decisions inside the Vela plan");
+    expect(brainstorming).not.toContain("docs/superpowers/specs");
   });
 
   it("vendors the Superpowers writing-plans skill with a minimal Vela adaptation", () => {
@@ -335,6 +337,30 @@ describe("Vela OpenCode profile files", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("blocks Vela Pilot from writing Superpowers spec documents into the worktree", async () => {
+    const taskId = "task-pilot-spec";
+    const sessionID = "ses_pilot_spec";
+    const root = mkdtempSync(join(tmpdir(), "vela-pilot-spec-guard-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-pilot-spec.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
+
+    await expect(
+      hooks["tool.execute.before"](
+        { tool: "write", sessionID, callID: "call_pilot_spec" },
+        { args: { filePath: "docs/superpowers/specs/2026-06-06-design.md", text: "# Spec\n" } }
+      )
+    ).rejects.toThrow("Vela Pilot must not write docs/superpowers/specs files");
+  });
+
   it("requires Vela Pilot execution sessions to load TDD before source edits", async () => {
     const taskId = "task-pilot-tdd";
     const sessionID = "ses_pilot_tdd";
@@ -377,6 +403,15 @@ describe("Vela OpenCode profile files", () => {
       await hooks["tool.execute.before"](
         { tool: "skill", sessionID, callID: "call_tdd_skill" },
         { args: { name: "superpowers/test-driven-development" } }
+      );
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit_before_test" }, { args: { filePath: "src/app.ts" } })
+      ).rejects.toThrow("Vela Pilot execution must write or edit a relevant test file before editing production source files");
+
+      await hooks["tool.execute.before"](
+        { tool: "write", sessionID, callID: "call_pilot_test_write" },
+        { args: { filePath: "src/app.test.ts" } }
       );
 
       await expect(
@@ -546,11 +581,152 @@ describe("Vela OpenCode profile files", () => {
 
       await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
-      await hooks["tool.execute.before"]({ tool: "bash", sessionID, command: "pnpm build" }, { args: {} });
+      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_build_verify", command: "pnpm build" }, { args: {} });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_build_verify", command: "pnpm build" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
 
       await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
 
-      await hooks["tool.execute.before"]({ tool: "bash", sessionID, command: "pnpm test" }, { args: {} });
+      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" }, { args: {} });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("does not allow syntax checks to replace a failed test command with missing dependencies", async () => {
+    const taskId = "task-for-failed-test";
+    const sessionID = "ses_build_failed_test";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-failed-test-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(
+      join(planDir, "plan.md"),
+      [
+        "# Plan",
+        "",
+        "Verification:",
+        "- `npm test`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-failed-test.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "npm test" }, { args: {} });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "npm test" },
+        {
+          args: {},
+          state: {
+            structured: { exitCode: 1 },
+            error: "Error: Cannot find package 'jsdom'"
+          }
+        }
+      );
+      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_syntax", command: "node -c src/app.ts" }, { args: {} });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_syntax", command: "node -c src/app.ts" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Verification command failed: npm test");
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("requires build sessions to update the Vela plan checklist before completion", async () => {
+    const taskId = "task-for-plan-checkbox";
+    const sessionID = "ses_build_plan_checkbox";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-plan-checkbox-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    const planPath = join(planDir, "plan.md");
+    writeFileSync(
+      planPath,
+      [
+        "# Plan",
+        "",
+        "- [ ] Write test",
+        "- [ ] Implement feature",
+        "",
+        "Verification:",
+        "- `pnpm test`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-plan-checkbox.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "pnpm test" }, { args: {} });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Vela plan checklist was not updated");
+
+      writeFileSync(
+        planPath,
+        [
+          "# Plan",
+          "",
+          "- [x] Write test",
+          "- [ ] Implement feature",
+          "",
+          "Verification:",
+          "- `pnpm test`",
+          "",
+          "<!-- vela:plan-ready -->"
+        ].join("\n")
+      );
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
