@@ -148,6 +148,84 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("maps the native Vela post-plan question answer to plan execution", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-plan-decision-"));
+    const patchedSessions: unknown[] = [];
+    const commandBodies: unknown[] = [];
+    const questionReplies: unknown[] = [];
+    const pendingQuestions = [
+      {
+        id: "que_plan_decision",
+        sessionID: "ses_task",
+        questions: [
+          {
+            header: "Vela 下一步",
+            question: "计划已生成，下一步怎么处理？",
+            custom: false,
+            options: [
+              { label: "执行计划", description: "开始按当前计划实施改动。" },
+              { label: "请求高标准审查", description: "先保留计划，交给后续高标准复核流程审查。" },
+              { label: "修改计划", description: "继续补充或调整当前计划。" }
+            ]
+          }
+        ]
+      }
+    ];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      runtimeAdapter: {
+        async listQuestions() {
+          return pendingQuestions;
+        },
+        async respondQuestion(_binding, questionId, answers) {
+          questionReplies.push({ questionId, answers });
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
+          patchedSessions.push(JSON.parse(String(init?.body)));
+          return json({ id: "ses_task" });
+        }
+        if (requestUrl.includes("/api/session/ses_task/command")) {
+          commandBodies.push(JSON.parse(String(init?.body)));
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`unexpected request ${requestUrl}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), `# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions/que_plan_decision/respond`,
+      payload: { answers: [["执行计划"]] }
+    });
+    await waitFor(() => commandBodies.length === 1);
+
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({ accepted: true, action: "execute_plan", task: { stage: "executing" } });
+    expect(questionReplies).toEqual([{ questionId: "que_plan_decision", answers: [["执行计划"]] }]);
+    expect(patchedSessions[0]).toMatchObject({
+      permission: expect.arrayContaining([
+        { permission: "edit", action: "allow", pattern: "*" },
+        { permission: "write", action: "allow", pattern: "*" }
+      ])
+    });
+    expect(commandBodies[0]).toMatchObject({ command: "build-plan", arguments: taskId, agent: "vela-build" });
+    await app.close();
+  });
+
   it("prepares build-plan command execution without dispatching the command recursively", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-prepare-"));
     const patchedSessions: unknown[] = [];

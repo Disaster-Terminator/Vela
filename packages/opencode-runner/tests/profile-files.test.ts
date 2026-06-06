@@ -71,6 +71,13 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("Before that first question tool call on non-trivial product work, do not write files");
     expect(pilot).toContain("If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan");
     expect(pilot).toContain("Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks");
+    expect(pilot).toContain("## Post-Plan Decision Gate");
+    expect(pilot).toContain("header: `Vela 下一步`");
+    expect(pilot).toContain("question: `计划已生成，下一步怎么处理？`");
+    expect(pilot).toContain("label: `执行计划`");
+    expect(pilot).toContain("label: `请求高标准审查`");
+    expect(pilot).toContain("label: `修改计划`");
+    expect(pilot).toContain("Vela will switch the session into execution");
     expect(pilot).not.toContain("workflow plugin blocks");
     expect(pilot).not.toContain("CLEARANCE CHECKLIST");
     expect(pilot).not.toContain("Question({");

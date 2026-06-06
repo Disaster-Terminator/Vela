@@ -390,7 +390,18 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       if (!task) return taskNotFound(reply);
       const binding = storage.getRuntimeBinding(task.id);
       if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+      const pendingQuestions = options.runtimeAdapter?.listQuestions ? await options.runtimeAdapter.listQuestions(binding) : [];
+      const pendingQuestion = pendingQuestions.find((item) => item.id === request.params.questionId);
+      const decision = velaPlanDecisionAnswer(pendingQuestion, request.body.answers ?? []);
       await options.runtimeAdapter?.respondQuestion?.(binding, request.params.questionId, request.body.answers ?? []);
+      if (decision === "execute_plan") {
+        const prepared = await prepareBuildPlanCommand(storage, options, task.id, reply);
+        if (!prepared) return;
+        if (prepared.executionRunId) {
+          void dispatchBuildPlanCommand(storage, options, prepared.task, prepared.binding, prepared.executionRunId);
+        }
+        return reply.code(202).send({ accepted: true, action: "execute_plan", task: prepared.task, executionRunId: prepared.executionRunId });
+      }
       return { accepted: true };
     }
   );
@@ -563,6 +574,18 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
     return { synced: true, task: updated };
   }
   return { synced: true, task: latest };
+}
+
+function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, answers: string[][]) {
+  const prompt = question?.questions?.[0];
+  if (!prompt) return undefined;
+  if (prompt.header !== "Vela 下一步" || prompt.question !== "计划已生成，下一步怎么处理？") return undefined;
+  const labels = prompt.options.map((option) => option.label);
+  if (!["执行计划", "请求高标准审查", "修改计划"].every((label) => labels.includes(label))) return undefined;
+  if (answers[0]?.includes("执行计划")) return "execute_plan";
+  if (answers[0]?.includes("请求高标准审查")) return "request_review";
+  if (answers[0]?.includes("修改计划")) return "revise_plan";
+  return undefined;
 }
 
 async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
