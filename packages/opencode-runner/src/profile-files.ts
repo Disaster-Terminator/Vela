@@ -250,7 +250,7 @@ function velaVerificationBeforeCompletionSkill(): string {
     "3. Record exact commands and pass/fail outcomes.",
     "4. Inspect `git status` and the diff before committing.",
     "5. Create the local commit only after verification is acceptable.",
-    "6. Write `.vela/pr.md` after the commit with Chinese PR title, body, verification evidence, branch, commit SHA, and Vela task id.",
+    "6. Write `.vela/pr.md` after the commit with public PR title/body, verification evidence, branch, and commit SHA. Put Vela task id only in Internal Notes; never leak it into public PR title/body.",
     "",
     "Do not push, merge, or create a PR. Vela API/UI owns PR creation."
   ].join("\n");
@@ -770,7 +770,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without .vela/pr.md PR handoff." }))
-          throw new Error("Vela build session ended without .vela/pr.md. After the local commit, write a Chinese PR handoff containing title, body, verification evidence, commit SHA, branch, and Vela task id.")
+          throw new Error("Vela build session ended without .vela/pr.md. After the local commit, write a PR handoff containing public PR title/body, verification evidence, commit SHA, and branch. Put Vela task id only in Internal Notes.")
         }
       }
     }

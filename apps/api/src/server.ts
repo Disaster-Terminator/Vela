@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import type { TaskRuntimeBinding } from "@vela/core";
+import { prHandoffPublicBody, prHandoffPublicTitle, type TaskRuntimeBinding } from "@vela/core";
 import {
   buildStagePermissionRules,
   buildVelaArtifactWorkspace,
@@ -71,8 +71,8 @@ export function createPrProviderFromEnv(
   return async (input) => {
     const headBranch = input.request.headBranch || input.prHandoff?.headBranch || input.binding.worktree.branch;
     const baseBranch = input.request.baseBranch || input.prHandoff?.baseBranch || configuredBase;
-    const title = input.request.title || input.prHandoff?.title || input.task.title;
-    const body = input.request.body || input.prHandoff?.body;
+    const title = input.request.title || (input.prHandoff ? prHandoffPublicTitle(input.prHandoff) : undefined) || input.task.title;
+    const body = input.request.body || (input.prHandoff ? prHandoffPublicBody(input.prHandoff) : undefined);
     const commitSha = input.prHandoff?.commitSha || input.changeArtifact.headSha;
     const targetRepo = repo ?? githubRepoFromGitRemoteUrl(gitRun(input.binding.worktree.path, ["remote", "get-url", remote]).stdout);
 

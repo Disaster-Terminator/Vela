@@ -411,6 +411,20 @@ describe("P0 core schemas", () => {
     ).toBe("实现文章阅读信息");
 
     expect(
+      PrHandoffArtifactSchema.parse({
+        schemaVersion: "vela.pr_handoff.v2",
+        taskId: "task-1",
+        prTitle: "feat(article): display reading metadata",
+        prBody: "## Summary\n- Add article reading metadata\n\n## Tests\n- npm run test",
+        handoffMarkdown: "# PR handoff\n\n## Title\nfeat(article): display reading metadata",
+        baseBranch: "main",
+        headBranch: "vela/task-1-word-count",
+        commitSha: "head",
+        verificationSummary: "npm run test"
+      }).schemaVersion
+    ).toBe("vela.pr_handoff.v2");
+
+    expect(
       PrHandoffArtifactSchema.safeParse({
         schemaVersion: "vela.pr_handoff.v1",
         taskId: "task-1",

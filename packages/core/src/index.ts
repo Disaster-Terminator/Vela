@@ -524,7 +524,7 @@ export const PrArtifactSchema = z.object({
 
 export type PrArtifact = z.infer<typeof PrArtifactSchema>;
 
-export const PrHandoffArtifactSchema = z.object({
+export const LegacyPrHandoffArtifactSchema = z.object({
   schemaVersion: z.literal("vela.pr_handoff.v1"),
   taskId: z.string().min(1),
   title: z.string().min(1),
@@ -535,4 +535,30 @@ export const PrHandoffArtifactSchema = z.object({
   verificationSummary: z.string().min(1)
 });
 
+export const PublicPrHandoffArtifactSchema = z.object({
+  schemaVersion: z.literal("vela.pr_handoff.v2"),
+  taskId: z.string().min(1),
+  prTitle: z.string().min(1),
+  prBody: z.string().min(1),
+  handoffMarkdown: z.string().min(1),
+  baseBranch: z.string().min(1).optional(),
+  headBranch: z.string().min(1).optional(),
+  commitSha: z.string().min(1),
+  verificationSummary: z.string().min(1)
+});
+
+export const PrHandoffArtifactSchema = z.union([LegacyPrHandoffArtifactSchema, PublicPrHandoffArtifactSchema]);
+
 export type PrHandoffArtifact = z.infer<typeof PrHandoffArtifactSchema>;
+
+export function prHandoffPublicTitle(handoff: PrHandoffArtifact): string {
+  return "prTitle" in handoff ? handoff.prTitle : handoff.title;
+}
+
+export function prHandoffPublicBody(handoff: PrHandoffArtifact): string {
+  return "prBody" in handoff ? handoff.prBody : handoff.body;
+}
+
+export function prHandoffSourceMarkdown(handoff: PrHandoffArtifact): string {
+  return "handoffMarkdown" in handoff ? handoff.handoffMarkdown : handoff.body;
+}

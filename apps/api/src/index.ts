@@ -14,7 +14,7 @@ import type {
   TaskShellTarget,
   VerifyReport
 } from "@vela/core";
-import { isInternalRuntimeMessage, runtimeTimelineFromEvents } from "@vela/core";
+import { isInternalRuntimeMessage, prHandoffPublicBody, prHandoffPublicTitle, prHandoffSourceMarkdown, runtimeTimelineFromEvents } from "@vela/core";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import {
   buildStagePermissionRules,
@@ -455,8 +455,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
     const prRequest = {
       ...request.body,
-      ...(request.body.title ? {} : { title: handoff?.title }),
-      ...(request.body.body ? {} : { body: handoff?.body }),
+      ...(request.body.title || !handoff ? {} : { title: prHandoffPublicTitle(handoff) }),
+      ...(request.body.body || !handoff ? {} : { body: prHandoffPublicBody(handoff) }),
       ...(request.body.headBranch ? {} : { headBranch: handoff?.headBranch }),
       ...(request.body.baseBranch ? {} : { baseBranch: handoff?.baseBranch })
     };
@@ -611,7 +611,14 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
   const handoff = parsePrHandoff(task, content, binding.worktree.branch, commitSha, verify);
   if (!handoff) return { synced: false, task };
   const current = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
-  if (current?.title === handoff.title && current.body === handoff.body && current.commitSha === handoff.commitSha && current.verificationSummary === handoff.verificationSummary) {
+  if (
+    current &&
+    prHandoffPublicTitle(current) === prHandoffPublicTitle(handoff) &&
+    prHandoffPublicBody(current) === prHandoffPublicBody(handoff) &&
+    prHandoffSourceMarkdown(current) === prHandoffSourceMarkdown(handoff) &&
+    current.commitSha === handoff.commitSha &&
+    current.verificationSummary === handoff.verificationSummary
+  ) {
     return { synced: false, task };
   }
   const saved = storage.saveArtifact({ taskId: task.id, kind: "pr_handoff", path: workspace.files.pr, payload: handoff });
@@ -637,27 +644,89 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
 }
 
 function parsePrHandoff(task: Task, content: string, headBranch: string, commitSha: string, verify: VerifyReport | undefined): PrHandoffArtifact | undefined {
-  const lines = content.split(/\r?\n/);
-  const firstHeading = lines.map((line) => line.trim()).find((line) => /^#\s+/.test(line));
-  const labeledTitle = lines.map((line) => line.trim()).find((line) => /^(?:标题|title)\s*[:：]\s*/i.test(line));
-  const title = (labeledTitle?.replace(/^(?:标题|title)\s*[:：]\s*/i, "") || firstHeading?.replace(/^#\s+/, "") || task.title).trim();
-  const body = content.trim();
-  if (!title || !body) return undefined;
+  const handoffMarkdown = content.trim();
+  const prTitle = (extractPrTitleFromHandoff(handoffMarkdown) || task.title).trim();
+  const prBody = (extractPublicPrBodyFromHandoff(handoffMarkdown) || `## 改动摘要\n\n${task.title}`).trim();
+  if (!prTitle || !prBody) return undefined;
   return {
-    schemaVersion: "vela.pr_handoff.v1",
+    schemaVersion: "vela.pr_handoff.v2",
     taskId: task.id,
-    title,
-    body,
+    prTitle,
+    prBody,
+    handoffMarkdown,
     headBranch,
     commitSha,
-    verificationSummary: summarizeVerifyReport(verify) ?? extractPrHandoffVerificationSummary(content) ?? "未记录验证报告"
+    verificationSummary: summarizeVerifyReport(verify) ?? extractPrHandoffVerificationSummary(handoffMarkdown) ?? "未记录验证报告"
   };
 }
 
 function prHandoffHasVerificationEvidence(handoff: PrHandoffArtifact | undefined) {
   if (!handoff) return false;
   if (handoff.verificationSummary && handoff.verificationSummary !== "未记录验证报告") return true;
-  return Boolean(extractPrHandoffVerificationSummary(handoff.body));
+  return Boolean(extractPrHandoffVerificationSummary(prHandoffSourceMarkdown(handoff)));
+}
+
+function extractPrTitleFromHandoff(content: string): string | undefined {
+  const lines = content.split(/\r?\n/);
+  const labeledTitle = lines.map((line) => line.trim()).find((line) => /^(?:PR\s*)?(?:标题|title)\s*[:：]\s*/i.test(line));
+  const titleFromLabel = stripInlineMarkdown(labeledTitle?.replace(/^(?:PR\s*)?(?:标题|title)\s*[:：]\s*/i, "") ?? "");
+  if (titleFromLabel) return titleFromLabel;
+
+  const titleSectionStart = lines.findIndex((line) => {
+    const heading = markdownHeading(line);
+    return Boolean(heading && /^(?:PR\s*)?(?:标题|title)$/i.test(heading.text));
+  });
+  if (titleSectionStart >= 0) {
+    for (const line of lines.slice(titleSectionStart + 1)) {
+      if (markdownHeading(line)) break;
+      const title = stripInlineMarkdown(line);
+      if (title) return title;
+    }
+  }
+
+  const firstHeading = lines.map(markdownHeading).find((heading) => heading?.level === 1);
+  const fallback = stripInlineMarkdown(firstHeading?.text.replace(/^PR\s*交接\s*[:：]\s*/i, "") ?? "");
+  return fallback || undefined;
+}
+
+function extractPublicPrBodyFromHandoff(content: string): string | undefined {
+  const output: string[] = [];
+  let dropSection = false;
+  for (const line of content.split(/\r?\n/)) {
+    const heading = markdownHeading(line);
+    if (heading) {
+      if (heading.level === 1) {
+        dropSection = false;
+        continue;
+      }
+      dropSection = isInternalPrHandoffSection(heading.text);
+      if (dropSection) continue;
+    }
+    if (!dropSection) output.push(line);
+  }
+  const body = output.join("\n").replace(/^\s+/, "").replace(/\s+$/, "");
+  return body || undefined;
+}
+
+function isInternalPrHandoffSection(heading: string): boolean {
+  const normalized = heading.trim().toLowerCase();
+  return /^(?:pr\s*)?(?:标题|title)$/.test(normalized) || /^(?:任务上下文|task context|context)$/.test(normalized) || /^用户已确认/.test(normalized);
+}
+
+function markdownHeading(line: string): { level: number; text: string } | undefined {
+  const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line.trim());
+  if (!match) return undefined;
+  return { level: match[1]?.length ?? 1, text: stripInlineMarkdown(match[2] ?? "") };
+}
+
+function stripInlineMarkdown(value: string): string {
+  return value
+    .trim()
+    .replace(/^[-*+]\s+/, "")
+    .replace(/^`(.+)`$/, "$1")
+    .replace(/^\*\*(.+)\*\*$/, "$1")
+    .replace(/^__(.+)__$/, "$1")
+    .trim();
 }
 
 function extractPrHandoffVerificationSummary(content: string) {
@@ -779,9 +848,10 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
       "按计划修改代码。行为变更和 bugfix 需要新增或更新聚焦测试；如果确实没有合适测试面，必须记录具体 no-test rationale。",
       "运行计划中的验证命令。只跑语法检查不算完成；没有验证证据不要声称任务完成。",
       "验证通过后用 `git status` 和 `git diff` 复核改动，然后用 `git add` 与 `git commit` 在当前 task worktree 创建本次交付 commit。",
-      "提交成功后再写入 PR handoff 文件，文件必须包含中文 PR 标题、描述、验证证据、当前 commit SHA、分支和 Vela task id。",
+      "提交成功后再写入 PR handoff 文件。文件必须包含公开 PR 标题、公开 PR 描述、验证证据、当前 commit SHA、分支；Vela task id 只能放入 Internal Notes/内部备注，不得放入公开 PR 标题或描述。",
+      "`.vela/pr.md` 推荐结构：`## PR Title`、`## PR Body`、`## Verification`、`## Internal Notes`。Vela 创建 GitHub PR 时只使用公开 PR 标题和公开 PR 描述。",
       "不要 push，不要创建 PR；Vela API 和前端按钮负责创建 PR。",
-      "完成后生成中文结果摘要，并在 PR handoff 文件中准备中文 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
+      "完成后生成中文结果摘要，并在 PR handoff 文件中准备不含 Vela 内部上下文的公开 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
     ].join("\n")
   );
   return { task: updatedTask, binding: activeBinding, executionRunId: run };
@@ -1018,7 +1088,17 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     logs: { lines: publicLogLines(events) },
     blockingInteraction: blockingInteraction(storage, task),
     verify: verify ?? null,
-    pr: pr ?? (prHandoff ? { status: "ready", url: null, title: prHandoff.title, body: prHandoff.body, headBranch: prHandoff.headBranch, commitSha: prHandoff.commitSha } : null),
+    pr: pr
+      ?? (prHandoff
+        ? {
+            status: "ready",
+            url: null,
+            title: prHandoffPublicTitle(prHandoff),
+            body: prHandoffPublicBody(prHandoff),
+            headBranch: prHandoff.headBranch,
+            commitSha: prHandoff.commitSha
+          }
+        : null),
     controls: {
       canAcceptPlan: task.stage === "plan_ready",
       canRun: ["plan_ready", "failed", "needs_repair"].includes(task.stage),

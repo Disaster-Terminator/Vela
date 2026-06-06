@@ -205,10 +205,11 @@ describe("API server environment", () => {
       },
       binding,
       prHandoff: {
-        schemaVersion: "vela.pr_handoff.v1",
+        schemaVersion: "vela.pr_handoff.v2",
         taskId: "task-1",
-        title: "实现文章阅读信息",
-        body: "## 概要\n- 增加文章阅读信息",
+        prTitle: "feat(article): display reading metadata",
+        prBody: "## 概要\n- 增加文章阅读信息",
+        handoffMarkdown: "# PR 交接：实现文章阅读信息\n\n## 任务上下文\n- Vela task id: task-1",
         headBranch: "vela/task-1",
         commitSha: "head",
         verificationSummary: "pnpm test: passed"
@@ -245,7 +246,7 @@ describe("API server environment", () => {
         "--base",
         "main",
         "--title",
-        "实现文章阅读信息",
+        "feat(article): display reading metadata",
         "--body",
         "## 概要\n- 增加文章阅读信息"
       ]

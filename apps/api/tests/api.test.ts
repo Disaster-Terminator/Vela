@@ -128,6 +128,91 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("extracts public PR title and body from an internal handoff without leaking Vela context", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-public-pr-handoff-"));
+    const createPrCalls: CreatePrInput[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      },
+      async createPr(input) {
+        createPrCalls.push(input);
+        return {
+          schemaVersion: "vela.pr.v1",
+          provider: "github",
+          owner: "raystorm",
+          repo: "Vela",
+          branch: input.request.headBranch ?? "vela/task",
+          commitSha: "head",
+          url: "https://github.com/raystorm/Vela/pull/1",
+          status: "created"
+        };
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePrHandoff(
+      worktree,
+      [
+        "# PR 交接：在文章正文下方显示「本文共 XXX 字，预计阅读 X 分钟」",
+        "",
+        "## 标题",
+        "",
+        "`feat(article): display word count and reading time below article body`",
+        "",
+        "## 任务上下文",
+        "",
+        `- Vela 任务 ID：\`${taskId}\``,
+        "- 计划文件：`.vela/plan.md`",
+        "- 工作目录：项目根",
+        "",
+        "## 改动摘要",
+        "",
+        "- 在文章详情页展示字数和预计阅读时间。",
+        "",
+        "## 验证证据",
+        "",
+        "| 命令 | 结果 |",
+        "| --- | --- |",
+        "| `npm test` | 通过 |"
+      ].join("\n")
+    );
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const prResponse = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
+
+    expect(snapshot.json().task.stage).toBe("pr_ready");
+    expect(snapshot.json().pr).toMatchObject({
+      status: "ready",
+      title: "feat(article): display word count and reading time below article body",
+      body: expect.stringContaining("## 改动摘要")
+    });
+    expect(snapshot.json().pr.body).toContain("## 验证证据");
+    expect(snapshot.json().pr.body).not.toContain("PR 交接");
+    expect(snapshot.json().pr.body).not.toContain("任务上下文");
+    expect(snapshot.json().pr.body).not.toContain("Vela 任务 ID");
+    expect(prResponse.statusCode).toBe(200);
+    expect(createPrCalls[0]?.request.title).toBe("feat(article): display word count and reading time below article body");
+    expect(createPrCalls[0]?.request.body).toContain("## 改动摘要");
+    expect(createPrCalls[0]?.request.body).not.toContain("Vela 任务 ID");
+    await app.close();
+  });
+
   it("promotes a task when the OpenCode planner writes the single plan file", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-sync-"));
     const app = buildApiApp({
