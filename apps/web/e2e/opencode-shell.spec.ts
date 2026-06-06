@@ -38,7 +38,7 @@ test("Vela home remains the entry, then created tasks enter the protected OpenCo
         schemaVersion: "vela.task_shell_target.v1",
         taskId,
         mode: "opencode_app",
-        href: `/opencode-shell-fixture?task=${taskId}`,
+        href: shellTargetRequests === 1 ? `/tasks/${taskId}` : `/opencode-shell-fixture?task=${taskId}`,
         runtimeStatus: shellTargetRequests === 1 ? "ready" : "executing",
         sessionBound: shellTargetRequests > 1
       }
@@ -55,6 +55,27 @@ test("Vela home remains the entry, then created tasks enter the protected OpenCo
   expect(shellTargetRequests).toBeGreaterThan(1);
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(page.locator('[data-question-wizard="true"]')).toHaveCount(0);
+});
+
+test("task shell handoff opens a concrete worktree shell URL even without a session-bound id", async ({ page }) => {
+  const taskId = "pr-created-opencode-shell-fixture";
+
+  await page.route(`**/api/tasks/${taskId}/shell-target`, async (route) => {
+    await route.fulfill({
+      json: {
+        schemaVersion: "vela.task_shell_target.v1",
+        taskId,
+        mode: "opencode_app",
+        href: `/opencode-pr-created-shell?task=${taskId}`,
+        runtimeStatus: "ready",
+        sessionBound: false
+      }
+    });
+  });
+
+  await page.goto(`${appBaseUrl}/tasks/${taskId}/run`);
+
+  await expect(page).toHaveURL(new RegExp(`/opencode-pr-created-shell\\?task=${taskId}&vela_home_url=http%3A%2F%2F127\\.0\\.0\\.1%3A5173$`));
 });
 
 test("task shell handoff shows only a centered loading animation while waiting for OpenCode", async ({ page }) => {
@@ -123,7 +144,7 @@ test("home keeps a just-created task visible when the first list refresh is stal
         schemaVersion: "vela.task_shell_target.v1",
         taskId,
         mode: "opencode_app",
-        href: `/opencode-shell-fixture?task=${taskId}`,
+        href: `/tasks/${taskId}`,
         runtimeStatus: "created",
         sessionBound: false
       }

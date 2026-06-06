@@ -239,7 +239,7 @@ function TaskRunRoute() {
         if (cancelled) {
           return;
         }
-        if (!target.sessionBound) {
+        if (!target.sessionBound && isPendingTaskShellTarget(target.href, taskId)) {
           retryTimer = setTimeout(() => void openWhenReady(), 700);
           return;
         }
@@ -283,6 +283,11 @@ function TaskRunRoute() {
       <div className="route-loading-spinner" data-loading-spinner aria-hidden="true" />
     </main>
   );
+}
+
+function isPendingTaskShellTarget(href: string, taskId: string): boolean {
+  const url = new URL(href, window.location.href);
+  return url.origin === window.location.origin && url.pathname === `/tasks/${encodeURIComponent(taskId)}`;
 }
 
 function isRetryableTaskShellTargetError(error: unknown): boolean {
