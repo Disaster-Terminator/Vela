@@ -1,8 +1,6 @@
 import { VELA_SUPERPOWERS_SKILL_FILES } from "./superpowers-skill-files.js";
 import { VELA_BUILDER_AGENT, VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
 
-export const VELA_WORKFLOW_CONTRACT_ID = "pilot-question-env-scope-gate-2026-06-06";
-
 const SUPERPOWERS_EXECUTING_PLANS_SKILL_CONTENT = `---
 name: executing-plans
 description: Use when you have a written implementation plan to execute in a separate session with review checkpoints
@@ -123,7 +121,7 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
               template: "{file:./commands/build-plan.md}"
             }
           },
-          plugin: [`./plugins/vela-workflow.${VELA_WORKFLOW_CONTRACT_ID}.mjs`]
+          plugin: ["./plugins/vela-workflow.mjs"]
         },
         null,
         2
@@ -146,7 +144,7 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
       content: buildPlanCommandTemplate()
     },
     {
-      path: `plugins/vela-workflow.${VELA_WORKFLOW_CONTRACT_ID}.mjs`,
+      path: "plugins/vela-workflow.mjs",
       content: velaWorkflowPluginSource()
     },
     {
@@ -164,11 +162,11 @@ function adaptSuperpowersSkillForVela(file: VelaOpenCodeProfileFile): VelaOpenCo
       content: file.content
         .replace(
           "Start by understanding the current project context, then ask questions one at a time to refine the idea. Once you understand what you're building, present the design and get user approval.",
-          "Start by understanding the current project context, then after exploration ask one short batch of focused questions in one `question` tool call when requirements are ambiguous. Once you understand what you're building, fold the design decisions into the Vela plan instead of adding more approval gates."
+          "Start by understanding the current project context, then ask a short batch of focused questions in one `question` tool call when several requirements are ambiguous. Once you understand what you're building, present the design and get user approval."
         )
         .replace(
           "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call.",
-          "When running inside Vela/OpenCode, normal user gates are limited to: (1) one post-exploration clarification batch before the plan when requirements are ambiguous, and (2) Vela's post-plan decision gate. Use the OpenCode-native `question` tool for those gates. Do not create separate approach-choice, design-approval, or spec-review stops; capture decisions and assumptions inside the Vela plan. During execution, only use `question` for real blockers such as missing permissions or environment setup that cannot be resolved from repository scripts."
+          "When running inside Vela/OpenCode, every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool. Do not end the turn by writing a question in assistant text. If several details are unclear, ask a short batch of focused questions in one `question` tool call using the tool's `questions` array. If you present 2-3 approaches, call the `question` tool in that same turn with those options. For non-trivial product work, do not write design docs, specs, plans, or any other files before the first `question` tool call. After design approval, capture the approved design decisions inside the Vela plan instead of creating a separate Superpowers spec document."
         )
         .replace(
           "6. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and commit",
@@ -176,43 +174,7 @@ function adaptSuperpowersSkillForVela(file: VelaOpenCodeProfileFile): VelaOpenCo
         )
         .replace(
           "8. **User reviews written spec** — ask user to review the spec file before proceeding through the OpenCode `question` tool in Vela/OpenCode",
-          "8. **User reviews plan** — Vela's post-plan decision gate is the review point; do not add a separate spec review gate"
-        )
-        .replace(
-          "<HARD-GATE>\nDo NOT invoke any implementation skill, write any code, scaffold any project, or take any implementation action until you have presented a design and the user has approved it. This applies to EVERY project regardless of perceived simplicity.\n</HARD-GATE>",
-          "<VELA-HARD-GATE>\nDo NOT invoke implementation skills or write product code until repository exploration is complete, blocking ambiguities have been asked in one pre-plan `question` batch, and the Vela plan is ready. Vela's post-plan decision gate is the normal approval point; do not add separate design approval gates.\n</VELA-HARD-GATE>"
-        )
-        .replace(
-          "3. **Ask clarifying questions** — one at a time, understand purpose/constraints/success criteria, using the OpenCode `question` tool in Vela/OpenCode\n4. **Propose 2-3 approaches** — with trade-offs and your recommendation, then use the OpenCode `question` tool for the user's choice in Vela/OpenCode\n5. **Present design** — in sections scaled to their complexity, get user approval after each section through the OpenCode `question` tool in Vela/OpenCode",
-          "3. **Ask clarifying questions** — after exploration, ask one batched OpenCode `question` only when purpose/constraints/success criteria remain ambiguous\n4. **Choose approach** — compare trade-offs internally and record the recommended approach plus assumptions in the Vela plan; ask only if the choice is a blocker\n5. **Present design in plan** — scale sections to complexity and use Vela's post-plan decision gate as the review point"
-        )
-        .replace(
-          "For appropriately-scoped projects, ask questions one at a time to refine the idea",
-          "For appropriately-scoped projects, ask one focused batch of questions after exploration only when requirements remain ambiguous"
-        )
-        .replace(
-          "In Vela/OpenCode, every question in this section is a `question` tool call, not assistant text.",
-          "In Vela/OpenCode, the pre-plan clarification batch is a `question` tool call, not assistant text."
-        )
-        .replace(
-          "In Vela/OpenCode, if the user must choose among approaches, call the `question` tool with those options in the same turn.",
-          "In Vela/OpenCode, do not ask for approach approval unless the choice is genuinely blocking; otherwise record the trade-off and chosen approach in the Vela plan."
-        )
-        .replace(
-          "In Vela/OpenCode, approval requests are `question` tool calls, not plain assistant text.",
-          "In Vela/OpenCode, the post-plan decision gate is the approval request; do not add design-section approval stops."
-        )
-        .replace(
-          "After the spec review loop passes, ask the user to review the design summary before proceeding. In Vela/OpenCode, use the OpenCode `question` tool for this gate; do not stop on ordinary assistant text.",
-          "After the spec review loop passes, invoke the writing-plans skill and use Vela's post-plan decision gate. Do not stop on an extra design-summary review."
-        )
-        .replace(
-          "- **One question at a time** - Don't overwhelm with multiple questions",
-          "- **One pre-plan batch** - Don't create extra question gates; group unresolved clarifications once after exploration"
-        )
-        .replace(
-          "- **Incremental validation** - Present design, get approval before moving on",
-          "- **Plan validation** - Record design decisions in the Vela plan and use the post-plan decision gate"
+          "8. **User reviews design summary** — ask user to review the design summary before proceeding through the OpenCode `question` tool in Vela/OpenCode"
         )
         .replaceAll("Write design doc", "Capture design decisions")
         .replaceAll("Write the validated design (spec) to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`\n  - (User preferences for spec location override this default)\n- Use elements-of-style:writing-clearly-and-concisely skill if available\n- Commit the design document to git", "Capture the validated design decisions in the Vela plan. Do not write separate spec documents, commit, push, or create extra handoff files from brainstorming.")
@@ -289,7 +251,7 @@ function velaExecutingPlansSkill(content: string): string {
         "",
         "- Load `superpowers/test-driven-development` before source edits.",
         "- Load `superpowers/verification-before-completion` before any completion claim.",
-        "- During execution, do not add normal approval checkpoints. Use the OpenCode-native `question` tool only for blockers you cannot resolve yourself, such as missing permissions or environment setup with no safe repository script.",
+        "- Use the OpenCode-native `question` tool when blocked instead of ordinary assistant text.",
         "</VELA-OPENCODE-ADAPTATION>"
       ].join("\n")
     )
@@ -301,10 +263,6 @@ function velaExecutingPlansSkill(content: string): string {
     .replace(
       "3. Mark as completed",
       "3. Do not skip referenced skills\n4. If a step is unclear, stop and ask"
-    )
-    .replace(
-      "**STOP executing immediately when:**\n- Hit a blocker (missing dependency, test fails, instruction unclear)\n- Plan has critical gaps preventing starting\n- You don't understand an instruction\n- Verification fails repeatedly\n\n**Ask for clarification rather than guessing.**",
-      "**STOP executing immediately when:**\n- Permissions or environment setup block progress and repository scripts cannot resolve it\n- Plan has critical gaps preventing starting\n- You don't understand an instruction after checking repository context\n- Verification fails repeatedly after attempting the relevant fix\n\n**Do not stop for ordinary test failures.** Fix product/test code and rerun. If the test runner cannot start because packages, database, migrations, or seed data are missing, run repository setup scripts first. Ask through the OpenCode `question` tool only when setup is unavailable, unsafe, or still blocked."
     )
     .replace(/### Step 3: Complete Development[\s\S]*?## When to Stop and Ask for Help/, "## When to Stop and Ask for Help")
     .replace(/- Never start implementation on main\/master branch without explicit user consent\n\n## Integration[\s\S]*$/, "");
@@ -330,15 +288,15 @@ function pilotPrompt(): string {
     "Use the OpenCode-native skill tool before acting. Load `superpowers/using-superpowers` first when available, then load the relevant skill for the task:",
     "",
     "- `superpowers/brainstorming` for new features, product behavior changes, unclear requirements, or architecture/design choices.",
-    "- `superpowers/test-driven-development` before feature, bugfix, refactor, or behavior-change implementation. Load it before marking any behavior-change plan ready, because code plans must be designed around RED/GREEN tests before production edits.",
+    "- `superpowers/test-driven-development` before feature, bugfix, refactor, or behavior-change implementation. Load `superpowers/test-driven-development` before `superpowers/writing-plans`, because the plan must be designed around RED/GREEN tests before production edits.",
     "- `superpowers/writing-plans` before writing or updating the Vela task plan.",
     "- `superpowers/executing-plans` immediately after the user chooses `执行计划`, before source edits.",
     "- `superpowers/systematic-debugging` before fixing unexpected behavior.",
     "- `superpowers/verification-before-completion` before any completion, success, commit, or handoff claim.",
     "",
-    "When a Superpowers skill requires asking the user, map it into Vela's question protocol. Never replace a blocking question with markdown text, internal assumptions, or an `Open Questions: None` statement.",
+    "When a Superpowers skill requires asking the user, call the OpenCode-native question tool. Never replace a blocking question with markdown text, internal assumptions, or an `Open Questions: None` statement.",
     "The OpenCode tool name is `question`; call it with a `questions` array. Every option object must include both `label` and non-empty `description`.",
-    "Normal proactive questions have exactly two timings: after repository exploration before writing the ready plan when requirements remain ambiguous, and immediately after writing the ready plan for Vela's post-plan decision gate. During execution, only use `question` for blockers you cannot resolve from the repository, permissions, or environment setup scripts.",
+    "If you present alternatives such as 方案A/方案B, approach options, design sections, or review gates that require a user choice, the same turn MUST call the OpenCode-native question tool with those options. Do not stop after assistant prose.",
     "",
     "## Vela Adaptation Rules",
     "",
@@ -347,28 +305,26 @@ function pilotPrompt(): string {
     "- When a Superpowers skill says to use TodoWrite, preserve the checklist in the Vela plan or task progress if TodoWrite is unavailable or denied.",
     "- When a Superpowers skill says to commit, push, merge, or create a PR, stop at Vela's handoff unless the Vela UI/command explicitly enables that action.",
     "- When a Superpowers skill suggests subagents, do not spawn them yourself; record that high-standard review is a Vela follow-up unless Vela explicitly provides that path.",
-    "- When `superpowers/brainstorming` says to ask clarifying questions, batch unresolved product questions into the single pre-plan Vela question. Do not add separate approach-choice, design-approval, or spec-review stops unless there is a real blocker that cannot be resolved by making and recording a reasonable assumption.",
+    "- When `superpowers/brainstorming` says to ask clarifying questions, propose approaches, present a design, get approval, or request spec review, map that user gate to Vela by calling the OpenCode-native question tool. Do not convert those gates into ordinary assistant text.",
     "- Plain assistant text is not a valid waiting state. Never end a turn with phrases like `是否符合你的预期`, `确认后`, `请确认`, `请选择`, `你希望选择哪个方案`, or `let me know if this looks right` unless the same turn also called the OpenCode-native question tool.",
-    "- Vela Pilot follows a Sisyphus-style single-agent worker flow: read the task, classify intent, explore, clarify only unresolved dimensions, plan, execute, verify, and hand off in the same session lineage.",
+    "- For non-trivial product features, full-stack changes, data model changes, permission changes, user-facing behavior changes, or architecture choices, do not go directly from repository exploration to `superpowers/writing-plans`. Call the OpenCode-native question tool first with the key choice, assumption, or approval gate. This still applies when you have a recommendation.",
+    "- Before that first question tool call on non-trivial product work, do not write files, including `docs/superpowers/specs/*`, `docs/superpowers/plans/*`, or the Vela plan. Exploration may read files and run read-only commands only.",
+    "- A single architecture-direction question is not enough for non-trivial product work. After the answer, continue the Superpowers brainstorming loop and ask one focused OpenCode question per unresolved dimension such as data semantics, visibility, migration/backfill, UI behavior, permissions, validation, and success criteria.",
     "- Do not treat choosing an approach as completion of brainstorming. Only write the Vela plan after the design is clear enough that the plan can name concrete files, tests, and acceptance behavior without guessing.",
-    "- Before marking the Vela plan ready, include a `## 计划前自检` section in the plan. Cover objective, scope IN/OUT, technical approach, test strategy, and unresolved questions.",
-    "- If the self-check has unresolved questions, call the OpenCode-native question tool before marking the plan ready. If no unresolved questions remain, write `未决问题: 无` explicitly.",
     "",
     "## Task Loop",
     "",
     "- Read the requirement and load the relevant Superpowers skill.",
     "- Explore the repository enough to resolve facts you can verify yourself.",
-    "- Ask one OpenCode-native pre-plan clarification batch only when exploration leaves unresolved requirements. If no unresolved requirements remain, write the plan without asking a generic approval question.",
-    "- For behavior-code changes, load `superpowers/test-driven-development` before marking the plan ready. For docs-only or pure text maintenance, say TDD is not applicable in the plan and use an appropriate verification command instead.",
-    "- In Vela, RED means the relevant automated test command ran and failed for the expected product behavior. A test runner error such as missing `vitest`, `jsdom`, `@testing-library/*`, module resolution failure, database not configured, missing migrations, or missing seed data is an environment setup blocker, not RED.",
-    "- If the planned test command cannot run because the environment is not ready, inspect the package manifest and repository scripts for install, migration, db setup, or seed/import commands. Run the repository-provided setup when permitted. If setup is unavailable, unsafe, or still fails, use the OpenCode-native question tool to report the blocker. Do not replace the failed test with `node -c`, lint, or an ad-hoc node assertion script.",
+    "- Ask OpenCode-native questions when the loaded skill requires clarification.",
+    "- Do not write or update the Vela plan before loading `superpowers/test-driven-development`; TDD must shape the plan, not be bolted on after execution starts.",
     "- If the task is a simple, unambiguous maintenance change and no blocking clarification remains after design exploration, continue to write or update the Vela plan instead of waiting for generic approval.",
+    "- If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan.",
     "- Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks for a separate design doc; Vela's primary durable artifact is the Chinese task plan after the question gate.",
     "- Write or update the exact `.vela/tasks/<taskId>/plan.md` path from the Vela launch prompt.",
     "- Plans must be written in Chinese unless the user's requirement explicitly asks for another language.",
     "- Plans must be Superpowers executable markdown plans: include `REQUIRED SUB-SKILL`, exact files, checkbox steps, commands with expected results, and No placeholders.",
     "- For feature, bugfix, refactor, or behavior-change implementation, the plan must include `REQUIRED SUB-SKILL: test-driven-development` and concrete RED/GREEN verification steps before production edits.",
-    "- Each behavior source edit must be preceded by a relevant test file write/edit plus a real RED test run after that test change. One token test is not a blanket waiver for unrelated source edits. Docs-only and pure text maintenance do not require TDD.",
     "- Edit only inside the bound task worktree.",
     "- Use TDD where the loaded skill requires it.",
     "- Run verification and report exact command results before claiming success.",
@@ -380,7 +336,7 @@ function pilotPrompt(): string {
     "",
     "- header: `Vela 下一步`",
     "- question: `计划已生成，下一步怎么处理？`",
-    "- Use only fields supported by the OpenCode `question` tool schema: `question`, `header`, `options`, and `multiple`.",
+    "- custom: false",
     "- options:",
     "  1. label: `执行计划`; description: `开始按当前计划实施改动。`",
     "  2. label: `请求高标准审查`; description: `先保留计划，交给后续高标准复核流程审查。`",
@@ -499,26 +455,12 @@ const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
 const PILOT_AGENT = ${JSON.stringify(VELA_PILOT_AGENT)}
 const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
 const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
-const VELA_WORKFLOW_CONTRACT_ID = ${JSON.stringify(VELA_WORKFLOW_CONTRACT_ID)}
-
-function currentTaskMode(directory) {
-  const modePath = resolve(directory, ".vela", "agent-mode.json")
-  if (!existsSync(modePath)) return {}
-  try {
-    const parsed = JSON.parse(readFileSync(modePath, "utf8"))
-    return parsed && typeof parsed === "object" ? parsed : {}
-  } catch {
-    return {}
-  }
-}
 
 function currentTaskId(input, directory) {
   const arg = typeof input?.arguments === "string" ? input.arguments.trim() : ""
-  const mode = currentTaskMode(directory)
-  const modeTaskId = typeof mode?.taskId === "string" ? mode.taskId : ""
   const resolvedDirectory = resolve(directory)
   const inferred = basename(resolvedDirectory) === "worktree" ? basename(dirname(resolvedDirectory)) : basename(resolvedDirectory)
-  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || modeTaskId || inferred
+  return process.env.VELA_TASK_ID || process.env.VELA_CURRENT_TASK_ID || arg || inferred
 }
 
 function currentPlanPath(directory, input) {
@@ -528,8 +470,14 @@ function currentPlanPath(directory, input) {
 
 function currentAgent(input, directory) {
   if (typeof input?.agent === "string" && input.agent) return input.agent
-  const mode = currentTaskMode(directory)
-  return typeof mode?.agent === "string" ? mode.agent : ""
+  const modePath = resolve(directory, ".vela", "agent-mode.json")
+  if (!existsSync(modePath)) return ""
+  try {
+    const parsed = JSON.parse(readFileSync(modePath, "utf8"))
+    return typeof parsed?.agent === "string" ? parsed.agent : ""
+  } catch {
+    return ""
+  }
 }
 
 function assertPlanReady(directory, input) {
@@ -605,37 +553,8 @@ function isTestCommand(command) {
   return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?test|(?:^|\\s+)(?:vitest|jest|mocha|ava|tape|nyc)/.test(command)
 }
 
-function isEnvironmentFailureText(text) {
-  return /Cannot find (?:package|module)|MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|missing dependency|Cannot resolve dependency|jsdom|database .*not (?:configured|initialized|found)|DB .*not (?:configured|initialized)|ECONNREFUSED.*(?:postgres|mysql|sqlite|database|db)|SequelizeConnection|PrismaClientInitializationError|migration.*(?:missing|pending|failed)|seed data.*missing|no such table|relation .* does not exist/i.test(text)
-}
-
-function isEnvironmentSetupCommand(command) {
-  return /(?:^|\\s+)(?:npm\\s+(?:install|i|add)|pnpm\\s+(?:install|add)|yarn\\s+(?:install|add)|bun\\s+(?:install|add))\\b|(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?[^\\n]*(?:setup|init|migrate|migration|seed|import|db|database)/i.test(command)
-}
-
-function isDocumentationPath(path) {
-  return /(^|\\/)(?:docs?|\\.github|beads?)\\/|(^|\\/)(?:AGENTS|README|CHANGELOG|LICENSE|CODE_OF_CONDUCT)(?:\\.[^/]*)?$|\\.(?:md|mdx|txt|rst|adoc)$/i.test(path)
-}
-
-function isTddRelevantPath(path) {
-  if (!path || isTestPath(path) || isDocumentationPath(path) || isPlanPathLike(path)) return false
-  return /\\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|kts|swift|cs|php|sql|graphql|gql|prisma)$|(^|\\/)(?:package\\.json|pnpm-lock\\.yaml|package-lock\\.json|yarn\\.lock|bun\\.lockb?|vite\\.config\\.[cm]?[jt]s|vitest\\.config\\.[cm]?[jt]s|jest\\.config\\.[cm]?[jt]s|tsconfig(?:\\.[^/]*)?\\.json|sequelize|migrations?|prisma)\\b/i.test(path)
-}
-
-function isPlanPathLike(path) {
-  return /(^|\\/)\\.vela\\/tasks\\/[^/]+\\/plan\\.md$/.test(path)
-}
-
-function hasTddExemption(text) {
-  return /(TDD|测试驱动|RED\\/GREEN|RED|GREEN)[^\\n]*(不适用|无需|不需要|N\\/A|not applicable|not needed)/i.test(text) ||
-    /(不适用|无需|不需要|N\\/A|not applicable|not needed)[^\\n]*(TDD|测试驱动|RED\\/GREEN|RED|GREEN)/i.test(text)
-}
-
-function planLooksTddRelevant(text) {
-  const withoutCodeTicks = String(text).replaceAll(String.fromCharCode(96), " ")
-  if (hasTddExemption(withoutCodeTicks)) return false
-  if (/feature|bugfix|refactor|behavior|功能|缺陷|修复|重构|行为|后端|前端|数据库|API|接口|组件|状态|权限|验证|测试/i.test(withoutCodeTicks)) return true
-  return /\\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|kts|swift|cs|php|sql|graphql|gql|prisma)\\b|(?:^|\\s)(?:src|apps|packages|backend|frontend|server|client|api|migrations?|prisma)\\//im.test(withoutCodeTicks)
+function isDependencyFailureText(text) {
+  return /Cannot find (?:package|module)|MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|missing dependency|Cannot resolve dependency|jsdom/i.test(text)
 }
 
 function toolOutputText(output) {
@@ -703,44 +622,6 @@ function isSuperpowersSpecPath(path) {
   return /(^|\\/)docs\\/superpowers\\/specs\\//.test(path)
 }
 
-function planTextFromTool(output) {
-  for (const key of ["text", "content", "newString"]) {
-    const value = output.args?.[key]
-    if (typeof value === "string") return value
-  }
-  return ""
-}
-
-function isReadyPlanText(text) {
-  return typeof text === "string" && text.includes(PLAN_READY_MARKER)
-}
-
-function hasPlanReadinessSelfCheck(text) {
-  return text.split(/\\r?\\n/).some((line) => /^##\\s*计划前自检\\s*$/.test(line.trim()))
-}
-
-function hasUnresolvedPlanQuestions(text) {
-  const lines = text.split(/\\r?\\n/)
-  const start = lines.findIndex((line) => /^##\\s*计划前自检\\s*$/.test(line.trim()))
-  if (start < 0) return false
-  const rest = lines.slice(start + 1)
-  const nextHeading = rest.findIndex((line) => /^##\\s+/.test(line.trim()))
-  const section = (nextHeading >= 0 ? rest.slice(0, nextHeading) : rest).join("\\n")
-  if (!section) return false
-  return /(未决问题|待澄清|待确认|open questions?|unresolved|blocking questions?)/i.test(section) && !/(未决问题|待澄清|待确认|open questions?|unresolved|blocking questions?)\\s*[:：]\\s*(无|none|no|n\\/a)(?:\\s|$)/i.test(section)
-}
-
-function hasConcreteTddPlanContent(text) {
-  const tick = String.fromCharCode(96)
-  const cleanText = text.replaceAll(tick, " ")
-  const commands = cleanText.split(/\\r?\\n/).map((line) => normalizeCommand(line))
-  return /test-driven-development/.test(text) &&
-    /\\bRED\\b/.test(text) &&
-    /\\bGREEN\\b/.test(text) &&
-    /(?:^|\\s)\\S+(?:\\.test|\\.spec)\\.[cm]?[jt]sx?(?:\\s|$)|(?:^|\\s)(?:tests?|__tests__)\\/\\S+(?:\\s|$)/i.test(cleanText) &&
-    commands.some((command) => isTestCommand(command))
-}
-
 function hasPlanProgress(directory, input) {
   const planPath = currentPlanPath(directory, input)
   if (!planPath || !existsSync(planPath)) return true
@@ -761,33 +642,9 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const ranVerificationBySession = new Map()
   const failedVerificationBySession = new Map()
   const testTouchedSessions = new Set()
-  const pendingRedTestSessions = new Set()
-  const redVerifiedSessions = new Set()
   const pilotSessions = new Set()
-  const questionAskedSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
-  "experimental.chat.system.transform": async (_input, output) => {
-    if (!Array.isArray(output.system)) return
-    const taskId = currentTaskId({}, directory)
-    const planPath = taskId ? ".vela/tasks/" + taskId + "/plan.md" : ""
-    output.system.push([
-      "## Vela Pilot contract",
-      "contract: " + VELA_WORKFLOW_CONTRACT_ID,
-      taskId ? "Vela task id: " + taskId : "Vela task id: unknown",
-      planPath ? "Required plan file: " + planPath : "Required plan file: .vela/tasks/<taskId>/plan.md",
-      "- If the user message starts with \`vela:\` or \`vela \`, treat it as the Vela Pilot activation phrase and use the remaining text as the user's requirement.",
-      "- Use OpenCode \`question\` for user gates.",
-      "- Follow the Sisyphus-style single-agent flow: read task, classify intent, explore, clarify, plan, execute, verify, hand off.",
-      "- Normal proactive questions happen only after exploration before the ready plan, and immediately after the ready plan. During execution, ask only for blockers.",
-      "- Load \`superpowers/test-driven-development\` before marking behavior-code plans ready.",
-      "- Include \`## 计划前自检\` before marking a Vela plan ready.",
-      "- Write concrete RED/GREEN test steps into behavior-code plans; docs-only plans may state that TDD is not applicable.",
-      "- Do not write behavior source before a relevant test file and a real RED failure.",
-      "- Test runner errors caused by missing packages, database setup, migrations, or seed data are environment blockers, not RED. Install/fix/setup from repository scripts or use OpenCode \`question\` to report the blocker; do not downgrade to ad-hoc node scripts.",
-      "- Do not treat \`node -c\` or lint as a replacement for behavior tests."
-    ].join("\\n"))
-  },
   "command.execute.before": async (input) => {
     if (input.command === PLAN_TO_BUILD_COMMAND) {
       const planText = assertPlanReady(directory, input)
@@ -809,44 +666,31 @@ export const VelaWorkflowPlugin = async (ctx) => {
       return
     }
 
-    if (input.tool === "question") {
-      if (input.sessionID) questionAskedSessions.add(input.sessionID)
-      return
-    }
+    if (input.tool === "question") return
 
     const isBuild = await isBuildStageSession(input, directory, ctx, buildSessions)
     if (isBuild) {
       // Track code edits during build session
       if (input.tool === "edit" || input.tool === "write") {
         const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
+        if (isPilot && input.sessionID && (!executingSkillSessions.has(input.sessionID) || !tddSkillSessions.has(input.sessionID))) {
+          throw new Error("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing source files.")
+        }
         const targetPath = targetPathForTool(output, directory)
         if (isPilot && targetPath && isSuperpowersSpecPath(targetPath)) {
           throw new Error("Vela Pilot must not write docs/superpowers/specs files. Capture design decisions inside the Vela plan instead.")
         }
-        const tddRelevant = isTddRelevantPath(targetPath)
-        if (isPilot && input.sessionID && tddRelevant && (!executingSkillSessions.has(input.sessionID) || !tddSkillSessions.has(input.sessionID))) {
-          throw new Error("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing behavior source files.")
-        }
-        if (isPilot && input.sessionID && tddRelevant && !redVerifiedSessions.has(input.sessionID)) {
-          throw new Error("Vela Pilot execution must write or edit a relevant test file and run it to a real RED failure before editing behavior source files. Environment setup failures or syntax checks do not count as RED; install/fix/setup the environment or use the OpenCode question tool to report the blocker.")
+        if (isPilot && input.sessionID && targetPath && !isTestPath(targetPath) && !isPlanPathTarget(input, output, directory) && !testTouchedSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot execution must write or edit a relevant test file before editing production source files. If this task truly cannot be tested first, use the OpenCode question tool to ask for an explicit TDD exception.")
         }
         if (input.sessionID) {
           editedSessions.add(input.sessionID)
-          if (targetPath && isTestPath(targetPath)) {
-            testTouchedSessions.add(input.sessionID)
-            pendingRedTestSessions.add(input.sessionID)
-            redVerifiedSessions.delete(input.sessionID)
-          } else if (isPilot && tddRelevant) {
-            redVerifiedSessions.delete(input.sessionID)
-          }
+          if (targetPath && isTestPath(targetPath)) testTouchedSessions.add(input.sessionID)
         }
         return
       }
       // Track verification commands
       if (input.tool === "bash" && typeof input.command === "string") {
-        if (input.sessionID && failedVerificationBySession.get(input.sessionID)?.reason === "environment" && !isEnvironmentSetupCommand(input.command)) {
-          throw new Error("A test command failed because the environment is not ready. Do not downgrade to syntax checks or ad-hoc node scripts; install dependencies, run database setup/migrations/seed/import scripts, then rerun the planned test, or use the OpenCode question tool to report the blocker.")
-        }
         if (isVerificationCommand(input.command)) {
           return
         }
@@ -864,40 +708,21 @@ export const VelaWorkflowPlugin = async (ctx) => {
       if (targetPath && isSuperpowersSpecPath(targetPath)) {
         throw new Error("Vela Pilot must not write docs/superpowers/specs files. Capture design decisions inside the Vela plan instead.")
       }
-      if (isPlanPathTarget(input, output, directory)) {
-        const planText = planTextFromTool(output)
-        if (isReadyPlanText(planText)) {
-          if (!hasPlanReadinessSelfCheck(planText)) {
-            throw new Error("Vela Pilot plan must include 计划前自检 before marking the plan ready.")
-          }
-          if (input.sessionID && hasUnresolvedPlanQuestions(planText) && !questionAskedSessions.has(input.sessionID)) {
-            throw new Error("Vela Pilot must use OpenCode question before marking a plan ready with unresolved questions.")
-          }
-          const needsTdd = planLooksTddRelevant(planText)
-          if (needsTdd && input.sessionID && !tddSkillSessions.has(input.sessionID)) {
-            throw new Error("Vela Pilot must load superpowers/test-driven-development before marking a behavior-code plan ready.")
-          }
-          if (needsTdd && !hasConcreteTddPlanContent(planText)) {
-            throw new Error("Vela plan must include concrete RED/GREEN test steps before it can be marked ready.")
-          }
-        }
-        return
-      }
       if (input.sessionID && targetPath && isTestPath(targetPath)) {
         testTouchedSessions.add(input.sessionID)
-        pendingRedTestSessions.add(input.sessionID)
-        redVerifiedSessions.delete(input.sessionID)
         return
-      } else {
-        const tddRelevant = isTddRelevantPath(targetPath)
-        if (!tddRelevant) return
+      }
+      if (isPlanPathTarget(input, output, directory)) {
         if (input.sessionID && !tddSkillSessions.has(input.sessionID)) {
-          throw new Error("Vela Pilot execution must load superpowers/test-driven-development before editing behavior source files.")
+          throw new Error("Vela Pilot must load superpowers/test-driven-development before writing the task plan.")
         }
-        if (input.sessionID && targetPath && !redVerifiedSessions.has(input.sessionID)) {
-          throw new Error("Vela Pilot execution must write or edit a relevant test file and run it to a real RED failure before editing behavior source files. Environment setup failures or syntax checks do not count as RED; install/fix/setup the environment or use the OpenCode question tool to report the blocker.")
+      } else {
+        if (input.sessionID && !tddSkillSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot execution must load superpowers/test-driven-development before editing production source files.")
         }
-        if (input.sessionID && targetPath) redVerifiedSessions.delete(input.sessionID)
+        if (input.sessionID && targetPath && !testTouchedSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot execution must write or edit a relevant test file before editing production source files. If this task truly cannot be tested first, use the OpenCode question tool to ask for an explicit TDD exception.")
+        }
         return
       }
     }
@@ -916,17 +741,13 @@ export const VelaWorkflowPlugin = async (ctx) => {
     const text = toolOutputText(output)
     const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:FAIL|ERROR|Error:|ERR_|Cannot find)/.test(text)
     if (failed) {
-      const environment = isTestCommand(command) && isEnvironmentFailureText(text)
+      const dependency = isTestCommand(command) && isDependencyFailureText(text)
       failedVerificationBySession.set(input.sessionID, {
         command,
-        reason: environment ? "environment" : "failed",
+        reason: dependency ? "missing dependency" : "failed",
         detail: text.split("\\n").find(Boolean) || "exitCode=" + (exitCode ?? "unknown")
       })
       verifiedSessions.delete(input.sessionID)
-      if (isTestCommand(command) && pendingRedTestSessions.has(input.sessionID) && !environment) {
-        redVerifiedSessions.add(input.sessionID)
-        pendingRedTestSessions.delete(input.sessionID)
-      }
       return
     }
     if (input.sessionID) {
@@ -947,7 +768,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Verification command failed: " + failure.command, detail: failure.detail }))
-          throw new Error("Verification command failed: " + failure.command + (failure.reason === "environment" ? " (environment setup)" : "") + ". Do not replace failed tests with syntax checks; fix/install/setup the environment or use the Question tool to report the blocker.")
+          throw new Error("Verification command failed: " + failure.command + (failure.reason === "missing dependency" ? " (missing dependency)" : "") + ". Do not replace failed tests with syntax checks; fix/install the dependency or use the Question tool to report the blocker.")
         }
         if (buildSessions.has(sid) && !hasPlanProgress(directory, { sessionID: sid })) {
           const taskId = currentTaskId({}, directory)

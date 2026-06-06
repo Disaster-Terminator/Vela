@@ -170,7 +170,6 @@ function isVelaManagedPluginPath(value) {
   return (
     normalized === "vela-workflow.mjs" ||
     normalized.endsWith("/vela-workflow.mjs") ||
-    /(?:^|\/)vela-workflow\.[^/]+\.mjs$/.test(normalized) ||
     normalized.startsWith("superpowers@git+https://github.com/obra/superpowers.git")
   );
 }

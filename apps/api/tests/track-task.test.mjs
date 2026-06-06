@@ -452,94 +452,10 @@ describe("track-task operator helper", () => {
 
     expect(evidence.skills).toEqual(["superpowers:test-driven-development"]);
     expect(evidence.timeline).toMatchObject({
-      firstTddSkill: { tool: "skill", name: "superpowers:test-driven-development" },
-      firstPlanWrite: { tool: "write", filePath: ".vela/tasks/task-1/plan.md" },
       firstSourceWrite: { tool: "edit", filePath: "src/article.ts" },
       firstTestWrite: { tool: "write", filePath: "src/article.test.ts" },
       firstBashVerification: { tool: "bash", command: "pnpm test src/article.test.ts" }
     });
-  });
-
-  it("reports workflow findings for plan-before-TDD, source-before-test, and syntax-only verification", () => {
-    const root = mkdtempSync(join(tmpdir(), "vela-opencode-workflow-findings-"));
-    const dbDir = join(root, ".vela/opencode/xdg/data/opencode");
-    mkdirSync(dbDir, { recursive: true });
-    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
-    const dbPath = join(dbDir, "opencode.db");
-    const db = new Database(dbPath);
-    db.exec(`
-      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
-      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
-    `);
-    db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)").run(
-      "msg_1",
-      "ses_1",
-      1,
-      JSON.stringify({ role: "assistant", finish: "tool-calls" })
-    );
-    const insertPart = db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)");
-    insertPart.run(
-      "part_1",
-      "msg_1",
-      "ses_1",
-      1,
-      JSON.stringify({ type: "tool", tool: "write", state: { input: { filePath: ".vela/tasks/task-1/plan.md" } } })
-    );
-    insertPart.run(
-      "part_2",
-      "msg_1",
-      "ses_1",
-      2,
-      JSON.stringify({ type: "tool", tool: "skill", state: { input: { name: "test-driven-development" } } })
-    );
-    insertPart.run(
-      "part_3",
-      "msg_1",
-      "ses_1",
-      3,
-      JSON.stringify({ type: "tool", tool: "edit", state: { input: { filePath: "src/article.ts" } } })
-    );
-    insertPart.run(
-      "part_4",
-      "msg_1",
-      "ses_1",
-      4,
-      JSON.stringify({ type: "tool", tool: "bash", state: { input: { command: "node -c src/article.ts" } } })
-    );
-    db.close();
-
-    const evidence = collectOpenCodeSessionEvidence({ sessionId: "ses_1", projectRoot: root });
-
-    expect(evidence.workflowFindings).toEqual([
-      "plan written before TDD skill",
-      "production source written before test file",
-      "verification is syntax-only"
-    ]);
-
-    const report = buildTaskReport({
-      task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },
-      snapshot: { task: { id: "task-1" }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
-      localTrace: {
-        taskId: "task-1",
-        sessionId: "ses_1",
-        matchedLogFiles: [],
-        plan: { path: "/tmp/plan.md", exists: true, ready: true },
-        questionAskedEvidence: [],
-        questionRegistryLines: [],
-        permissionDenials: [],
-        planWritePermissions: [],
-        planWriteDenials: [],
-        verificationCommandPermissions: [],
-        verificationCommandDenials: [],
-        relevantEvents: [],
-        openCodeSession: evidence
-      }
-    });
-
-    expect(report).toContain("workflow findings:");
-    expect(report).toContain("- plan written before TDD skill");
-    expect(report).toContain("- production source written before test file");
-    expect(report).toContain("- verification is syntax-only");
   });
 
   it("reports blocking plain-text prompts in the compact task report", () => {

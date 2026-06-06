@@ -417,7 +417,7 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(configDir, "opencode.json"),
       JSON.stringify({
-        plugin: ["./plugins/vela-workflow.mjs", "./plugins/vela-workflow.old-contract.mjs", "./plugins/custom-audit.mjs"]
+        plugin: ["./plugins/vela-workflow.mjs", "./plugins/custom-audit.mjs"]
       })
     );
     writeFileSync(
@@ -454,14 +454,10 @@ describe("runtime dev launcher", () => {
     expect(config.command["custom-build"]).toBeUndefined();
     expect(config.agent["vela-plan"].prompt).toBe("{file:./agents/vela-plan.md}");
     expect(config.command["build-plan"].template).toBe("{file:./commands/build-plan.md}");
-    expect(config.plugin).toHaveLength(2);
-    expect(config.plugin[0]).toBe("./plugins/custom-audit.mjs");
-    expect(config.plugin[1]).toMatch(/^\.\/plugins\/vela-workflow\..+\.mjs$/);
-    expect(config.plugin).not.toContain("./plugins/vela-workflow.mjs");
-    expect(config.plugin).not.toContain("./plugins/vela-workflow.old-contract.mjs");
-    const report = inspectOpenCodeProfile({ root, profileRoot });
-    expect(report.velaWorkflow.contract).toMatch(/^pilot-.+-gate-/);
-    expect(formatOpenCodeProfileInspection(report)).toContain("velaWorkflow: contract=pilot-");
+    expect(config.plugin).toEqual([
+      "./plugins/custom-audit.mjs",
+      "./plugins/vela-workflow.mjs"
+    ]);
     expect(readFileSync(join(configDir, "agents/vela-plan.md"), "utf8")).toContain("# Vela Planner");
     expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("Switch this Vela task");
     const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
