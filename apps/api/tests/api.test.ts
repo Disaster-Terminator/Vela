@@ -210,6 +210,7 @@ describe("Vela OpenCode-native API", () => {
     expect(steers[0]).toMatchObject({ sessionId: "ses_task" });
     expect((steers[0] as { message: string }).message).toContain("用户已选择执行计划");
     expect((steers[0] as { message: string }).message).toContain(`.vela/tasks/${taskId}/plan.md`);
+    expect((steers[0] as { message: string }).message).toContain("superpowers/executing-plans");
     expect((steers[0] as { message: string }).message).toContain("superpowers/test-driven-development");
     expect((steers[0] as { message: string }).message).toContain("superpowers/verification-before-completion");
     expect((steers[0] as { message: string }).message).toContain("先写失败测试");

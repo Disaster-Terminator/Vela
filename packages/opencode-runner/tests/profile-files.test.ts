@@ -28,6 +28,7 @@ describe("Vela OpenCode profile files", () => {
     expect(files.map((file) => file.path)).toContain("agents/vela-plan.md");
     expect(files.map((file) => file.path)).toContain("commands/build-plan.md");
     expect(files.map((file) => file.path)).toContain("skills/superpowers/using-superpowers/SKILL.md");
+    expect(files.map((file) => file.path)).toContain("skills/superpowers/executing-plans/SKILL.md");
     expect(files.map((file) => file.path)).toContain("skills/superpowers/test-driven-development/SKILL.md");
   });
 
@@ -39,7 +40,14 @@ describe("Vela OpenCode profile files", () => {
     expect(agentNames.slice(0, 5)).toEqual(["plan", "build", VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_BUILDER_AGENT]);
     expect(config.agent[VELA_PILOT_AGENT]).toMatchObject({
       mode: "primary",
-      prompt: "{file:./agents/vela-pilot.md}"
+      prompt: "{file:./agents/vela-pilot.md}",
+      permission: {
+        bash: "allow",
+        edit: "allow",
+        write: "allow",
+        question: "allow",
+        skill: "allow"
+      }
     });
     expect(config.agent[VELA_PILOT_AGENT].hidden).toBeUndefined();
     expect(config.agent[VELA_PLANNER_AGENT]).toBeDefined();
@@ -57,6 +65,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("Use the OpenCode-native skill tool");
     expect(pilot).toContain("superpowers/brainstorming");
     expect(pilot).toContain("superpowers/writing-plans");
+    expect(pilot).toContain("superpowers/executing-plans");
     expect(pilot).toContain("superpowers/test-driven-development");
     expect(pilot).toContain("superpowers/verification-before-completion");
     expect(pilot).toContain("When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided");
@@ -107,7 +116,32 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("<VELA-OPENCODE-ADAPTATION>");
     expect(brainstorming).toContain("every clarifying question, approach choice, design approval, and spec review gate MUST use the OpenCode-native `question` tool");
     expect(brainstorming).toContain("If you present 2-3 approaches, call the `question` tool in that same turn with those options");
+    expect(brainstorming).toContain("ask a short batch of focused questions in one `question` tool call");
+    expect(brainstorming).not.toContain("one question at a time");
     expect(brainstorming).toContain("do not write design docs, specs, plans, or any other files before the first `question` tool call");
+  });
+
+  it("vendors a Vela-adapted writing-plans skill instead of the upstream multi-agent handoff", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const writingPlans = files.find((file) => file.path === "skills/superpowers/writing-plans/SKILL.md")!.content;
+
+    expect(writingPlans).toContain("Save plans to the exact Vela plan path");
+    expect(writingPlans).toContain("REQUIRED SUB-SKILL: test-driven-development");
+    expect(writingPlans).toContain("REQUIRED SUB-SKILL: verification-before-completion");
+    expect(writingPlans).toContain("Plans must be written in Chinese");
+    expect(writingPlans).not.toContain("subagent-driven-development");
+    expect(writingPlans).not.toContain("docs/superpowers/plans");
+  });
+
+  it("vendors a Vela-adapted executing-plans skill for same-session Pilot execution", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const executingPlans = files.find((file) => file.path === "skills/superpowers/executing-plans/SKILL.md")!.content;
+
+    expect(executingPlans).toContain("Execute the current Vela plan in the same Vela Pilot session");
+    expect(executingPlans).toContain("Load `superpowers/test-driven-development` before source edits");
+    expect(executingPlans).toContain("Use the OpenCode-native `question` tool when blocked");
+    expect(executingPlans).not.toContain("subagent-driven-development");
+    expect(executingPlans).not.toContain("finishing-a-development-branch");
   });
 
   it("requires build-plan runs to report honest verification status", () => {
@@ -287,6 +321,59 @@ describe("Vela OpenCode profile files", () => {
         { args: { filePath: "src/app.ts" } }
       )
     ).resolves.toBeUndefined();
+  });
+
+  it("requires Vela Pilot execution sessions to load TDD before source edits", async () => {
+    const taskId = "task-pilot-tdd";
+    const sessionID = "ses_pilot_tdd";
+    const root = mkdtempSync(join(tmpdir(), "vela-pilot-tdd-gate-"));
+    const worktree = join(root, taskId);
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-pilot-tdd.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit" }, { args: { filePath: "src/app.ts" } })
+      ).rejects.toThrow("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing source files");
+
+      await hooks["tool.execute.before"](
+        { tool: "skill", sessionID, callID: "call_exec_skill" },
+        { args: { name: "superpowers/executing-plans" } }
+      );
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit_without_tdd" }, { args: { filePath: "src/app.ts" } })
+      ).rejects.toThrow("Vela Pilot execution must load superpowers/executing-plans and superpowers/test-driven-development before editing source files");
+
+      await hooks["tool.execute.before"](
+        { tool: "skill", sessionID, callID: "call_tdd_skill" },
+        { args: { name: "superpowers/test-driven-development" } }
+      );
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit_after_tdd" }, { args: { filePath: "src/app.ts" } })
+      ).resolves.toBeUndefined();
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
   });
 
   it("keeps build-stage tool guards open after plugin reload by reading the Vela snapshot", async () => {

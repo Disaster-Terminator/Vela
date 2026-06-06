@@ -637,7 +637,7 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     [
       "用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行，不要切换到 legacy Vela Build。",
       `读取并执行当前计划文件：${buildVelaArtifactWorkspace(task.id).files.plan}`,
-      "继续前先用 OpenCode-native skill 工具加载 `superpowers/test-driven-development` 和 `superpowers/verification-before-completion`。",
+      "继续前先用 OpenCode-native skill 工具加载 `superpowers/executing-plans`、`superpowers/test-driven-development` 和 `superpowers/verification-before-completion`。",
       "严格按 TDD 执行：先写失败测试并确认 RED，再做最小实现并确认 GREEN；没有测试框架或缺依赖时，先用可用包管理器安装/修复测试依赖，仍阻塞才用 OpenCode question 工具提问。",
       "按计划修改代码，先写失败测试，再实现，运行计划中的验证命令。",
       "只跑语法检查不算完成；如果没有新增或更新覆盖本次行为变化的测试，不要声称任务完成。",
