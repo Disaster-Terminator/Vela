@@ -123,7 +123,7 @@ describe("track-task operator helper", () => {
         sessionId: "ses_1",
         matchedLogFiles: ["/tmp/opencode/log/trace.log"],
         plan: {
-          path: "/tmp/worktrees/task-1/.vela/tasks/task-1/plan.md",
+          path: "/tmp/worktrees/task-1/.vela/plan.md",
           exists: true,
           ready: true,
           heading: "Plan"
@@ -163,7 +163,7 @@ describe("track-task operator helper", () => {
     const sessionId = "ses_1";
     const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
     const worktreeRoot = join(root, ".vela/worktrees");
-    const planDir = join(worktreeRoot, taskId, ".vela/tasks", taskId);
+    const planDir = join(worktreeRoot, taskId, ".vela");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
     writeFileSync(
@@ -171,7 +171,7 @@ describe("track-task operator helper", () => {
       [
         `INFO service=session id=${sessionId} directory=${join(worktreeRoot, taskId)} agent=vela-plan`,
         "INFO service=tool.registry status=started question",
-        `INFO service=permission permission=edit pattern=.vela/tasks/${taskId}/plan.md action={"permission":"edit","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"} evaluated`,
+        `INFO service=permission permission=edit pattern=.vela/plan.md action={"permission":"edit","pattern":".vela/plan.md","action":"allow"} evaluated`,
         "INFO service=permission permission=edit pattern=src/app.ts action={\"permission\":\"edit\",\"pattern\":\"*\",\"action\":\"deny\"} evaluated"
       ].join("\n")
     );
@@ -281,7 +281,7 @@ describe("track-task operator helper", () => {
     const taskId = "task-1";
     const sessionId = "ses_1";
     const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
-    const planDir = join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId);
+    const planDir = join(root, ".vela/worktrees", taskId, ".vela");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
     writeFileSync(
@@ -505,7 +505,7 @@ describe("track-task operator helper", () => {
     const taskId = "task-1";
     const sessionId = "ses_1";
     const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
-    const planDir = join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId);
+    const planDir = join(root, ".vela/worktrees", taskId, ".vela");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
     writeFileSync(join(logRoot, "trace.log"), `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`);

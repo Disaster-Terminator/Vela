@@ -740,7 +740,7 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
   await options.runtimeAdapter?.steer(
     activeBinding,
     [
-      "用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行，不要切换到 legacy Vela Build。",
+      "用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行当前计划。",
       `读取并执行当前计划文件：${workspace.files.plan}`,
       `当前状态：executing。只有完成代码修改并通过验证后，才写入中文 PR handoff 文件。`,
       `PR handoff 相对路径：${prHandoffPath}`,

@@ -397,6 +397,9 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
 
 function selectPlanPath(root, resolvedWorktreeRoot, taskId) {
   const candidates = [
+    join(resolvedWorktreeRoot, taskId, "worktree", ".vela", "plan.md"),
+    join(resolvedWorktreeRoot, taskId, ".vela", "plan.md"),
+    join(root, ".vela/worktrees", taskId, ".vela", "plan.md"),
     join(resolvedWorktreeRoot, taskId, "worktree", ".vela/tasks", taskId, "plan.md"),
     join(resolvedWorktreeRoot, taskId, ".vela/tasks", taskId, "plan.md"),
     join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId, "plan.md")

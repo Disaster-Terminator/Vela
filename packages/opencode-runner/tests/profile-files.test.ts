@@ -104,8 +104,10 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
-    expect(pilot).toContain("Vela will keep the same Pilot session");
-    expect(pilot).toContain("do not switch to legacy Vela Build");
+    expect(pilot).toContain("continue in this same Pilot session using the execution continuation prompt");
+    expect(pilot).not.toContain("/build-plan");
+    expect(pilot).not.toContain("legacy Vela Build");
+    expect(pilot).not.toContain("TodoWrite");
     expect(pilot).not.toContain("workflow plugin blocks");
     expect(pilot).not.toContain("CLEARANCE CHECKLIST");
     expect(pilot).not.toContain("Question({");
@@ -192,7 +194,8 @@ describe("Vela OpenCode profile files", () => {
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
 
     expect(planner).toContain("After appending the plan-ready marker, you MUST immediately call the OpenCode-native Question tool");
-    expect(planner).toContain("/build-plan");
+    expect(planner).toContain("wait for the user's post-plan decision answer");
+    expect(planner).not.toContain("/build-plan");
     expect(planner).toContain("Request Review");
     expect(planner).toContain("Revise Plan");
   });
