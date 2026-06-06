@@ -168,6 +168,21 @@ export function buildTaskReport(input) {
       }
       lines.push(`assistant text stop: ${localTrace.openCodeSession.assistantTextStop ? "yes" : "no"}`);
       lines.push(`tool counts: ${compactJson(localTrace.openCodeSession.toolCounts)}`);
+      if (localTrace.openCodeSession.skills?.length > 0) {
+        lines.push(`skills: ${localTrace.openCodeSession.skills.join(", ")}`);
+      }
+      if (localTrace.openCodeSession.timeline) {
+        const timeline = localTrace.openCodeSession.timeline;
+        if (timeline.firstSourceWrite) {
+          lines.push(`first source write: ${formatTimelineEntry(timeline.firstSourceWrite)}`);
+        }
+        if (timeline.firstTestWrite) {
+          lines.push(`first test write: ${formatTimelineEntry(timeline.firstTestWrite)}`);
+        }
+        if (timeline.firstBashVerification) {
+          lines.push(`first bash verification: ${formatTimelineEntry(timeline.firstBashVerification)}`);
+        }
+      }
       if (localTrace.openCodeSession.toolDetails?.length > 0) {
         lines.push("tool details:");
         for (const detail of localTrace.openCodeSession.toolDetails) {
@@ -335,6 +350,8 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
     const messages = db.prepare("SELECT id, data FROM message WHERE session_id = ? ORDER BY time_created ASC, id ASC").all(sessionId);
     const toolCounts = {};
     const toolDetails = [];
+    const skills = [];
+    const timeline = {};
     let finalAssistantText = "";
     let assistantTextStop = false;
 
@@ -348,6 +365,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
         const partData = parseJsonValue(part.data);
         if (partData?.type === "tool") {
           toolCounts[partData.tool] = (toolCounts[partData.tool] ?? 0) + 1;
+          recordOpenCodeToolEvidence(partData, { skills, timeline });
           if (["invalid", "write", "edit", "question"].includes(String(partData.tool)) && toolDetails.length < 8) {
             toolDetails.push(summarizeToolPart(partData));
           }
@@ -364,6 +382,8 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       messageCount: messages.length,
       toolCounts,
       toolDetails,
+      skills,
+      timeline,
       finalAssistantText,
       assistantTextStop,
       blockingPlainText: Boolean(finalAssistantText && assistantTextStop && isBlockingPlainTextPrompt(finalAssistantText))
@@ -537,6 +557,54 @@ function summarizeToolPart(partData) {
   return pieces.join(" ");
 }
 
+function recordOpenCodeToolEvidence(partData, evidence) {
+  const tool = String(partData.tool ?? "");
+  const input = toolInput(partData);
+  if (tool === "skill") {
+    addUnique(evidence.skills, input.name ?? input.skill ?? input.skillName ?? partData.name);
+    return;
+  }
+
+  if ((tool === "write" || tool === "edit") && typeof input.filePath === "string") {
+    const entry = { tool, filePath: input.filePath };
+    if (isTestFilePath(input.filePath)) {
+      evidence.timeline.firstTestWrite ??= entry;
+    } else {
+      evidence.timeline.firstSourceWrite ??= entry;
+    }
+    return;
+  }
+
+  if (tool === "bash") {
+    const command = input.command ?? input.cmd ?? partData.command;
+    if (typeof command === "string" && isVerificationCommand(command)) {
+      evidence.timeline.firstBashVerification ??= { tool, command };
+    }
+  }
+}
+
+function toolInput(partData) {
+  return partData.input ?? partData.args ?? partData.state?.input ?? partData.state?.args ?? {};
+}
+
+function isTestFilePath(filePath) {
+  return /(?:^|[/.\\_-])(test|spec)s?(?:[/.\\_-]|$)|(?:^|[/.\\])__tests__(?:[/.\\]|$)/i.test(filePath);
+}
+
+function isVerificationCommand(command) {
+  return (
+    /\b(pnpm|npm|yarn|bun|vitest|pytest|ruff|mypy|pyright|tsc|vite|node)\b/.test(command) &&
+    (/\b(test|build|check|typecheck|lint)\b/.test(command) || command.includes(" -c "))
+  );
+}
+
+function formatTimelineEntry(entry) {
+  if (entry.command) {
+    return entry.command;
+  }
+  return [entry.tool, entry.filePath ?? entry.command].filter(Boolean).join(" ");
+}
+
 export function isBlockingPlainTextPrompt(text) {
   return /(?:是否符合(?:你的)?预期|确认后|请确认|请选择|请问.*方案|你希望选择哪个方案|倾向于哪种方案|哪种方案|let me know if|does this look right|符合预期|确认这个方案)/i.test(String(text));
 }
@@ -634,10 +702,7 @@ function isVerificationPermissionLine(line) {
   if (!line.includes("service=permission") || !line.includes("permission=bash")) {
     return false;
   }
-  return (
-    /\b(pnpm|npm|yarn|bun|vitest|pytest|ruff|mypy|pyright|tsc|vite|node)\b/.test(line) &&
-    (/\b(test|build|check|typecheck|lint)\b/.test(line) || line.includes(" -c "))
-  );
+  return isVerificationCommand(line);
 }
 
 function createAgentStageDiagnostics() {

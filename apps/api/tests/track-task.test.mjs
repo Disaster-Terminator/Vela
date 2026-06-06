@@ -393,6 +393,64 @@ describe("track-task operator helper", () => {
     expect(evidence.finalAssistantText).toContain("是否符合你的预期");
   });
 
+  it("collects skill and first action timeline from OpenCode session evidence", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-session-timeline-"));
+    const dbDir = join(root, ".vela/opencode/xdg/data/opencode");
+    mkdirSync(dbDir, { recursive: true });
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const dbPath = join(dbDir, "opencode.db");
+    const db = new Database(dbPath);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+    `);
+    db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)").run(
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ role: "assistant", finish: "tool-calls" })
+    );
+    const insertPart = db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)");
+    insertPart.run(
+      "part_1",
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ type: "tool", tool: "skill", state: { input: { name: "superpowers:test-driven-development" } } })
+    );
+    insertPart.run(
+      "part_2",
+      "msg_1",
+      "ses_1",
+      2,
+      JSON.stringify({ type: "tool", tool: "edit", state: { input: { filePath: "src/article.ts" } } })
+    );
+    insertPart.run(
+      "part_3",
+      "msg_1",
+      "ses_1",
+      3,
+      JSON.stringify({ type: "tool", tool: "write", state: { input: { filePath: "src/article.test.ts" } } })
+    );
+    insertPart.run(
+      "part_4",
+      "msg_1",
+      "ses_1",
+      4,
+      JSON.stringify({ type: "tool", tool: "bash", state: { input: { command: "pnpm test src/article.test.ts" } } })
+    );
+    db.close();
+
+    const evidence = collectOpenCodeSessionEvidence({ sessionId: "ses_1", projectRoot: root });
+
+    expect(evidence.skills).toEqual(["superpowers:test-driven-development"]);
+    expect(evidence.timeline).toMatchObject({
+      firstSourceWrite: { tool: "edit", filePath: "src/article.ts" },
+      firstTestWrite: { tool: "write", filePath: "src/article.test.ts" },
+      firstBashVerification: { tool: "bash", command: "pnpm test src/article.test.ts" }
+    });
+  });
+
   it("reports blocking plain-text prompts in the compact task report", () => {
     const report = buildTaskReport({
       task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },
@@ -412,6 +470,12 @@ describe("track-task operator helper", () => {
         relevantEvents: [],
         openCodeSession: {
           toolCounts: { skill: 2 },
+          skills: ["superpowers:test-driven-development"],
+          timeline: {
+            firstSourceWrite: { tool: "edit", filePath: "src/article.ts" },
+            firstTestWrite: { tool: "write", filePath: "src/article.test.ts" },
+            firstBashVerification: { tool: "bash", command: "pnpm test src/article.test.ts" }
+          },
           finalAssistantText: "这个方案是否符合你的预期？确认后继续。",
           assistantTextStop: true,
           blockingPlainText: true
@@ -422,6 +486,10 @@ describe("track-task operator helper", () => {
     expect(report).toContain("opencode session evidence:");
     expect(report).toContain("blocking plain-text prompt: yes");
     expect(report).toContain("tool counts: {\"skill\":2}");
+    expect(report).toContain("skills: superpowers:test-driven-development");
+    expect(report).toContain("first source write: edit src/article.ts");
+    expect(report).toContain("first test write: write src/article.test.ts");
+    expect(report).toContain("first bash verification: pnpm test src/article.test.ts");
   });
 
   it("recognizes plain-text approval gates that must use the Question tool", () => {

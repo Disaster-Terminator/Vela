@@ -38,6 +38,7 @@ export default defineConfig({
   },
   build: {
     target: "esnext",
-    sourcemap: true,
+    sourcemap: Boolean(sentry),
+    chunkSizeWarningLimit: 1800,
   },
 })

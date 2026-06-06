@@ -16,6 +16,27 @@ function healthPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), healthPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) {
+            return undefined;
+          }
+          if (id.includes("@codemirror") || id.includes("codemirror") || id.includes("@uiw")) {
+            return "editor";
+          }
+          if (id.includes("react") || id.includes("scheduler")) {
+            return "react";
+          }
+          if (id.includes("lucide-react")) {
+            return "icons";
+          }
+          return "vendor";
+        }
+      }
+    }
+  },
   server: {
     host: "127.0.0.1",
     port: Number(process.env.VELA_WEB_PORT ?? "5173"),
