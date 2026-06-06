@@ -42,6 +42,7 @@ export type VelaArtifactWorkspace = {
   root: string;
   files: {
     plan: string;
+    pr: string;
   };
 };
 
@@ -55,7 +56,8 @@ export function buildVelaArtifactWorkspace(taskId: string): VelaArtifactWorkspac
   return {
     root,
     files: {
-      plan: `${root}/plan.md`
+      plan: `${root}/plan.md`,
+      pr: `${root}/pr.md`
     }
   };
 }

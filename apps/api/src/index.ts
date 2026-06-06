@@ -5,6 +5,7 @@ import { join, resolve as resolvePath } from "node:path";
 import type {
   ArtifactKind,
   ChangeArtifact,
+  PrHandoffArtifact,
   PrArtifact,
   Task,
   TaskEvent,
@@ -293,7 +294,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates/sync", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);
-    return syncPlanArtifact(storage, task);
+    return syncArtifacts(storage, task);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates", async (request, reply) => {
@@ -311,7 +312,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);
-    syncPlanArtifact(storage, task);
+    syncArtifacts(storage, task);
     return taskSnapshot(storage, options, storage.getTask(task.id) ?? task);
   });
 
@@ -446,13 +447,21 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const binding = storage.getRuntimeBinding(task.id);
     if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
     if (!options.createPr) return reply.code(501).send({ error: "PR provider is not configured", code: "PR_PROVIDER_NOT_CONFIGURED" });
+    const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+    const prRequest = {
+      ...request.body,
+      ...(request.body.title ? {} : { title: handoff?.title }),
+      ...(request.body.body ? {} : { body: handoff?.body }),
+      ...(request.body.headBranch ? {} : { headBranch: handoff?.headBranch }),
+      ...(request.body.baseBranch ? {} : { baseBranch: handoff?.baseBranch })
+    };
     try {
       const pr = await options.createPr({
         task,
         binding,
         changeArtifact: latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary") ?? emptyChangeArtifact(binding.worktree.baseSha),
         verifyReport: latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report") ?? emptyVerifyReport(binding.worktree.path),
-        request: request.body
+        request: prRequest
       });
       storage.saveArtifact({ taskId: task.id, kind: "pr_artifact", payload: pr });
       const updated = storage.updateTaskStage(task.id, "pr_created", new Date().toISOString());
@@ -576,6 +585,65 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
   return { synced: true, task: latest };
 }
 
+function syncArtifacts(storage: SqliteStorage, task: Task) {
+  const planSynced = syncPlanArtifact(storage, task);
+  const latestTask = planSynced.task;
+  const prSynced = syncPrHandoffArtifact(storage, latestTask);
+  const promoted = promotePrReadyWhenArtifactsComplete(storage, prSynced.task);
+  return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
+}
+
+function syncPrHandoffArtifact(storage: SqliteStorage, task: Task) {
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding) return { synced: false, task };
+  const workspace = buildVelaArtifactWorkspace(task.id);
+  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.pr);
+  if (!content?.trim()) return { synced: false, task };
+  const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  const handoff = parsePrHandoff(task, content, binding.worktree.branch, verify);
+  if (!handoff) return { synced: false, task };
+  const current = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+  if (current?.title === handoff.title && current.body === handoff.body && current.verificationSummary === handoff.verificationSummary) {
+    return { synced: false, task };
+  }
+  const saved = storage.saveArtifact({ taskId: task.id, kind: "pr_handoff", path: workspace.files.pr, payload: handoff });
+  appendEvent(storage, task.id, "artifact_recorded", task.stage, { artifactId: saved.record.id, kind: "pr_handoff", path: workspace.files.pr });
+  return { synced: true, task };
+}
+
+function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task) {
+  if (!["executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
+  const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
+  const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+  if (!change || verify?.status !== "passed" || !handoff) return { synced: false, task };
+  const updated = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "pr_handoff_artifacts_ready" });
+  return { synced: true, task: updated };
+}
+
+function parsePrHandoff(task: Task, content: string, headBranch: string, verify: VerifyReport | undefined): PrHandoffArtifact | undefined {
+  const lines = content.split(/\r?\n/);
+  const firstHeading = lines.map((line) => line.trim()).find((line) => /^#\s+/.test(line));
+  const labeledTitle = lines.map((line) => line.trim()).find((line) => /^(?:标题|title)\s*[:：]\s*/i.test(line));
+  const title = (labeledTitle?.replace(/^(?:标题|title)\s*[:：]\s*/i, "") || firstHeading?.replace(/^#\s+/, "") || task.title).trim();
+  const body = content.trim();
+  if (!title || !body) return undefined;
+  return {
+    schemaVersion: "vela.pr_handoff.v1",
+    taskId: task.id,
+    title,
+    body,
+    headBranch,
+    verificationSummary: summarizeVerifyReport(verify)
+  };
+}
+
+function summarizeVerifyReport(verify: VerifyReport | undefined) {
+  if (!verify) return "未记录验证报告";
+  return verify.commands.map((command) => `${command.command}: ${command.status}`).join("\n");
+}
+
 function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, answers: string[][]) {
   const prompt = question?.questions?.[0];
   if (!prompt) return undefined;
@@ -594,7 +662,7 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     taskNotFound(reply);
     return undefined;
   }
-  const synced = syncPlanArtifact(storage, task);
+  const synced = syncArtifacts(storage, task);
   task = synced.task;
   if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
     reply.code(409).send({ error: "task does not have a ready plan" });
@@ -635,16 +703,22 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run },
     updatedAt: new Date().toISOString()
   });
+  const workspace = buildVelaArtifactWorkspace(task.id);
+  const prHandoffPath = workspace.files.pr;
+  const absolutePrHandoffPath = resolvePath(activeBinding.worktree.path, prHandoffPath);
   await options.runtimeAdapter?.steer(
     activeBinding,
     [
       "用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行，不要切换到 legacy Vela Build。",
-      `读取并执行当前计划文件：${buildVelaArtifactWorkspace(task.id).files.plan}`,
+      `读取并执行当前计划文件：${workspace.files.plan}`,
+      `当前状态：executing。只有完成代码修改并通过验证后，才写入中文 PR handoff 文件。`,
+      `PR handoff 相对路径：${prHandoffPath}`,
+      `PR handoff 绝对路径：${absolutePrHandoffPath}`,
       "继续前先用 OpenCode-native skill 工具加载 `superpowers/executing-plans`、`superpowers/test-driven-development` 和 `superpowers/verification-before-completion`。",
       "严格按 TDD 执行：先写失败测试并确认 RED，再做最小实现并确认 GREEN；没有测试框架或缺依赖时，先用可用包管理器安装/修复测试依赖，仍阻塞才用 OpenCode question 工具提问。",
       "按计划修改代码，先写失败测试，再实现，运行计划中的验证命令。",
       "只跑语法检查不算完成；如果没有新增或更新覆盖本次行为变化的测试，不要声称任务完成。",
-      "完成后生成中文结果摘要，并准备 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
+      "完成后生成中文结果摘要，并在 PR handoff 文件中准备中文 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
     ].join("\n")
   );
   return { task: updatedTask, binding: activeBinding, executionRunId: run };
@@ -656,7 +730,7 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
     taskNotFound(reply);
     return undefined;
   }
-  const synced = syncPlanArtifact(storage, task);
+  const synced = syncArtifacts(storage, task);
   task = synced.task;
   if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
     reply.code(409).send({ error: "task does not have a ready plan" });
@@ -734,7 +808,22 @@ async function dispatchBuildPlanCommand(
 ): Promise<void> {
   try {
     if (options.runTask) {
-      await options.runTask({ task, binding });
+      const result = await options.runTask({ task, binding });
+      if (result.changeArtifact) {
+        const saved = storage.saveArtifact({ taskId: task.id, kind: "change_summary", payload: result.changeArtifact });
+        appendEvent(storage, task.id, "artifact_recorded", task.stage, { artifactId: saved.record.id, kind: "change_summary" });
+      }
+      if (result.verifyReport) {
+        const saved = storage.saveArtifact({ taskId: task.id, kind: "verify_report", payload: result.verifyReport });
+        appendEvent(storage, task.id, "verification_completed", result.verifyReport.status === "passed" ? "verified" : "needs_repair", {
+          status: result.verifyReport.status,
+          artifactId: saved.record.id
+        });
+        if (result.verifyReport.status === "passed") storage.updateTaskStage(task.id, "verified", new Date().toISOString());
+        else storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+      }
+      storage.updateExecutionRun(executionRunId, { status: "completed", completedAt: new Date().toISOString(), result: result.logs ? { logs: result.logs } : undefined });
+      syncArtifacts(storage, storage.getTask(task.id) ?? task);
       return;
     }
     const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
@@ -812,7 +901,7 @@ function validateRuntimeEventBinding(binding: TaskRuntimeBinding, event: OpenCod
 }
 
 function artifactGatesForTask(storage: SqliteStorage, taskId: string) {
-  const kinds: ArtifactKind[] = ["plan", "execution_run", "change_summary", "verify_report", "pr_artifact"];
+  const kinds: ArtifactKind[] = ["plan", "execution_run", "change_summary", "verify_report", "pr_handoff", "pr_artifact"];
   const workspace = buildVelaArtifactWorkspace(taskId);
   return {
     schemaVersion: "vela.artifact_gates.v1",
@@ -843,7 +932,7 @@ function artifactWorkspaceForTask(storage: SqliteStorage, task: Task) {
     root: workspace.root,
     files: Object.entries(workspace.files).map(([key, path]) => ({
       key,
-      label: key === "plan" ? "计划" : key,
+      label: key === "plan" ? "计划" : key === "pr" ? "PR 草稿" : key,
       path,
       content: binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : ""
     }))
@@ -854,6 +943,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const events = storage.listEvents(task.id);
   const plan = latestArtifactPayload<VelaPlanArtifact>(storage, task.id, "plan");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  const prHandoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
   const pr = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
   return {
     task,
@@ -865,7 +955,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     logs: { lines: publicLogLines(events) },
     blockingInteraction: blockingInteraction(storage, task),
     verify: verify ?? null,
-    pr: pr ?? null,
+    pr: pr ?? (prHandoff ? { status: "ready", url: null, title: prHandoff.title, body: prHandoff.body } : null),
     controls: {
       canAcceptPlan: task.stage === "plan_ready",
       canRun: ["plan_ready", "failed", "needs_repair"].includes(task.stage),
@@ -1034,6 +1124,8 @@ function artifactGateLabel(kind: ArtifactKind) {
       return "改动";
     case "verify_report":
       return "验证";
+    case "pr_handoff":
+      return "PR 草稿";
     case "pr_artifact":
       return "PR";
   }

@@ -282,8 +282,14 @@ describe("API server environment", () => {
     expect(body.parts?.[0]?.text).toContain(`Required absolute plan file: ${join(binding.worktree.path, ".vela/tasks/task-1/plan.md")}`);
     expect(body.parts?.[0]?.text).toContain(`Do not write the parent task metadata plan path ${join(binding.worktree.path, "../plan.md")}`);
     expect(body.parts?.[0]?.text).toContain("Do not write repository-root, /home, or other parent-directory .vela task paths");
+    expect(body.parts?.[0]?.text).toContain("Communicate with the user in Chinese");
+    expect(body.parts?.[0]?.text).toContain("Write the Vela plan in Chinese");
     expect(body.parts?.[0]?.text).toContain("Run the Vela Pilot loop");
     expect(body.parts?.[0]?.text).toContain("For complex or high-ambiguity tasks, call the OpenCode Question tool");
+    expect(body.parts?.[0]?.text).toContain("Ask a short batch of focused questions");
+    expect(body.parts?.[0]?.text).toContain("Do not ask whether you should write the plan");
+    expect(body.parts?.[0]?.text).not.toContain("PR handoff");
+    expect(body.parts?.[0]?.text).not.toContain(".vela/tasks/task-1/pr.md");
     expect(body.parts?.[0]?.text).not.toContain("/build-plan");
     expect(body.parts?.[0]?.text).not.toContain("Stay in planning mode");
     expect(JSON.parse(readFileSync(join(binding.worktree.path, ".vela/agent-mode.json"), "utf8"))).toEqual({

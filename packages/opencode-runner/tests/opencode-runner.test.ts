@@ -841,7 +841,8 @@ describe("OpenCode runner adapter", () => {
     expect(buildVelaArtifactWorkspace("task-1")).toEqual({
       root: ".vela/tasks/task-1",
       files: {
-        plan: ".vela/tasks/task-1/plan.md"
+        plan: ".vela/tasks/task-1/plan.md",
+        pr: ".vela/tasks/task-1/pr.md"
       }
     });
     expect(buildVelaArtifactWorkspace("../bad task")).toMatchObject({ root: ".vela/tasks/bad-task" });

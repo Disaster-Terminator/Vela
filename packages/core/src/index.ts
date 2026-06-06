@@ -26,6 +26,7 @@ export const ArtifactKindSchema = z.enum([
   "execution_run",
   "change_summary",
   "verify_report",
+  "pr_handoff",
   "pr_artifact"
 ]);
 
@@ -48,6 +49,7 @@ export const ArtifactRecordMapSchema = z.object({
   execution_run: ArtifactRecordSchema.optional(),
   change_summary: ArtifactRecordSchema.optional(),
   verify_report: ArtifactRecordSchema.optional(),
+  pr_handoff: ArtifactRecordSchema.optional(),
   pr_artifact: ArtifactRecordSchema.optional()
 });
 
@@ -522,3 +524,15 @@ export const PrArtifactSchema = z.object({
 });
 
 export type PrArtifact = z.infer<typeof PrArtifactSchema>;
+
+export const PrHandoffArtifactSchema = z.object({
+  schemaVersion: z.literal("vela.pr_handoff.v1"),
+  taskId: z.string().min(1),
+  title: z.string().min(1),
+  body: z.string().min(1),
+  baseBranch: z.string().min(1).optional(),
+  headBranch: z.string().min(1).optional(),
+  verificationSummary: z.string().min(1)
+});
+
+export type PrHandoffArtifact = z.infer<typeof PrHandoffArtifactSchema>;

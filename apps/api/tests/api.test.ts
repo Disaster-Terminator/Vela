@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Task, TaskRuntimeBinding } from "@vela/core";
-import { buildApiApp } from "../src/index.js";
+import type { ChangeArtifact, PrArtifact, Task, TaskRuntimeBinding, VerifyReport } from "@vela/core";
+import { buildApiApp, type CreatePrInput } from "../src/index.js";
 
 describe("Vela OpenCode-native API", () => {
   it("creates a runtime task and starts the OpenCode planning stage", async () => {
@@ -243,6 +243,10 @@ describe("Vela OpenCode-native API", () => {
     expect(steers[0]).toMatchObject({ sessionId: "ses_task" });
     expect((steers[0] as { message: string }).message).toContain("用户已选择执行计划");
     expect((steers[0] as { message: string }).message).toContain(`.vela/tasks/${taskId}/plan.md`);
+    expect((steers[0] as { message: string }).message).toContain(`.vela/tasks/${taskId}/pr.md`);
+    expect((steers[0] as { message: string }).message).toContain(join(worktree, ".vela/tasks", taskId, "pr.md"));
+    expect((steers[0] as { message: string }).message).toContain("当前状态：executing");
+    expect((steers[0] as { message: string }).message).toContain("中文 PR");
     expect((steers[0] as { message: string }).message).toContain("superpowers/executing-plans");
     expect((steers[0] as { message: string }).message).toContain("superpowers/test-driven-development");
     expect((steers[0] as { message: string }).message).toContain("superpowers/verification-before-completion");
@@ -250,6 +254,111 @@ describe("Vela OpenCode-native API", () => {
     expect((steers[0] as { message: string }).message).toContain("只跑语法检查不算完成");
     expect((steers[0] as { message: string }).message).not.toContain("/build-plan");
     expect((steers[0] as { message: string }).message).not.toContain("vela-build");
+    await app.close();
+  });
+
+  it("promotes execution artifacts to a PR-ready handoff", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-pr-handoff-"));
+    let taskId = "";
+    const createPrCalls: CreatePrInput[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      fetch: async (url, init) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
+          return json({ id: "ses_task" });
+        }
+        throw new Error(`unexpected request ${requestUrl}`);
+      },
+      async runTask() {
+        const prDir = join(worktree, ".vela/tasks", taskId);
+        mkdirSync(prDir, { recursive: true });
+        writeFileSync(
+          join(prDir, "pr.md"),
+          [
+            "# 修复导航状态同步",
+            "",
+            "## 变更摘要",
+            "- 修复导航状态和任务执行状态的同步。",
+            "",
+            "## 验证",
+            "- pnpm test 通过。"
+          ].join("\n")
+        );
+        const changeArtifact: ChangeArtifact = {
+          schemaVersion: "vela.change.v1",
+          baseSha: "base",
+          headSha: "head",
+          filesChanged: [{ path: "frontend/src/App.tsx", changeType: "modify" }],
+          diffSummary: "修复导航状态同步",
+          patch: "diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx",
+          forbiddenFilesTouched: [],
+          riskFlags: [],
+          auditStatus: "passed"
+        };
+        const verifyReport: VerifyReport = {
+          schemaVersion: "vela.verify.v1",
+          commands: [
+            {
+              command: "pnpm test",
+              cwd: worktree,
+              required: true,
+              exitCode: 0,
+              durationMs: 12,
+              status: "passed"
+            }
+          ],
+          status: "passed"
+        };
+        return { logs: ["done"], changeArtifact, verifyReport };
+      },
+      async createPr(input) {
+        createPrCalls.push(input);
+        const pr: PrArtifact = {
+          schemaVersion: "vela.pr.v1",
+          provider: "github",
+          owner: "raystorm",
+          repo: "Vela",
+          branch: input.request.headBranch ?? "vela/task",
+          commitSha: "head",
+          url: "https://github.com/raystorm/Vela/pull/1",
+          status: "created"
+        };
+        return pr;
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    taskId = created.json().task.id;
+    const planDir = join(worktree, ".vela/tasks", taskId);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "plan.md"), `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    await waitFor(async () => {
+      const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+      return snapshot.json().task.stage === "pr_ready";
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const prResponse = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
+
+    expect(execute.statusCode).toBe(202);
+    expect(snapshot.json().task.stage).toBe("pr_ready");
+    expect(snapshot.json().artifacts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "pr_handoff" })]));
+    expect(snapshot.json().pr).toMatchObject({
+      status: "ready",
+      title: "修复导航状态同步",
+      body: expect.stringContaining("pnpm test 通过")
+    });
+    expect(snapshot.json().controls.canCreatePr).toBe(true);
+    expect(prResponse.statusCode).toBe(200);
+    expect(createPrCalls[0]?.request).toMatchObject({
+      title: "修复导航状态同步",
+      body: expect.stringContaining("变更摘要"),
+      headBranch: `vela/${taskId}`
+    });
     await app.close();
   });
 
@@ -584,10 +693,10 @@ function base64UrlEncode(value: string) {
   return Buffer.from(value, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 
-async function waitFor(predicate: () => boolean) {
+async function waitFor(predicate: () => boolean | Promise<boolean>) {
   const deadline = Date.now() + 500;
   while (Date.now() < deadline) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error("condition was not reached");

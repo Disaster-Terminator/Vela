@@ -83,6 +83,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("ask one focused OpenCode question per unresolved dimension");
     expect(pilot).toContain("Do not treat choosing an approach as completion of brainstorming");
     expect(pilot).toContain("If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan");
+    expect(pilot).toContain("Do not ask whether to write the plan");
     expect(pilot).toContain("Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks");
     expect(pilot).toContain("## Post-Plan Decision Gate");
     expect(pilot).toContain("header: `Vela 下一步`");

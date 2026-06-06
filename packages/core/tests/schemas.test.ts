@@ -3,6 +3,7 @@ import {
   ArtifactKindSchema,
   ChangeArtifactSchema,
   PrArtifactSchema,
+  PrHandoffArtifactSchema,
   RuntimeTimelineItemSchema,
   RequirementArtifactSchema,
   RequirementBoundaryClaimsSchema,
@@ -40,6 +41,7 @@ describe("P0 core schemas", () => {
       "execution_run",
       "change_summary",
       "verify_report",
+      "pr_handoff",
       "pr_artifact"
     ]);
   });
@@ -395,6 +397,18 @@ describe("P0 core schemas", () => {
         status: "passed"
       }).commands[1]?.status
     ).toBe("not_configured");
+
+    expect(
+      PrHandoffArtifactSchema.parse({
+        schemaVersion: "vela.pr_handoff.v1",
+        taskId: "task-1",
+        title: "实现文章阅读信息",
+        body: "## 概要\n- 增加文章阅读信息\n\n## 验证\n- npm run test 通过",
+        baseBranch: "main",
+        headBranch: "vela/task-1-word-count",
+        verificationSummary: "npm run test 通过"
+      }).title
+    ).toBe("实现文章阅读信息");
 
     expect(
       PrArtifactSchema.parse({
