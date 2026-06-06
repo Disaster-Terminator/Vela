@@ -69,6 +69,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("Plain assistant text is not a valid waiting state");
     expect(pilot).toContain("For non-trivial product features, full-stack changes, data model changes, permission changes, user-facing behavior changes, or architecture choices");
     expect(pilot).toContain("Before that first question tool call on non-trivial product work, do not write files");
+    expect(pilot).toContain("A single architecture-direction question is not enough for non-trivial product work");
+    expect(pilot).toContain("ask one focused OpenCode question per unresolved dimension");
+    expect(pilot).toContain("Do not treat choosing an approach as completion of brainstorming");
     expect(pilot).toContain("If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan");
     expect(pilot).toContain("Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks");
     expect(pilot).toContain("## Post-Plan Decision Gate");
@@ -89,6 +92,7 @@ describe("Vela OpenCode profile files", () => {
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
 
     expect(pilot).toContain("REQUIRED SUB-SKILL");
+    expect(pilot).toContain("REQUIRED SUB-SKILL: test-driven-development");
     expect(pilot).toContain("Plans must be written in Chinese");
     expect(pilot).toContain("checkbox");
     expect(pilot).toContain("No placeholders");
