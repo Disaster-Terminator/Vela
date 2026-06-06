@@ -154,7 +154,7 @@ describe("Vela artifact gate API", () => {
     expect(result?.pr.url).toBe("https://github.com/owner/repo/pull/1")
   })
 
-  it("derives the PR rail action from the Vela task snapshot", () => {
+  it("derives the titlebar PR action from the Vela task snapshot", () => {
     expect(velaPrActionState(undefined)).toEqual({ kind: "none" })
     expect(velaPrActionState({ task: { stage: "executing" }, controls: { canCreatePr: false }, pr: null })).toEqual({
       kind: "none",
@@ -169,7 +169,7 @@ describe("Vela artifact gate API", () => {
     expect(
       velaPrActionState({
         task: { stage: "pr_created" },
-        controls: { canCreatePr: true },
+        controls: { canCreatePr: false },
         pr: { status: "created", url: "https://github.com/owner/repo/pull/1" },
       }),
     ).toEqual({ kind: "view", label: "查看 PR", url: "https://github.com/owner/repo/pull/1" })

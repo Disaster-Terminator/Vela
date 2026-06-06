@@ -73,9 +73,11 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
   const worktreeRoot = runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/tasks";
   const worktreeLayout = env.VELA_WORKTREE_LAYOUT ?? (!runtimeArgs.worktrees && !env.VELA_WORKTREE_ROOT ? "task-root" : undefined);
+  const ghConfigDir = githubCliConfigDirForRuntime(env);
 
   return buildVelaOpenCodeProfileEnv({
     ...env,
+    ...(ghConfigDir ? { GH_CONFIG_DIR: ghConfigDir } : {}),
     VELA_PROJECT_ROOT: env.VELA_PROJECT_ROOT ?? root,
     VELA_REQUIRE_RUNTIME: "1",
     VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `.vela/runtime/dev-${apiPort}.db`, root),
@@ -99,6 +101,14 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
       ? { VELA_OPENCODE_AGENT: runtimeArgs.agent ?? env.VELA_OPENCODE_AGENT }
       : {})
   }, root);
+}
+
+function githubCliConfigDirForRuntime(env) {
+  if (env.GH_CONFIG_DIR?.trim()) return env.GH_CONFIG_DIR.trim();
+  if (env.VELA_GITHUB_PR_PROVIDER?.trim() !== "gh" && env.VELA_PR_PROVIDER?.trim() !== "gh") return undefined;
+  const home = env.HOME?.trim();
+  if (!home) return undefined;
+  return `${home.replace(/\/+$/, "")}/.config/gh`;
 }
 
 /**

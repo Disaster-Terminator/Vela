@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { commitAndPushBranch, createPullRequestArtifact, createPullRequestArtifactWithGh, mapGithubError } from "../src/index.js";
+import {
+  commitAndPushBranch,
+  createPullRequestArtifact,
+  createPullRequestArtifactWithGh,
+  githubRepoFromGitRemoteUrl,
+  githubCliEnvForHostAuth,
+  mapGithubError
+} from "../src/index.js";
 
 describe("PR handoff", () => {
   it("commits and pushes the task branch with git only inside the worktree", () => {
@@ -103,6 +110,66 @@ describe("PR handoff", () => {
       commitSha: "abc123",
       url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/11",
       status: "created"
+    });
+  });
+
+  it("lets gh CLI infer the repository from the worktree remote when owner and repo are omitted", async () => {
+    const run = vi.fn(() => ({
+      stdout: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/12\n"
+    }));
+
+    const artifact = createPullRequestArtifactWithGh({
+      cwd: "/tmp/worktree",
+      headBranch: "vela/task-1",
+      baseBranch: "main",
+      title: "Add word count",
+      body: "Verified by Vela",
+      commitSha: "abc123",
+      run
+    });
+
+    expect(run).toHaveBeenCalledWith("/tmp/worktree", [
+      "pr",
+      "create",
+      "--head",
+      "vela/task-1",
+      "--base",
+      "main",
+      "--title",
+      "Add word count",
+      "--body",
+      "Verified by Vela"
+    ]);
+    expect(artifact).toMatchObject({
+      owner: "Disaster-Terminator",
+      repo: "conduit-realworld-example-app",
+      branch: "vela/task-1",
+      commitSha: "abc123",
+      url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/12"
+    });
+  });
+
+  it("keeps Vela OpenCode XDG isolation out of gh CLI host authentication", () => {
+    const env = githubCliEnvForHostAuth({
+      HOME: "/home/raystorm",
+      XDG_CONFIG_HOME: "/repo/.vela/opencode/xdg/config",
+      OPENCODE_CONFIG_DIR: "/repo/.vela/opencode/xdg/config/opencode",
+      GH_TOKEN: undefined
+    });
+
+    expect(env.XDG_CONFIG_HOME).toBeUndefined();
+    expect(env.GH_CONFIG_DIR).toBe("/home/raystorm/.config/gh");
+    expect(env.HOME).toBe("/home/raystorm");
+  });
+
+  it("parses GitHub owner and repo from common remote URLs", () => {
+    expect(githubRepoFromGitRemoteUrl("https://github.com/Disaster-Terminator/conduit-realworld-example-app.git")).toEqual({
+      owner: "Disaster-Terminator",
+      repo: "conduit-realworld-example-app"
+    });
+    expect(githubRepoFromGitRemoteUrl("git@github.com:Disaster-Terminator/conduit-realworld-example-app.git")).toEqual({
+      owner: "Disaster-Terminator",
+      repo: "conduit-realworld-example-app"
     });
   });
 

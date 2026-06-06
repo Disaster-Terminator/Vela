@@ -327,6 +327,8 @@ describe("Vela OpenCode-native API", () => {
     const createPrCalls: CreatePrInput[] = [];
     const app = buildApiApp({
       databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
       fetch: async (url, init) => {
@@ -407,6 +409,11 @@ describe("Vela OpenCode-native API", () => {
     });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const prResponse = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
+    const prCreatedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const shellTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
+    const expectedShellUrl = new URL(`http://127.0.0.1:5174/${base64UrlEncode(worktree)}/session`);
+    expectedShellUrl.searchParams.set("server_url", "http://opencode.test");
+    expectedShellUrl.searchParams.set("vela_task_id", taskId);
 
     expect(execute.statusCode).toBe(202);
     expect(snapshot.json().task.stage).toBe("pr_ready");
@@ -424,6 +431,17 @@ describe("Vela OpenCode-native API", () => {
       body: expect.stringContaining("变更摘要"),
       headBranch: `vela/${taskId}`
     });
+    expect(prCreatedSnapshot.json().task.stage).toBe("pr_created");
+    expect(prCreatedSnapshot.json().controls.canCreatePr).toBe(false);
+    expect(prCreatedSnapshot.json().pr).toMatchObject({
+      status: "created",
+      url: "https://github.com/raystorm/Vela/pull/1"
+    });
+    expect(shellTarget.json()).toMatchObject({
+      href: expectedShellUrl.toString(),
+      sessionBound: false
+    });
+    expect(shellTarget.json().href).not.toContain("/session/ses_task");
     await app.close();
   });
 

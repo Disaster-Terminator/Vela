@@ -88,8 +88,8 @@ export async function createPullRequestArtifact(input: CreatePullRequestArtifact
 
 export type CreatePullRequestArtifactWithGhInput = {
   cwd: string;
-  owner: string;
-  repo: string;
+  owner?: string;
+  repo?: string;
   headBranch: string;
   baseBranch: string;
   title: string;
@@ -100,11 +100,11 @@ export type CreatePullRequestArtifactWithGhInput = {
 
 export function createPullRequestArtifactWithGh(input: CreatePullRequestArtifactWithGhInput): PrArtifact {
   const run = input.run ?? runGh;
+  const repoArgs = input.owner && input.repo ? ["--repo", `${input.owner}/${input.repo}`] : [];
   const url = run(input.cwd, [
     "pr",
     "create",
-    "--repo",
-    `${input.owner}/${input.repo}`,
+    ...repoArgs,
     "--head",
     input.headBranch,
     "--base",
@@ -114,17 +114,64 @@ export function createPullRequestArtifactWithGh(input: CreatePullRequestArtifact
     "--body",
     input.body ?? ""
   ]).stdout.trim();
+  const githubRepo = input.owner && input.repo ? { owner: input.owner, repo: input.repo } : githubRepoFromPullRequestUrl(url);
+  if (!githubRepo) {
+    throw new Error(`Unable to infer GitHub repository from PR URL: ${url}`);
+  }
 
   return {
     schemaVersion: "vela.pr.v1",
     provider: "github",
-    owner: input.owner,
-    repo: input.repo,
+    owner: githubRepo.owner,
+    repo: githubRepo.repo,
     branch: input.headBranch,
     commitSha: input.commitSha,
     url,
     status: "created"
   };
+}
+
+function githubRepoFromPullRequestUrl(url: string): { owner: string; repo: string } | undefined {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== "github.com") return undefined;
+    const [, owner, repo, resource, number] = parsed.pathname.split("/");
+    if (!owner || !repo || resource !== "pull" || !number) return undefined;
+    return { owner, repo };
+  } catch {
+    return undefined;
+  }
+}
+
+export function githubCliEnvForHostAuth(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const next = { ...env };
+  const xdgConfigHome = next.XDG_CONFIG_HOME;
+  const opencodeConfigDir = next.OPENCODE_CONFIG_DIR;
+  if (!next.GH_CONFIG_DIR && xdgConfigHome && opencodeConfigDir?.startsWith(`${xdgConfigHome}/`)) {
+    delete next.XDG_CONFIG_HOME;
+    if (next.HOME) next.GH_CONFIG_DIR = `${next.HOME.replace(/\/+$/, "")}/.config/gh`;
+  }
+  return next;
+}
+
+export function githubRepoFromGitRemoteUrl(remoteUrl: string): { owner: string; repo: string } | undefined {
+  const trimmed = remoteUrl.trim();
+  const ssh = /^git@github\.com:([^/]+)\/(.+?)(?:\.git)?$/.exec(trimmed);
+  if (ssh) {
+    const [, owner, repo] = ssh;
+    if (owner && repo) return { owner, repo };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname !== "github.com") return undefined;
+    const [, owner, rawRepo] = parsed.pathname.split("/");
+    const repo = rawRepo?.replace(/\.git$/, "");
+    if (!owner || !repo) return undefined;
+    return { owner, repo };
+  } catch {
+    return undefined;
+  }
 }
 
 export type GithubErrorKind =
@@ -164,6 +211,7 @@ function runGh(cwd: string, args: string[]): GitRunResult {
     stdout: execFileSync("gh", args, {
       cwd,
       encoding: "utf8",
+      env: githubCliEnvForHostAuth(process.env),
       stdio: ["ignore", "pipe", "pipe"]
     })
   };

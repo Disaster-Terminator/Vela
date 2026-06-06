@@ -16,7 +16,7 @@ import {
   type OpenCodePromptModelRef,
   type PromptAsyncInput
 } from "@vela/opencode-runner";
-import { createPullRequestArtifactWithGh, type GhRunner, type GitRunner } from "@vela/pr";
+import { createPullRequestArtifactWithGh, githubRepoFromGitRemoteUrl, type GhRunner, type GitRunner } from "@vela/pr";
 import { createRepoRunnerFromEnv } from "@vela/repo-runner";
 import { buildApiApp, type BuildApiAppOptions, type RuntimeStatusMode, type RuntimeStatusReport } from "./index.js";
 
@@ -61,7 +61,8 @@ export function createPrProviderFromEnv(
   deps: { gitRun?: GitRunner; ghRun?: GhRunner } = {}
 ): BuildApiAppOptions["createPr"] | undefined {
   const repo = githubRepoFromEnv(env);
-  if (!repo) return undefined;
+  const provider = env.VELA_GITHUB_PR_PROVIDER?.trim() || env.VELA_PR_PROVIDER?.trim();
+  if (!repo && provider !== "gh") return undefined;
   const gitRun = deps.gitRun ?? runGit;
   const ghRun = deps.ghRun ?? runGh;
   const remote = env.VELA_GITHUB_REMOTE?.trim() || env.VELA_PR_REMOTE?.trim() || "origin";
@@ -73,12 +74,12 @@ export function createPrProviderFromEnv(
     const title = input.request.title || input.prHandoff?.title || input.task.title;
     const body = input.request.body || input.prHandoff?.body;
     const commitSha = input.prHandoff?.commitSha || input.changeArtifact.headSha;
+    const targetRepo = repo ?? githubRepoFromGitRemoteUrl(gitRun(input.binding.worktree.path, ["remote", "get-url", remote]).stdout);
 
     gitRun(input.binding.worktree.path, ["push", remote, headBranch]);
     return createPullRequestArtifactWithGh({
       cwd: input.binding.worktree.path,
-      owner: repo.owner,
-      repo: repo.repo,
+      ...(targetRepo ? { owner: targetRepo.owner, repo: targetRepo.repo } : {}),
       headBranch,
       baseBranch,
       title,

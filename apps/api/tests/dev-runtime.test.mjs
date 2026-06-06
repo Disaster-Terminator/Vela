@@ -695,6 +695,24 @@ describe("runtime dev launcher", () => {
     });
   });
 
+  it("passes the host GitHub CLI config directory to the API when gh PR creation is enabled", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-gh-env-"));
+    const repo = join(root, "conduit");
+    mkdirSync(repo);
+
+    const env = buildRuntimeDevEnv(
+      {},
+      {
+        HOME: "/home/raystorm",
+        VELA_SANDBOX_REPO_PATH: repo,
+        VELA_GITHUB_PR_PROVIDER: "gh"
+      },
+      root
+    );
+
+    expect(env.GH_CONFIG_DIR).toBe("/home/raystorm/.config/gh");
+  });
+
   it("builds a web dev env that points the Vite proxy at the runtime API", () => {
     const webEnv = buildWebDevEnv({ port: "8788", webPort: "5174" }, { VELA_API_PROXY_TARGET: "http://127.0.0.1:9999" });
 

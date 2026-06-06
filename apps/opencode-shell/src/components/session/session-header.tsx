@@ -509,7 +509,7 @@ export function SessionHeader() {
                           onClick={() => void createPrFromTitlebar()}
                           aria-label="创建 PR"
                         >
-                          <span class="hidden lg:inline text-12-regular">{creatingVelaPr() ? "创建中" : "创建 PR"}</span>
+                          <span class="text-12-regular">{creatingVelaPr() ? "创建中" : "创建 PR"}</span>
                         </Button>
                       }
                     >
@@ -523,7 +523,7 @@ export function SessionHeader() {
                           onClick={() => window.open(action().url, "_blank", "noopener,noreferrer")}
                           aria-label="查看 PR"
                         >
-                          <span class="hidden lg:inline text-12-regular">查看 PR</span>
+                          <span class="text-12-regular">查看 PR</span>
                         </Button>
                       )}
                     </Show>
