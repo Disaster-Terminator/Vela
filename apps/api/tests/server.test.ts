@@ -433,7 +433,7 @@ describe("API server environment", () => {
       task: {
         id: "task-1",
         title: "全量审查这个作业",
-        stage: "requirement_ready",
+        stage: "prompt_ready",
         createdAt: "2026-05-24T00:00:00.000Z",
         updatedAt: "2026-05-24T00:00:00.000Z"
       },

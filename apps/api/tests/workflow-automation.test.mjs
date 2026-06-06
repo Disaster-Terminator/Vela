@@ -60,6 +60,29 @@ describe("workflow automation scripts", () => {
     expect(errors.join("\n")).toContain("stack trace");
   });
 
+  it("refreshes the OpenCode profile in post-commit gates without disposing active task instances", () => {
+    const logs = [];
+    const { calls, spawnSync } = spawnStub([
+      { status: 0, stdout: "tests passed\n", stderr: "" },
+      { status: 0, stdout: "OpenCode instance dispose: skipped\n", stderr: "" }
+    ]);
+
+    const result = runQualityGate("post-commit", {
+      quiet: true,
+      spawnSync,
+      log: (line) => logs.push(line),
+      error: () => {},
+      env: {}
+    });
+
+    expect(result.status).toBe(0);
+    expect(calls.map((call) => [call.command, call.args])).toEqual([
+      ["pnpm", ["--filter", "@vela/opencode-runner", "test"]],
+      ["pnpm", ["run", "opencode:refresh", "--", "--skip-dispose"]]
+    ]);
+    expect(logs).toContain("[quality-gate] post-commit: ok pnpm run opencode:refresh -- --skip-dispose");
+  });
+
   it("runs commit through git with the provided message and reports the new sha", () => {
     const logs = [];
     const { calls, spawnSync } = spawnStub([

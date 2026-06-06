@@ -11,7 +11,7 @@ export const gates = {
   ],
   "post-commit": [
     ["pnpm", ["--filter", "@vela/opencode-runner", "test"]],
-    ["pnpm", ["run", "opencode:refresh"]]
+    ["pnpm", ["run", "opencode:refresh", "--", "--skip-dispose"]]
   ],
   "pre-push": [
     ["pnpm", ["run", "test"]],

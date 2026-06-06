@@ -66,7 +66,7 @@ describe("Vela OpenCode-native API", () => {
     const href = new URL(shellTarget.json().href);
 
     expect(created.statusCode).toBe(202);
-    expect(created.json().task.stage).toBe("requirement_ready");
+    expect(created.json().task.stage).toBe("prompt_ready");
     expect(calls).toEqual(["planning:manual:Article 增加 status 枚举"]);
     expect(href.searchParams.get("prompt")).toBe("vela: Article 增加 status 枚举");
     expect(shellTarget.json()).toMatchObject({ mode: "opencode_app", sessionBound: true });
@@ -244,18 +244,23 @@ describe("Vela OpenCode-native API", () => {
     expect(steers).toHaveLength(1);
     expect(steers[0]).toMatchObject({ sessionId: "ses_task" });
     expect((steers[0] as { message: string }).message).toContain("用户已选择执行计划");
+    expect((steers[0] as { message: string }).message).toContain("当前同一个 OpenCode session");
+    expect((steers[0] as { message: string }).message).toContain("Vela Delivery Method");
+    expect((steers[0] as { message: string }).message).toContain("superpowers/executing-plans");
+    expect((steers[0] as { message: string }).message).toContain("只加载这个执行阶段 skill");
     expect((steers[0] as { message: string }).message).toContain(".vela/plan.md");
     expect((steers[0] as { message: string }).message).toContain(".vela/pr.md");
     expect((steers[0] as { message: string }).message).not.toContain(join(worktree, ".vela", "pr.md"));
     expect((steers[0] as { message: string }).message).toContain("当前状态：executing");
     expect((steers[0] as { message: string }).message).toContain("中文 PR");
-    expect((steers[0] as { message: string }).message).toContain("superpowers/executing-plans");
-    expect((steers[0] as { message: string }).message).toContain("superpowers/test-driven-development");
-    expect((steers[0] as { message: string }).message).toContain("superpowers/verification-before-completion");
-    expect((steers[0] as { message: string }).message).toContain("先写失败测试");
+    expect((steers[0] as { message: string }).message).not.toContain("superpowers/test-driven-development");
+    expect((steers[0] as { message: string }).message).not.toContain("superpowers/verification-before-completion");
+    expect((steers[0] as { message: string }).message).toContain("新增或更新聚焦测试");
+    expect((steers[0] as { message: string }).message).toContain("no-test rationale");
     expect((steers[0] as { message: string }).message).toContain("只跑语法检查不算完成");
     expect((steers[0] as { message: string }).message).toContain("git commit");
     expect((steers[0] as { message: string }).message).toContain("提交成功后再写入 PR handoff");
+    expect((steers[0] as { message: string }).message).toContain("不要 push，不要创建 PR");
     expect((steers[0] as { message: string }).message).not.toContain("/build-plan");
     expect((steers[0] as { message: string }).message).not.toContain("vela-build");
     await app.close();

@@ -214,7 +214,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const binding = bindRuntimeForTask(storage, options, task, requirement);
     if (binding && options.runtimeAdapter?.startPlanning) {
       const autoPrompt = options.exposeOpenCodeShell !== true;
-      const nextStage = autoPrompt ? "planning" : "requirement_ready";
+      const nextStage = autoPrompt ? "planning" : "prompt_ready";
       task = storage.updateTaskStage(task.id, nextStage, new Date().toISOString());
       appendEvent(storage, task.id, "stage_transitioned", nextStage, { reason: autoPrompt ? "opencode_planning_started" : "opencode_manual_prompt_ready" });
       void startPlanning(storage, options, task, requirement, binding, autoPrompt);
@@ -741,16 +741,17 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     activeBinding,
     [
       "用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行当前计划。",
+      "先用 OpenCode-native skill tool 加载 `superpowers/executing-plans`。只加载这个执行阶段 skill；TDD、debugging、verification 由该 skill 在需要时按条件触发。",
       `读取并执行当前计划文件：${workspace.files.plan}`,
+      "按 Vela Delivery Method 执行：读计划、按范围改代码、运行相关验证、创建本地 commit、写 PR handoff。",
       `当前状态：executing。只有完成代码修改并通过验证后，才写入中文 PR handoff 文件。`,
       `PR handoff 相对路径：${prHandoffPath}`,
       "不要使用绝对路径；计划和 PR handoff 都是相对当前 repo worktree cwd 的 `.vela/` runtime artifact。",
-      "继续前先用 OpenCode-native skill 工具加载 `superpowers/executing-plans`、`superpowers/test-driven-development` 和 `superpowers/verification-before-completion`。",
-      "严格按 TDD 执行：先写失败测试并确认 RED，再做最小实现并确认 GREEN；没有测试框架或缺依赖时，先用可用包管理器安装/修复测试依赖，仍阻塞才用 OpenCode question 工具提问。",
-      "按计划修改代码，先写失败测试，再实现，运行计划中的验证命令。",
-      "只跑语法检查不算完成；如果没有新增或更新覆盖本次行为变化的测试，不要声称任务完成。",
+      "按计划修改代码。行为变更和 bugfix 需要新增或更新聚焦测试；如果确实没有合适测试面，必须记录具体 no-test rationale。",
+      "运行计划中的验证命令。只跑语法检查不算完成；没有验证证据不要声称任务完成。",
       "验证通过后用 `git status` 和 `git diff` 复核改动，然后用 `git add` 与 `git commit` 在当前 task worktree 创建本次交付 commit。",
       "提交成功后再写入 PR handoff 文件，文件必须包含中文 PR 标题、描述、验证证据、当前 commit SHA、分支和 Vela task id。",
+      "不要 push，不要创建 PR；Vela API 和前端按钮负责创建 PR。",
       "完成后生成中文结果摘要，并在 PR handoff 文件中准备中文 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
     ].join("\n")
   );
@@ -1016,7 +1017,7 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
   const runtimeStatus = binding?.runtime.status ?? "not_bound";
   const sessionBound = Boolean(binding && isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId));
   const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "";
-  const prompt = task.stage === "requirement_ready" ? initialOpenCodePrompt(storage, task) : undefined;
+  const prompt = task.stage === "prompt_ready" ? initialOpenCodePrompt(storage, task) : undefined;
   return {
     schemaVersion: "vela.task_shell_target.v1",
     taskId: task.id,

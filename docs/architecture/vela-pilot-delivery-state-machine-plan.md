@@ -1,11 +1,11 @@
-# Vela Sisyphus Pilot State Machine Plan
+# Vela Pilot Delivery State Machine Plan
 
 Date: 2026-06-06
 
 ## Goal
 
-Make Vela's default Pilot path follow a Sisyphus-style full delivery loop while
-staying inside OpenCode-native execution surfaces.
+Make Vela's default Pilot path follow a complete delivery loop while staying
+inside OpenCode-native execution surfaces.
 
 The default path should be:
 
@@ -65,11 +65,10 @@ advances stages only from observable artifacts, events, and git state.
 The primary task stage machine stays small:
 
 ```text
-requirement_ready
+prompt_ready
   -> planning
   -> plan_ready
   -> executing
-  -> verifying
   -> pr_ready
   -> pr_created
 ```
@@ -84,13 +83,16 @@ blocking: none | question | permission | runtime_error | verification_failed
 
 | Stage | Vela derives it from |
 | --- | --- |
-| `requirement_ready` | task exists, worktree exists, primary OpenCode session binding exists |
+| `prompt_ready` | task exists, worktree/session target exists, and Vela has prepared the initial prompt for the OpenCode shell without auto-sending it |
 | `planning` | Pilot has been started or resumed and no ready plan artifact exists |
 | `plan_ready` | `.vela/plan.md` exists, contains `<!-- vela:plan-ready -->`, and no pending OpenCode question blocks the plan |
 | `executing` | user answered the OpenCode `Vela 下一步` question with `执行计划`, and Vela steered the same primary session |
-| `verifying` | execution has source/test changes and verification command evidence is being collected |
 | `pr_ready` | git commit exists for the task, `.vela/pr.md` is parseable, verification evidence is present, no pending question/permission remains |
 | `pr_created` | Vela PR API returns a PR URL/number and records it |
+
+`verifying` may remain as a compatibility or verifier-run stage where existing
+code already uses it, but the default Pilot path should treat verification as an
+evidence gate inside `executing` until there is a separate stable verifier owner.
 
 ### Blocking Overlay Derivation
 
@@ -103,8 +105,8 @@ blocking: none | question | permission | runtime_error | verification_failed
 
 ## Methodology Decision
 
-Superpowers remains useful, but Vela should not require runtime loading of the
-full Superpowers chain for default Pilot tasks.
+Superpowers remains useful, but Vela should not expose the full upstream
+Superpowers skill bodies or load the whole chain for default Pilot tasks.
 
 Current heavy path:
 
@@ -121,19 +123,36 @@ New default path:
 
 ```text
 Vela Delivery Method
-  = Sisyphus intent gate
-  + Sisyphus-Junior focused executor discipline
-  + selected Superpowers rules embedded as compact Vela rules
+  = compact Vela Pilot profile
+  + stage-disclosed lightweight skills
+  + OpenCode-native question/permission tools
   + Vela artifact/state contract
 ```
 
-The model still gets a complete method. It just does not need to reason about
-which Superpowers skill to load at every stage.
+The model still gets a complete method. It receives the part needed for the
+current state instead of carrying every phase in the initial prompt.
+
+### Stage Skill Disclosure
+
+| State or transition | Skill disclosure |
+| --- | --- |
+| `prompt_ready` | none; Vela only prepares the OpenCode shell target and initial `vela:` prompt |
+| enter `planning` | load compact `superpowers/writing-plans` |
+| unclear planning | additionally load compact `superpowers/brainstorming` |
+| `plan_ready` | none; ask the Vela post-plan `question` |
+| enter `executing` | load compact `superpowers/executing-plans` in the same Pilot session |
+| execution behavior change | `executing-plans` may load compact `superpowers/test-driven-development` |
+| confusing execution failure | `executing-plans` may load compact `superpowers/systematic-debugging` |
+| completion, commit, PR handoff | `executing-plans` must load compact `superpowers/verification-before-completion` |
+| `pr_ready` / `pr_created` | none; Vela API/UI owns PR creation |
+
+The OpenCode-native skill tool still performs loading. Vela only provides the
+profile files and state-specific continuation prompts.
 
 ## Simplified Vela Method Sections
 
-These sections should be embedded into `agents/vela-pilot.md` rather than loaded
-as separate Superpowers skills.
+These sections should be split between the initial `agents/vela-pilot.md`
+profile and lightweight stage skills.
 
 ### `vela-intent-gate`
 
@@ -192,15 +211,15 @@ as separate Superpowers skills.
 - Modify: `packages/opencode-runner/src/profile-files.ts`
 - Modify: `packages/opencode-runner/tests/profile-files.test.ts`
 
-- [ ] Update `pilotPrompt()` so it names Vela Sisyphus Pilot as the owner of
-      the delivery loop.
+- [ ] Update `pilotPrompt()` so it names Vela Pilot as the owner of the delivery
+      loop.
 
   Required prompt text concepts:
 
   ```text
   Vela owns the task state projection.
   OpenCode owns the runtime.
-  You are one Sisyphus-style Pilot worker for one Vela task lineage.
+  You are one responsible Pilot worker for one Vela task lineage.
   ```
 
 - [ ] Remove the `## Required Skill Use` section from `pilotPrompt()`.
@@ -223,8 +242,6 @@ as separate Superpowers skills.
   ## Intent Gate
   ## Question Gate
   ## Plan Contract
-  ## Execution Discipline
-  ## PR Handoff
   ## Post-Plan Decision Gate
   ```
 
@@ -238,10 +255,10 @@ as separate Superpowers skills.
   pilot contains Intent Gate
   pilot contains Question Gate
   pilot contains Plan Contract
-  pilot contains Execution Discipline
-  pilot contains PR Handoff
   pilot contains .vela/plan.md
   pilot contains .vela/pr.md
+  pilot contains superpowers/writing-plans
+  pilot contains superpowers/brainstorming
   pilot does not contain superpowers/using-superpowers
   pilot does not contain REQUIRED SUB-SKILL
   pilot does not contain /build-plan
@@ -264,21 +281,21 @@ as separate Superpowers skills.
 - Modify: `apps/api/tests/api.test.ts`
 
 - [ ] In `startPilotExecution()`, replace the execution continuation prompt
-      that instructs the model to load Superpowers skills.
+      that instructs the model to load the old Superpowers skill chain.
 
   Remove this concept:
 
   ```text
-  继续前先用 OpenCode-native skill 工具加载
-  superpowers/executing-plans
   superpowers/test-driven-development
   superpowers/verification-before-completion
   ```
 
-- [ ] Replace it with a compact same-session Vela delivery steer:
+- [ ] Replace it with a compact same-session Vela delivery steer that only
+      discloses the execution-stage skill:
 
   ```text
-  用户已选择执行计划。继续作为 Vela Sisyphus Pilot 在当前同一个 OpenCode session 中执行当前计划。
+  用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行当前计划。
+  先用 OpenCode-native skill tool 加载 superpowers/executing-plans。
   读取 .vela/plan.md。
   按 Vela Delivery Method 执行。
   验证通过后创建本地 git commit。
@@ -303,10 +320,10 @@ as separate Superpowers skills.
   ```text
   steer contains 用户已选择执行计划
   steer contains same OpenCode session
+  steer contains superpowers/executing-plans
   steer contains .vela/plan.md
   steer contains .vela/pr.md
   steer contains git commit
-  steer does not contain superpowers/executing-plans
   steer does not contain superpowers/test-driven-development
   steer does not contain superpowers/verification-before-completion
   steer does not contain /build-plan
@@ -532,4 +549,3 @@ as separate Superpowers skills.
   acceptable for this step because they are compatibility paths.
 - A future cleanup can replace legacy plan/build prompts with the same Vela
   Delivery Method, but that should not block the default Pilot fix.
-

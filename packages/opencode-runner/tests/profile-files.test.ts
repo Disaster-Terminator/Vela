@@ -65,46 +65,49 @@ describe("Vela OpenCode profile files", () => {
     expect(files.map((file) => file.path)).toContain("agents/vela-pilot.md");
   });
 
-  it("adapts Superpowers discipline to the Vela workflow envelope", () => {
+  it("defines the default Pilot around the Vela Delivery Method instead of a runtime Superpowers chain", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const paths = files.map((file) => file.path);
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
 
     expect(paths).not.toEqual(expect.arrayContaining(["skills/vela-task-routing.md", "skills/vela-step-discipline.md"]));
-    expect(pilot).toContain("Superpowers provides the discipline; Vela provides the control plane");
-    expect(pilot).toContain("Use the OpenCode-native skill tool");
-    expect(pilot).toContain("superpowers/brainstorming");
-    expect(pilot).toContain("superpowers/writing-plans");
-    expect(pilot).toContain("superpowers/executing-plans");
-    expect(pilot).toContain("superpowers/test-driven-development");
-    expect(pilot).toContain("superpowers/verification-before-completion");
+    expect(pilot).toContain("OpenCode owns the runtime. Vela owns the task state projection");
+    expect(pilot).toContain("## Vela Delivery Method");
+    expect(pilot).toContain("## Intent Gate");
+    expect(pilot).toContain("## Question Gate");
+    expect(pilot).toContain("## Plan Contract");
+    expect(pilot).toContain("Agent prose is not state truth");
+    expect(pilot).toContain("OpenCode events, worktree artifacts, and git facts");
+    expect(pilot).toContain("one primary OpenCode session lineage");
+    expect(pilot).not.toContain("Sisyphus");
     expect(pilot).toContain("If the user message starts with `vela:` or `vela `");
-    expect(pilot).toContain("When a Superpowers skill says to create a worktree, use the Vela-bound worktree already provided");
-    expect(pilot).toContain("When a Superpowers skill says to save plans under docs/superpowers, write the Vela task plan path instead");
-    expect(pilot).toContain("When a Superpowers skill requires asking the user, call the OpenCode-native question tool");
+    expect(pilot).toContain("Edit only inside the bound task worktree");
     expect(pilot).toContain("The OpenCode tool name is `question`; call it with a `questions` array");
     expect(pilot).toContain("Every option object must include both `label` and non-empty `description`");
-    expect(pilot).toContain("If you present alternatives such as 方案A/方案B");
-    expect(pilot).toContain("When `superpowers/brainstorming` says to ask clarifying questions, propose approaches, present a design, get approval, or request spec review");
     expect(pilot).toContain("Plain assistant text is not a valid waiting state");
-    expect(pilot).toContain("For non-trivial product features, full-stack changes, data model changes, permission changes, user-facing behavior changes, or architecture choices");
-    expect(pilot).toContain("Before that first question tool call on non-trivial product work, do not write files");
-    expect(pilot).toContain("A single architecture-direction question is not enough for non-trivial product work");
-    expect(pilot).toContain("use a short batched OpenCode `question` tool call with multiple focused question entries");
+    expect(pilot).toContain("ask a short batch of focused questions in one OpenCode `question` call");
     expect(pilot).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
-    expect(pilot).not.toContain("ask one focused OpenCode question per unresolved dimension");
-    expect(pilot).toContain("Do not treat choosing an approach as completion of brainstorming");
-    expect(pilot).toContain("Do not add a separate design-summary approval gate before the Vela plan");
-    expect(pilot).toContain("If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan");
+    expect(pilot).toContain("`.vela/plan.md`");
+    expect(pilot).toContain("`.vela/pr.md`");
+    expect(pilot).toContain("verification commands with expected results");
+    expect(pilot).toContain("Detailed execution and PR handoff instructions are disclosed by Vela continuation prompts");
+    expect(pilot).toContain("Do not simulate later stages before Vela steers them");
+    expect(pilot).toContain("Do not include full execution or PR handoff procedures in the plan-ready response");
     expect(pilot).toContain("Do not ask whether to write the plan");
-    expect(pilot).toContain("Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks");
     expect(pilot).toContain("## Post-Plan Decision Gate");
+    expect(pilot).toContain("superpowers/writing-plans");
+    expect(pilot).toContain("superpowers/brainstorming");
     expect(pilot).toContain("header: `Vela 下一步`");
     expect(pilot).toContain("question: `计划已生成，下一步怎么处理？`");
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
     expect(pilot).toContain("continue in this same Pilot session using the execution continuation prompt");
+    expect(pilot).not.toContain("superpowers/using-superpowers");
+    expect(pilot).not.toContain("superpowers/executing-plans");
+    expect(pilot).not.toContain("superpowers/test-driven-development");
+    expect(pilot).not.toContain("superpowers/verification-before-completion");
+    expect(pilot).not.toContain("REQUIRED SUB-SKILL");
     expect(pilot).not.toContain("/build-plan");
     expect(pilot).not.toContain("legacy Vela Build");
     expect(pilot).not.toContain("TodoWrite");
@@ -113,69 +116,57 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).not.toContain("Question({");
   });
 
-  it("uses Superpowers plans instead of a Vela-owned schema checklist", () => {
+  it("uses a Vela-owned plan contract without Superpowers plan boilerplate", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
 
-    expect(pilot).toContain("REQUIRED SUB-SKILL");
-    expect(pilot).toContain("REQUIRED SUB-SKILL: test-driven-development");
+    expect(pilot).not.toContain("REQUIRED SUB-SKILL");
     expect(pilot).toContain("Plans must be written in Chinese");
     expect(pilot).toContain("checkbox");
-    expect(pilot).toContain("No placeholders");
+    expect(pilot).toContain("acceptance behavior");
     expect(pilot).not.toContain("schemaVersion");
     expect(pilot).not.toContain("verifyCommands");
   });
 
-  it("vendors the Superpowers brainstorming skill with Vela question-tool gates", () => {
+  it("vendors a compact brainstorming skill with Vela question-tool gates", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
 
-    expect(brainstorming).toContain("<VELA-OPENCODE-ADAPTATION>");
-    expect(brainstorming).toContain("every clarifying question, approach choice, and post-plan review gate MUST use the OpenCode-native `question` tool");
-    expect(brainstorming).toContain("If you present 2-3 approaches, call the `question` tool in that same turn with those options");
-    expect(brainstorming).toContain("ask short batches of focused questions through the `question` tool");
-    expect(brainstorming).toContain("Multiple question batches are allowed when earlier answers reveal new ambiguity");
-    expect(brainstorming).toContain("do not ask for a separate design-summary approval");
+    expect(brainstorming).toContain("# Brainstorming");
+    expect(brainstorming).toContain("ask one short focused batch through the OpenCode-native `question` tool");
+    expect(brainstorming).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
+    expect(brainstorming).toContain("Do not write separate design docs or specs");
+    expect(brainstorming).toContain("Capture resolved decisions inside `.vela/plan.md`");
     expect(brainstorming).not.toContain("one question at a time");
     expect(brainstorming).not.toContain("User reviews design summary");
-    expect(brainstorming).toContain("do not write design docs, specs, plans, or any other files before the first `question` tool call");
-    expect(brainstorming).toContain("capture the design decisions inside the Vela plan");
-    expect(brainstorming).toContain("the Vela plan is ready and the post-plan decision gate chooses execution");
-    expect(brainstorming).toContain("Ask multiple currently known questions in one OpenCode `question` call");
     expect(brainstorming).not.toContain("docs/superpowers/specs");
   });
 
-  it("vendors the Superpowers writing-plans skill with a minimal Vela adaptation", () => {
+  it("vendors a compact writing-plans skill with the Vela plan contract", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const writingPlans = files.find((file) => file.path === "skills/superpowers/writing-plans/SKILL.md")!.content;
 
     expect(writingPlans).toContain("# Writing Plans");
-    expect(writingPlans).toContain("## Bite-Sized Task Granularity");
-    expect(writingPlans).toContain("## No Placeholders");
-    expect(writingPlans).toContain("## Self-Review");
-    expect(writingPlans).toContain("<VELA-OPENCODE-ADAPTATION>");
-    expect(writingPlans).toContain("Save plans to the exact Vela plan path");
-    expect(writingPlans).toContain("REQUIRED SUB-SKILL: executing-plans");
-    expect(writingPlans).toContain("REQUIRED SUB-SKILL: test-driven-development");
-    expect(writingPlans).toContain("REQUIRED SUB-SKILL: verification-before-completion");
-    expect(writingPlans).toContain("Plans must be written in Chinese");
+    expect(writingPlans).toContain("Write one actionable Vela plan at `.vela/plan.md`");
+    expect(writingPlans).toContain("Write in Chinese");
+    expect(writingPlans).toContain("exact files, ordered checkbox steps, verification commands with expected results");
+    expect(writingPlans).toContain("Do not use placeholders");
+    expect(writingPlans).toContain("Append `<!-- vela:plan-ready -->` only when the plan is actionable");
+    expect(writingPlans).not.toContain("REQUIRED SUB-SKILL");
     expect(writingPlans).not.toContain("subagent-driven-development");
     expect(writingPlans).not.toContain("docs/superpowers/plans");
   });
 
-  it("vendors the Superpowers executing-plans skill with a minimal Vela adaptation", () => {
+  it("vendors a compact executing-plans skill with stage-disclosed gates", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const executingPlans = files.find((file) => file.path === "skills/superpowers/executing-plans/SKILL.md")!.content;
 
     expect(executingPlans).toContain("# Executing Plans");
-    expect(executingPlans).toContain("Load plan, review critically, execute all tasks, report when complete.");
-    expect(executingPlans).toContain("### Step 1: Load and Review Plan");
-    expect(executingPlans).toContain("### Step 2: Execute Tasks");
-    expect(executingPlans).toContain("## When to Stop and Ask for Help");
-    expect(executingPlans).toContain("<VELA-OPENCODE-ADAPTATION>");
-    expect(executingPlans).toContain("Execute the current Vela plan in the same Vela Pilot session");
-    expect(executingPlans).toContain("Load `superpowers/test-driven-development` before source edits");
-    expect(executingPlans).toContain("Use the OpenCode-native `question` tool when blocked");
+    expect(executingPlans).toContain("Execute `.vela/plan.md` in the current Vela worktree and same OpenCode session");
+    expect(executingPlans).toContain("use `superpowers/test-driven-development` when test design is non-trivial");
+    expect(executingPlans).toContain("use `superpowers/systematic-debugging` before trying random fixes");
+    expect(executingPlans).toContain("Before any completion claim, commit, or PR handoff, use `superpowers/verification-before-completion`");
+    expect(executingPlans).toContain("If blocked, use OpenCode-native `question`");
     expect(executingPlans).not.toContain("subagent-driven-development");
     expect(executingPlans).not.toContain("finishing-a-development-branch");
   });

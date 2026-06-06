@@ -52,11 +52,8 @@ tool with the Vela three-option decision:
 ### Execution Stage
 
 When the user selects `执行计划`, Vela keeps the same Pilot session and steers it
-into execution. The execution prompt/skill contract should require:
+into execution. The default Pilot execution contract should require:
 
-- load `superpowers/executing-plans`;
-- load `superpowers/test-driven-development`;
-- load `superpowers/verification-before-completion`;
 - execute the accepted plan in the same worktree;
 - write or update tests before behavior implementation when practical;
 - run the planned verification commands;
@@ -92,7 +89,7 @@ configuration; the agent does not call GitHub directly.
 The state machine should enforce these transitions:
 
 ```text
-requirement_ready/planning/waiting_question
+prompt_ready/planning/waiting_question
   -> plan_ready
   -> executing
   -> verified
@@ -150,7 +147,8 @@ Observed facts:
 - Pilot wrote the plan inside the bound worktree.
 - The plan contains `## 计划前自检`.
 - The plan did not reach `<!-- vela:plan-ready -->`.
-- Vela API stayed at `requirement_ready`; artifacts stayed empty.
+- Vela API stayed at the pre-planning shell handoff stage then named
+  `requirement_ready` (now `prompt_ready`); artifacts stayed empty.
 - Pilot attempted to append `<!-- vela:plan-ready -->`.
 - The active contract plugin blocked the edit with:
 
@@ -416,4 +414,4 @@ The PR loop should be agent-authored and Vela-constrained:
 The current plan-ready interception is conceptually useful but currently too
 overfit and brittle. Preserve the invariant, fix the implementation to validate
 complete documents, and make blocked draft-plan states visible instead of
-leaving Vela stuck at `requirement_ready`.
+leaving Vela stuck at `prompt_ready`.

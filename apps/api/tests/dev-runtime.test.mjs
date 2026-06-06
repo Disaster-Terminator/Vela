@@ -467,7 +467,8 @@ describe("runtime dev launcher", () => {
     expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("Switch this Vela task");
     const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
-    expect(usingSuperpowersSkill).toContain("# Using Skills");
+    expect(usingSuperpowersSkill).toContain("# Using Superpowers In Vela");
+    expect(usingSuperpowersSkill).toContain("Do not load the whole Superpowers chain by default");
   });
 
   it("parses OpenCode refresh arguments", () => {
