@@ -1,6 +1,78 @@
 import { VELA_SUPERPOWERS_SKILL_FILES } from "./superpowers-skill-files.js";
 import { VELA_BUILDER_AGENT, VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
 
+const SUPERPOWERS_EXECUTING_PLANS_SKILL_CONTENT = `---
+name: executing-plans
+description: Use when you have a written implementation plan to execute in a separate session with review checkpoints
+---
+
+# Executing Plans
+
+## Overview
+
+Load plan, review critically, execute all tasks, report when complete.
+
+**Announce at start:** "I'm using the executing-plans skill to implement this plan."
+
+**Note:** Tell your human partner that Superpowers works much better with access to subagents. The quality of its work will be significantly higher if run on a platform with subagent support (such as Claude Code or Codex). If subagents are available, use superpowers:subagent-driven-development instead of this skill.
+
+## The Process
+
+### Step 1: Load and Review Plan
+1. Read plan file
+2. Review critically - identify any questions or concerns about the plan
+3. If concerns: Raise them with your human partner before starting
+4. If no concerns: Create TodoWrite and proceed
+
+### Step 2: Execute Tasks
+
+For each task:
+1. Mark as in_progress
+2. Follow each step exactly (plan has bite-sized steps)
+3. Run verifications as specified
+4. Mark as completed
+
+### Step 3: Complete Development
+
+After all tasks complete and verified:
+- Announce: "I'm using the finishing-a-development-branch skill to complete this work."
+- **REQUIRED SUB-SKILL:** Use superpowers:finishing-a-development-branch
+- Follow that skill to verify tests, present options, execute choice
+
+## When to Stop and Ask for Help
+
+**STOP executing immediately when:**
+- Hit a blocker (missing dependency, test fails, instruction unclear)
+- Plan has critical gaps preventing starting
+- You don't understand an instruction
+- Verification fails repeatedly
+
+**Ask for clarification rather than guessing.**
+
+## When to Revisit Earlier Steps
+
+**Return to Review (Step 1) when:**
+- Partner updates the plan based on your feedback
+- Fundamental approach needs rethinking
+
+**Don't force through blockers** - stop and ask.
+
+## Remember
+- Review plan critically first
+- Follow plan steps exactly
+- Don't skip verifications
+- Reference skills when plan says to
+- Stop when blocked, don't guess
+- Never start implementation on main/master branch without explicit user consent
+
+## Integration
+
+**Required workflow skills:**
+- **superpowers:using-git-worktrees** - Ensures isolated workspace (creates one or verifies existing)
+- **superpowers:writing-plans** - Creates the plan this skill executes
+- **superpowers:finishing-a-development-branch** - Complete development after all tasks
+`;
+
 export type VelaOpenCodeProfileFile = {
   path: string;
   content: string;
@@ -77,7 +149,7 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
     },
     {
       path: "skills/superpowers/executing-plans/SKILL.md",
-      content: velaExecutingPlansSkill()
+      content: velaExecutingPlansSkill(SUPERPOWERS_EXECUTING_PLANS_SKILL_CONTENT)
     },
     ...VELA_SUPERPOWERS_SKILL_FILES.map(adaptSuperpowersSkillForVela)
   ];
@@ -101,102 +173,85 @@ function adaptSuperpowersSkillForVela(file: VelaOpenCodeProfileFile): VelaOpenCo
     };
   }
   if (file.path === "skills/superpowers/writing-plans/SKILL.md") {
-    return { ...file, content: velaWritingPlansSkill() };
+    return { ...file, content: velaWritingPlansSkill(file.content) };
   }
   return file;
 }
 
-function velaWritingPlansSkill(): string {
-  return [
-    "---",
-    "name: writing-plans",
-    "description: Use when Vela Pilot has enough clarified requirements to write or revise the single Vela task plan before implementation",
-    "---",
-    "",
-    "# Writing Vela Plans",
-    "",
-    "Write a Chinese, executable implementation plan for the current Vela task. Vela owns the task, worktree, session, and plan path; Superpowers provides planning and TDD discipline.",
-    "",
-    "Save plans to the exact Vela plan path from the launch prompt: `.vela/tasks/<taskId>/plan.md`. Do not write plans anywhere else.",
-    "",
-    "## Required Header",
-    "",
-    "Every plan MUST start with:",
-    "",
-    "```markdown",
-    "# [功能名] 实现计划",
-    "",
-    "> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development; REQUIRED SUB-SKILL: verification-before-completion. Execute in the same Vela Pilot session. Steps use checkbox (`- [ ]`) syntax for tracking.",
-    "",
-    "**目标:** [一句话描述交付内容]",
-    "",
-    "**架构:** [2-3 句说明实现方式、边界、兼容性和风险]",
-    "",
-    "**技术栈:** [涉及的框架/库/命令]",
-    "",
-    "---",
-    "```",
-    "",
-    "## Vela Rules",
-    "",
-    "- Plans must be written in Chinese unless the user explicitly asks otherwise.",
-    "- Keep one plan file for the current Vela task. Do not create design docs, extra checklists, commits, PRs, or subagent handoffs from this skill.",
-    "- If unresolved ambiguity remains, write the draft plan with explicit `待澄清` bullets, ask the user with the OpenCode-native `question` tool, then revise the plan to remove those bullets before appending the ready marker.",
-    "- Append `<!-- vela:plan-ready -->` only after the plan has no blocking ambiguity.",
-    "",
-    "## Plan Shape",
-    "",
-    "Before tasks, map exact files and responsibilities. Each task must include:",
-    "",
-    "- exact files to create/modify/test;",
-    "- a RED step that writes a failing test before production edits;",
-    "- the exact command to verify RED and the expected failure;",
-    "- the minimal implementation step;",
-    "- the exact command to verify GREEN and the expected pass;",
-    "- final verification commands such as test, typecheck, build, or project-specific checks.",
-    "",
-    "## No Placeholders",
-    "",
-    "Never write `TBD`, `TODO`, `implement later`, `add tests`, `handle edge cases`, or vague instructions without code/commands. If details are missing, ask with the OpenCode-native `question` tool instead of guessing.",
-    "",
-    "## Self-Review",
-    "",
-    "Before marking the plan ready, check requirement coverage, placeholder text, path accuracy, test commands, and whether each behavior change has a TDD step."
-  ].join("\n");
+function velaWritingPlansSkill(content: string): string {
+  return content
+    .replace(
+      "# Writing Plans\n\n## Overview",
+      [
+        "# Writing Plans",
+        "",
+        "<VELA-OPENCODE-ADAPTATION>",
+        "When running inside Vela/OpenCode, Vela owns the task, worktree, session, plan path, and post-plan decision gate. Keep the Superpowers planning discipline below, but adapt the surfaces as follows:",
+        "",
+        "- Save plans to the exact Vela plan path from the launch prompt: `.vela/tasks/<taskId>/plan.md`.",
+        "- Plans must be written in Chinese unless the user explicitly asks otherwise.",
+        "- Do not create extra design docs, extra worktrees, subagent handoffs, commits, PRs, or branch-completion flows from this skill.",
+        "- Every plan header must name `REQUIRED SUB-SKILL: executing-plans`, `REQUIRED SUB-SKILL: test-driven-development`, and `REQUIRED SUB-SKILL: verification-before-completion`.",
+        "- If ambiguity remains, write the draft plan, ask the user with the OpenCode-native `question` tool, then revise the plan before appending `<!-- vela:plan-ready -->`.",
+        "</VELA-OPENCODE-ADAPTATION>",
+        "",
+        "## Overview"
+      ].join("\n")
+    )
+    .replace(
+      "**Context:** If working in an isolated worktree, it should have been created via the `superpowers:using-git-worktrees` skill at execution time.",
+      "**Context:** Use the Vela-bound worktree already provided by the current OpenCode session."
+    )
+    .replace(
+      "**Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`\n- (User preferences for plan location override this default)",
+      "**Save plans to:** the exact Vela plan path from the launch prompt."
+    )
+    .replace(
+      "> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.",
+      "> **For agentic workers:** REQUIRED SUB-SKILL: executing-plans; REQUIRED SUB-SKILL: test-driven-development; REQUIRED SUB-SKILL: verification-before-completion. Execute in the same Vela Pilot session. Steps use checkbox (`- [ ]`) syntax for tracking."
+    )
+    .replace(/## Execution Handoff[\s\S]*$/, [
+      "## Vela Execution Handoff",
+      "",
+      "After saving the plan and passing Self-Review, append `<!-- vela:plan-ready -->` and immediately use the OpenCode-native `question` tool for Vela's post-plan decision gate."
+    ].join("\n"))
+    .replaceAll("subagent-driven-development", "executing-plans")
+    .replaceAll("docs/superpowers/plans", ".vela/tasks/<taskId>/plan.md");
 }
 
-function velaExecutingPlansSkill(): string {
-  return [
-    "---",
-    "name: executing-plans",
-    "description: Use when Vela Pilot is executing an approved Vela plan in the same OpenCode session",
-    "---",
-    "",
-    "# Executing Vela Plans",
-    "",
-    "Execute the current Vela plan in the same Vela Pilot session. Do not switch agents, create subagents, create another worktree, commit, push, or create a PR from this skill.",
-    "",
-    "## Required Entry",
-    "",
-    "- Read the exact `.vela/tasks/<taskId>/plan.md` path from the Vela continuation prompt.",
-    "- Review the plan critically before editing. If it has gaps, contradictions, missing tests, or unclear acceptance behavior, Use the OpenCode-native `question` tool when blocked instead of guessing.",
-    "- Load `superpowers/test-driven-development` before source edits.",
-    "- Load `superpowers/verification-before-completion` before any completion claim.",
-    "",
-    "## Execution Loop",
-    "",
-    "For each plan task:",
-    "",
-    "1. Write or update the failing test first and run it to confirm RED.",
-    "2. Make the minimal production change.",
-    "3. Run the focused test to confirm GREEN.",
-    "4. Run the broader verification commands listed in the plan.",
-    "5. Update the plan checkbox mentally or in the plan only if Vela asks for durable progress.",
-    "",
-    "## Completion",
-    "",
-    "Only claim completion after fresh verification evidence. If verification cannot run after dependency repair attempts, report `Not verified` with the exact blocker and use the OpenCode-native `question` tool if user input is needed."
-  ].join("\n");
+function velaExecutingPlansSkill(content: string): string {
+  return content
+    .replace(
+      "description: Use when you have a written implementation plan to execute in a separate session with review checkpoints",
+      "description: Use when you have a written implementation plan to execute in the current Vela Pilot session with review checkpoints"
+    )
+    .replace(
+      "## Overview\n\nLoad plan, review critically, execute all tasks, report when complete.",
+      [
+        "## Overview",
+        "",
+        "Load plan, review critically, execute all tasks, report when complete.",
+        "",
+        "<VELA-OPENCODE-ADAPTATION>",
+        "Execute the current Vela plan in the same Vela Pilot session. Do not switch agents, create another worktree, commit, push, or create a PR from this skill.",
+        "",
+        "- Load `superpowers/test-driven-development` before source edits.",
+        "- Load `superpowers/verification-before-completion` before any completion claim.",
+        "- Use the OpenCode-native `question` tool when blocked instead of ordinary assistant text.",
+        "</VELA-OPENCODE-ADAPTATION>"
+      ].join("\n")
+    )
+    .replace(
+      "**Note:** Tell your human partner that Superpowers works much better with access to subagents. The quality of its work will be significantly higher if run on a platform with subagent support (such as Claude Code or Codex). If subagents are available, use superpowers:subagent-driven-development instead of this skill.\n\n",
+      ""
+    )
+    .replace("4. If no concerns: Create TodoWrite and proceed", "4. If no concerns: proceed")
+    .replace(
+      "3. Mark as completed",
+      "3. Do not skip referenced skills\n4. If a step is unclear, stop and ask"
+    )
+    .replace(/### Step 3: Complete Development[\s\S]*?## When to Stop and Ask for Help/, "## When to Stop and Ask for Help")
+    .replace(/- Never start implementation on main\/master branch without explicit user consent\n\n## Integration[\s\S]*$/, "");
 }
 
 function pilotPrompt(): string {

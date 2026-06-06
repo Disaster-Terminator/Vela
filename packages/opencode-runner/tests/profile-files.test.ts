@@ -121,11 +121,17 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("do not write design docs, specs, plans, or any other files before the first `question` tool call");
   });
 
-  it("vendors a Vela-adapted writing-plans skill instead of the upstream multi-agent handoff", () => {
+  it("vendors the Superpowers writing-plans skill with a minimal Vela adaptation", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const writingPlans = files.find((file) => file.path === "skills/superpowers/writing-plans/SKILL.md")!.content;
 
+    expect(writingPlans).toContain("# Writing Plans");
+    expect(writingPlans).toContain("## Bite-Sized Task Granularity");
+    expect(writingPlans).toContain("## No Placeholders");
+    expect(writingPlans).toContain("## Self-Review");
+    expect(writingPlans).toContain("<VELA-OPENCODE-ADAPTATION>");
     expect(writingPlans).toContain("Save plans to the exact Vela plan path");
+    expect(writingPlans).toContain("REQUIRED SUB-SKILL: executing-plans");
     expect(writingPlans).toContain("REQUIRED SUB-SKILL: test-driven-development");
     expect(writingPlans).toContain("REQUIRED SUB-SKILL: verification-before-completion");
     expect(writingPlans).toContain("Plans must be written in Chinese");
@@ -133,10 +139,16 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).not.toContain("docs/superpowers/plans");
   });
 
-  it("vendors a Vela-adapted executing-plans skill for same-session Pilot execution", () => {
+  it("vendors the Superpowers executing-plans skill with a minimal Vela adaptation", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const executingPlans = files.find((file) => file.path === "skills/superpowers/executing-plans/SKILL.md")!.content;
 
+    expect(executingPlans).toContain("# Executing Plans");
+    expect(executingPlans).toContain("Load plan, review critically, execute all tasks, report when complete.");
+    expect(executingPlans).toContain("### Step 1: Load and Review Plan");
+    expect(executingPlans).toContain("### Step 2: Execute Tasks");
+    expect(executingPlans).toContain("## When to Stop and Ask for Help");
+    expect(executingPlans).toContain("<VELA-OPENCODE-ADAPTATION>");
     expect(executingPlans).toContain("Execute the current Vela plan in the same Vela Pilot session");
     expect(executingPlans).toContain("Load `superpowers/test-driven-development` before source edits");
     expect(executingPlans).toContain("Use the OpenCode-native `question` tool when blocked");
