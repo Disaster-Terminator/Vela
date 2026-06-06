@@ -288,9 +288,9 @@ function pilotPrompt(): string {
     "Use the OpenCode-native skill tool before acting. Load `superpowers/using-superpowers` first when available, then load the relevant skill for the task:",
     "",
     "- `superpowers/brainstorming` for new features, product behavior changes, unclear requirements, or architecture/design choices.",
+    "- `superpowers/test-driven-development` before feature, bugfix, refactor, or behavior-change implementation. Load `superpowers/test-driven-development` before `superpowers/writing-plans`, because the plan must be designed around RED/GREEN tests before production edits.",
     "- `superpowers/writing-plans` before writing or updating the Vela task plan.",
     "- `superpowers/executing-plans` immediately after the user chooses `执行计划`, before source edits.",
-    "- `superpowers/test-driven-development` before feature, bugfix, refactor, or behavior-change implementation.",
     "- `superpowers/systematic-debugging` before fixing unexpected behavior.",
     "- `superpowers/verification-before-completion` before any completion, success, commit, or handoff claim.",
     "",
@@ -317,6 +317,7 @@ function pilotPrompt(): string {
     "- Read the requirement and load the relevant Superpowers skill.",
     "- Explore the repository enough to resolve facts you can verify yourself.",
     "- Ask OpenCode-native questions when the loaded skill requires clarification.",
+    "- Do not write or update the Vela plan before loading `superpowers/test-driven-development`; TDD must shape the plan, not be bolted on after execution starts.",
     "- If the task is a simple, unambiguous maintenance change and no blocking clarification remains after design exploration, continue to write or update the Vela plan instead of waiting for generic approval.",
     "- If the task is non-trivial product work, ask the user through the OpenCode-native question tool before writing the Vela plan.",
     "- Do not write Superpowers design docs in Vela Pilot unless the user explicitly asks for a separate design doc; Vela's primary durable artifact is the Chinese task plan after the question gate.",
@@ -609,6 +610,10 @@ function skillNameForTool(input, output) {
   return typeof name === "string" ? name : ""
 }
 
+function isSkillName(name, expected) {
+  return name === expected || name === \`superpowers/\${expected}\`
+}
+
 function isTestPath(path) {
   return /(^|\\/)(__tests__|tests?)\\/|\\.(?:test|spec)\\.[cm]?[jt]sx?$|\\btest\\b/i.test(path)
 }
@@ -656,8 +661,8 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
     if (input.tool === "skill") {
       const skillName = skillNameForTool(input, output)
-      if (input.sessionID && skillName === "superpowers/executing-plans") executingSkillSessions.add(input.sessionID)
-      if (input.sessionID && skillName === "superpowers/test-driven-development") tddSkillSessions.add(input.sessionID)
+      if (input.sessionID && isSkillName(skillName, "executing-plans")) executingSkillSessions.add(input.sessionID)
+      if (input.sessionID && isSkillName(skillName, "test-driven-development")) tddSkillSessions.add(input.sessionID)
       return
     }
 
@@ -703,7 +708,23 @@ export const VelaWorkflowPlugin = async (ctx) => {
       if (targetPath && isSuperpowersSpecPath(targetPath)) {
         throw new Error("Vela Pilot must not write docs/superpowers/specs files. Capture design decisions inside the Vela plan instead.")
       }
-      if (!isPlanPathTarget(input, output, directory)) return
+      if (input.sessionID && targetPath && isTestPath(targetPath)) {
+        testTouchedSessions.add(input.sessionID)
+        return
+      }
+      if (isPlanPathTarget(input, output, directory)) {
+        if (input.sessionID && !tddSkillSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot must load superpowers/test-driven-development before writing the task plan.")
+        }
+      } else {
+        if (input.sessionID && !tddSkillSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot execution must load superpowers/test-driven-development before editing production source files.")
+        }
+        if (input.sessionID && targetPath && !testTouchedSessions.has(input.sessionID)) {
+          throw new Error("Vela Pilot execution must write or edit a relevant test file before editing production source files. If this task truly cannot be tested first, use the OpenCode question tool to ask for an explicit TDD exception.")
+        }
+        return
+      }
     }
 
     // Planner guard: block writes outside plan.md

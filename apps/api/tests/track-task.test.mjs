@@ -423,7 +423,7 @@ describe("track-task operator helper", () => {
       "msg_1",
       "ses_1",
       2,
-      JSON.stringify({ type: "tool", tool: "edit", state: { input: { filePath: "src/article.ts" } } })
+      JSON.stringify({ type: "tool", tool: "write", state: { input: { filePath: ".vela/tasks/task-1/plan.md" } } })
     );
     insertPart.run(
       "part_3",
@@ -437,6 +437,13 @@ describe("track-task operator helper", () => {
       "msg_1",
       "ses_1",
       4,
+      JSON.stringify({ type: "tool", tool: "edit", state: { input: { filePath: "src/article.ts" } } })
+    );
+    insertPart.run(
+      "part_5",
+      "msg_1",
+      "ses_1",
+      5,
       JSON.stringify({ type: "tool", tool: "bash", state: { input: { command: "pnpm test src/article.test.ts" } } })
     );
     db.close();
