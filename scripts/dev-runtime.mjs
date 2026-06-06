@@ -167,9 +167,11 @@ function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
 
 function isVelaManagedPluginPath(value) {
   const normalized = value.replace(/\\/g, "/");
+  const basename = normalized.split("/").at(-1) ?? normalized;
   return (
     normalized === "vela-workflow.mjs" ||
     normalized.endsWith("/vela-workflow.mjs") ||
+    basename.startsWith("vela-workflow.") ||
     normalized.startsWith("superpowers@git+https://github.com/obra/superpowers.git")
   );
 }

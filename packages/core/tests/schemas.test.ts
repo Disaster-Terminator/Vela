@@ -406,9 +406,21 @@ describe("P0 core schemas", () => {
         body: "## 概要\n- 增加文章阅读信息\n\n## 验证\n- npm run test 通过",
         baseBranch: "main",
         headBranch: "vela/task-1-word-count",
+        commitSha: "head",
         verificationSummary: "npm run test 通过"
       }).title
     ).toBe("实现文章阅读信息");
+
+    expect(
+      PrHandoffArtifactSchema.safeParse({
+        schemaVersion: "vela.pr_handoff.v1",
+        taskId: "task-1",
+        title: "实现文章阅读信息",
+        body: "## 概要\n- 增加文章阅读信息\n\n## 验证\n- npm run test 通过",
+        headBranch: "vela/task-1-word-count",
+        verificationSummary: "npm run test 通过"
+      }).success
+    ).toBe(false);
 
     expect(
       PrArtifactSchema.parse({

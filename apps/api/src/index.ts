@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
@@ -294,7 +295,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates/sync", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);
-    return syncArtifacts(storage, task);
+    return syncArtifacts(storage, task, options);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates", async (request, reply) => {
@@ -312,7 +313,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);
-    syncArtifacts(storage, task);
+    syncArtifacts(storage, task, options);
     return taskSnapshot(storage, options, storage.getTask(task.id) ?? task);
   });
 
@@ -585,25 +586,27 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
   return { synced: true, task: latest };
 }
 
-function syncArtifacts(storage: SqliteStorage, task: Task) {
+function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   const planSynced = syncPlanArtifact(storage, task);
   const latestTask = planSynced.task;
-  const prSynced = syncPrHandoffArtifact(storage, latestTask);
-  const promoted = promotePrReadyWhenArtifactsComplete(storage, prSynced.task);
+  const prSynced = syncPrHandoffArtifact(storage, latestTask, options);
+  const promoted = promotePrReadyWhenArtifactsComplete(storage, prSynced.task, options);
   return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
 }
 
-function syncPrHandoffArtifact(storage: SqliteStorage, task: Task) {
+function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) return { synced: false, task };
   const workspace = buildVelaArtifactWorkspace(task.id);
   const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.pr);
   if (!content?.trim()) return { synced: false, task };
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
-  const handoff = parsePrHandoff(task, content, binding.worktree.branch, verify);
+  const commitSha = currentWorktreeHeadAfterBase(binding, options);
+  if (!commitSha) return { synced: false, task };
+  const handoff = parsePrHandoff(task, content, binding.worktree.branch, commitSha, verify);
   if (!handoff) return { synced: false, task };
   const current = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
-  if (current?.title === handoff.title && current.body === handoff.body && current.verificationSummary === handoff.verificationSummary) {
+  if (current?.title === handoff.title && current.body === handoff.body && current.commitSha === handoff.commitSha && current.verificationSummary === handoff.verificationSummary) {
     return { synced: false, task };
   }
   const saved = storage.saveArtifact({ taskId: task.id, kind: "pr_handoff", path: workspace.files.pr, payload: handoff });
@@ -611,18 +614,20 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task) {
   return { synced: true, task };
 }
 
-function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task) {
+function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   if (!["executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
-  if (!change || verify?.status !== "passed" || !handoff) return { synced: false, task };
+  const binding = storage.getRuntimeBinding(task.id);
+  const commitSha = binding ? currentWorktreeHeadAfterBase(binding, options) : undefined;
+  if (!change || verify?.status !== "passed" || !handoff || !commitSha || handoff.commitSha !== commitSha) return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
   appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "pr_handoff_artifacts_ready" });
   return { synced: true, task: updated };
 }
 
-function parsePrHandoff(task: Task, content: string, headBranch: string, verify: VerifyReport | undefined): PrHandoffArtifact | undefined {
+function parsePrHandoff(task: Task, content: string, headBranch: string, commitSha: string, verify: VerifyReport | undefined): PrHandoffArtifact | undefined {
   const lines = content.split(/\r?\n/);
   const firstHeading = lines.map((line) => line.trim()).find((line) => /^#\s+/.test(line));
   const labeledTitle = lines.map((line) => line.trim()).find((line) => /^(?:标题|title)\s*[:：]\s*/i.test(line));
@@ -635,7 +640,32 @@ function parsePrHandoff(task: Task, content: string, headBranch: string, verify:
     title,
     body,
     headBranch,
+    commitSha,
     verificationSummary: summarizeVerifyReport(verify)
+  };
+}
+
+function currentWorktreeHeadAfterBase(binding: TaskRuntimeBinding, options: BuildApiAppOptions): string | undefined {
+  const head = runGitCommand(binding.worktree.path, ["rev-parse", "HEAD"], options).trim();
+  return head && head !== binding.worktree.baseSha ? head : undefined;
+}
+
+function runGitCommand(cwd: string, args: string[], options: BuildApiAppOptions): string {
+  const run = options.gitRun ?? defaultGitRun;
+  try {
+    return run(cwd, args).stdout;
+  } catch {
+    return "";
+  }
+}
+
+function defaultGitRun(cwd: string, args: string[]) {
+  return {
+    stdout: execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"]
+    })
   };
 }
 
@@ -662,7 +692,7 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     taskNotFound(reply);
     return undefined;
   }
-  const synced = syncArtifacts(storage, task);
+  const synced = syncArtifacts(storage, task, options);
   task = synced.task;
   if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
     reply.code(409).send({ error: "task does not have a ready plan" });
@@ -718,6 +748,8 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
       "严格按 TDD 执行：先写失败测试并确认 RED，再做最小实现并确认 GREEN；没有测试框架或缺依赖时，先用可用包管理器安装/修复测试依赖，仍阻塞才用 OpenCode question 工具提问。",
       "按计划修改代码，先写失败测试，再实现，运行计划中的验证命令。",
       "只跑语法检查不算完成；如果没有新增或更新覆盖本次行为变化的测试，不要声称任务完成。",
+      "验证通过后用 `git status` 和 `git diff` 复核改动，然后用 `git add` 与 `git commit` 在当前 task worktree 创建本次交付 commit。",
+      "提交成功后再写入 PR handoff 文件，文件必须包含中文 PR 标题、描述、验证证据、当前 commit SHA、分支和 Vela task id。",
       "完成后生成中文结果摘要，并在 PR handoff 文件中准备中文 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
     ].join("\n")
   );
@@ -730,7 +762,7 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
     taskNotFound(reply);
     return undefined;
   }
-  const synced = syncArtifacts(storage, task);
+  const synced = syncArtifacts(storage, task, options);
   task = synced.task;
   if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
     reply.code(409).send({ error: "task does not have a ready plan" });
@@ -823,7 +855,7 @@ async function dispatchBuildPlanCommand(
         else storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
       }
       storage.updateExecutionRun(executionRunId, { status: "completed", completedAt: new Date().toISOString(), result: result.logs ? { logs: result.logs } : undefined });
-      syncArtifacts(storage, storage.getTask(task.id) ?? task);
+      syncArtifacts(storage, storage.getTask(task.id) ?? task, options);
       return;
     }
     const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
@@ -955,7 +987,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     logs: { lines: publicLogLines(events) },
     blockingInteraction: blockingInteraction(storage, task),
     verify: verify ?? null,
-    pr: pr ?? (prHandoff ? { status: "ready", url: null, title: prHandoff.title, body: prHandoff.body } : null),
+    pr: pr ?? (prHandoff ? { status: "ready", url: null, title: prHandoff.title, body: prHandoff.body, headBranch: prHandoff.headBranch, commitSha: prHandoff.commitSha } : null),
     controls: {
       canAcceptPlan: task.stage === "plan_ready",
       canRun: ["plan_ready", "failed", "needs_repair"].includes(task.stage),

@@ -417,7 +417,12 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(configDir, "opencode.json"),
       JSON.stringify({
-        plugin: ["./plugins/vela-workflow.mjs", "./plugins/custom-audit.mjs"]
+        plugin: [
+          "./plugins/vela-workflow.mjs",
+          "./plugins/vela-workflow.pilot-question-env-scope-gate-2026-06-06.mjs",
+          "./plugins/vela-workflow.pilot-tdd-gate-2026-06-06.mjs",
+          "./plugins/custom-audit.mjs"
+        ]
       })
     );
     writeFileSync(

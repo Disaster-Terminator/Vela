@@ -532,6 +532,7 @@ export const PrHandoffArtifactSchema = z.object({
   body: z.string().min(1),
   baseBranch: z.string().min(1).optional(),
   headBranch: z.string().min(1).optional(),
+  commitSha: z.string().min(1),
   verificationSummary: z.string().min(1)
 });
 
