@@ -214,9 +214,12 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const binding = bindRuntimeForTask(storage, options, task, requirement);
     if (binding && options.runtimeAdapter?.startPlanning) {
       const autoPrompt = options.exposeOpenCodeShell !== true;
-      const nextStage = autoPrompt ? "planning" : "prompt_ready";
-      task = storage.updateTaskStage(task.id, nextStage, new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", nextStage, { reason: autoPrompt ? "opencode_planning_started" : "opencode_manual_prompt_ready" });
+      task = storage.updateTaskStage(task.id, "planning", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "planning", {
+        reason: "opencode_planning_started",
+        autoPrompt,
+        shellPromptPrepared: !autoPrompt
+      });
       void startPlanning(storage, options, task, requirement, binding, autoPrompt);
     }
 
@@ -617,13 +620,17 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
 }
 
 function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
-  if (!["executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
+  if (!["planning", "plan_ready", "executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
   const binding = storage.getRuntimeBinding(task.id);
   const commitSha = binding ? currentWorktreeHeadAfterBase(binding, options) : undefined;
-  if (!change || verify?.status !== "passed" || !handoff || !commitSha || handoff.commitSha !== commitSha) return { synced: false, task };
+  const hasVerificationEvidence = verify?.status === "passed" || prHandoffHasVerificationEvidence(handoff);
+  const hasStructuredExecutionEvidence = Boolean(change && verify?.status === "passed");
+  const hasManualShellHandoffEvidence = Boolean(handoff && commitSha && handoff.commitSha === commitSha && hasVerificationEvidence);
+  if (!hasStructuredExecutionEvidence && !hasManualShellHandoffEvidence) return { synced: false, task };
+  if (!handoff || !commitSha || handoff.commitSha !== commitSha) return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
   appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "pr_handoff_artifacts_ready" });
   return { synced: true, task: updated };
@@ -643,8 +650,30 @@ function parsePrHandoff(task: Task, content: string, headBranch: string, commitS
     body,
     headBranch,
     commitSha,
-    verificationSummary: summarizeVerifyReport(verify)
+    verificationSummary: summarizeVerifyReport(verify) ?? extractPrHandoffVerificationSummary(content) ?? "未记录验证报告"
   };
+}
+
+function prHandoffHasVerificationEvidence(handoff: PrHandoffArtifact | undefined) {
+  if (!handoff) return false;
+  if (handoff.verificationSummary && handoff.verificationSummary !== "未记录验证报告") return true;
+  return Boolean(extractPrHandoffVerificationSummary(handoff.body));
+}
+
+function extractPrHandoffVerificationSummary(content: string) {
+  const lines = content.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^#+\s*(?:验证|verification)/i.test(line.trim()));
+  if (start < 0) return undefined;
+  const section: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^#+\s+/.test(line)) break;
+    section.push(line);
+  }
+  const summary = section
+    .map((line) => line.trim())
+    .filter((line) => line && (/`[^`]+`/.test(line) || /(passed?|通过|成功|success)/i.test(line)))
+    .join("\n");
+  return summary || undefined;
 }
 
 function currentWorktreeHeadAfterBase(binding: TaskRuntimeBinding, options: BuildApiAppOptions): string | undefined {
@@ -672,7 +701,7 @@ function defaultGitRun(cwd: string, args: string[]) {
 }
 
 function summarizeVerifyReport(verify: VerifyReport | undefined) {
-  if (!verify) return "未记录验证报告";
+  if (!verify) return undefined;
   return verify.commands.map((command) => `${command.command}: ${command.status}`).join("\n");
 }
 
@@ -1017,7 +1046,10 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
   const runtimeStatus = binding?.runtime.status ?? "not_bound";
   const sessionBound = Boolean(binding && isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId));
   const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "";
-  const prompt = task.stage === "prompt_ready" ? initialOpenCodePrompt(storage, task) : undefined;
+  const prompt =
+    options.exposeOpenCodeShell === true && task.stage === "planning" && !latestArtifactPayload<VelaPlanArtifact>(storage, task.id, "plan")
+      ? initialOpenCodePrompt(storage, task)
+      : undefined;
   return {
     schemaVersion: "vela.task_shell_target.v1",
     taskId: task.id,

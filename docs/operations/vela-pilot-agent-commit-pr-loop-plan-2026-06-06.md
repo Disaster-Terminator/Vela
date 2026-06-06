@@ -89,7 +89,7 @@ configuration; the agent does not call GitHub directly.
 The state machine should enforce these transitions:
 
 ```text
-prompt_ready/planning/waiting_question
+planning/waiting_question
   -> plan_ready
   -> executing
   -> verified
@@ -148,7 +148,7 @@ Observed facts:
 - The plan contains `## 计划前自检`.
 - The plan did not reach `<!-- vela:plan-ready -->`.
 - Vela API stayed at the pre-planning shell handoff stage then named
-  `requirement_ready` (now `prompt_ready`); artifacts stayed empty.
+  `requirement_ready`; artifacts stayed empty.
 - Pilot attempted to append `<!-- vela:plan-ready -->`.
 - The active contract plugin blocked the edit with:
 
@@ -414,4 +414,4 @@ The PR loop should be agent-authored and Vela-constrained:
 The current plan-ready interception is conceptually useful but currently too
 overfit and brittle. Preserve the invariant, fix the implementation to validate
 complete documents, and make blocked draft-plan states visible instead of
-leaving Vela stuck at `prompt_ready`.
+leaving Vela stuck before canonical `planning`.

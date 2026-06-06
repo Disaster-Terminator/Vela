@@ -46,4 +46,5 @@ describe("Vela task metadata", () => {
       "vela_trace=a862ab44-1436-4c2a-b47b-a418b3c8b352:ses_17f6857f9ffe242MArCu44u1Dt",
     )
   })
+
 })

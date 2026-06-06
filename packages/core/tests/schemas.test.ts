@@ -21,7 +21,6 @@ describe("P0 core schemas", () => {
   it("locks task stages and artifact kinds to the OpenCode workflow reset", () => {
     expect(TaskStageSchema.options).toEqual([
       "created",
-      "prompt_ready",
       "planning",
       "waiting_question",
       "plan_ready",

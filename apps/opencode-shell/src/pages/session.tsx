@@ -66,7 +66,6 @@ import { Persist, persisted } from "@/utils/persist"
 import { extractPromptFromParts } from "@/utils/prompt"
 import { same } from "@/utils/same"
 import { formatServerError } from "@/utils/server-errors"
-import { VelaGateRail } from "@/vela/vela-gate-rail"
 import { useUsageExceededDialogs } from "./session/usage-exceeded-dialogs"
 
 const emptyUserMessages: UserMessage[] = []
@@ -209,9 +208,6 @@ export default function Page() {
   const { params, sessionKey, tabs, view } = useSessionLayout()
   const velaTaskId = createMemo(() => searchParams.vela_task_id || searchParams.task)
   const velaApiUrl = createMemo(() => searchParams.vela_api_url)
-  const velaHomeUrl = createMemo(() => searchParams.vela_home_url)
-  const velaServerUrl = createMemo(() => searchParams.server_url)
-  const velaDebugChrome = createMemo(() => searchParams.vela_debug_chrome)
 
   createEffect(() => {
     if (!prompt.ready()) return
@@ -282,7 +278,6 @@ export default function Page() {
   const desktopReviewOpen = createMemo(() => isDesktop() && view().reviewPanel.opened() && !isV2NewSessionPage())
   const desktopFileTreeOpen = createMemo(() => isDesktop() && layout.fileTree.opened() && !isV2NewSessionPage())
   const desktopSidePanelOpen = createMemo(() => desktopReviewOpen() || desktopFileTreeOpen())
-  const showVelaGateRail = createMemo(() => import.meta.env.DEV && import.meta.env.VITE_VELA_SHOW_GATE_RAIL === "true")
   const sessionPanelWidth = createMemo(() => {
     if (!desktopSidePanelOpen()) return "100%"
     if (desktopReviewOpen()) return `${layout.session.width()}px`
@@ -310,11 +305,6 @@ export default function Page() {
   const openReviewPanel = () => {
     if (!view().reviewPanel.opened()) view().reviewPanel.open()
   }
-  const openArtifactsPanel = () => {
-    openReviewPanel()
-    void tabs().open("artifact")
-  }
-
   const info = createMemo(() => (params.id ? sync.session.get(params.id) : undefined))
   const isChildSession = createMemo(() => !!info()?.parentID)
   const diffs = createMemo(() => (params.id ? list(sync.data.session_diff[params.id]) : []))
@@ -1753,19 +1743,6 @@ export default function Page() {
               </Tabs.Trigger>
             </Tabs.List>
           </Tabs>
-        </Show>
-
-        <Show when={showVelaGateRail()}>
-          <VelaGateRail
-            taskId={velaTaskId()}
-            sessionId={params.id}
-            routeDir={params.dir}
-            apiUrl={velaApiUrl()}
-            homeUrl={velaHomeUrl()}
-            serverUrl={velaServerUrl()}
-            debugChrome={velaDebugChrome()}
-            onOpenArtifacts={openArtifactsPanel}
-          />
         </Show>
 
         <div

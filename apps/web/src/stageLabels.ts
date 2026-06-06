@@ -2,7 +2,6 @@ export function taskStageLabel(stage: string): string {
   const labels: Record<string, string> = {
     created: "已创建",
     clarifying: "确认中",
-    prompt_ready: "待发送",
     dsl_ready: "DSL 就绪",
     skill_matched: "已匹配",
     planning: "规划中",

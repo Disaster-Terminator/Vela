@@ -65,8 +65,7 @@ advances stages only from observable artifacts, events, and git state.
 The primary task stage machine stays small:
 
 ```text
-prompt_ready
-  -> planning
+planning
   -> plan_ready
   -> executing
   -> pr_ready
@@ -83,7 +82,6 @@ blocking: none | question | permission | runtime_error | verification_failed
 
 | Stage | Vela derives it from |
 | --- | --- |
-| `prompt_ready` | task exists, worktree/session target exists, and Vela has prepared the initial prompt for the OpenCode shell without auto-sending it |
 | `planning` | Pilot has been started or resumed and no ready plan artifact exists |
 | `plan_ready` | `.vela/plan.md` exists, contains `<!-- vela:plan-ready -->`, and no pending OpenCode question blocks the plan |
 | `executing` | user answered the OpenCode `Vela 下一步` question with `执行计划`, and Vela steered the same primary session |
@@ -136,8 +134,7 @@ current state instead of carrying every phase in the initial prompt.
 
 | State or transition | Skill disclosure |
 | --- | --- |
-| `prompt_ready` | none; Vela only prepares the OpenCode shell target and initial `vela:` prompt |
-| enter `planning` | load compact `superpowers/writing-plans` |
+| enter `planning` | Vela prepares the OpenCode shell target and initial `vela:` prompt; load compact `superpowers/writing-plans` once the prompt is submitted |
 | unclear planning | additionally load compact `superpowers/brainstorming` |
 | `plan_ready` | none; ask the Vela post-plan `question` |
 | enter `executing` | load compact `superpowers/executing-plans` in the same Pilot session |

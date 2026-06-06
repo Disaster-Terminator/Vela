@@ -8,9 +8,10 @@ import { Spinner } from "@opencode-ai/ui/spinner"
 import { showToast } from "@opencode-ai/ui/toast"
 import { Tooltip, TooltipKeybind } from "@opencode-ai/ui/tooltip"
 import { getFilename } from "@opencode-ai/core/util/path"
-import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Portal } from "solid-js/web"
+import { useLocation } from "@solidjs/router"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
@@ -24,6 +25,8 @@ import { useSessionLayout } from "@/pages/session/session-layout"
 import { messageAgentColor } from "@/utils/agent"
 import { decode64 } from "@/utils/base64"
 import { Persist, persisted } from "@/utils/persist"
+import { resolveVelaShell } from "@/utils/vela-launch"
+import { createVelaPullRequest, fetchVelaTaskSnapshot, velaPrActionState, type VelaTaskSnapshot } from "@/vela/vela-api"
 import { StatusPopover } from "../status-popover"
 
 const OPEN_APPS = [
@@ -138,6 +141,7 @@ export function SessionHeader() {
   const settings = useSettings()
   const sync = useSync()
   const terminal = useTerminal()
+  const location = useLocation()
   const { params, view } = useSessionLayout()
 
   const projectDirectory = createMemo(() => decode64(params.dir) ?? "")
@@ -158,6 +162,69 @@ export function SessionHeader() {
   const tree = createMemo(() => !isDesktopBeta || settings.general.showFileTree())
   const term = createMemo(() => !isDesktopBeta || settings.general.showTerminal())
   const status = createMemo(() => !isDesktopBeta || settings.general.showStatus())
+  const velaShell = createMemo(() =>
+    resolveVelaShell({
+      params: new URLSearchParams(location.search),
+    }),
+  )
+  const velaPrSource = createMemo(() => {
+    const shell = velaShell()
+    if (!shell.velaTaskId || !shell.velaApiUrl) return
+    return { taskId: shell.velaTaskId, apiUrl: shell.velaApiUrl }
+  })
+  const [velaSnapshot, setVelaSnapshot] = createSignal<VelaTaskSnapshot>()
+  const [creatingVelaPr, setCreatingVelaPr] = createSignal(false)
+  const velaPrAction = createMemo(() => velaPrActionState(velaSnapshot()))
+  const visibleVelaPrAction = createMemo(() => {
+    const action = velaPrAction()
+    return action.kind === "none" ? undefined : action
+  })
+  const viewVelaPrAction = createMemo(() => {
+    const action = velaPrAction()
+    return action.kind === "view" ? action : undefined
+  })
+  let velaSnapshotRequestSeq = 0
+
+  async function refreshVelaPrAction() {
+    const source = velaPrSource()
+    if (!source) {
+      velaSnapshotRequestSeq += 1
+      setVelaSnapshot(undefined)
+      return
+    }
+    const seq = ++velaSnapshotRequestSeq
+    const snapshot = await fetchVelaTaskSnapshot(source.apiUrl, source.taskId)
+    if (seq === velaSnapshotRequestSeq) setVelaSnapshot(snapshot)
+  }
+
+  async function createPrFromTitlebar() {
+    const source = velaPrSource()
+    if (!source || creatingVelaPr()) return
+    setCreatingVelaPr(true)
+    try {
+      const result = await createVelaPullRequest(source.apiUrl, source.taskId)
+      if (!result?.pr) throw new Error("PR 创建失败")
+      await refreshVelaPrAction()
+      showToast({
+        variant: "success",
+        icon: "circle-check",
+        title: "PR 已创建",
+        description: result.pr.url ?? source.taskId,
+      })
+    } catch (err: unknown) {
+      showRequestError(language, err)
+    } finally {
+      setCreatingVelaPr(false)
+    }
+  }
+
+  createEffect(() => {
+    const source = velaPrSource()
+    void refreshVelaPrAction()
+    if (!source) return
+    const timer = window.setInterval(() => void refreshVelaPrAction(), 5_000)
+    onCleanup(() => window.clearInterval(timer))
+  })
 
   const [exists, setExists] = createStore<Partial<Record<OpenApp, boolean>>>({
     finder: true,
@@ -426,6 +493,43 @@ export function SessionHeader() {
                 </div>
               </Show>
               <div class="flex items-center gap-1">
+                <Show when={visibleVelaPrAction()}>
+                  {(action) => (
+                  <Tooltip value={action().label} placement="bottom">
+                    <Show
+                      when={viewVelaPrAction()}
+                      fallback={
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          icon="github"
+                          class="h-6 px-2 gap-1.5 shrink-0"
+                          data-vela-create-pr
+                          disabled={creatingVelaPr()}
+                          onClick={() => void createPrFromTitlebar()}
+                          aria-label="创建 PR"
+                        >
+                          <span class="hidden lg:inline text-12-regular">{creatingVelaPr() ? "创建中" : "创建 PR"}</span>
+                        </Button>
+                      }
+                    >
+                      {(action) => (
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          icon="github"
+                          class="h-6 px-2 gap-1.5 shrink-0"
+                          data-vela-view-pr
+                          onClick={() => window.open(action().url, "_blank", "noopener,noreferrer")}
+                          aria-label="查看 PR"
+                        >
+                          <span class="hidden lg:inline text-12-regular">查看 PR</span>
+                        </Button>
+                      )}
+                    </Show>
+                  </Tooltip>
+                  )}
+                </Show>
                 <Show when={status()}>
                   <Tooltip placement="bottom" value={language.t("status.popover.trigger")}>
                     <StatusPopover />

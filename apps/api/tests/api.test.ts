@@ -66,10 +66,65 @@ describe("Vela OpenCode-native API", () => {
     const href = new URL(shellTarget.json().href);
 
     expect(created.statusCode).toBe(202);
-    expect(created.json().task.stage).toBe("prompt_ready");
+    expect(created.json().task.stage).toBe("planning");
     expect(calls).toEqual(["planning:manual:Article 增加 status 枚举"]);
     expect(href.searchParams.get("prompt")).toBe("vela: Article 增加 status 枚举");
     expect(shellTarget.json()).toMatchObject({ mode: "opencode_app", sessionBound: true });
+    await app.close();
+  });
+
+  it("promotes a completed manual OpenCode shell task to PR-ready from artifacts and git facts", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-pr-ready-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, `# 字数统计计划\n\n- [ ] 实现\n- [ ] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePrHandoff(
+      worktree,
+      [
+        "# 给文章页增加字数统计",
+        "",
+        "## 变更摘要",
+        "- 在文章详情页展示字数和预计阅读时间。",
+        "",
+        "## 验证",
+        "| 命令 | 结果 |",
+        "| --- | --- |",
+        "| `npx vitest run frontend/src/helpers/articleStats.test.js` | 26 / 26 通过 |",
+        "| `npm run build -w frontend` | 构建成功 |"
+      ].join("\n")
+    );
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(created.json().task.stage).toBe("planning");
+    expect(sync.json()).toMatchObject({ synced: true, task: { stage: "pr_ready" } });
+    expect(snapshot.json().task.stage).toBe("pr_ready");
+    expect(snapshot.json().controls.canCreatePr).toBe(true);
+    expect(snapshot.json().pr).toMatchObject({
+      status: "ready",
+      title: "给文章页增加字数统计",
+      headBranch: `vela/${taskId}`,
+      commitSha: "head"
+    });
     await app.close();
   });
 
