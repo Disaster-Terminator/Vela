@@ -14,6 +14,7 @@ import {
   VELA_PLANNER_AGENT,
   VELA_PLAN_READY_MARKER,
   VELA_PLAN_TO_BUILD_COMMAND,
+  VELA_WORKFLOW_CONTRACT_ID,
   buildVelaOpenCodeProfileFiles
 } from "../src/index.js";
 
@@ -803,13 +804,13 @@ describe("OpenCode runner adapter", () => {
     expect(config.agent[VELA_PLANNER_AGENT].hidden).toBeUndefined();
     expect(config.agent[VELA_BUILDER_AGENT].hidden).toBeUndefined();
     expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
-    expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
+    expect(config.plugin).toEqual([`./plugins/vela-workflow.${VELA_WORKFLOW_CONTRACT_ID}.mjs`]);
     expect(files.map((file) => file.path)).toEqual(
       expect.arrayContaining([
         "agents/vela-plan.md",
         "agents/vela-build.md",
         "commands/build-plan.md",
-        "plugins/vela-workflow.mjs",
+        `plugins/vela-workflow.${VELA_WORKFLOW_CONTRACT_ID}.mjs`,
         "skills/superpowers/using-superpowers/SKILL.md",
         "skills/superpowers/verification-before-completion/SKILL.md"
       ])

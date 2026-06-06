@@ -126,6 +126,11 @@ export function buildTaskReport(input) {
     if (localTrace.plan.heading) {
       lines.push(`plan heading: ${localTrace.plan.heading}`);
     }
+    if (localTrace.openCodeProfile) {
+      lines.push(
+        `opencode workflow contract: ${localTrace.openCodeProfile.contract} exists=${localTrace.openCodeProfile.exists ? "yes" : "no"} path=${localTrace.openCodeProfile.path ?? "(missing)"}`
+      );
+    }
     if (hasAgentStageDiagnostics(localTrace.agentStageDiagnostics)) {
       const diagnostics = localTrace.agentStageDiagnostics;
       lines.push("agent stage diagnostics:");
@@ -173,6 +178,12 @@ export function buildTaskReport(input) {
       }
       if (localTrace.openCodeSession.timeline) {
         const timeline = localTrace.openCodeSession.timeline;
+        if (timeline.firstPlanWrite) {
+          lines.push(`first plan write: ${formatTimelineEntry(timeline.firstPlanWrite)}`);
+        }
+        if (timeline.firstTddSkill) {
+          lines.push(`first TDD skill: ${formatTimelineEntry(timeline.firstTddSkill)}`);
+        }
         if (timeline.firstSourceWrite) {
           lines.push(`first source write: ${formatTimelineEntry(timeline.firstSourceWrite)}`);
         }
@@ -191,6 +202,12 @@ export function buildTaskReport(input) {
       }
       if (localTrace.openCodeSession.blockingPlainText) {
         lines.push("blocking plain-text prompt: yes");
+      }
+      if (localTrace.openCodeSession.workflowFindings?.length > 0) {
+        lines.push("workflow findings:");
+        for (const finding of localTrace.openCodeSession.workflowFindings) {
+          lines.push(`- ${finding}`);
+        }
       }
       if (localTrace.openCodeSession.error) {
         lines.push(`opencode session evidence error: ${localTrace.openCodeSession.error}`);
@@ -310,6 +327,7 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
       ready: planText.includes("<!-- vela:plan-ready -->"),
       heading: firstMarkdownHeading(planText)
     },
+    openCodeProfile: inspectLocalOpenCodeWorkflowProfile(root),
     questionAskedEvidence,
     questionRegistryLines,
     permissionDenials,
@@ -354,6 +372,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
     const timeline = {};
     let finalAssistantText = "";
     let assistantTextStop = false;
+    let sequence = 0;
 
     for (const message of messages) {
       const messageData = parseJsonValue(message.data);
@@ -363,9 +382,10 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       const parts = db.prepare("SELECT data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created ASC, id ASC").all(sessionId, message.id);
       for (const part of parts) {
         const partData = parseJsonValue(part.data);
+        sequence += 1;
         if (partData?.type === "tool") {
           toolCounts[partData.tool] = (toolCounts[partData.tool] ?? 0) + 1;
-          recordOpenCodeToolEvidence(partData, { skills, timeline });
+          recordOpenCodeToolEvidence(partData, { skills, timeline }, sequence);
           if (["invalid", "write", "edit", "question"].includes(String(partData.tool)) && toolDetails.length < 8) {
             toolDetails.push(summarizeToolPart(partData));
           }
@@ -384,6 +404,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       toolDetails,
       skills,
       timeline,
+      workflowFindings: buildWorkflowFindings(timeline),
       finalAssistantText,
       assistantTextStop,
       blockingPlainText: Boolean(finalAssistantText && assistantTextStop && isBlockingPlainTextPrompt(finalAssistantText))
@@ -393,6 +414,31 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
   } finally {
     db?.close();
   }
+}
+
+function inspectLocalOpenCodeWorkflowProfile(projectRoot) {
+  const configDir = resolve(projectRoot, ".vela/opencode/xdg/config/opencode");
+  const configPath = join(configDir, "opencode.json");
+  if (!existsSync(configPath)) {
+    return { exists: false, contract: "missing", path: undefined };
+  }
+  const config = parseJsonValue(readFileSync(configPath, "utf8"));
+  const plugins = Array.isArray(config?.plugin) ? config.plugin.filter((item) => typeof item === "string") : [];
+  const pluginPath = plugins.find((item) => /(?:^|\/)vela-workflow(?:\.([^/]+))?\.mjs$/.test(item.replace(/\\/g, "/")));
+  if (!pluginPath) {
+    return { exists: false, contract: "missing", path: undefined };
+  }
+  const normalized = pluginPath.replace(/\\/g, "/");
+  const match = normalized.match(/(?:^|\/)vela-workflow(?:\.([^/]+))?\.mjs$/);
+  const resolved = resolve(configDir, pluginPath);
+  const exists = existsSync(resolved);
+  const text = exists ? readFileSync(resolved, "utf8") : "";
+  const marker = text.match(/const VELA_WORKFLOW_CONTRACT_ID = "([^"]+)"/)?.[1];
+  return {
+    exists,
+    path: pluginPath,
+    contract: marker ?? match?.[1] ?? "legacy"
+  };
 }
 
 function selectPlanPath(root, resolvedWorktreeRoot, taskId) {
@@ -557,19 +603,24 @@ function summarizeToolPart(partData) {
   return pieces.join(" ");
 }
 
-function recordOpenCodeToolEvidence(partData, evidence) {
+function recordOpenCodeToolEvidence(partData, evidence, order) {
   const tool = String(partData.tool ?? "");
   const input = toolInput(partData);
   if (tool === "skill") {
-    addUnique(evidence.skills, input.name ?? input.skill ?? input.skillName ?? partData.name);
+    const name = input.name ?? input.skill ?? input.skillName ?? partData.name;
+    addUnique(evidence.skills, name);
+    if (isTddSkillName(name)) {
+      evidence.timeline.firstTddSkill ??= { tool, name, order };
+    }
     return;
   }
 
   if ((tool === "write" || tool === "edit") && typeof input.filePath === "string") {
     if (isVelaPlanFilePath(input.filePath)) {
+      evidence.timeline.firstPlanWrite ??= { tool, filePath: input.filePath, order };
       return;
     }
-    const entry = { tool, filePath: input.filePath };
+    const entry = { tool, filePath: input.filePath, order };
     if (isTestFilePath(input.filePath)) {
       evidence.timeline.firstTestWrite ??= entry;
     } else {
@@ -581,9 +632,23 @@ function recordOpenCodeToolEvidence(partData, evidence) {
   if (tool === "bash") {
     const command = input.command ?? input.cmd ?? partData.command;
     if (typeof command === "string" && isVerificationCommand(command)) {
-      evidence.timeline.firstBashVerification ??= { tool, command };
+      evidence.timeline.firstBashVerification ??= { tool, command, order };
     }
   }
+}
+
+function buildWorkflowFindings(timeline = {}) {
+  const findings = [];
+  if (timeline.firstPlanWrite && (!timeline.firstTddSkill || timeline.firstPlanWrite.order < timeline.firstTddSkill.order)) {
+    findings.push("plan written before TDD skill");
+  }
+  if (timeline.firstSourceWrite && (!timeline.firstTestWrite || timeline.firstSourceWrite.order < timeline.firstTestWrite.order)) {
+    findings.push("production source written before test file");
+  }
+  if (timeline.firstBashVerification?.command && isSyntaxOnlyVerificationCommand(timeline.firstBashVerification.command)) {
+    findings.push("verification is syntax-only");
+  }
+  return findings;
 }
 
 function toolInput(partData) {
@@ -598,6 +663,10 @@ function isVelaPlanFilePath(filePath) {
   return /(?:^|[/.\\])\.vela[/.\\]tasks[/.\\][^/.\\]+[/.\\]plan\.md$/i.test(filePath);
 }
 
+function isTddSkillName(name) {
+  return /(?:^|[/:])test-driven-development$/.test(String(name ?? ""));
+}
+
 function isVerificationCommand(command) {
   return (
     /\b(pnpm|npm|yarn|bun|vitest|pytest|ruff|mypy|pyright|tsc|vite|node)\b/.test(command) &&
@@ -605,9 +674,16 @@ function isVerificationCommand(command) {
   );
 }
 
+function isSyntaxOnlyVerificationCommand(command) {
+  return /\bnode\s+-c\b/.test(command);
+}
+
 function formatTimelineEntry(entry) {
   if (entry.command) {
     return entry.command;
+  }
+  if (entry.name) {
+    return [entry.tool, entry.name].filter(Boolean).join(" ");
   }
   return [entry.tool, entry.filePath ?? entry.command].filter(Boolean).join(" ");
 }

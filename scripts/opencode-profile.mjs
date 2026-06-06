@@ -51,6 +51,7 @@ export function inspectOpenCodeProfile(input = {}) {
   const agents = Object.keys(isRecord(config.agent) ? config.agent : {}).sort();
   const commands = Object.keys(isRecord(config.command) ? config.command : {}).sort();
   const plugins = Array.isArray(config.plugin) ? config.plugin.filter((item) => typeof item === "string").sort() : [];
+  const velaWorkflow = inspectVelaWorkflowPlugin(configDir, plugins);
 
   return {
     rootConfigPath,
@@ -62,6 +63,7 @@ export function inspectOpenCodeProfile(input = {}) {
     agents,
     commands,
     plugins,
+    velaWorkflow,
     providers
   };
 }
@@ -86,6 +88,13 @@ export function formatOpenCodeProfileInspection(report) {
   lines.push(`agents: ${report.agents.length > 0 ? report.agents.join(", ") : "(none)"}`);
   lines.push(`commands: ${report.commands.length > 0 ? report.commands.join(", ") : "(none)"}`);
   lines.push(`plugins: ${report.plugins.length > 0 ? report.plugins.join(", ") : "(none)"}`);
+  if (report.velaWorkflow) {
+    lines.push(
+      `velaWorkflow: contract=${report.velaWorkflow.contract} exists=${report.velaWorkflow.exists ? "yes" : "no"} path=${report.velaWorkflow.path}`
+    );
+  } else {
+    lines.push("velaWorkflow: missing");
+  }
 
   for (const provider of report.providers) {
     lines.push("");
@@ -226,6 +235,25 @@ export function repairOpenCodeDataSchema(report, options = {}) {
     skipped: moved.length === 0,
     reason: moved.length > 0 ? undefined : "no database files found",
     moved
+  };
+}
+
+function inspectVelaWorkflowPlugin(configDir, plugins) {
+  const pluginPath = plugins.find((item) => /(?:^|\/)vela-workflow(?:\.([^/]+))?\.mjs$/.test(item.replace(/\\/g, "/")));
+  if (!pluginPath) return undefined;
+  const normalized = pluginPath.replace(/\\/g, "/");
+  const match = normalized.match(/(?:^|\/)vela-workflow(?:\.([^/]+))?\.mjs$/);
+  const resolved = resolve(configDir, pluginPath);
+  const exists = existsSync(resolved);
+  let marker;
+  if (exists) {
+    marker = readFileSync(resolved, "utf8").match(/const VELA_WORKFLOW_CONTRACT_ID = "([^"]+)"/)?.[1];
+  }
+  return {
+    path: pluginPath,
+    resolved,
+    exists,
+    contract: marker ?? match?.[1] ?? "legacy"
   };
 }
 
