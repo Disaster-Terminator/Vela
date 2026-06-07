@@ -31,6 +31,22 @@ describe("repo worktree runner", () => {
     expect(diff.stat).toContain("README.md");
   });
 
+  it("creates task worktrees from the latest upstream baseline when available", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    const remotePath = createBareRemoteFrom(baseRepoPath);
+    const updaterPath = cloneRemote(remotePath, "remote-updater");
+    writeFileSync(join(updaterPath, "README.md"), "hello from remote\n");
+    git(updaterPath, "commit", "-am", "remote update");
+    git(updaterPath, "push", "origin", "main");
+    const latestRemoteSha = git(updaterPath, "rev-parse", "HEAD");
+
+    const runner = createRepoRunner({ baseRepoPath, worktreeRoot });
+    const worktree = runner.createTaskWorktree({ taskId: "latest-baseline" });
+
+    expect(worktree.baseSha).toBe(latestRemoteSha);
+    expect(git(worktree.path, "rev-parse", "HEAD")).toBe(latestRemoteSha);
+  });
+
   it("keeps task ids inside the configured worktree root", () => {
     const { baseRepoPath, worktreeRoot } = createFixtureRepo();
     const runner = createRepoRunner({ baseRepoPath, worktreeRoot });
@@ -144,6 +160,23 @@ function createFixtureRepo(): { baseRepoPath: string; worktreeRoot: string } {
   git(baseRepoPath, "add", "README.md", ".gitignore");
   git(baseRepoPath, "commit", "-m", "initial");
   return { baseRepoPath, worktreeRoot };
+}
+
+function createBareRemoteFrom(baseRepoPath: string): string {
+  const remotePath = join(dirname(baseRepoPath), "remote.git");
+  git(dirname(baseRepoPath), "init", "--bare", remotePath);
+  git(remotePath, "symbolic-ref", "HEAD", "refs/heads/main");
+  git(baseRepoPath, "remote", "add", "origin", remotePath);
+  git(baseRepoPath, "push", "-u", "origin", "main");
+  return remotePath;
+}
+
+function cloneRemote(remotePath: string, name: string): string {
+  const clonePath = join(dirname(remotePath), name);
+  git(dirname(remotePath), "clone", remotePath, clonePath);
+  git(clonePath, "config", "user.email", "vela@example.test");
+  git(clonePath, "config", "user.name", "Vela Test");
+  return clonePath;
 }
 
 function git(cwd: string, ...args: string[]): string {

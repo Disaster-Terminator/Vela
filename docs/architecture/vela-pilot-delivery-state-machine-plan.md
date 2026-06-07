@@ -60,6 +60,11 @@ OpenCode events + worktree artifacts + git facts -> Vela task stage projection
 Agent prose is never state truth. Agent prose can explain facts, but Vela
 advances stages only from observable artifacts, events, and git state.
 
+Task worktrees should be created from the refreshed upstream baseline when a
+remote tracking branch exists. Updating remote refs before `git worktree add`
+avoids starting a new Vela task from a stale local `HEAD` while leaving the
+base repository working tree untouched.
+
 ## State Machine Contract
 
 The primary task stage machine stays small:
@@ -147,7 +152,8 @@ Risk is controlled by narrower mechanisms:
 - OpenCode-native `permission` for risky tool execution;
 - Vela plugin hooks for mechanical delivery guardrails such as no direct push,
   no direct GitHub PR creation, verification before completion, local commit,
-  and `.vela/pr.md` handoff;
+  `.vela/pr.md` handoff, and blocking execution-stage questions that turn fixed
+  delivery duties back into user choices;
 - Vela API/UI owns PR creation after `pr_ready`.
 
 Following the OpenCode-plugin boundary used by OMO-style hooks, Vela plugin

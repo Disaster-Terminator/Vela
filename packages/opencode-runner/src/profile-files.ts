@@ -566,6 +566,34 @@ function isPlanPathTarget(input, output, directory) {
   return !!normalized && !!planPath && normalized === planPath
 }
 
+function collectQuestionText(value, chunks = []) {
+  if (typeof value === "string") {
+    chunks.push(value)
+    return chunks
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectQuestionText(item, chunks)
+    return chunks
+  }
+  if (value && typeof value === "object") {
+    for (const key of ["header", "question", "label", "description", "text", "content", "questions", "options"]) {
+      collectQuestionText(value[key], chunks)
+    }
+  }
+  return chunks
+}
+
+function isDeliveryHandoffQuestion(output) {
+  const text = collectQuestionText(output?.args || {}).join(" ")
+  const mentionsCommit = /(?:\\bcommit\\b|提交)/i.test(text)
+  const mentionsPrHandoff = /(?:\\.vela\\/pr\\.md|pr\\s*handoff|prhandoff|写\\s*pr|PR\\s*交接|交付交接)/i.test(text)
+  const asksDeliveryChoice = /(?:交付|下一步|如何处理|选择|option|choice)/i.test(text)
+  const containsForbiddenChoice =
+    /(?:只提交|只写|不写\\s*(?:\\.vela\\/pr\\.md|PRhandoff|PR handoff)|不\\s*commit|不commit|不提交|保留不交付|保持现状|拆为?两个提交|split commits?|whether to commit|whether .*handoff)/i.test(text)
+
+  return containsForbiddenChoice || (mentionsCommit && mentionsPrHandoff && asksDeliveryChoice)
+}
+
 function isVerificationCommand(command) {
   // Match common test/build/verify command patterns
   return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)/.test(command)
@@ -684,9 +712,14 @@ export const VelaWorkflowPlugin = async (ctx) => {
       return
     }
 
-    if (input.tool === "question") return
-
     const isDelivery = await isDeliverySession(input, directory, ctx, deliverySessions)
+    if (input.tool === "question") {
+      if (isDelivery && isDeliveryHandoffQuestion(output)) {
+        throw new Error("Vela delivery must not ask the user whether to commit or write .vela/pr.md. After acceptable verification, create the local commit and write .vela/pr.md yourself; only use Question for real blockers.")
+      }
+      return
+    }
+
     if (isDelivery) {
       // Track code edits during the delivery segment.
       if (input.tool === "edit" || input.tool === "write") {

@@ -686,6 +686,58 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("blocks delivery questions that turn commit and PR handoff into user choices", async () => {
+    const taskId = "task-for-delivery-question-check";
+    const sessionID = "ses_build_delivery_question_check";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-delivery-question-check-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-delivery-question-check.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+
+      await expect(
+        hooks["tool.execute.before"](
+          { tool: "question", sessionID, callID: "call_delivery_question" },
+          {
+            args: {
+              questions: [
+                {
+                  header: "交付",
+                  question: "代码与测试都已完成、验证通过，下一步如何处理交付?",
+                  options: [
+                    { label: "提交并写 PRhandoff", description: "git add + 一个 feat commit，并写 .vela/pr.md" },
+                    { label: "只提交不写 PRhandoff", description: "git add + 一个 feat commit，不写 .vela/pr.md。" },
+                    { label: "保留不交付", description: "保持现状，不 commit 也不写 .vela/pr.md。" }
+                  ]
+                }
+              ]
+            }
+          }
+        )
+      ).rejects.toThrow("Vela delivery must not ask the user whether to commit or write .vela/pr.md");
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
   it("requires delivery sessions to run all verification commands listed in the ready plan", async () => {
     const taskId = "task-for-planned-verification";
     const sessionID = "ses_build_planned_verify";

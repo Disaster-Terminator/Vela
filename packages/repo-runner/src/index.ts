@@ -9,6 +9,7 @@ export type RepoRunnerOptions = {
   worktreeRoot: string;
   linkDependencyDirs?: boolean;
   worktreeLayout?: "flat" | "task-root";
+  refreshBase?: boolean;
 };
 
 export type CreateTaskWorktreeInput = {
@@ -39,6 +40,7 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
   const baseRepoPath = resolve(options.baseRepoPath);
   const worktreeRoot = resolve(options.worktreeRoot);
   const worktreeLayout = options.worktreeLayout ?? "flat";
+  const refreshBase = options.refreshBase ?? true;
 
   if (!existsSync(baseRepoPath)) {
     throw new Error(`Base repo path does not exist: ${baseRepoPath}`);
@@ -52,7 +54,8 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
     createTaskWorktree(input: CreateTaskWorktreeInput): TaskWorktree {
       const safeTaskId = sanitizeTaskId(input.taskId);
       const worktreePath = resolveTaskWorktreePath(worktreeRoot, safeTaskId, worktreeLayout);
-      const baseRef = input.baseRef ?? "HEAD";
+      refreshRemotesIfAvailable(baseRepoPath, refreshBase);
+      const baseRef = resolveBaseRef(baseRepoPath, input.baseRef);
       const baseSha = git(baseRepoPath, "rev-parse", baseRef);
       const branch = `vela/${safeTaskId}`;
 
@@ -98,7 +101,13 @@ export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): R
     ? configuredWorktreeRoot
     : resolve(env.VELA_PROJECT_ROOT ?? env.INIT_CWD ?? process.cwd(), configuredWorktreeRoot);
 
-  return createRepoRunner({ baseRepoPath, worktreeRoot, worktreeLayout, linkDependencyDirs: env.VELA_WORKTREE_LINK_DEPENDENCIES !== "0" });
+  return createRepoRunner({
+    baseRepoPath,
+    worktreeRoot,
+    worktreeLayout,
+    linkDependencyDirs: env.VELA_WORKTREE_LINK_DEPENDENCIES !== "0",
+    refreshBase: env.VELA_WORKTREE_REFRESH_BASE !== "0"
+  });
 }
 
 function resolveTaskWorktreePath(worktreeRoot: string, safeTaskId: string, layout: "flat" | "task-root"): string {
@@ -180,6 +189,39 @@ function assertSeparatedRoots(baseRepoPath: string, worktreeRoot: string): void 
   }
 }
 
+function refreshRemotesIfAvailable(baseRepoPath: string, refreshBase: boolean): void {
+  if (!refreshBase) return;
+  const remotes = maybeGit(baseRepoPath, "remote")
+    .split(/\r?\n/)
+    .map((remote) => remote.trim())
+    .filter(Boolean);
+
+  for (const remote of remotes) {
+    git(baseRepoPath, "fetch", "--prune", remote);
+  }
+}
+
+function resolveBaseRef(baseRepoPath: string, explicitBaseRef?: string): string {
+  if (explicitBaseRef?.trim()) {
+    return explicitBaseRef;
+  }
+
+  const upstream = maybeGit(baseRepoPath, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
+  if (upstream) {
+    return upstream;
+  }
+
+  const branch = maybeGit(baseRepoPath, "rev-parse", "--abbrev-ref", "HEAD");
+  if (branch && branch !== "HEAD") {
+    const originBranch = `origin/${branch}`;
+    if (maybeGit(baseRepoPath, "rev-parse", "--verify", `${originBranch}^{commit}`)) {
+      return originBranch;
+    }
+  }
+
+  return "HEAD";
+}
+
 function isSameOrInside(parent: string, target: string): boolean {
   const resolvedParent = resolve(parent);
   const resolvedTarget = resolve(target);
@@ -193,4 +235,12 @@ function git(cwd: string, ...args: string[]): string {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   }).trim();
+}
+
+function maybeGit(cwd: string, ...args: string[]): string {
+  try {
+    return git(cwd, ...args);
+  } catch {
+    return "";
+  }
 }
