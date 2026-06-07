@@ -10,6 +10,8 @@
     "test": "pnpm --filter @vela/core --filter @vela/opencode-runner --filter @vela/pr --filter @vela/repo-runner --filter @vela/storage --filter @vela/verifier build && pnpm -r --if-present test",
     "test:api": "pnpm --filter @vela/api test",
     "dev:runtime": "node scripts/dev-runtime.mjs",
+    "smoke:dev-runtime": "node scripts/dev-runtime-smoke.mjs",
+    "smoke:dev-runtime:start": "node scripts/dev-runtime-smoke.mjs --start",
     "dev:opencode-shell": "pnpm --filter @vela/opencode-shell dev",
     "build:opencode-shell": "pnpm --filter @vela/opencode-shell build",
     "typecheck:opencode-shell": "pnpm --filter @vela/opencode-shell typecheck",

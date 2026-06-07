@@ -15,7 +15,7 @@ export default defineConfig({
     trace: 'retain-on-failure'
   },
   webServer: {
-    command: `node ../../scripts/dev-runtime.mjs --web --port ${webPort}`,
+    command: `node ../../scripts/dev-runtime.mjs --web --web-port ${webPort}`,
     url: webBaseUrl,
     reuseExistingServer: !process.env.CI,
     timeout: 30000
