@@ -883,7 +883,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("blocks plan-ready when confirmed decisions have no source", async () => {
+  it("does not block plan writes with semantic confirmed-decision checks", async () => {
     const taskId = "task-for-question-check";
     const sessionID = "ses_plan_question";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-question-test-"));
@@ -916,6 +916,6 @@ describe("Vela OpenCode profile files", () => {
           }
         }
       )
-    ).rejects.toThrow("Vela confirmed decisions must cite their source");
+    ).resolves.toBeUndefined();
   });
 });

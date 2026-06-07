@@ -510,44 +510,7 @@ function assertPlanReady(directory, input) {
   const planText = readFileSync(planPath, "utf8")
   if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
   if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
-  assertConfirmedDecisionSources(planText)
   return planText
-}
-
-function confirmedDecisionSection(planText) {
-  const match = planText.match(/(?:^|\\n)##\\s*(?:已确认决策|Confirmed Decisions)\\s*\\n(?<body>[\\s\\S]*?)(?=\\n##\\s|$)/i)
-  return match?.groups?.body || ""
-}
-
-function confirmedDecisionLines(planText) {
-  return confirmedDecisionSection(planText)
-    .split(/\\r?\\n/)
-    .map((line) => line.trim())
-    .filter((line) => /^-\\s+/.test(line))
-}
-
-function hasConfirmedDecisionSource(line) {
-  return /\\[(?:需求原文|用户回答|仓库约束|requirement|user answer|repo evidence)\\]/i.test(line) || /来源[:：]/.test(line)
-}
-
-function uncitedConfirmedDecisionLines(planText) {
-  return confirmedDecisionLines(planText).filter((line) => !hasConfirmedDecisionSource(line))
-}
-
-function assertConfirmedDecisionSources(planText) {
-  if (!planText.includes(PLAN_READY_MARKER)) return
-  const uncited = uncitedConfirmedDecisionLines(planText)
-  if (uncited.length > 0) {
-    throw new Error("Vela confirmed decisions must cite their source: use [需求原文], [用户回答], or [仓库约束].")
-  }
-}
-
-function planTextFromToolArgs(output) {
-  const args = output?.args || {}
-  for (const key of ["text", "content", "newString", "replace"]) {
-    if (typeof args[key] === "string") return args[key]
-  }
-  return ""
 }
 
 async function prepareBuildPlanCommand(input, directory, ctx) {
@@ -722,10 +685,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
 
     if (input.tool === "question") return
-
-    if ((input.tool === "edit" || input.tool === "write") && isPlanPathTarget(input, output, directory)) {
-      assertConfirmedDecisionSources(planTextFromToolArgs(output))
-    }
 
     const isDelivery = await isDeliverySession(input, directory, ctx, deliverySessions)
     if (isDelivery) {

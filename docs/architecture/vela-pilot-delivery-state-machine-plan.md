@@ -145,10 +145,15 @@ Risk is controlled by narrower mechanisms:
 
 - OpenCode-native `question` for user decisions;
 - OpenCode-native `permission` for risky tool execution;
-- Vela plugin hooks for hard delivery guardrails such as no direct push, no
-  direct GitHub PR creation, verification before completion, local commit, and
-  `.vela/pr.md` handoff;
+- Vela plugin hooks for mechanical delivery guardrails such as no direct push,
+  no direct GitHub PR creation, verification before completion, local commit,
+  and `.vela/pr.md` handoff;
 - Vela API/UI owns PR creation after `pr_ready`.
+
+Following the OpenCode-plugin boundary used by OMO-style hooks, Vela plugin
+hooks should validate observable protocol facts and tool behavior. They should
+not try to judge whether the agent asked enough product questions from plan text
+alone; that belongs in the stage prompt and skills.
 
 Legacy planner/build profiles may remain for compatibility, but they are not the
 default Pilot abstraction.
@@ -202,7 +207,8 @@ profile and lightweight stage skills.
 - include confirmed decisions, low-risk assumptions, and RED/GREEN test-first
   steps for every changed behavior surface;
 - every confirmed decision must cite its source inline: `[需求原文]`,
-  `[用户回答]`, or `[仓库约束]`;
+  `[用户回答]`, or `[仓库约束]`; this is a planning-method requirement, not a
+  plugin hard gate;
 - treat behavior-changing assumptions, missing test strategy, or static-only
   verification as plan blockers;
 - append `<!-- vela:plan-ready -->` only when no blocking ambiguity remains;

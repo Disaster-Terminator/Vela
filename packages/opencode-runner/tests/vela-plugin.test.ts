@@ -28,7 +28,7 @@ describe("plan-to-build gate", () => {
     ).toEqual({ ok: true });
   });
 
-  it("rejects ready plans with uncited confirmed decisions", () => {
+  it("does not use the command gate for semantic plan-quality checks", () => {
     expect(
       evaluatePlanToBuildGate({
         command: "build-plan",
@@ -36,6 +36,6 @@ describe("plan-to-build gate", () => {
         planPath: ".vela/plan.md",
         planText: `# Plan\n\n## 已确认决策\n\n- 只改详情页。\n\n${VELA_PLAN_READY_MARKER}`
       })
-    ).toEqual({ ok: false, reason: "plan_has_uncited_confirmed_decisions" });
+    ).toEqual({ ok: true });
   });
 });
