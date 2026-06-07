@@ -27,4 +27,15 @@ describe("plan-to-build gate", () => {
       })
     ).toEqual({ ok: true });
   });
+
+  it("rejects ready plans with uncited confirmed decisions", () => {
+    expect(
+      evaluatePlanToBuildGate({
+        command: "build-plan",
+        taskId: "task-1",
+        planPath: ".vela/plan.md",
+        planText: `# Plan\n\n## 已确认决策\n\n- 只改详情页。\n\n${VELA_PLAN_READY_MARKER}`
+      })
+    ).toEqual({ ok: false, reason: "plan_has_uncited_confirmed_decisions" });
+  });
 });

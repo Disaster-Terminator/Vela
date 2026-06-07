@@ -9,7 +9,20 @@ export type VelaCommandGateInput = {
 
 export type VelaCommandGateResult =
   | { ok: true }
-  | { ok: false; reason: "missing_task_id" | "wrong_plan_path" | "plan_not_ready" | "plan_has_blockers" };
+  | { ok: false; reason: "missing_task_id" | "wrong_plan_path" | "plan_not_ready" | "plan_has_blockers" | "plan_has_uncited_confirmed_decisions" };
+
+function confirmedDecisionSection(planText: string) {
+  const match = planText.match(/(?:^|\n)##\s*(?:已确认决策|Confirmed Decisions)\s*\n(?<body>[\s\S]*?)(?=\n##\s|$)/i);
+  return match?.groups?.body ?? "";
+}
+
+function uncitedConfirmedDecisionLines(planText: string) {
+  return confirmedDecisionSection(planText)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^-\s+/.test(line))
+    .filter((line) => !/\[(?:需求原文|用户回答|仓库约束|requirement|user answer|repo evidence)\]/i.test(line) && !/来源[:：]/.test(line));
+}
 
 export function evaluatePlanToBuildGate(input: VelaCommandGateInput): VelaCommandGateResult {
   const taskId = input.taskId?.trim();
@@ -28,6 +41,10 @@ export function evaluatePlanToBuildGate(input: VelaCommandGateInput): VelaComman
 
   if (/阻塞问题|待澄清|blocking question/i.test(input.planText)) {
     return { ok: false, reason: "plan_has_blockers" };
+  }
+
+  if (uncitedConfirmedDecisionLines(input.planText).length > 0) {
+    return { ok: false, reason: "plan_has_uncited_confirmed_decisions" };
   }
 
   return { ok: true };

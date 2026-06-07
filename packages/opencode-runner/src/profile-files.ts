@@ -161,6 +161,7 @@ function velaWritingPlansSkill(): string {
     "",
     "- Write in Chinese unless the user explicitly asks otherwise.",
     "- Include task reading, confirmed decisions, low-risk assumptions, exact files, ordered checkbox steps, verification commands with expected results, risks, non-goals, and acceptance behavior.",
+    "- Every confirmed decision must cite its source inline: `[需求原文]`, `[用户回答]`, or `[仓库约束]`. Agent preference or inference is not a confirmed decision.",
     "- Use concrete paths and commands. Do not use placeholders such as TBD, TODO, implement later, or similar wording.",
     "- Keep the plan scoped to this Vela task and current user answers.",
     "- Do not create extra worktrees, design docs, commits, pushes, PRs, or subagent handoffs.",
@@ -330,10 +331,11 @@ function pilotPrompt(): string {
     "",
     "## Plan Contract",
     "",
-    "- Before writing or revising a plan, use the OpenCode-native skill tool to load compact `superpowers/writing-plans`. If real ambiguity blocks the plan, also load compact `superpowers/brainstorming`.",
+    "- Before writing or revising a plan, use the OpenCode-native skill tool to load compact `superpowers/writing-plans`. For new features, bug fixes, refactors, or behavior changes, load compact `superpowers/brainstorming` before writing the plan.",
     "- Write or update the exact `.vela/plan.md` path from the Vela launch prompt, relative to the current repo worktree cwd.",
     "- Plans must be written in Chinese unless the user's requirement explicitly asks for another language.",
     "- Include task reading, confirmed decisions, low-risk assumptions, exact files, ordered checkbox steps, verification commands with expected results, risks, non-goals, and acceptance behavior.",
+    "- Every confirmed decision must cite its source inline: `[需求原文]`, `[用户回答]`, or `[仓库约束]`. Repository inference can justify low-risk assumptions, but it is not a confirmed user decision.",
     "- For behavior changes, bug fixes, or refactors, plan RED/GREEN test-first steps for each changed behavior surface and a real surface QA step.",
     "- Do not ask whether to write the plan. If blocking ambiguity remains, ask with the OpenCode-native `question` tool; once clear enough, write the plan directly.",
     "- Append `<!-- vela:plan-ready -->` only when no blocking clarification remains and the plan is actionable.",
@@ -508,7 +510,44 @@ function assertPlanReady(directory, input) {
   const planText = readFileSync(planPath, "utf8")
   if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
   if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
+  assertConfirmedDecisionSources(planText)
   return planText
+}
+
+function confirmedDecisionSection(planText) {
+  const match = planText.match(/(?:^|\\n)##\\s*(?:已确认决策|Confirmed Decisions)\\s*\\n(?<body>[\\s\\S]*?)(?=\\n##\\s|$)/i)
+  return match?.groups?.body || ""
+}
+
+function confirmedDecisionLines(planText) {
+  return confirmedDecisionSection(planText)
+    .split(/\\r?\\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^-\\s+/.test(line))
+}
+
+function hasConfirmedDecisionSource(line) {
+  return /\\[(?:需求原文|用户回答|仓库约束|requirement|user answer|repo evidence)\\]/i.test(line) || /来源[:：]/.test(line)
+}
+
+function uncitedConfirmedDecisionLines(planText) {
+  return confirmedDecisionLines(planText).filter((line) => !hasConfirmedDecisionSource(line))
+}
+
+function assertConfirmedDecisionSources(planText) {
+  if (!planText.includes(PLAN_READY_MARKER)) return
+  const uncited = uncitedConfirmedDecisionLines(planText)
+  if (uncited.length > 0) {
+    throw new Error("Vela confirmed decisions must cite their source: use [需求原文], [用户回答], or [仓库约束].")
+  }
+}
+
+function planTextFromToolArgs(output) {
+  const args = output?.args || {}
+  for (const key of ["text", "content", "newString", "replace"]) {
+    if (typeof args[key] === "string") return args[key]
+  }
+  return ""
 }
 
 async function prepareBuildPlanCommand(input, directory, ctx) {
@@ -683,6 +722,10 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
 
     if (input.tool === "question") return
+
+    if ((input.tool === "edit" || input.tool === "write") && isPlanPathTarget(input, output, directory)) {
+      assertConfirmedDecisionSources(planTextFromToolArgs(output))
+    }
 
     const isDelivery = await isDeliverySession(input, directory, ctx, deliverySessions)
     if (isDelivery) {

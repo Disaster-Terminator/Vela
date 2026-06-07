@@ -158,7 +158,8 @@ default Pilot abstraction.
 | State or transition | Skill disclosure |
 | --- | --- |
 | enter `planning` | Vela prepares the OpenCode shell target and initial `vela:` prompt; load compact `superpowers/writing-plans` once the prompt is submitted |
-| unclear planning | additionally load compact `superpowers/brainstorming` |
+| planning behavior change | load compact `superpowers/brainstorming` before writing the plan |
+| unclear planning | use OpenCode-native `question`; multiple focused batches are allowed when new ambiguity appears |
 | `plan_ready` | none; ask the Vela post-plan `question` |
 | enter `executing` | agent receives the `执行计划` question answer and loads compact `superpowers/executing-plans` in the same Pilot session |
 | execution behavior change | `executing-plans` must load compact `superpowers/test-driven-development` before production behavior edits |
@@ -200,6 +201,8 @@ profile and lightweight stage skills.
   and acceptance criteria;
 - include confirmed decisions, low-risk assumptions, and RED/GREEN test-first
   steps for every changed behavior surface;
+- every confirmed decision must cite its source inline: `[需求原文]`,
+  `[用户回答]`, or `[仓库约束]`;
 - treat behavior-changing assumptions, missing test strategy, or static-only
   verification as plan blockers;
 - append `<!-- vela:plan-ready -->` only when no blocking ambiguity remains;

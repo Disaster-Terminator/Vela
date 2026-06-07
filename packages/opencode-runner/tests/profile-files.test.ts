@@ -107,6 +107,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("When the OpenCode `question` tool returns `执行计划`, continue execution yourself");
     expect(pilot).toContain("Do not include a long execution transcript in the plan-ready response");
     expect(pilot).toContain("Do not ask whether to write the plan");
+    expect(pilot).toContain("For new features, bug fixes, refactors, or behavior changes, load compact `superpowers/brainstorming` before writing the plan");
+    expect(pilot).toContain("Every confirmed decision must cite its source");
     expect(pilot).toContain("## Post-Plan Decision Gate");
     expect(pilot).toContain("superpowers/writing-plans");
     expect(pilot).toContain("superpowers/brainstorming");
@@ -881,7 +883,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("does not block plan-ready marker solely because no question was asked during planning", async () => {
+  it("blocks plan-ready when confirmed decisions have no source", async () => {
     const taskId = "task-for-question-check";
     const sessionID = "ses_plan_question";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-question-test-"));
@@ -898,8 +900,22 @@ describe("Vela OpenCode profile files", () => {
     await expect(
       hooks["tool.execute.before"](
         { tool: "write", sessionID, callID: "call_plan" },
-        { args: { filePath: ".vela/plan.md", text: "# Plan\n\n<!-- vela:plan-ready -->\n" } }
+        {
+          args: {
+            filePath: ".vela/plan.md",
+            text: [
+              "# Plan",
+              "",
+              "## 已确认决策",
+              "",
+              "- 只改文章详情页，不改列表页。",
+              "",
+              "<!-- vela:plan-ready -->",
+              ""
+            ].join("\n")
+          }
+        }
       )
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow("Vela confirmed decisions must cite their source");
   });
 });
