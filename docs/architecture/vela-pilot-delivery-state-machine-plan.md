@@ -131,6 +131,28 @@ The model still gets a complete method. It receives the part needed for the
 current state instead of carrying every upstream Superpowers skill in the initial
 prompt. Vela does not send a separate execution continuation prompt.
 
+### Permission Model
+
+Pilot permissions are not part of the task stage machine.
+
+The default Pilot path uses one OpenCode agent profile for the whole task
+lineage. It has worktree write permission from the start because the product
+model is one responsible worker, not a separate planner/executor handoff.
+State transitions such as `planning -> executing` disclose method and update UI
+projection; they do not grant or revoke write permission.
+
+Risk is controlled by narrower mechanisms:
+
+- OpenCode-native `question` for user decisions;
+- OpenCode-native `permission` for risky tool execution;
+- Vela plugin hooks for hard delivery guardrails such as no direct push, no
+  direct GitHub PR creation, verification before completion, local commit, and
+  `.vela/pr.md` handoff;
+- Vela API/UI owns PR creation after `pr_ready`.
+
+Legacy planner/build profiles may remain for compatibility, but they are not the
+default Pilot abstraction.
+
 ### Stage Skill Disclosure
 
 | State or transition | Skill disclosure |

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  buildStagePermissionRules,
+  buildPilotPermissionRules,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
   subscribeOpenCodeEvents,
@@ -26,11 +26,11 @@ try {
   const clientB = createOpenCodeHttpClient({ baseUrl: server.url, worktreePath: worktreeB });
   const parentA = await clientA.createSession({
     title: "Vela live probe A",
-    permission: buildStagePermissionRules("context")
+    permission: buildPilotPermissionRules()
   });
   const parentB = await clientB.createSession({
     title: "Vela live probe B",
-    permission: buildStagePermissionRules("context")
+    permission: buildPilotPermissionRules()
   });
   const headerSession = await createHeaderRoutedSession(server.url, worktreeB);
   writeFileSync(join(worktreeA, "README.md"), "hello from worktree A\n");
@@ -139,7 +139,7 @@ async function createHeaderRoutedSession(baseUrl, directory) {
     },
     body: JSON.stringify({
       title: "Vela live probe header-routed session",
-      permission: buildStagePermissionRules("context")
+      permission: buildPilotPermissionRules()
     })
   });
   if (!response.ok) {
@@ -224,7 +224,7 @@ async function probePromptAsync(client, baseUrl, directory) {
   const session = await client.createSession({
     title: "Vela live probe prompt_async",
     agent: process.env.VELA_OPENCODE_AGENT?.trim() || "build",
-    permission: buildStagePermissionRules("execution")
+    permission: buildPilotPermissionRules()
   });
   const events = await collectEventsDuring(baseUrl, directory, async () => {
     await client.promptAsync(session.id, {
@@ -267,7 +267,7 @@ async function maybeProbeQuestion(client, baseUrl, directory) {
   const session = await client.createSession({
     title: "Vela live probe question",
     agent: process.env.VELA_OPENCODE_AGENT?.trim() || "build",
-    permission: buildStagePermissionRules("execution")
+    permission: buildPilotPermissionRules()
   });
   const events = await collectEventsDuring(baseUrl, directory, async () => {
     await client.promptAsync(session.id, {

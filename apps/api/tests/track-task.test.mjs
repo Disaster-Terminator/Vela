@@ -245,7 +245,7 @@ describe("track-task operator helper", () => {
 
     expect(evidence.verificationCommandDenials).toHaveLength(1);
     expect(evidence.diagnostics.findings).toContain("verification command denied");
-    expect(evidence.diagnostics.findings).toContain("build-stage bash command denied by allowlist");
+    expect(evidence.diagnostics.findings).toContain("delivery bash command denied by allowlist");
   });
 
   it("keeps same-log trace diagnostics scoped to the requested session", () => {

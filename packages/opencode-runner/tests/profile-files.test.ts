@@ -83,8 +83,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("public PR descriptions");
     expect(pilot).toContain("Keep code identifiers");
     expect(pilot).toContain("Code comments follow the target repository's local convention");
-    expect(pilot).toContain("fix: 中文标题");
-    expect(pilot).toContain("feat: 中文标题");
+    expect(pilot).toContain("Vela commit type contract disclosed by the completion handoff rules");
+    expect(pilot).not.toContain("fix: 中文标题");
+    expect(pilot).not.toContain("feat: 中文标题");
     expect(pilot).toContain("must not include Vela task ids");
     expect(pilot).toContain("Agent prose is not state truth");
     expect(pilot).toContain("OpenCode events, worktree artifacts, and git facts");
@@ -189,6 +190,17 @@ describe("Vela OpenCode profile files", () => {
     expect(executingPlans).not.toContain("finishing-a-development-branch");
   });
 
+  it("discloses commit and PR title type rules only at completion time", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const verification = files.find((file) => file.path === "skills/superpowers/verification-before-completion/SKILL.md")!.content;
+
+    expect(verification).toContain("`<type>: 中文标题`");
+    expect(verification).toContain("`feat`, `fix`, `to`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `revert`, `merge`, or `sync`");
+    expect(verification).toContain("Use `to` only for an intermediate diff");
+    expect(verification).toContain("use `fix` for the final commit");
+    expect(verification).toContain("public PR title/body");
+  });
+
   it("requires build-plan runs to report honest verification status", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
@@ -263,7 +275,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("prepares the Vela build stage before native build-plan command execution", async () => {
+  it("marks the current Pilot session as delivery before native build-plan command execution", async () => {
     const taskId = "task-from-directory";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-prepare-plugin-"));
     const worktree = join(root, taskId);
@@ -447,7 +459,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("keeps build-stage tool guards open after plugin reload by reading the Vela snapshot", async () => {
+  it("keeps delivery tool guards open after plugin reload by reading the Vela snapshot", async () => {
     const taskId = "task-from-directory";
     const sessionID = "ses_build_reloaded";
     const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-reload-"));
@@ -516,7 +528,7 @@ describe("Vela OpenCode profile files", () => {
     expect(plugin).toContain("isVerificationCommand");
     expect(plugin).toContain("isCompletionCommand");
     expect(plugin).toContain("You reported the task as complete without running verification");
-    expect(plugin).toContain("Vela build session ended without verification");
+    expect(plugin).toContain("Vela delivery session ended without verification");
   });
 
   it("checks verification status on complete event and fails if edits exist but no verification was run", async () => {
@@ -543,7 +555,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      // Switch to build mode
+      // Mark the same Pilot session as delivery.
       await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
 
       // Simulate file edits
@@ -552,7 +564,7 @@ describe("Vela OpenCode profile files", () => {
       // End session without verification -> should throw error and write flag file
       await expect(
         hooks["event"]({ event: { type: "complete" } })
-      ).rejects.toThrow("Vela build session ended without verification");
+      ).rejects.toThrow("Vela delivery session ended without verification");
 
       const flagPath = join(worktree, ".vela", "verification-status.json");
       expect(existsSync(flagPath)).toBe(true);
@@ -562,7 +574,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires build sessions to create a local commit before completion", async () => {
+  it("requires delivery sessions to create a local commit before completion", async () => {
     const taskId = "task-for-commit-check";
     const sessionID = "ses_build_commit_check";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-commit-check-"));
@@ -600,7 +612,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires build sessions to write the PR handoff after committing", async () => {
+  it("requires delivery sessions to write the PR handoff after committing", async () => {
     const taskId = "task-for-pr-handoff-check";
     const sessionID = "ses_build_pr_handoff_check";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-pr-handoff-check-"));
@@ -642,7 +654,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires build sessions to run all verification commands listed in the ready plan", async () => {
+  it("requires delivery sessions to run all verification commands listed in the ready plan", async () => {
     const taskId = "task-for-planned-verification";
     const sessionID = "ses_build_planned_verify";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-planned-verification-"));
@@ -764,7 +776,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires build sessions to update the Vela plan checklist before completion", async () => {
+  it("requires delivery sessions to update the Vela plan checklist before completion", async () => {
     const taskId = "task-for-plan-checkbox";
     const sessionID = "ses_build_plan_checkbox";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-plan-checkbox-"));

@@ -251,10 +251,12 @@ function velaVerificationBeforeCompletionSkill(): string {
     "2. If code changed broadly, run the broader repo gate that matches the changed surface.",
     "3. Record exact commands and pass/fail outcomes.",
     "4. Inspect `git status` and the diff before committing.",
-    "5. Create the local commit only after verification is acceptable. Use Chinese commit messages; if the repo has no clearer convention, use `fix: 中文标题` or `feat: 中文标题`.",
-    "6. Write `.vela/pr.md` after the commit with public PR title/body, verification evidence, branch, and commit SHA. Public PR title must be `fix: 中文标题` or `feat: 中文标题`; put Vela task id only in Internal Notes and never leak it into public PR title/body.",
-    "7. Commit strategy is not a user question. Default to one coherent local commit unless the approved plan or repository convention clearly requires splitting.",
-    "8. `.vela/pr.md` is PR handoff, not GitHub PR creation. `Do not create a PR` means do not push or call GitHub PR APIs; it does not mean skipping `.vela/pr.md`.",
+    "5. Create the local commit only after verification is acceptable. Use Chinese commit messages and follow the target repository's observed commit convention when it is clear.",
+    "6. If the repository has no clearer convention, use this Vela commit type contract for the commit subject and public PR title: `<type>: 中文标题`, where `type` is one of `feat`, `fix`, `to`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `revert`, `merge`, or `sync`.",
+    "7. Choose the type from the actual change. Use `to` only for an intermediate diff that intentionally does not finish the fix; use `fix` for the final commit that fixes a problem.",
+    "8. Write `.vela/pr.md` after the commit with public PR title/body, verification evidence, branch, and commit SHA. Put Vela task id only in Internal Notes and never leak it into public PR title/body.",
+    "9. Commit strategy is not a user question. Default to one coherent local commit unless the approved plan or repository convention clearly requires splitting.",
+    "10. `.vela/pr.md` is PR handoff, not GitHub PR creation. `Do not create a PR` means do not push or call GitHub PR APIs; it does not mean skipping `.vela/pr.md`.",
     "",
     "Do not push, merge, or create a PR. Vela API/UI owns PR creation."
   ].join("\n");
@@ -280,8 +282,8 @@ function pilotPrompt(): string {
     "- Use Chinese by default for user dialogue, visible reasoning summaries, questions, `.vela/plan.md`, progress updates, final summaries, commit messages, and public PR descriptions.",
     "- Keep code identifiers, file paths, command names, package names, API names, stack traces, and quoted error output in their original language.",
     "- Code comments follow the target repository's local convention. Do not add or translate comments just to satisfy the Chinese-language rule.",
-    "- Commit messages must follow the repository's observed commit convention when it is clear. Otherwise use `fix: 中文标题` for bug/regression fixes and `feat: 中文标题` for new user-visible capabilities.",
-    "- Public PR titles must use `fix: 中文标题` or `feat: 中文标题`. Public PR titles and bodies must not include Vela task ids, session ids, absolute worktree paths, or internal handoff labels.",
+    "- Commit messages and public PR titles must follow the repository's observed convention when it is clear; otherwise follow the Vela commit type contract disclosed by the completion handoff rules.",
+    "- Public PR titles and bodies must not include Vela task ids, session ids, absolute worktree paths, or internal handoff labels.",
     "",
     "## Vela Delivery Method",
     "",
@@ -505,8 +507,8 @@ async function prepareBuildPlanCommand(input, directory, ctx) {
   }
 }
 
-async function isBuildStageSession(input, directory, ctx, buildSessions) {
-  if (input.sessionID && buildSessions.has(input.sessionID)) return true
+async function isDeliverySession(input, directory, ctx, deliverySessions) {
+  if (input.sessionID && deliverySessions.has(input.sessionID)) return true
   const apiUrl = process.env.VELA_API_URL || process.env.VELA_API_PUBLIC_URL
   if (!apiUrl) return false
   const taskId = currentTaskId(input, directory)
@@ -518,9 +520,9 @@ async function isBuildStageSession(input, directory, ctx, buildSessions) {
   if (!response?.ok) return false
   const snapshot = await response.json().catch(() => undefined)
   const stage = snapshot?.task?.stage
-  const buildStage = stage === "executing" || stage === "verifying" || stage === "pr_ready"
-  if (buildStage && input.sessionID) buildSessions.add(input.sessionID)
-  return buildStage
+  const deliveryStage = stage === "executing" || stage === "verifying" || stage === "pr_ready"
+  if (deliveryStage && input.sessionID) deliverySessions.add(input.sessionID)
+  return deliveryStage
 }
 
 function isPlannerWriteOutsidePlan(input, output, directory) {
@@ -634,7 +636,7 @@ function hasPrHandoff(directory) {
 
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
-  const buildSessions = new Set()
+  const deliverySessions = new Set()
   const editedSessions = new Set()
   const verifiedSessions = new Set()
   const committedSessions = new Set()
@@ -649,7 +651,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
       const planText = assertPlanReady(directory, input)
       await prepareBuildPlanCommand(input, directory, ctx)
       if (input.sessionID) {
-        buildSessions.add(input.sessionID)
+        deliverySessions.add(input.sessionID)
         plannedVerificationBySession.set(input.sessionID, extractPlannedVerificationCommands(planText))
       }
     }
@@ -664,9 +666,9 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
     if (input.tool === "question") return
 
-    const isBuild = await isBuildStageSession(input, directory, ctx, buildSessions)
-    if (isBuild) {
-      // Track code edits during build session
+    const isDelivery = await isDeliverySession(input, directory, ctx, deliverySessions)
+    if (isDelivery) {
+      // Track code edits during the delivery segment.
       if (input.tool === "edit" || input.tool === "write") {
         const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
         const targetPath = targetPathForTool(output, directory)
@@ -743,9 +745,9 @@ export const VelaWorkflowPlugin = async (ctx) => {
   },
   event: async ({ event }) => {
     if (event.type === "complete" || event.type === "session.idle") {
-      // Check if any build session had edits without verification
+      // Check whether any delivery segment had edits without verification.
       for (const sid of editedSessions) {
-        if (buildSessions.has(sid) && failedVerificationBySession.has(sid)) {
+        if (deliverySessions.has(sid) && failedVerificationBySession.has(sid)) {
           const failure = failedVerificationBySession.get(sid)
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")
@@ -753,21 +755,21 @@ export const VelaWorkflowPlugin = async (ctx) => {
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Verification command failed: " + failure.command, detail: failure.detail }))
           throw new Error("Verification command failed: " + failure.command + (failure.reason === "missing dependency" ? " (missing dependency)" : "") + ". Do not replace failed tests with syntax checks; fix/install the dependency or use the Question tool to report the blocker.")
         }
-        if (buildSessions.has(sid) && !hasPlanProgress(directory, { sessionID: sid })) {
+        if (deliverySessions.has(sid) && !hasPlanProgress(directory, { sessionID: sid })) {
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Plan checklist was not updated during execution." }))
           throw new Error("Vela plan checklist was not updated. Mark completed plan steps in .vela/plan.md before reporting completion.")
         }
-        if (buildSessions.has(sid) && !verifiedSessions.has(sid)) {
+        if (deliverySessions.has(sid) && !verifiedSessions.has(sid)) {
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
-          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Builder session ended without running verification commands after code edits." }))
-          throw new Error("Vela build session ended without verification. You edited code but never ran test/build/typecheck commands. Run verification before ending the session, or use the Question tool to report 'Not verified: <reason>'.")
+          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Delivery session ended without running verification commands after code edits." }))
+          throw new Error("Vela delivery session ended without verification. You edited code but never ran test/build/typecheck commands. Run verification before ending the session, or use the Question tool to report 'Not verified: <reason>'.")
         }
-        if (buildSessions.has(sid)) {
+        if (deliverySessions.has(sid)) {
           const planned = plannedCommandsForSession(sid, directory, { sessionID: sid }, plannedVerificationBySession)
           const ran = ranVerificationBySession.get(sid) || new Set()
           const missing = planned.filter((command) => !ran.has(command))
@@ -779,19 +781,19 @@ export const VelaWorkflowPlugin = async (ctx) => {
             throw new Error(\`Missing planned verification commands: \${missing.join(", ")}\`)
           }
         }
-        if (buildSessions.has(sid) && !committedSessions.has(sid)) {
+        if (deliverySessions.has(sid) && !committedSessions.has(sid)) {
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without a local git commit." }))
-          throw new Error("Vela build session ended without a local git commit. After verification passes, run git status/diff, git add, and git commit in the current worktree before reporting completion.")
+          throw new Error("Vela delivery session ended without a local git commit. After verification passes, run git status/diff, git add, and git commit in the current worktree before reporting completion.")
         }
-        if (buildSessions.has(sid) && !hasPrHandoff(directory)) {
+        if (deliverySessions.has(sid) && !hasPrHandoff(directory)) {
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without .vela/pr.md PR handoff." }))
-          throw new Error("Vela build session ended without .vela/pr.md. After the local commit, write a PR handoff containing public PR title/body, verification evidence, commit SHA, and branch. Put Vela task id only in Internal Notes.")
+          throw new Error("Vela delivery session ended without .vela/pr.md. After the local commit, write a PR handoff containing public PR title/body, verification evidence, commit SHA, and branch. Put Vela task id only in Internal Notes.")
         }
       }
     }

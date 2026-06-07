@@ -17,7 +17,7 @@ import type {
 import { isInternalRuntimeMessage, prHandoffPublicBody, prHandoffPublicTitle, prHandoffSourceMarkdown, runtimeTimelineFromEvents } from "@vela/core";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import {
-  buildStagePermissionRules,
+  buildPilotPermissionRules,
   buildVelaArtifactWorkspace,
   createOpenCodeHttpClient,
   parseOpenCodeModelRef,
@@ -893,7 +893,7 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
   const client = createOpenCodeHttpClient({ baseUrl: serverUrl, worktreePath: binding.worktree.path, fetch: options.fetch });
 
   if (task.stage === "executing") {
-    await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildStagePermissionRules("execution"));
+    await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildPilotPermissionRules());
     const currentExecutionRunId =
       binding.runtime.currentExecutionRunId ??
       storage
@@ -927,7 +927,7 @@ async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApi
     payload: { schemaVersion: "vela.execution_run.v1", taskId: task.id, executionRunId: run.id, status: "running" }
   });
 
-  await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildStagePermissionRules("execution"));
+  await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildPilotPermissionRules());
   const activeBinding = storage.updateRuntimeBinding(task.id, {
     runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run.id },
     updatedAt: new Date().toISOString()

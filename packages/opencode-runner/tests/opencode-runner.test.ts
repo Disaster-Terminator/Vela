@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildLegacyPlanningPermissionRules,
+  buildPilotPermissionRules,
   buildVelaArtifactWorkspace,
   buildStagePermissionRules,
   createOpenCodeHttpClient,
@@ -124,7 +126,7 @@ describe("OpenCode runner adapter", () => {
 
     const session = await client.createSession({
       title: "Task root",
-      permission: buildStagePermissionRules("execution")
+      permission: buildPilotPermissionRules()
     });
     await client.promptAsync(session.id, { agent: "build", parts: [{ type: "text", text: "Run" }] });
     const status = await client.getSessionStatus();
@@ -145,8 +147,8 @@ describe("OpenCode runner adapter", () => {
     expect(diff).toEqual([{ path: "README.md" }]);
   });
 
-  it("keeps the planning profile read-mostly and only allows explicit task plan writes", () => {
-    const rules = buildStagePermissionRules("planning");
+  it("keeps the legacy planning profile read-mostly and only allows explicit task plan writes", () => {
+    const rules = buildLegacyPlanningPermissionRules();
 
     expect(rules).toEqual(
       expect.arrayContaining([
@@ -166,8 +168,8 @@ describe("OpenCode runner adapter", () => {
     expect(rules).not.toContainEqual({ permission: "edit", pattern: ".vela/tasks/**", action: "allow" });
   });
 
-  it("can scope planning writes to one absolute task plan without opening source edits", () => {
-    const rules = buildStagePermissionRules("planning", { worktreePath: "/tmp/vela-worktree", taskId: "task-1" });
+  it("can scope legacy planning writes to one absolute task plan without opening source edits", () => {
+    const rules = buildLegacyPlanningPermissionRules({ worktreePath: "/tmp/vela-worktree", taskId: "task-1" });
 
     expect(rules).toContainEqual({ permission: "edit", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" });
     expect(rules).toContainEqual({ permission: "write", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" });
@@ -176,7 +178,7 @@ describe("OpenCode runner adapter", () => {
     expect(rules).not.toContainEqual({ permission: "external_directory", pattern: "*", action: "allow" });
   });
 
-  it("updates an existing primary session to execution permissions before sending execution prompts", async () => {
+  it("updates an existing primary session to Pilot permissions before sending execution prompts", async () => {
     const calls: Array<{ url: string; method: string; body?: unknown }> = [];
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       const request = new Request(url, init);
@@ -197,7 +199,7 @@ describe("OpenCode runner adapter", () => {
       sdkFactory: false
     });
 
-    await client.updateSessionPermission("ses_bound", buildStagePermissionRules("execution"));
+    await client.updateSessionPermission("ses_bound", buildPilotPermissionRules());
     await client.promptAsync("ses_bound", { agent: "build", parts: [{ type: "text", text: "Execute" }] });
 
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
@@ -735,8 +737,8 @@ describe("OpenCode runner adapter", () => {
     ]);
   });
 
-  it("derives read-only and execution permission overlays", () => {
-    expect(buildStagePermissionRules("planning")).toEqual(
+  it("derives legacy planning and Pilot permission overlays", () => {
+    expect(buildLegacyPlanningPermissionRules()).toEqual(
       expect.arrayContaining([
         { permission: "read", pattern: "*", action: "allow" },
         { permission: "question", pattern: "*", action: "allow" },
@@ -745,9 +747,9 @@ describe("OpenCode runner adapter", () => {
         { permission: "bash", pattern: "*", action: "deny" }
       ])
     );
-    expect(buildStagePermissionRules("planning")).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
-    expect(buildStagePermissionRules("planning")).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
-    expect(buildStagePermissionRules("execution")).toEqual(
+    expect(buildLegacyPlanningPermissionRules()).not.toContainEqual({ permission: "edit", pattern: "*", action: "allow" });
+    expect(buildLegacyPlanningPermissionRules()).not.toContainEqual({ permission: "write", pattern: "*", action: "allow" });
+    expect(buildPilotPermissionRules()).toEqual(
       expect.arrayContaining([
         { permission: "question", pattern: "*", action: "allow" },
         { permission: "edit", pattern: "*", action: "allow" },
@@ -762,7 +764,7 @@ describe("OpenCode runner adapter", () => {
   });
 
   it("allows the current task plan file through both relative and absolute planner paths", () => {
-    expect(buildStagePermissionRules("planning", { worktreePath: "/tmp/vela-worktree", taskId: "task-1" })).toEqual(
+    expect(buildLegacyPlanningPermissionRules({ worktreePath: "/tmp/vela-worktree", taskId: "task-1" })).toEqual(
       expect.arrayContaining([
         { permission: "edit", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" },
         { permission: "write", pattern: "/tmp/vela-worktree/.vela/plan.md", action: "allow" },
@@ -772,12 +774,12 @@ describe("OpenCode runner adapter", () => {
     );
   });
 
-  it("exposes named permission profiles without leaking mutable rule arrays", () => {
-    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["execution", "planning"]);
-    expect(openCodePermissionProfiles.planning.intent).toContain("write only the current task plan");
-    expect(openCodePermissionProfiles.execution.intent).toContain("ask before risky shell operations");
-    expect(Object.isFrozen(openCodePermissionProfiles.execution.rules)).toBe(true);
-    expect(openCodePermissionProfiles.execution.rules).toEqual(
+  it("exposes named permission modes without leaking mutable rule arrays", () => {
+    expect(Object.keys(openCodePermissionProfiles).sort()).toEqual(["legacy_planning", "pilot"]);
+    expect(openCodePermissionProfiles.legacy_planning.intent).toContain("Compatibility mode");
+    expect(openCodePermissionProfiles.pilot.intent).toContain("one OpenCode Pilot individual");
+    expect(Object.isFrozen(openCodePermissionProfiles.pilot.rules)).toBe(true);
+    expect(openCodePermissionProfiles.pilot.rules).toEqual(
       expect.arrayContaining([
         { permission: "bash", pattern: "npm install*", action: "ask" },
         { permission: "bash", pattern: "pnpm add *", action: "ask" },
@@ -787,10 +789,11 @@ describe("OpenCode runner adapter", () => {
       ])
     );
 
-    const rules = buildStagePermissionRules("execution");
+    const rules = buildPilotPermissionRules();
     rules.push({ permission: "bash", pattern: "curl *", action: "allow" });
 
-    expect(buildStagePermissionRules("execution")).not.toContainEqual({ permission: "bash", pattern: "curl *", action: "allow" });
+    expect(buildPilotPermissionRules()).not.toContainEqual({ permission: "bash", pattern: "curl *", action: "allow" });
+    expect(buildStagePermissionRules("execution")).toEqual(buildPilotPermissionRules());
   });
 
   it("defines the Vela OpenCode profile as agents, command, plugin, and vendored skills", () => {

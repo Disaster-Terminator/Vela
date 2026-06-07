@@ -2,15 +2,20 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { createOpencodeClient } from "@opencode-ai/sdk";
 import { createOpencodeClient as createOpencodeV2Client } from "@opencode-ai/sdk/v2";
 import {
+  buildPilotPermissionRules,
   buildStagePermissionRules,
+  type OpenCodePermissionMode,
   type OpenCodeStage,
   type PermissionRule
 } from "./permission-profiles.js";
 import type { OpenCodePromptModelRef, OpenCodeSessionModelRef, PromptAsyncInput, PromptDelivery } from "./prompt-packet.js";
 
 export {
+  buildLegacyPlanningPermissionRules,
+  buildPilotPermissionRules,
   buildStagePermissionRules,
   openCodePermissionProfiles,
+  type OpenCodePermissionMode,
   type OpenCodePermissionProfile,
   type OpenCodeStage,
   type PermissionAction,

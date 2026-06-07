@@ -772,7 +772,7 @@ function finalizeAgentStageDiagnostics(diagnostics) {
     diagnostics.mixedState.push("build agent still has plan-stage tool denies");
   }
   if (buildAgents.has("vela-build") && diagnostics.globalDeniedToolsAfterCommand.includes("bash")) {
-    diagnostics.mixedState.push("build-stage bash command denied by allowlist");
+    diagnostics.mixedState.push("delivery bash command denied by allowlist");
   }
   diagnostics.globalDeniedTools.sort();
   diagnostics.globalDeniedToolsAfterCommand.sort();

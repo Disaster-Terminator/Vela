@@ -683,7 +683,7 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("repairs an executing build-plan task by reapplying execution permissions", async () => {
+  it("repairs an executing build-plan task by reapplying Pilot permissions", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-repair-"));
     const patchedSessions: unknown[] = [];
     let patchAttempts = 0;

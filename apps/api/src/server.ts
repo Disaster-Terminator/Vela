@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { prHandoffPublicBody, prHandoffPublicTitle, type TaskRuntimeBinding } from "@vela/core";
 import {
-  buildStagePermissionRules,
+  buildPilotPermissionRules,
   buildVelaArtifactWorkspace,
   createOpenCodeHttpClient,
   parseOpenCodeModelRef,
@@ -258,7 +258,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
                 {
                   title: task.title,
                   agent: VELA_PILOT_AGENT,
-                  permission: buildStagePermissionRules("execution", { worktreePath: binding.worktree.path, taskId: task.id })
+                  permission: buildPilotPermissionRules()
                 },
                 configuredModel,
                 configuredFallbackModel,
@@ -268,7 +268,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
               )
             : client.createSession({
                 title: task.title,
-                permission: buildStagePermissionRules("execution", { worktreePath: binding.worktree.path, taskId: task.id })
+                permission: buildPilotPermissionRules()
               })
       });
       if (!autoPrompt) {

@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 export type OpenCodeStage = "planning" | "execution";
+export type OpenCodePermissionMode = "pilot" | "legacy_planning";
 
 export type PermissionAction = "allow" | "deny" | "ask";
 
@@ -11,13 +12,13 @@ export type PermissionRule = {
 };
 
 export type OpenCodePermissionProfile = {
-  stage: OpenCodeStage;
+  mode: OpenCodePermissionMode;
   label: string;
   intent: string;
   rules: ReadonlyArray<PermissionRule>;
 };
 
-const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
+const legacyPlanningRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "read", pattern: "*", action: "allow" },
   { permission: "glob", pattern: "*", action: "allow" },
   { permission: "grep", pattern: "*", action: "allow" },
@@ -32,7 +33,7 @@ const planningRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "todowrite", pattern: "*", action: "deny" }
 ]);
 
-const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
+const pilotRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "question", pattern: "*", action: "allow" },
   { permission: "edit", pattern: "*", action: "allow" },
   { permission: "write", pattern: "*", action: "allow" },
@@ -53,27 +54,27 @@ const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "todowrite", pattern: "*", action: "deny" }
 ]);
 
-export const openCodePermissionProfiles: Readonly<Record<OpenCodeStage, OpenCodePermissionProfile>> = Object.freeze({
-  planning: Object.freeze({
-    stage: "planning",
-    label: "Vela planner",
-    intent: "Let one OpenCode planner session inspect the worktree, ask questions, and write only the current task plan before user approval.",
-    rules: planningRules
+export const openCodePermissionProfiles: Readonly<Record<OpenCodePermissionMode, OpenCodePermissionProfile>> = Object.freeze({
+  pilot: Object.freeze({
+    mode: "pilot",
+    label: "Vela Pilot",
+    intent: "Let one OpenCode Pilot individual inspect, edit, verify, commit locally, and ask before risky shell operations throughout one task lineage.",
+    rules: pilotRules
   }),
-  execution: Object.freeze({
-    stage: "execution",
-    label: "Controlled worktree execution",
-    intent: "Let OpenCode edit the task worktree, run known verification commands, and ask before risky shell operations.",
-    rules: executionRules
+  legacy_planning: Object.freeze({
+    mode: "legacy_planning",
+    label: "Legacy Vela planner",
+    intent: "Compatibility mode for the old separate planner profile; not the default Pilot path.",
+    rules: legacyPlanningRules
   })
 });
 
-export function buildStagePermissionRules(stage: OpenCodeStage, options: { worktreePath?: string; taskId?: string } = {}): PermissionRule[] {
-  const rules = openCodePermissionProfiles[stage].rules.map((rule) => ({ ...rule }));
-  if (stage !== "planning") {
-    return rules;
-  }
+export function buildPilotPermissionRules(): PermissionRule[] {
+  return openCodePermissionProfiles.pilot.rules.map((rule) => ({ ...rule }));
+}
 
+export function buildLegacyPlanningPermissionRules(options: { worktreePath?: string; taskId?: string } = {}): PermissionRule[] {
+  const rules = openCodePermissionProfiles.legacy_planning.rules.map((rule) => ({ ...rule }));
   const worktreePath = options.worktreePath?.replace(/\/+$/g, "");
   const taskId = options.taskId?.trim();
   if (!worktreePath || !taskId) {
@@ -89,4 +90,8 @@ export function buildStagePermissionRules(stage: OpenCodeStage, options: { workt
     { permission: "edit", pattern: relativeArtifactPattern, action: "allow" },
     { permission: "write", pattern: relativeArtifactPattern, action: "allow" }
   ];
+}
+
+export function buildStagePermissionRules(stage: OpenCodeStage, options: { worktreePath?: string; taskId?: string } = {}): PermissionRule[] {
+  return stage === "planning" ? buildLegacyPlanningPermissionRules(options) : buildPilotPermissionRules();
 }
