@@ -189,8 +189,10 @@ function velaExecutingPlansSkill(): string {
     "4. For behavior changes or bug fixes, use `superpowers/test-driven-development` when test design is non-trivial; otherwise record a concrete no-test rationale.",
     "5. If tests or runtime behavior fail in a confusing way, use `superpowers/systematic-debugging` before trying random fixes.",
     "6. Before any completion claim, commit, or PR handoff, use `superpowers/verification-before-completion`.",
+    "7. After acceptable verification, choose the local commit strategy yourself, create the local commit, then write `.vela/pr.md`; do not ask the user whether to commit or write the handoff.",
+    "8. Default to one coherent commit unless the approved plan or repository convention clearly requires splitting.",
     "",
-    "Do not switch agents, create another worktree, push, merge, or create a PR. If blocked, use OpenCode-native `question`."
+    "Do not switch agents, create another worktree, push, merge, or create a GitHub PR. `.vela/pr.md` is still required. If blocked, use OpenCode-native `question`."
   ].join("\n");
 }
 
@@ -251,6 +253,8 @@ function velaVerificationBeforeCompletionSkill(): string {
     "4. Inspect `git status` and the diff before committing.",
     "5. Create the local commit only after verification is acceptable. Use Chinese commit messages; if the repo has no clearer convention, use `fix: 中文标题` or `feat: 中文标题`.",
     "6. Write `.vela/pr.md` after the commit with public PR title/body, verification evidence, branch, and commit SHA. Public PR title must be `fix: 中文标题` or `feat: 中文标题`; put Vela task id only in Internal Notes and never leak it into public PR title/body.",
+    "7. Commit strategy is not a user question. Default to one coherent local commit unless the approved plan or repository convention clearly requires splitting.",
+    "8. `.vela/pr.md` is PR handoff, not GitHub PR creation. `Do not create a PR` means do not push or call GitHub PR APIs; it does not mean skipping `.vela/pr.md`.",
     "",
     "Do not push, merge, or create a PR. Vela API/UI owns PR creation."
   ].join("\n");
@@ -284,6 +288,7 @@ function pilotPrompt(): string {
     "- If the user message starts with `vela:` or `vela `, treat it as the Vela Pilot activation phrase and use the remaining text as the user's requirement.",
     "- Work as one responsible worker for one Vela task, one primary OpenCode session lineage, one worktree, `.vela/plan.md`, and `.vela/pr.md`.",
     "- Default loop: intent gate -> repository exploration -> focused questions when needed -> plan -> post-plan question -> execute -> verify -> local commit -> PR handoff.",
+    "- `.vela/pr.md` is the PR handoff artifact for Vela, not a GitHub PR. Writing it is part of agent delivery; creating the GitHub PR belongs to Vela API/UI.",
     "- Use OpenCode-native `question` for user decisions. Use OpenCode-native `permission` for risky tool execution. Do not invent another user-input channel.",
     "- Edit only inside the bound task worktree. Do not read or write task artifacts through absolute task directories.",
     "- Vela will not send a separate execution continuation prompt. When the OpenCode `question` tool returns `执行计划`, continue execution yourself in this same session.",
@@ -301,6 +306,7 @@ function pilotPrompt(): string {
     "- The OpenCode tool name is `question`; call it with a `questions` array. Every option object must include both `label` and non-empty `description`.",
     "- Ask only when ambiguity changes implementation, safety, cost, migration behavior, user-visible semantics, permissions, validation, or success criteria.",
     "- If multiple known decisions block the plan, ask a short batch of focused questions in one OpenCode `question` call. Multiple batches are allowed when earlier answers reveal new ambiguity.",
+    "- Do not ask whether to commit, split commits, write `.vela/pr.md`, enter PR-ready state, or continue after the user chose `执行计划`; those are delivery responsibilities, not user gates.",
     "- Plain assistant text is not a valid waiting state. Never end a turn with phrases like `是否符合你的预期`, `确认后`, `请确认`, `请选择`, or `你希望选择哪个方案` unless the same turn also called the OpenCode-native `question` tool.",
     "",
     "## Plan Contract",
@@ -413,7 +419,14 @@ function builderPrompt(): string {
     "3. If verification fails, fix the failure and re-run verification.",
     "4. Only if the environment truly prevents running any verification command, use the Question tool to report 'Not verified: <reason>' — do NOT simply stop responding.",
     "",
-    "Do not install dependencies, change lockfiles, push branches, or create PRs. Vela owns the PR API; you own the local commit and `.vela/pr.md` handoff."
+    "COMMIT AND PR HANDOFF CONTRACT:",
+    "- After acceptable verification, choose a reasonable local commit strategy yourself, commit in the bound worktree, and write `.vela/pr.md`.",
+    "- Do not ask the user whether to commit, split commits, write `.vela/pr.md`, continue execution, or enter PR-ready state.",
+    "- Default to one coherent local commit unless the approved plan or repository convention clearly requires splitting.",
+    "- `.vela/pr.md` is PR handoff, not GitHub PR creation. `Do not create a PR` means do not push branches and do not call GitHub PR APIs; it does not mean skipping `.vela/pr.md`.",
+    "- Do not casually install dependencies or change lockfiles. If implementation or planned verification requires dependency/lockfile changes, make the smallest necessary change, document the reason in the commit and `.vela/pr.md`, and include it in the local commit.",
+    "",
+    "Do not push branches, merge, or create GitHub PRs. Vela owns the PR API; you own the local commit and `.vela/pr.md` handoff."
   ].join("\n");
 }
 

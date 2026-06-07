@@ -89,6 +89,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("Agent prose is not state truth");
     expect(pilot).toContain("OpenCode events, worktree artifacts, and git facts");
     expect(pilot).toContain("one primary OpenCode session lineage");
+    expect(pilot).toContain("`.vela/pr.md` is the PR handoff artifact for Vela, not a GitHub PR");
     expect(pilot).not.toContain("Sisyphus");
     expect(pilot).toContain("If the user message starts with `vela:` or `vela `");
     expect(pilot).toContain("Edit only inside the bound task worktree");
@@ -97,6 +98,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("Plain assistant text is not a valid waiting state");
     expect(pilot).toContain("ask a short batch of focused questions in one OpenCode `question` call");
     expect(pilot).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
+    expect(pilot).toContain("Do not ask whether to commit, split commits, write `.vela/pr.md`, enter PR-ready state, or continue after the user chose `执行计划`");
     expect(pilot).toContain("`.vela/plan.md`");
     expect(pilot).toContain("`.vela/pr.md`");
     expect(pilot).toContain("verification commands with expected results");
@@ -179,6 +181,9 @@ describe("Vela OpenCode profile files", () => {
     expect(executingPlans).toContain("use `superpowers/test-driven-development` when test design is non-trivial");
     expect(executingPlans).toContain("use `superpowers/systematic-debugging` before trying random fixes");
     expect(executingPlans).toContain("Before any completion claim, commit, or PR handoff, use `superpowers/verification-before-completion`");
+    expect(executingPlans).toContain("choose the local commit strategy yourself, create the local commit, then write `.vela/pr.md`");
+    expect(executingPlans).toContain("Default to one coherent commit unless the approved plan or repository convention clearly requires splitting");
+    expect(executingPlans).toContain("create a GitHub PR. `.vela/pr.md` is still required");
     expect(executingPlans).toContain("If blocked, use OpenCode-native `question`");
     expect(executingPlans).not.toContain("subagent-driven-development");
     expect(executingPlans).not.toContain("finishing-a-development-branch");
@@ -190,6 +195,10 @@ describe("Vela OpenCode profile files", () => {
     const command = files.find((file) => file.path === "commands/build-plan.md")!.content;
 
     expect(builder).toContain("Do not mark the task complete if verification did not run");
+    expect(builder).toContain("COMMIT AND PR HANDOFF CONTRACT");
+    expect(builder).toContain("Do not ask the user whether to commit, split commits, write `.vela/pr.md`, continue execution, or enter PR-ready state");
+    expect(builder).toContain("`.vela/pr.md` is PR handoff, not GitHub PR creation");
+    expect(builder).toContain("If implementation or planned verification requires dependency/lockfile changes");
     expect(command).toContain("If verification cannot run, report the task as not verified");
   });
 
