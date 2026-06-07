@@ -57,8 +57,8 @@ The intended Pilot flow is:
    - `执行计划`
    - `请求高标准审查`
    - `修改计划`
-8. If user chooses `执行计划`, Vela keeps the same Pilot session and sends an executing-stage steer prompt.
-9. Executing-stage steer injects PR handoff path and execution discipline:
+8. If user chooses `执行计划`, Vela forwards the OpenCode `question` answer, records the task as `executing`, and does not send a separate execution prompt.
+9. The same Pilot agent continues from the `执行计划` answer and follows the plan/execution discipline already in its profile and compact skills:
    - read current plan
    - load `superpowers/executing-plans`, `superpowers/test-driven-development`, and `superpowers/verification-before-completion`
    - write tests where appropriate
@@ -107,7 +107,7 @@ API workflow:
     - `change_summary` exists
     - `verify_report.status === "passed"`
     - `pr_handoff` exists
-  - `startPilotExecution()` injects PR handoff path only in executing stage.
+  - `startPilotExecution()` records the `executing` projection and execution run; it must not send an execution steer prompt.
   - `/api/tasks/:id/pr` uses `pr_handoff` defaults if title/body/head/base are not supplied.
   - snapshots expose `pr` as ready when `pr_handoff` exists but no PR has been created.
 
@@ -144,7 +144,7 @@ All passed.
 The latest commit has unit/API coverage for:
 
 - prompt boundaries
-- executing-stage steer injection
+- executing-stage projection after the native OpenCode question answer
 - artifact sync
 - `pr_ready` promotion
 - PR defaults from handoff
@@ -176,7 +176,7 @@ The latest commit added prompt/profile language to address this, but the exact t
 
 Current code still has this split:
 
-- The Vela three-option question answer path calls `startPilotExecution()` and steers the same Pilot session.
+- The Vela three-option question answer path calls `startPilotExecution()` to record execution state only; the same Pilot session continues from the native OpenCode question answer.
 - The `/execute-plan`, `/plan/accept`, and `/run` routes still call `executePlan()`, which goes through `prepareBuildPlanCommand()` / `dispatchBuildPlanCommand()` legacy-ish path.
 
 Do not assume route names reflect the new Pilot abstraction. If changing this, first discuss it with the user because it touches the old plan/build compatibility layer.
@@ -221,7 +221,7 @@ This is partially prompt/profile enforced, not a hard parser gate.
    - did it avoid asking "should I write the plan?"
    - did it write `.vela/plan.md` relative to the worktree cwd, without creating a nested `.vela/tasks/<taskId>` artifact path?
    - did it call the three-option post-plan question after ready marker?
-   - after `执行计划`, did it load executing/TDD/verification skills?
+   - after `执行计划`, did the same agent continue without waiting for a Vela continuation prompt?
    - did it write tests where appropriate?
    - did it write `.vela/pr.md` only after verification and local commit?
 3. If live behavior still fails, first decide whether the issue is:

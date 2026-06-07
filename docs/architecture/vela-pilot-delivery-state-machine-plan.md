@@ -84,7 +84,7 @@ blocking: none | question | permission | runtime_error | verification_failed
 | --- | --- |
 | `planning` | Pilot has been started or resumed and no ready plan artifact exists |
 | `plan_ready` | `.vela/plan.md` exists, contains `<!-- vela:plan-ready -->`, and no pending OpenCode question blocks the plan |
-| `executing` | user answered the OpenCode `Vela 下一步` question with `执行计划`, and Vela steered the same primary session |
+| `executing` | user answered the OpenCode `Vela 下一步` question with `执行计划`; Vela records the execution projection while the same agent continues from the question answer |
 | `pr_ready` | git commit exists for the task, `.vela/pr.md` is parseable, verification evidence is present, no pending question/permission remains |
 | `pr_created` | Vela PR API returns a PR URL/number and records it |
 
@@ -122,13 +122,14 @@ New default path:
 ```text
 Vela Delivery Method
   = compact Vela Pilot profile
-  + stage-disclosed lightweight skills
+  + agent-loaded lightweight skills
   + OpenCode-native question/permission tools
   + Vela artifact/state contract
 ```
 
 The model still gets a complete method. It receives the part needed for the
-current state instead of carrying every phase in the initial prompt.
+current state instead of carrying every upstream Superpowers skill in the initial
+prompt. Vela does not send a separate execution continuation prompt.
 
 ### Stage Skill Disclosure
 
@@ -137,14 +138,15 @@ current state instead of carrying every phase in the initial prompt.
 | enter `planning` | Vela prepares the OpenCode shell target and initial `vela:` prompt; load compact `superpowers/writing-plans` once the prompt is submitted |
 | unclear planning | additionally load compact `superpowers/brainstorming` |
 | `plan_ready` | none; ask the Vela post-plan `question` |
-| enter `executing` | load compact `superpowers/executing-plans` in the same Pilot session |
+| enter `executing` | agent receives the `执行计划` question answer and loads compact `superpowers/executing-plans` in the same Pilot session |
 | execution behavior change | `executing-plans` may load compact `superpowers/test-driven-development` |
 | confusing execution failure | `executing-plans` may load compact `superpowers/systematic-debugging` |
 | completion, commit, PR handoff | `executing-plans` must load compact `superpowers/verification-before-completion` |
 | `pr_ready` / `pr_created` | none; Vela API/UI owns PR creation |
 
 The OpenCode-native skill tool still performs loading. Vela only provides the
-profile files and state-specific continuation prompts.
+initial profile files, forwards question answers, and projects task state from
+OpenCode events, worktree artifacts, and git facts.
 
 ## Simplified Vela Method Sections
 
@@ -156,8 +158,8 @@ profile and lightweight stage skills.
 - classify the current user message as answer, investigation, evaluation,
   fix, implementation, or open-ended improvement;
 - do not carry implementation mode across turns;
-- implement only when the current request or Vela continuation explicitly asks
-  for implementation;
+- implement only when the current request explicitly asks for implementation or
+  the OpenCode question answer is `执行计划`;
 - challenge a flawed approach before implementing.
 
 ### `vela-question-gate`
@@ -270,36 +272,16 @@ profile and lightweight stage skills.
 
   Expected result: profile tests pass.
 
-### Task 2: Simplify Execution Steer
+### Task 2: Remove Execution Steer
 
 **Files:**
 
 - Modify: `apps/api/src/index.ts`
 - Modify: `apps/api/tests/api.test.ts`
 
-- [ ] In `startPilotExecution()`, replace the execution continuation prompt
-      that instructs the model to load the old Superpowers skill chain.
-
-  Remove this concept:
-
-  ```text
-  superpowers/test-driven-development
-  superpowers/verification-before-completion
-  ```
-
-- [ ] Replace it with a compact same-session Vela delivery steer that only
-      discloses the execution-stage skill:
-
-  ```text
-  用户已选择执行计划。继续作为 Vela Pilot 在当前同一个 OpenCode session 中执行当前计划。
-  先用 OpenCode-native skill tool 加载 superpowers/executing-plans。
-  读取 .vela/plan.md。
-  按 Vela Delivery Method 执行。
-  验证通过后创建本地 git commit。
-  提交成功后写 .vela/pr.md。
-  如果遇到阻塞，用 OpenCode question 工具提问，不要用普通文本停住。
-  不要 push，不要创建 PR。
-  ```
+- [ ] In `startPilotExecution()`, remove the execution continuation prompt.
+      The OpenCode `question` answer is the only signal the same agent needs to
+      continue from `plan_ready` into execution.
 
 - [ ] Keep existing relative artifact path guarantees:
 
@@ -315,16 +297,11 @@ profile and lightweight stage skills.
   Expected assertions:
 
   ```text
-  steer contains 用户已选择执行计划
-  steer contains same OpenCode session
-  steer contains superpowers/executing-plans
-  steer contains .vela/plan.md
-  steer contains .vela/pr.md
-  steer contains git commit
-  steer does not contain superpowers/test-driven-development
-  steer does not contain superpowers/verification-before-completion
-  steer does not contain /build-plan
-  steer does not contain vela-build
+  respondQuestion receives 执行计划
+  task stage becomes executing
+  runtime status becomes executing
+  execution_run artifact is recorded
+  runtimeAdapter.steer is not called
   ```
 
 - [ ] Run:
@@ -526,7 +503,8 @@ profile and lightweight stage skills.
 
 - Default `vela-pilot` no longer requires loading the Superpowers runtime chain.
 - Default `vela-pilot` still contains a complete delivery method.
-- Execution continuation prompt no longer mentions Superpowers skills.
+- Vela no longer sends an execution continuation prompt after `执行计划`; the
+  agent continues from the OpenCode question answer.
 - Vela task state remains a projection of OpenCode events, artifacts, and git
   facts.
 - Legacy plan/build assets remain available as compatibility infrastructure.

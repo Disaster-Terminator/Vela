@@ -100,9 +100,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("`.vela/plan.md`");
     expect(pilot).toContain("`.vela/pr.md`");
     expect(pilot).toContain("verification commands with expected results");
-    expect(pilot).toContain("Detailed execution and PR handoff instructions are disclosed by Vela continuation prompts");
-    expect(pilot).toContain("Do not simulate later stages before Vela steers them");
-    expect(pilot).toContain("Do not include full execution or PR handoff procedures in the plan-ready response");
+    expect(pilot).toContain("Vela will not send a separate execution continuation prompt");
+    expect(pilot).toContain("When the OpenCode `question` tool returns `执行计划`, continue execution yourself");
+    expect(pilot).toContain("Do not include a long execution transcript in the plan-ready response");
     expect(pilot).toContain("Do not ask whether to write the plan");
     expect(pilot).toContain("## Post-Plan Decision Gate");
     expect(pilot).toContain("superpowers/writing-plans");
@@ -112,9 +112,12 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
-    expect(pilot).toContain("continue in this same Pilot session using the execution continuation prompt");
+    expect(pilot).toContain("immediately load compact `superpowers/executing-plans`");
+    expect(pilot).toContain("Do not wait for another Vela prompt");
+    expect(pilot).not.toContain("using the execution continuation prompt");
+    expect(pilot).not.toContain("before Vela steers");
+    expect(pilot).not.toContain("stage-disclosed");
     expect(pilot).not.toContain("superpowers/using-superpowers");
-    expect(pilot).not.toContain("superpowers/executing-plans");
     expect(pilot).not.toContain("superpowers/test-driven-development");
     expect(pilot).not.toContain("superpowers/verification-before-completion");
     expect(pilot).not.toContain("REQUIRED SUB-SKILL");
@@ -167,7 +170,7 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).not.toContain("docs/superpowers/plans");
   });
 
-  it("vendors a compact executing-plans skill with stage-disclosed gates", () => {
+  it("vendors a compact executing-plans skill for the agent-managed execution phase", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const executingPlans = files.find((file) => file.path === "skills/superpowers/executing-plans/SKILL.md")!.content;
 

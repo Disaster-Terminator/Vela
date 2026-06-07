@@ -51,8 +51,10 @@ tool with the Vela three-option decision:
 
 ### Execution Stage
 
-When the user selects `执行计划`, Vela keeps the same Pilot session and steers it
-into execution. The default Pilot execution contract should require:
+When the user selects `执行计划`, Vela forwards the OpenCode question answer and
+records the task as executing. The same Pilot agent continues in the same
+session without a separate Vela execution prompt. The default Pilot execution
+contract should require:
 
 - execute the accepted plan in the same worktree;
 - write or update tests before behavior implementation when practical;
@@ -319,8 +321,8 @@ Expected:
 Files:
 
 - Modify `packages/opencode-runner/src/profile-files.ts`;
-- Modify generated `agents/vela-pilot.md` / execution-stage steer prompt in
-  `apps/api/src/index.ts`;
+- Modify generated `agents/vela-pilot.md` and remove the execution-stage steer
+  behavior from `apps/api/src/index.ts`;
 - Add tests in `packages/opencode-runner/tests/profile-files.test.ts` and
   `apps/api/tests/api.test.ts`.
 

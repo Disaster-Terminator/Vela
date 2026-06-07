@@ -328,7 +328,6 @@ describe("Vela OpenCode-native API", () => {
   it("maps the native Vela post-plan question answer to plan execution", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-decision-"));
     const questionReplies: unknown[] = [];
-    const steers: unknown[] = [];
     const pendingQuestions = [
       {
         id: "que_plan_decision",
@@ -358,8 +357,8 @@ describe("Vela OpenCode-native API", () => {
         async respondQuestion(_binding, questionId, answers) {
           questionReplies.push({ questionId, answers });
         },
-        async steer(binding, message) {
-          steers.push({ sessionId: binding.runtime.primarySessionRef.rawId, message });
+        async steer() {
+          throw new Error("Vela must not send an execution steer after the user answers 执行计划");
         },
         async abort() {},
         async respondPermission() {}
@@ -381,33 +380,6 @@ describe("Vela OpenCode-native API", () => {
     expect(response.json()).toMatchObject({ accepted: true, action: "pilot_execute_plan", task: { stage: "executing" } });
     expect(snapshot.json().runtime.status).toBe("executing");
     expect(questionReplies).toEqual([{ questionId: "que_plan_decision", answers: [["执行计划"]] }]);
-    expect(steers).toHaveLength(1);
-    expect(steers[0]).toMatchObject({ sessionId: "ses_task" });
-    expect((steers[0] as { message: string }).message).toContain("用户已选择执行计划");
-    expect((steers[0] as { message: string }).message).toContain("当前同一个 OpenCode session");
-    expect((steers[0] as { message: string }).message).toContain("Vela Delivery Method");
-    expect((steers[0] as { message: string }).message).toContain("superpowers/executing-plans");
-    expect((steers[0] as { message: string }).message).toContain("只加载这个执行阶段 skill");
-    expect((steers[0] as { message: string }).message).toContain(".vela/plan.md");
-    expect((steers[0] as { message: string }).message).toContain(".vela/pr.md");
-    expect((steers[0] as { message: string }).message).not.toContain(join(worktree, ".vela", "pr.md"));
-    expect((steers[0] as { message: string }).message).toContain("当前状态：executing");
-    expect((steers[0] as { message: string }).message).toContain("中文 PR");
-    expect((steers[0] as { message: string }).message).not.toContain("superpowers/test-driven-development");
-    expect((steers[0] as { message: string }).message).not.toContain("superpowers/verification-before-completion");
-    expect((steers[0] as { message: string }).message).toContain("新增或更新聚焦测试");
-    expect((steers[0] as { message: string }).message).toContain("no-test rationale");
-    expect((steers[0] as { message: string }).message).toContain("只跑语法检查不算完成");
-    expect((steers[0] as { message: string }).message).toContain("git commit");
-    expect((steers[0] as { message: string }).message).toContain("commit message 使用中文");
-    expect((steers[0] as { message: string }).message).toContain("fix: 中文标题");
-    expect((steers[0] as { message: string }).message).toContain("feat: 中文标题");
-    expect((steers[0] as { message: string }).message).toContain("`## PR Body` 写中文公开 PR 描述");
-    expect((steers[0] as { message: string }).message).toContain("Internal Notes");
-    expect((steers[0] as { message: string }).message).toContain("提交成功后再写入 PR handoff");
-    expect((steers[0] as { message: string }).message).toContain("不要 push，不要创建 PR");
-    expect((steers[0] as { message: string }).message).not.toContain("/build-plan");
-    expect((steers[0] as { message: string }).message).not.toContain("vela-build");
     await app.close();
   });
 
