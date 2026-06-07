@@ -128,6 +128,75 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("recovers an orphan manual shell task from worktree artifacts and promotes it to PR-ready", async () => {
+    const taskId = "orphan-task";
+    const worktreeRoot = mkdtempSync(join(tmpdir(), "vela-orphan-worktrees-"));
+    const worktree = join(worktreeRoot, taskId, "worktree");
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+    writeFileSync(join(worktree, ".vela", "agent-mode.json"), JSON.stringify({ agent: "vela-pilot", taskId }));
+    writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePrHandoff(
+      worktree,
+      [
+        "## Public PR Title",
+        "",
+        "feat: 为 Article 增加草稿状态",
+        "",
+        "## Public PR Body",
+        "",
+        "为 Article 增加草稿状态并隐藏未发布内容。",
+        "",
+        "## 验证证据",
+        "",
+        "### 后端 helper 单测",
+        "",
+        "- `node -e` 6/6 通过",
+        "",
+        "### 前端构建",
+        "",
+        "- `npx vite build` 成功"
+      ].join("\n")
+    );
+
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      runtimeStatus: {
+        mode: "full_runtime",
+        requireRuntime: true,
+        sandboxRepoConfigured: true,
+        opencodeServerConfigured: true,
+        runtimeAdapterConfigured: true,
+        worktreeRoot,
+        opencodeServerUrl: "http://opencode.test",
+        missing: []
+      },
+      gitRun(_cwd, args) {
+        const command = args.join(" ");
+        if (command === "rev-parse HEAD") return { stdout: "head\n" };
+        if (command === "rev-parse --abbrev-ref HEAD") return { stdout: `vela/${taskId}\n` };
+        if (command === "merge-base HEAD origin/main") return { stdout: "base\n" };
+        throw new Error(`unexpected git command ${command}`);
+      }
+    });
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.statusCode).toBe(200);
+    expect(sync.json()).toMatchObject({ synced: true, task: { id: taskId, stage: "pr_ready" } });
+    expect(snapshot.json().task.stage).toBe("pr_ready");
+    expect(snapshot.json().runtime).toMatchObject({ worktree: { branch: `vela/${taskId}`, path: worktree } });
+    expect(snapshot.json().controls.canCreatePr).toBe(true);
+    expect(snapshot.json().pr).toMatchObject({
+      title: "feat: 为 Article 增加草稿状态",
+      headBranch: `vela/${taskId}`,
+      commitSha: "head"
+    });
+    await app.close();
+  });
+
   it("extracts public PR title and body from an internal handoff without leaking Vela context", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-public-pr-handoff-"));
     const createPrCalls: CreatePrInput[] = [];

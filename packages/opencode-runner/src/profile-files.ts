@@ -683,6 +683,39 @@ function hasPrHandoff(directory) {
   return readFileSync(prPath, "utf8").trim().length > 0
 }
 
+function markdownSectionLines(markdown, headingPattern) {
+  const lines = String(markdown).split(/\\r?\\n/)
+  const result = []
+  let active = false
+  for (const line of lines) {
+    const heading = line.match(/^#+\\s+(.+)$/)?.[1]?.trim() || ""
+    if (heading) {
+      if (active) break
+      active = headingPattern.test(heading)
+      continue
+    }
+    if (active) result.push(line)
+  }
+  return result
+}
+
+function materialLowRiskAssumptions(planText) {
+  const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收)/i
+  return markdownSectionLines(planText, /低风险假设|assumptions?/i)
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]\\s+/.test(line))
+    .filter((line) => materialPattern.test(line))
+    .filter((line) => !/\\[(?:需求原文|用户回答|仓库约束)\\]/.test(line))
+}
+
+function assertPlanReadyClarificationDiscipline(planText) {
+  if (!String(planText).includes(PLAN_READY_MARKER)) return
+  const materialAssumptions = materialLowRiskAssumptions(planText)
+  if (materialAssumptions.length === 0) return
+  const examples = materialAssumptions.slice(0, 3).join("；")
+  throw new Error("Vela plan-ready 不能包含会改变实现或用户可见语义的低风险假设：" + examples + "。请先用 OpenCode question 澄清，或把它改为带 [需求原文]/[用户回答]/[仓库约束] 来源的已确认决策后再 ready。")
+}
+
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const deliverySessions = new Set()
@@ -766,6 +799,12 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
   },
   "tool.execute.after": async (input, output) => {
+    if ((input.tool === "edit" || input.tool === "write") && isPlanPathTarget(input, output, directory)) {
+      const planPath = currentPlanPath(directory, input)
+      if (planPath && existsSync(planPath)) {
+        assertPlanReadyClarificationDiscipline(readFileSync(planPath, "utf8"))
+      }
+    }
     if (input.tool !== "bash" || typeof input.command !== "string" || !input.sessionID) return
     if (isCommitCommand(input.command)) {
       const exitCode = toolExitCode(output)

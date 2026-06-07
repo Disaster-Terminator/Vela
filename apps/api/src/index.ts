@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import type {
   ArtifactKind,
   ChangeArtifact,
@@ -297,25 +297,25 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates/sync", async (request, reply) => {
-    const task = storage.getTask(request.params.id);
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
     return syncArtifacts(storage, task, options);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-gates", async (request, reply) => {
-    const task = storage.getTask(request.params.id);
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
     return artifactGatesForTask(storage, task.id);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/artifact-workspace", async (request, reply) => {
-    const task = storage.getTask(request.params.id);
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
     return artifactWorkspaceForTask(storage, task);
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
-    const task = storage.getTask(request.params.id);
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
     syncArtifacts(storage, task, options);
     return taskSnapshot(storage, options, storage.getTask(task.id) ?? task);
@@ -444,7 +444,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   });
 
   app.post<{ Params: { id: string }; Body: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
-    const task = storage.getTask(request.params.id);
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
     if (task.stage !== "pr_ready" && task.stage !== "pr_created") return reply.code(409).send({ error: "task is not ready for PR" });
     const existing = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
@@ -557,6 +557,105 @@ function bindRuntimeForTask(storage: SqliteStorage, options: BuildApiAppOptions,
   if (existing) return existing;
   const binding = options.bindRuntime?.({ task, requirement, now: new Date().toISOString() });
   return binding ? storage.createRuntimeBinding(binding) : undefined;
+}
+
+function getTaskOrRecoverFromWorktree(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string): Task | undefined {
+  const existing = storage.getTask(taskId);
+  if (existing) return existing;
+
+  const worktreePath = recoverableWorktreePath(options, taskId);
+  if (!worktreePath) return undefined;
+  const agentModeText = readWorkspaceArtifactText(worktreePath, ".vela/agent-mode.json");
+  if (agentModeText) {
+    try {
+      const agentMode = JSON.parse(agentModeText) as { taskId?: unknown };
+      if (typeof agentMode.taskId === "string" && agentMode.taskId !== taskId) return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const planText = readWorkspaceArtifactText(worktreePath, ".vela/plan.md");
+  const prText = readWorkspaceArtifactText(worktreePath, ".vela/pr.md");
+  if (!planText?.trim() && !prText?.trim()) return undefined;
+
+  const now = new Date().toISOString();
+  const head = runGitCommand(worktreePath, ["rev-parse", "HEAD"], options).trim();
+  const task = storage.createTask({
+    id: taskId,
+    title: firstMarkdownHeading(planText ?? prText ?? "") ?? `Vela task ${taskId.slice(0, 8)}`,
+    stage: "verified",
+    createdAt: now,
+    updatedAt: now
+  });
+  storage.createRuntimeBinding({
+    schemaVersion: "vela.runtime_binding.v1",
+    id: `runtime-${taskId}`,
+    taskId,
+    worktree: {
+      id: `worktree-${taskId}`,
+      path: worktreePath,
+      branch: recoverWorktreeBranch(worktreePath, options, taskId),
+      baseSha: recoverWorktreeBaseSha(worktreePath, options, head, taskId)
+    },
+    runtime: {
+      kind: "opencode",
+      status: "completed",
+      ownership: "attached",
+      primarySessionRef: {
+        provider: "opencode",
+        rawId: `recovered-${taskId}`,
+        ...(options.runtimeStatus?.opencodeServerUrl ? { serverUrl: options.runtimeStatus.opencodeServerUrl } : {})
+      }
+    },
+    createdAt: now,
+    updatedAt: now
+  });
+  appendEvent(storage, task.id, "stage_transitioned", task.stage, { reason: "recovered_from_worktree_artifacts", worktreePath });
+  return task;
+}
+
+function recoverableWorktreePath(options: BuildApiAppOptions, taskId: string): string | undefined {
+  for (const root of candidateWorktreeRoots(options)) {
+    for (const candidate of [resolvePath(root, taskId, "worktree"), resolvePath(root, taskId)]) {
+      if (existsSync(candidate) && (existsSync(resolvePath(candidate, ".vela", "pr.md")) || existsSync(resolvePath(candidate, ".vela", "plan.md")))) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
+function candidateWorktreeRoots(options: BuildApiAppOptions): string[] {
+  const roots = new Set<string>();
+  const configured = options.runtimeStatus?.worktreeRoot?.trim();
+  if (configured) {
+    roots.add(isAbsolute(configured) ? configured : resolvePath(process.cwd(), configured));
+    const projectRoot = projectRootFromDatabasePath(options.databasePath);
+    if (projectRoot) roots.add(resolvePath(projectRoot, configured));
+  }
+  const projectRoot = projectRootFromDatabasePath(options.databasePath);
+  if (projectRoot) roots.add(resolvePath(projectRoot, ".vela", "tasks"));
+  return Array.from(roots);
+}
+
+function projectRootFromDatabasePath(databasePath: string): string | undefined {
+  if (!databasePath || databasePath === ":memory:") return undefined;
+  const absolute = resolvePath(databasePath);
+  return dirname(dirname(dirname(absolute)));
+}
+
+function recoverWorktreeBranch(worktreePath: string, options: BuildApiAppOptions, taskId: string): string {
+  return runGitCommand(worktreePath, ["rev-parse", "--abbrev-ref", "HEAD"], options).trim() || `vela/${taskId}`;
+}
+
+function recoverWorktreeBaseSha(worktreePath: string, options: BuildApiAppOptions, head: string, taskId: string): string {
+  for (const ref of ["origin/main", "main", "upstream/main"]) {
+    const base = runGitCommand(worktreePath, ["merge-base", "HEAD", ref], options).trim();
+    if (base && base !== head) return base;
+  }
+  const parent = runGitCommand(worktreePath, ["rev-parse", "HEAD^"], options).trim();
+  return parent && parent !== head ? parent : `recovered-base-${taskId}`;
 }
 
 function syncPlanArtifact(storage: SqliteStorage, task: Task) {
@@ -800,9 +899,12 @@ function extractPrHandoffVerificationSummary(content: string) {
   const lines = content.split(/\r?\n/);
   const start = lines.findIndex((line) => /^#+\s*(?:验证|verification)/i.test(line.trim()));
   if (start < 0) return undefined;
+  const startHeadingLine = lines[start] ?? "";
+  const startLevel = markdownHeading(startHeadingLine)?.level ?? 1;
   const section: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    if (/^#+\s+/.test(line)) break;
+    const heading = markdownHeading(line);
+    if (heading && heading.level <= startLevel) break;
     section.push(line);
   }
   const summary = section

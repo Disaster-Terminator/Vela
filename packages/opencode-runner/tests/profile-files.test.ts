@@ -970,4 +970,45 @@ describe("Vela OpenCode profile files", () => {
       )
     ).resolves.toBeUndefined();
   });
+
+  it("blocks plan-ready when material product decisions are hidden as low-risk assumptions", async () => {
+    const taskId = "task-for-material-assumption-check";
+    const sessionID = "ses_plan_material_assumption";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-material-assumption-test-"));
+    const worktree = join(root, taskId);
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-material-assumption.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    writeFileSync(
+      join(worktree, ".vela", "plan.md"),
+      [
+        "# Article 草稿计划",
+        "",
+        "## 已确认决策",
+        "",
+        "- **[需求原文]** Article 增加 status 枚举。",
+        "",
+        "## 低风险假设",
+        "",
+        "- 草稿仅作者本人可见，其他用户访问详情返回 404。",
+        "- 保存草稿后跳转到编辑页。",
+        "",
+        "<!-- vela:plan-ready -->",
+        ""
+      ].join("\n")
+    );
+
+    await expect(
+      hooks["tool.execute.after"](
+        { tool: "write", sessionID, callID: "call_plan_ready" },
+        { args: { filePath: ".vela/plan.md" } }
+      )
+    ).rejects.toThrow("Vela plan-ready 不能包含会改变实现或用户可见语义的低风险假设");
+  });
 });
