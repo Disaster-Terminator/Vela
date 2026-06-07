@@ -1,7 +1,38 @@
-import { describe, expect, it } from "vitest"
-import { resolveVelaLaunch, resolveVelaShell } from "./vela-launch"
+import { beforeEach, describe, expect, it } from "vitest"
+import { rememberVelaLaunch, resolveVelaLaunch, resolveVelaShell } from "./vela-launch"
+
+function installSessionStorage() {
+  const values = new Map<string, string>()
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+      clear: () => values.clear(),
+    },
+  })
+}
+
+function setLocationPath(pathname: string, hostname = "127.0.0.1") {
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: {
+      hostname,
+      pathname,
+      protocol: "http:",
+      search: "",
+      hash: "",
+    },
+  })
+}
 
 describe("resolveVelaLaunch", () => {
+  beforeEach(() => {
+    installSessionStorage()
+    setLocationPath("/")
+  })
+
   it("uses task-bound OpenCode server URL from launch params", () => {
     const launch = resolveVelaLaunch({
       fallbackServerUrl: "http://localhost:4096",
@@ -56,5 +87,53 @@ describe("resolveVelaLaunch", () => {
       }).showOpenCodeChrome,
     ).toBe(true)
     expect(resolveVelaShell({ params: new URLSearchParams() }).showOpenCodeChrome).toBe(true)
+  })
+
+  it("keeps Vela shell context across internal OpenCode navigation without query params", () => {
+    const launch = resolveVelaLaunch({
+      fallbackServerUrl: "http://localhost:4096",
+      params: new URLSearchParams(
+        "server_url=http%3A%2F%2F127.0.0.1%3A4097&vela_task_id=task-1&vela_api_url=http%3A%2F%2F127.0.0.1%3A8787&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173"
+      ),
+      storedDefaultServerUrl: null,
+    })
+
+    rememberVelaLaunch(launch)
+    const shell = resolveVelaShell({ params: new URLSearchParams() })
+
+    expect(shell.active).toBe(true)
+    expect(shell.velaTaskId).toBe("task-1")
+    expect(shell.velaApiUrl).toBe("http://127.0.0.1:8787")
+    expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
+    expect(shell.showOpenCodeChrome).toBe(false)
+  })
+
+  it("lets launch params disable a cached debug chrome flag", () => {
+    rememberVelaLaunch({
+      activeVelaShell: true,
+      velaApiUrl: "http://127.0.0.1:8787",
+      velaTaskId: "task-1",
+      velaHomeUrl: "http://127.0.0.1:5173",
+      debugChrome: true,
+    })
+
+    const shell = resolveVelaShell({ params: new URLSearchParams("vela_debug_chrome=0") })
+
+    expect(shell.active).toBe(true)
+    expect(shell.showOpenCodeChrome).toBe(false)
+  })
+
+  it("infers Vela shell context from a bare task worktree session URL", () => {
+    const worktree = "/home/raystorm/projects/Vela/.vela/tasks/547cfcdc-bfd6-4e47-85db-7b03997b4d9b/worktree"
+    const slug = Buffer.from(worktree, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")
+    setLocationPath(`/${slug}/session/ses_123`)
+
+    const shell = resolveVelaShell({ params: new URLSearchParams() })
+
+    expect(shell.active).toBe(true)
+    expect(shell.velaTaskId).toBe("547cfcdc-bfd6-4e47-85db-7b03997b4d9b")
+    expect(shell.velaApiUrl).toBe("http://127.0.0.1:8787")
+    expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
+    expect(shell.showOpenCodeChrome).toBe(false)
   })
 })

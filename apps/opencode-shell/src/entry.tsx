@@ -8,7 +8,7 @@ import { dict as en } from "@/i18n/en"
 import { dict as zh } from "@/i18n/zh"
 import { handleNotificationClick } from "@/utils/notification-click"
 import { authFromToken } from "@/utils/server"
-import { resolveVelaLaunch } from "@/utils/vela-launch"
+import { rememberVelaLaunch, resolveVelaLaunch } from "@/utils/vela-launch"
 import pkg from "../package.json"
 import { ServerConnection } from "./context/server"
 
@@ -162,6 +162,7 @@ if (root instanceof HTMLElement) {
     params,
     storedDefaultServerUrl: readDefaultServerUrl(),
   })
+  rememberVelaLaunch(launch)
   clearLaunchParams(launch.paramsToClear)
   const server: ServerConnection.Http = {
     type: "http",

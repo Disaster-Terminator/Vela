@@ -674,7 +674,7 @@ function extractPrTitleFromHandoff(content: string): string | undefined {
 
   const titleSectionStart = lines.findIndex((line) => {
     const heading = markdownHeading(line);
-    return Boolean(heading && /^(?:PR\s*)?(?:标题|title)$/i.test(heading.text));
+    return Boolean(heading && isPrTitleHeading(heading.text));
   });
   if (titleSectionStart >= 0) {
     for (const line of lines.slice(titleSectionStart + 1)) {
@@ -690,6 +690,9 @@ function extractPrTitleFromHandoff(content: string): string | undefined {
 }
 
 function extractPublicPrBodyFromHandoff(content: string): string | undefined {
+  const explicit = extractMarkdownSection(content, isPublicPrBodyHeading);
+  if (explicit) return explicit;
+
   const output: string[] = [];
   let dropSection = false;
   for (const line of content.split(/\r?\n/)) {
@@ -710,7 +713,39 @@ function extractPublicPrBodyFromHandoff(content: string): string | undefined {
 
 function isInternalPrHandoffSection(heading: string): boolean {
   const normalized = heading.trim().toLowerCase();
-  return /^(?:pr\s*)?(?:标题|title)$/.test(normalized) || /^(?:任务上下文|task context|context)$/.test(normalized) || /^用户已确认/.test(normalized);
+  return (
+    isPrTitleHeading(normalized) ||
+    /^(?:任务上下文|task context|context)$/.test(normalized) ||
+    /^(?:branch\s*&\s*commit|branch and commit|分支与提交)$/.test(normalized) ||
+    /^(?:internal notes|内部备注)$/.test(normalized) ||
+    /^用户已确认/.test(normalized)
+  );
+}
+
+function isPrTitleHeading(heading: string): boolean {
+  return /^(?:public\s*)?(?:pr\s*)?(?:标题|title)$/.test(heading.trim().toLowerCase());
+}
+
+function isPublicPrBodyHeading(heading: string): boolean {
+  return /^(?:public\s*)?(?:pr\s*)?(?:body|description|描述|正文)$/.test(heading.trim().toLowerCase());
+}
+
+function extractMarkdownSection(content: string, predicate: (heading: string) => boolean): string | undefined {
+  const lines = content.split(/\r?\n/);
+  const start = lines.findIndex((line) => {
+    const heading = markdownHeading(line);
+    return Boolean(heading && predicate(heading.text));
+  });
+  if (start < 0) return undefined;
+  const startHeading = markdownHeading(lines[start] ?? "");
+  const output: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const heading = markdownHeading(line);
+    if (heading && heading.level <= (startHeading?.level ?? 6)) break;
+    output.push(line);
+  }
+  const body = output.join("\n").replace(/^\s+/, "").replace(/\s+$/, "");
+  return body || undefined;
 }
 
 function markdownHeading(line: string): { level: number; text: string } | undefined {
@@ -1168,7 +1203,17 @@ function setOpenCodeAppLaunchParams(
   if (prompt?.trim()) url.searchParams.set("prompt", prompt.trim());
   const apiUrl = options.githubEnv?.VELA_API_PUBLIC_URL || options.githubEnv?.VELA_API_URL;
   if (apiUrl) url.searchParams.set("vela_api_url", apiUrl);
+  const homeUrl = velaHomeUrlFromOptions(options);
+  if (homeUrl) url.searchParams.set("vela_home_url", homeUrl);
   if (options.exposeOpenCodeShellChrome) url.searchParams.set("vela_debug_chrome", "1");
+}
+
+function velaHomeUrlFromOptions(options: BuildApiAppOptions): string | undefined {
+  const env = options.githubEnv ?? {};
+  const explicit = env.VELA_HOME_URL?.trim() || env.VELA_WEB_URL?.trim() || env.VELA_WEB_PUBLIC_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  const webPort = env.VELA_WEB_PORT?.trim() || "5173";
+  return `http://127.0.0.1:${webPort}`;
 }
 
 function base64UrlEncode(value: string): string {

@@ -213,6 +213,66 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("extracts standard Public PR Title and Public PR Body sections", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-standard-pr-handoff-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePrHandoff(
+      worktree,
+      [
+        "# PR Handoff",
+        "",
+        "## Public PR Title",
+        "",
+        "`feat: Article 增加 status 枚举与草稿功能`",
+        "",
+        "## Public PR Body",
+        "",
+        "### 概要",
+        "",
+        "为 Article 增加 `status` 枚举和草稿体验。",
+        "",
+        "### 验证",
+        "",
+        "- `npm test` 通过",
+        "",
+        "## Branch & Commit",
+        "",
+        "- Branch: `vela/task`",
+        "- Commit: `head`",
+        "",
+        "## Internal Notes",
+        "",
+        `- Task id: \`${taskId}\``
+      ].join("\n")
+    );
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().pr).toMatchObject({
+      status: "ready",
+      title: "feat: Article 增加 status 枚举与草稿功能",
+      body: expect.stringContaining("为 Article 增加 `status` 枚举和草稿体验。")
+    });
+    expect(snapshot.json().pr.body).toContain("### 验证");
+    expect(snapshot.json().pr.body).not.toContain("PR Handoff");
+    expect(snapshot.json().pr.body).not.toContain("Public PR Title");
+    expect(snapshot.json().pr.body).not.toContain("Branch & Commit");
+    expect(snapshot.json().pr.body).not.toContain("Internal Notes");
+    expect(snapshot.json().pr.body).not.toContain(taskId);
+    await app.close();
+  });
+
   it("promotes a task when the OpenCode planner writes the single plan file", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-sync-"));
     const app = buildApiApp({
@@ -476,6 +536,7 @@ describe("Vela OpenCode-native API", () => {
     const expectedShellUrl = new URL(`http://127.0.0.1:5174/${base64UrlEncode(worktree)}/session`);
     expectedShellUrl.searchParams.set("server_url", "http://opencode.test");
     expectedShellUrl.searchParams.set("vela_task_id", taskId);
+    expectedShellUrl.searchParams.set("vela_home_url", "http://127.0.0.1:5173");
 
     expect(execute.statusCode).toBe(202);
     expect(snapshot.json().task.stage).toBe("pr_ready");
@@ -776,7 +837,8 @@ describe("Vela OpenCode-native API", () => {
       exposeOpenCodeShell: true,
       opencodeAppUrl: "http://127.0.0.1:5174",
       githubEnv: {
-        VELA_API_PUBLIC_URL: "http://127.0.0.1:8787"
+        VELA_API_PUBLIC_URL: "http://127.0.0.1:8787",
+        VELA_WEB_PORT: "54321"
       },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
     });
@@ -788,6 +850,7 @@ describe("Vela OpenCode-native API", () => {
     expectedUrl.searchParams.set("server_url", "http://opencode.test");
     expectedUrl.searchParams.set("vela_task_id", taskId);
     expectedUrl.searchParams.set("vela_api_url", "http://127.0.0.1:8787");
+    expectedUrl.searchParams.set("vela_home_url", "http://127.0.0.1:54321");
 
     expect(shellTarget.statusCode).toBe(200);
     expect(shellTarget.json()).toMatchObject({
