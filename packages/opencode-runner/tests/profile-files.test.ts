@@ -83,7 +83,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("public PR descriptions");
     expect(pilot).toContain("Keep code identifiers");
     expect(pilot).toContain("Code comments follow the target repository's local convention");
-    expect(pilot).toContain("Vela commit type contract disclosed by the completion handoff rules");
+    expect(pilot).toContain("Repository convention may control commit type, scope, casing, and shape");
+    expect(pilot).toContain("does not override the Chinese-language rule");
     expect(pilot).not.toContain("fix: 中文标题");
     expect(pilot).not.toContain("feat: 中文标题");
     expect(pilot).toContain("must not include Vela task ids");

@@ -645,7 +645,9 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
 
 function parsePrHandoff(task: Task, content: string, headBranch: string, commitSha: string, verify: VerifyReport | undefined): PrHandoffArtifact | undefined {
   const handoffMarkdown = content.trim();
-  const prTitle = (extractPrTitleFromHandoff(handoffMarkdown) || task.title).trim();
+  const explicitPrTitle = hasExplicitPrTitle(handoffMarkdown);
+  const extractedTitle = extractPrTitleFromHandoff(handoffMarkdown);
+  const prTitle = (extractedTitle || (explicitPrTitle ? "" : task.title)).trim();
   const prBody = (extractPublicPrBodyFromHandoff(handoffMarkdown) || `## 改动摘要\n\n${task.title}`).trim();
   if (!prTitle || !prBody) return undefined;
   return {
@@ -669,7 +671,7 @@ function prHandoffHasVerificationEvidence(handoff: PrHandoffArtifact | undefined
 function extractPrTitleFromHandoff(content: string): string | undefined {
   const lines = content.split(/\r?\n/);
   const labeledTitle = lines.map((line) => line.trim()).find((line) => /^(?:PR\s*)?(?:标题|title)\s*[:：]\s*/i.test(line));
-  const titleFromLabel = stripInlineMarkdown(labeledTitle?.replace(/^(?:PR\s*)?(?:标题|title)\s*[:：]\s*/i, "") ?? "");
+  const titleFromLabel = normalizePrTitle(labeledTitle?.replace(/^(?:PR\s*)?(?:标题|title)\s*[:：]\s*/i, "") ?? "");
   if (titleFromLabel) return titleFromLabel;
 
   const titleSectionStart = lines.findIndex((line) => {
@@ -677,15 +679,16 @@ function extractPrTitleFromHandoff(content: string): string | undefined {
     return Boolean(heading && isPrTitleHeading(heading.text));
   });
   if (titleSectionStart >= 0) {
+    const section: string[] = [];
     for (const line of lines.slice(titleSectionStart + 1)) {
       if (markdownHeading(line)) break;
-      const title = stripInlineMarkdown(line);
-      if (title) return title;
+      section.push(line);
     }
+    return extractPrTitleFromSection(section);
   }
 
   const firstHeading = lines.map(markdownHeading).find((heading) => heading?.level === 1);
-  const fallback = stripInlineMarkdown(firstHeading?.text.replace(/^PR\s*交接\s*[:：]\s*/i, "") ?? "");
+  const fallback = normalizePrTitle(firstHeading?.text.replace(/^PR\s*交接\s*[:：]\s*/i, "") ?? "");
   return fallback || undefined;
 }
 
@@ -722,6 +725,23 @@ function isInternalPrHandoffSection(heading: string): boolean {
   );
 }
 
+function hasExplicitPrTitle(content: string): boolean {
+  return content.split(/\r?\n/).some((line) => {
+    const trimmed = line.trim();
+    const heading = markdownHeading(trimmed);
+    return Boolean((heading && isPrTitleHeading(heading.text)) || /^(?:PR\s*)?(?:标题|title)\s*[:：]\s*/i.test(trimmed));
+  });
+}
+
+function extractPrTitleFromSection(lines: string[]): string | undefined {
+  const section = stripMarkdownFence(lines.join("\n"));
+  for (const line of section.split(/\r?\n/)) {
+    const title = normalizePrTitle(line);
+    if (title) return title;
+  }
+  return undefined;
+}
+
 function isPrTitleHeading(heading: string): boolean {
   return /^(?:public\s*)?(?:pr\s*)?(?:标题|title)$/.test(heading.trim().toLowerCase());
 }
@@ -744,7 +764,7 @@ function extractMarkdownSection(content: string, predicate: (heading: string) =>
     if (heading && heading.level <= (startHeading?.level ?? 6)) break;
     output.push(line);
   }
-  const body = output.join("\n").replace(/^\s+/, "").replace(/\s+$/, "");
+  const body = stripMarkdownFence(output.join("\n")).replace(/^\s+/, "").replace(/\s+$/, "");
   return body || undefined;
 }
 
@@ -762,6 +782,18 @@ function stripInlineMarkdown(value: string): string {
     .replace(/^\*\*(.+)\*\*$/, "$1")
     .replace(/^__(.+)__$/, "$1")
     .trim();
+}
+
+function stripMarkdownFence(value: string): string {
+  const trimmed = value.trim();
+  const match = /^```[^\r\n]*\r?\n([\s\S]*?)\r?\n```\s*$/.exec(trimmed);
+  return (match?.[1] ?? trimmed).trim();
+}
+
+function normalizePrTitle(value: string): string | undefined {
+  const title = stripInlineMarkdown(stripMarkdownFence(value));
+  if (!title || /^`+$/.test(title) || /^```/.test(title) || !/[\p{L}\p{N}]/u.test(title)) return undefined;
+  return title;
 }
 
 function extractPrHandoffVerificationSummary(content: string) {

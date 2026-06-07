@@ -273,6 +273,104 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("normalizes fenced Public PR Title and Public PR Body sections", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-fenced-pr-handoff-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePrHandoff(
+      worktree,
+      [
+        "# PR Handoff",
+        "",
+        "## Public PR Title",
+        "",
+        "```",
+        "feat: 增加文章草稿状态",
+        "```",
+        "",
+        "## Public PR Body",
+        "",
+        "```markdown",
+        "### 概要",
+        "",
+        "为 Article 增加草稿和发布状态。",
+        "",
+        "### 验证",
+        "",
+        "- `npm test` 通过",
+        "```",
+        "",
+        "## Internal Notes",
+        "",
+        `- Task id: \`${taskId}\``
+      ].join("\n")
+    );
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().pr).toMatchObject({
+      status: "ready",
+      title: "feat: 增加文章草稿状态",
+      body: expect.stringContaining("为 Article 增加草稿和发布状态。")
+    });
+    expect(snapshot.json().pr.body).toContain("### 验证");
+    expect(snapshot.json().pr.body).not.toContain("```");
+    expect(snapshot.json().pr.body).not.toContain(taskId);
+    await app.close();
+  });
+
+  it("does not promote PR-ready when an explicit PR title is invalid", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-invalid-pr-title-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePrHandoff(
+      worktree,
+      [
+        "# PR Handoff",
+        "",
+        "## Public PR Title",
+        "",
+        "```",
+        "## Public PR Body",
+        "",
+        "### 概要",
+        "",
+        "为 Article 增加草稿和发布状态。",
+        "",
+        "## Verification",
+        "",
+        "- `npm test` 通过"
+      ].join("\n")
+    );
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.json().task.stage).toBe("plan_ready");
+    expect(snapshot.json().task.stage).toBe("plan_ready");
+    expect(snapshot.json().pr).toBeNull();
+    await app.close();
+  });
+
   it("promotes a task when the OpenCode planner writes the single plan file", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-sync-"));
     const app = buildApiApp({
