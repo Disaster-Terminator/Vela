@@ -608,7 +608,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                 </Show>
                 <div class={web() ? "hidden xl:flex items-center shrink-0 ml-14" : "hidden xl:flex items-center shrink-0 ml-2"}>
                   <div class="flex items-center shrink-0">
-                    <Show when={hasProjects() && nav()}>
+                    <Show when={openCodeChrome() && hasProjects() && nav()}>
                       <div class="flex items-center gap-0 transition-transform">
                         <Tooltip placement="bottom" value={language.t("common.goBack")} openDelay={2000}>
                           <Button

@@ -47,6 +47,7 @@ const executionRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "bash", pattern: "git diff*", action: "allow" },
   { permission: "bash", pattern: "git push*", action: "ask" },
   { permission: "bash", pattern: "rm *", action: "ask" },
+  { permission: "external_directory", pattern: "/tmp/opencode/**", action: "allow" },
   { permission: "external_directory", pattern: "*", action: "deny" },
   { permission: "task", pattern: "*", action: "deny" },
   { permission: "todowrite", pattern: "*", action: "deny" }
