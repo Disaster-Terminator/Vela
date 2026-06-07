@@ -161,7 +161,7 @@ default Pilot abstraction.
 | unclear planning | additionally load compact `superpowers/brainstorming` |
 | `plan_ready` | none; ask the Vela post-plan `question` |
 | enter `executing` | agent receives the `执行计划` question answer and loads compact `superpowers/executing-plans` in the same Pilot session |
-| execution behavior change | `executing-plans` may load compact `superpowers/test-driven-development` |
+| execution behavior change | `executing-plans` must load compact `superpowers/test-driven-development` before production behavior edits |
 | confusing execution failure | `executing-plans` may load compact `superpowers/systematic-debugging` |
 | completion, commit, PR handoff | `executing-plans` must load compact `superpowers/verification-before-completion` |
 | `pr_ready` / `pr_created` | none; Vela API/UI owns PR creation |
@@ -187,7 +187,8 @@ profile and lightweight stage skills.
 ### `vela-question-gate`
 
 - use OpenCode-native `question`;
-- ask only when ambiguity changes the implementation, safety, or cost;
+- ask only when ambiguity changes the implementation, safety, cost, user-visible behavior, API/DB shape, migration behavior, validation, or success criteria;
+- never hide implementation-changing decisions inside plan assumptions;
 - ask one focused batch when multiple known decisions are blocking;
 - allow later batches when earlier answers reveal new ambiguity;
 - never end with plain text asking the user to choose.
@@ -197,6 +198,10 @@ profile and lightweight stage skills.
 - write exactly `.vela/plan.md`, relative to the current repo worktree cwd;
 - include task reading, exact files, ordered steps, verification commands, risks,
   and acceptance criteria;
+- include confirmed decisions, low-risk assumptions, and RED/GREEN test-first
+  steps for every changed behavior surface;
+- treat behavior-changing assumptions, missing test strategy, or static-only
+  verification as plan blockers;
 - append `<!-- vela:plan-ready -->` only when no blocking ambiguity remains;
 - after the marker, immediately ask the OpenCode `Vela 下一步` question.
 
@@ -205,10 +210,17 @@ profile and lightweight stage skills.
 - read `.vela/plan.md`;
 - keep edits scoped to the plan and current user answers;
 - inspect existing patterns before editing;
-- add or update tests for behavior changes unless a concrete no-test rationale
-  is recorded;
-- use TDD when practical, but do not perform oversized RED/GREEN ceremony for
-  simple or infrastructure-only changes;
+- for new features, bug fixes, refactors, or behavior changes, load and follow
+  compact `superpowers/test-driven-development` before production behavior
+  edits;
+- if the approved plan lacks required RED/GREEN coverage, treat that as a plan
+  gap and ask/revise before editing;
+- do not perform RED/GREEN ceremony for prompt-only, generated-code, or pure
+  configuration changes;
+- use a real surface QA step for changed behavior; tests passing is required
+  evidence but not the whole completion gate;
+- static inspection, grep, or source reading can supplement verification but
+  must not replace behavior tests or surface QA;
 - after the first successful focused verification, stop re-verifying unless a
   later edit changes the verified surface;
 - after three distinct failed approaches, stop and ask/report rather than

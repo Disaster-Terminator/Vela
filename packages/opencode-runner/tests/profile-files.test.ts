@@ -149,6 +149,8 @@ describe("Vela OpenCode profile files", () => {
     const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
 
     expect(brainstorming).toContain("# Brainstorming");
+    expect(brainstorming).toContain("Do not treat implementation-changing decisions as assumptions");
+    expect(brainstorming).toContain("different code, tests, user-visible behavior, API/DB shape");
     expect(brainstorming).toContain("ask one short focused batch through the OpenCode-native `question` tool");
     expect(brainstorming).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
     expect(brainstorming).toContain("Do not write separate design docs or specs");
@@ -165,7 +167,11 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("# Writing Plans");
     expect(writingPlans).toContain("Write one actionable Vela plan at `.vela/plan.md`");
     expect(writingPlans).toContain("Write in Chinese");
+    expect(writingPlans).toContain("confirmed decisions, low-risk assumptions");
     expect(writingPlans).toContain("exact files, ordered checkbox steps, verification commands with expected results");
+    expect(writingPlans).toContain("include RED/GREEN test-first steps for each changed behavior surface");
+    expect(writingPlans).toContain("static inspection, grep, or source reading as the only verification");
+    expect(writingPlans).toContain("Self-review the plan before the marker");
     expect(writingPlans).toContain("Do not use placeholders");
     expect(writingPlans).toContain("Append `<!-- vela:plan-ready -->` only when the plan is actionable");
     expect(writingPlans).not.toContain("REQUIRED SUB-SKILL");
@@ -179,15 +185,39 @@ describe("Vela OpenCode profile files", () => {
 
     expect(executingPlans).toContain("# Executing Plans");
     expect(executingPlans).toContain("Execute `.vela/plan.md` in the current Vela worktree and same OpenCode session");
-    expect(executingPlans).toContain("use `superpowers/test-driven-development` when test design is non-trivial");
+    expect(executingPlans).toContain("load and follow `superpowers/test-driven-development` before editing production behavior code");
+    expect(executingPlans).toContain("If the approved plan lacks required RED/GREEN coverage");
     expect(executingPlans).toContain("use `superpowers/systematic-debugging` before trying random fixes");
     expect(executingPlans).toContain("Before any completion claim, commit, or PR handoff, use `superpowers/verification-before-completion`");
     expect(executingPlans).toContain("choose the local commit strategy yourself, create the local commit, then write `.vela/pr.md`");
     expect(executingPlans).toContain("Default to one coherent commit unless the approved plan or repository convention clearly requires splitting");
     expect(executingPlans).toContain("create a GitHub PR. `.vela/pr.md` is still required");
     expect(executingPlans).toContain("If blocked, use OpenCode-native `question`");
+    expect(executingPlans).not.toContain("test design is non-trivial");
     expect(executingPlans).not.toContain("subagent-driven-development");
     expect(executingPlans).not.toContain("finishing-a-development-branch");
+  });
+
+  it("vendors a Vela TDD skill based on upstream Superpowers hard gates", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const tdd = files.find((file) => file.path === "skills/superpowers/test-driven-development/SKILL.md")!.content;
+
+    expect(tdd).toContain("Write the test first, watch it fail for the expected reason");
+    expect(tdd).toContain("NO PRODUCTION BEHAVIOR CODE WITHOUT A FAILING TEST FIRST");
+    expect(tdd).toContain("new features, bug fixes, refactoring, and behavior changes");
+    expect(tdd).toContain("backend and frontend behavior changes need coverage for their own surface");
+    expect(tdd).toContain("Do not replace behavior tests with static grep");
+  });
+
+  it("requires real surface QA before completion handoff", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const verification = files.find((file) => file.path === "skills/superpowers/verification-before-completion/SKILL.md")!.content;
+
+    expect(verification).toContain("Tests are required evidence when behavior changed, but tests alone do not prove");
+    expect(verification).toContain("Run a Manual QA Gate through the matching surface");
+    expect(verification).toContain("browser for browser UI, HTTP call for APIs");
+    expect(verification).toContain("Static inspection, grep, source reading, or comments are not behavior verification");
+    expect(verification).toContain("report not verified and explain the blocker");
   });
 
   it("discloses commit and PR title type rules only at completion time", () => {
