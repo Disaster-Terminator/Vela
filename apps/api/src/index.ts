@@ -847,9 +847,9 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
       "不要使用绝对路径；计划和 PR handoff 都是相对当前 repo worktree cwd 的 `.vela/` runtime artifact。",
       "按计划修改代码。行为变更和 bugfix 需要新增或更新聚焦测试；如果确实没有合适测试面，必须记录具体 no-test rationale。",
       "运行计划中的验证命令。只跑语法检查不算完成；没有验证证据不要声称任务完成。",
-      "验证通过后用 `git status` 和 `git diff` 复核改动，然后用 `git add` 与 `git commit` 在当前 task worktree 创建本次交付 commit。",
+      "验证通过后用 `git status` 和 `git diff` 复核改动，然后用 `git add` 与 `git commit` 在当前 task worktree 创建本次交付 commit。commit message 使用中文；若仓库无更明确规范，格式为 `fix: 中文标题` 或 `feat: 中文标题`。",
       "提交成功后再写入 PR handoff 文件。文件必须包含公开 PR 标题、公开 PR 描述、验证证据、当前 commit SHA、分支；Vela task id 只能放入 Internal Notes/内部备注，不得放入公开 PR 标题或描述。",
-      "`.vela/pr.md` 推荐结构：`## PR Title`、`## PR Body`、`## Verification`、`## Internal Notes`。Vela 创建 GitHub PR 时只使用公开 PR 标题和公开 PR 描述。",
+      "`.vela/pr.md` 推荐结构：`## PR Title` 写 `fix: 中文标题` 或 `feat: 中文标题`；`## PR Body` 写中文公开 PR 描述；`## Verification` 写验证证据；`## Internal Notes` 可写 Vela task id、分支、commit SHA 等内部交接信息。",
       "不要 push，不要创建 PR；Vela API 和前端按钮负责创建 PR。",
       "完成后生成中文结果摘要，并在 PR handoff 文件中准备不含 Vela 内部上下文的公开 PR 标题和描述草稿；如果遇到阻塞，用 OpenCode question 工具向用户提问，不要用普通文本停住。"
     ].join("\n")

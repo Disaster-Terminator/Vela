@@ -399,6 +399,11 @@ describe("Vela OpenCode-native API", () => {
     expect((steers[0] as { message: string }).message).toContain("no-test rationale");
     expect((steers[0] as { message: string }).message).toContain("只跑语法检查不算完成");
     expect((steers[0] as { message: string }).message).toContain("git commit");
+    expect((steers[0] as { message: string }).message).toContain("commit message 使用中文");
+    expect((steers[0] as { message: string }).message).toContain("fix: 中文标题");
+    expect((steers[0] as { message: string }).message).toContain("feat: 中文标题");
+    expect((steers[0] as { message: string }).message).toContain("`## PR Body` 写中文公开 PR 描述");
+    expect((steers[0] as { message: string }).message).toContain("Internal Notes");
     expect((steers[0] as { message: string }).message).toContain("提交成功后再写入 PR handoff");
     expect((steers[0] as { message: string }).message).toContain("不要 push，不要创建 PR");
     expect((steers[0] as { message: string }).message).not.toContain("/build-plan");

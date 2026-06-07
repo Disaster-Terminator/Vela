@@ -76,6 +76,16 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("## Intent Gate");
     expect(pilot).toContain("## Question Gate");
     expect(pilot).toContain("## Plan Contract");
+    expect(pilot).toContain("## Language And Delivery Writing");
+    expect(pilot).toContain("Use Chinese by default");
+    expect(pilot).toContain("visible reasoning summaries");
+    expect(pilot).toContain("commit messages");
+    expect(pilot).toContain("public PR descriptions");
+    expect(pilot).toContain("Keep code identifiers");
+    expect(pilot).toContain("Code comments follow the target repository's local convention");
+    expect(pilot).toContain("fix: 中文标题");
+    expect(pilot).toContain("feat: 中文标题");
+    expect(pilot).toContain("must not include Vela task ids");
     expect(pilot).toContain("Agent prose is not state truth");
     expect(pilot).toContain("OpenCode events, worktree artifacts, and git facts");
     expect(pilot).toContain("one primary OpenCode session lineage");
