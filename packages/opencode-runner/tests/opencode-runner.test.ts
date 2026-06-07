@@ -818,7 +818,7 @@ describe("OpenCode runner adapter", () => {
         "skills/superpowers/verification-before-completion/SKILL.md"
       ])
     );
-    expect(files.find((file) => file.path === "agents/vela-plan.md")?.content).toContain("write and maintain exactly one plan file");
+    expect(files.find((file) => file.path === "agents/vela-plan.md")?.content).toContain("只编写和维护一个计划文件");
   });
 
   it("gates plan-to-build on the current ready plan", () => {

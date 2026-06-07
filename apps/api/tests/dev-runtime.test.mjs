@@ -464,11 +464,11 @@ describe("runtime dev launcher", () => {
       "./plugins/vela-workflow.mjs"
     ]);
     expect(readFileSync(join(configDir, "agents/vela-plan.md"), "utf8")).toContain("# Vela Planner");
-    expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("Switch this Vela task");
+    expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("将这个 Vela 任务从规划切换到实现");
     const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
-    expect(usingSuperpowersSkill).toContain("# Using Superpowers In Vela");
-    expect(usingSuperpowersSkill).toContain("Do not load the whole Superpowers chain by default");
+    expect(usingSuperpowersSkill).toContain("# 在 Vela 中使用 Superpowers");
+    expect(usingSuperpowersSkill).toContain("不要默认加载完整 Superpowers 链路");
   });
 
   it("parses OpenCode refresh arguments", () => {

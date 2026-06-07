@@ -71,46 +71,45 @@ describe("Vela OpenCode profile files", () => {
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
 
     expect(paths).not.toEqual(expect.arrayContaining(["skills/vela-task-routing.md", "skills/vela-step-discipline.md"]));
-    expect(pilot).toContain("OpenCode owns the runtime. Vela owns the task state projection");
-    expect(pilot).toContain("## Vela Delivery Method");
-    expect(pilot).toContain("## Intent Gate");
-    expect(pilot).toContain("## Question Gate");
-    expect(pilot).toContain("## Plan Contract");
-    expect(pilot).toContain("## Language And Delivery Writing");
-    expect(pilot).toContain("Use Chinese by default");
-    expect(pilot).toContain("visible reasoning summaries");
-    expect(pilot).toContain("commit messages");
-    expect(pilot).toContain("public PR descriptions");
-    expect(pilot).toContain("Keep code identifiers");
-    expect(pilot).toContain("Code comments follow the target repository's local convention");
-    expect(pilot).toContain("Repository convention may control commit type, scope, casing, and shape");
-    expect(pilot).toContain("does not override the Chinese-language rule");
+    expect(pilot).toContain("OpenCode 负责运行时。Vela 负责投影任务状态");
+    expect(pilot).toContain("## Vela 交付方法");
+    expect(pilot).toContain("## 意图门禁");
+    expect(pilot).toContain("## 提问门禁");
+    expect(pilot).toContain("## 计划契约");
+    expect(pilot).toContain("## 语言与交付写作");
+    expect(pilot).toContain("默认使用中文");
+    expect(pilot).toContain("commit message 和公共 PR 描述默认使用中文");
+    expect(pilot).toContain("公共 PR 描述");
+    expect(pilot).toContain("代码标识符");
+    expect(pilot).toContain("代码注释遵循目标仓库本地规范");
+    expect(pilot).toContain("仓库规范可以决定 type、scope、大小写和格式");
+    expect(pilot).toContain("不能覆盖中文规则");
     expect(pilot).not.toContain("fix: 中文标题");
     expect(pilot).not.toContain("feat: 中文标题");
-    expect(pilot).toContain("must not include Vela task ids");
-    expect(pilot).toContain("Agent prose is not state truth");
-    expect(pilot).toContain("OpenCode events, worktree artifacts, and git facts");
-    expect(pilot).toContain("one primary OpenCode session lineage");
-    expect(pilot).toContain("`.vela/pr.md` is the PR handoff artifact for Vela, not a GitHub PR");
+    expect(pilot).toContain("不得包含 Vela task id");
+    expect(pilot).toContain("agent 的文字不是状态事实");
+    expect(pilot).toContain("OpenCode 事件、worktree artifact 和 git 事实");
+    expect(pilot).toContain("一个主 OpenCode session 链路");
+    expect(pilot).toContain("`.vela/pr.md` 是 Vela 的 PR handoff artifact，不是 GitHub PR");
     expect(pilot).not.toContain("Sisyphus");
-    expect(pilot).toContain("If the user message starts with `vela:` or `vela `");
-    expect(pilot).toContain("Edit only inside the bound task worktree");
-    expect(pilot).toContain("The OpenCode tool name is `question`; call it with a `questions` array");
-    expect(pilot).toContain("Every option object must include both `label` and non-empty `description`");
-    expect(pilot).toContain("Plain assistant text is not a valid waiting state");
-    expect(pilot).toContain("ask a short batch of focused questions in one OpenCode `question` call");
-    expect(pilot).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
-    expect(pilot).toContain("Do not ask whether to commit, split commits, write `.vela/pr.md`, enter PR-ready state, or continue after the user chose `执行计划`");
+    expect(pilot).toContain("如果用户消息以 `vela:` 或 `vela ` 开头");
+    expect(pilot).toContain("只在绑定任务 worktree 内编辑");
+    expect(pilot).toContain("OpenCode 工具名是 `question`");
+    expect(pilot).toContain("每个 option 对象必须同时包含 `label` 和非空 `description`");
+    expect(pilot).toContain("普通 assistant 文本不是合法等待状态");
+    expect(pilot).toContain("问一组短而聚焦的问题");
+    expect(pilot).toContain("允许继续问下一批");
+    expect(pilot).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
     expect(pilot).toContain("`.vela/plan.md`");
     expect(pilot).toContain("`.vela/pr.md`");
-    expect(pilot).toContain("verification commands with expected results");
-    expect(pilot).toContain("Vela will not send a separate execution continuation prompt");
-    expect(pilot).toContain("When the OpenCode `question` tool returns `执行计划`, continue execution yourself");
-    expect(pilot).toContain("Do not include a long execution transcript in the plan-ready response");
-    expect(pilot).toContain("Do not ask whether to write the plan");
-    expect(pilot).toContain("For new features, bug fixes, refactors, or behavior changes, load compact `superpowers/brainstorming` before writing the plan");
-    expect(pilot).toContain("Every confirmed decision must cite its source");
-    expect(pilot).toContain("## Post-Plan Decision Gate");
+    expect(pilot).toContain("验证命令和预期结果");
+    expect(pilot).toContain("Vela 不会发送单独的执行 continuation prompt");
+    expect(pilot).toContain("返回 `执行计划`，你必须在同一个 session 里自己继续执行");
+    expect(pilot).toContain("不要包含长执行流水");
+    expect(pilot).toContain("不要问是否写计划");
+    expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
+    expect(pilot).toContain("每个已确认决策必须内联标注来源");
+    expect(pilot).toContain("## 计划后置决策门禁");
     expect(pilot).toContain("superpowers/writing-plans");
     expect(pilot).toContain("superpowers/brainstorming");
     expect(pilot).toContain("header: `Vela 下一步`");
@@ -118,8 +117,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
-    expect(pilot).toContain("immediately load compact `superpowers/executing-plans`");
-    expect(pilot).toContain("Do not wait for another Vela prompt");
+    expect(pilot).toContain("立即加载 compact `superpowers/executing-plans`");
+    expect(pilot).toContain("不要等待另一个 Vela prompt");
     expect(pilot).not.toContain("using the execution continuation prompt");
     expect(pilot).not.toContain("before Vela steers");
     expect(pilot).not.toContain("stage-disclosed");
@@ -140,9 +139,9 @@ describe("Vela OpenCode profile files", () => {
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
 
     expect(pilot).not.toContain("REQUIRED SUB-SKILL");
-    expect(pilot).toContain("Plans must be written in Chinese");
+    expect(pilot).toContain("计划必须用中文");
     expect(pilot).toContain("checkbox");
-    expect(pilot).toContain("acceptance behavior");
+    expect(pilot).toContain("验收行为");
     expect(pilot).not.toContain("schemaVersion");
     expect(pilot).not.toContain("verifyCommands");
   });
@@ -151,13 +150,13 @@ describe("Vela OpenCode profile files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
 
-    expect(brainstorming).toContain("# Brainstorming");
-    expect(brainstorming).toContain("Do not treat implementation-changing decisions as assumptions");
-    expect(brainstorming).toContain("different code, tests, user-visible behavior, API/DB shape");
-    expect(brainstorming).toContain("ask one short focused batch through the OpenCode-native `question` tool");
-    expect(brainstorming).toContain("Multiple batches are allowed when earlier answers reveal new ambiguity");
-    expect(brainstorming).toContain("Do not write separate design docs or specs");
-    expect(brainstorming).toContain("Capture resolved decisions inside `.vela/plan.md`");
+    expect(brainstorming).toContain("# 需求澄清");
+    expect(brainstorming).toContain("不要把会改变实现的决策藏进假设");
+    expect(brainstorming).toContain("不同代码、测试、用户可见行为、API/DB 形状");
+    expect(brainstorming).toContain("用 OpenCode 原生 `question` 工具一次问一组短而聚焦的问题");
+    expect(brainstorming).toContain("可以继续问下一批");
+    expect(brainstorming).toContain("不要通过这个 skill 写独立设计文档或 spec");
+    expect(brainstorming).toContain("把已解决决策记录进 `.vela/plan.md`");
     expect(brainstorming).not.toContain("one question at a time");
     expect(brainstorming).not.toContain("User reviews design summary");
     expect(brainstorming).not.toContain("docs/superpowers/specs");
@@ -167,16 +166,16 @@ describe("Vela OpenCode profile files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const writingPlans = files.find((file) => file.path === "skills/superpowers/writing-plans/SKILL.md")!.content;
 
-    expect(writingPlans).toContain("# Writing Plans");
-    expect(writingPlans).toContain("Write one actionable Vela plan at `.vela/plan.md`");
-    expect(writingPlans).toContain("Write in Chinese");
-    expect(writingPlans).toContain("confirmed decisions, low-risk assumptions");
-    expect(writingPlans).toContain("exact files, ordered checkbox steps, verification commands with expected results");
-    expect(writingPlans).toContain("include RED/GREEN test-first steps for each changed behavior surface");
-    expect(writingPlans).toContain("static inspection, grep, or source reading as the only verification");
-    expect(writingPlans).toContain("Self-review the plan before the marker");
-    expect(writingPlans).toContain("Do not use placeholders");
-    expect(writingPlans).toContain("Append `<!-- vela:plan-ready -->` only when the plan is actionable");
+    expect(writingPlans).toContain("# 编写计划");
+    expect(writingPlans).toContain("在当前仓库 worktree cwd 下写唯一可执行 Vela 计划");
+    expect(writingPlans).toContain("计划必须用中文");
+    expect(writingPlans).toContain("已确认决策、低风险假设");
+    expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
+    expect(writingPlans).toContain("RED/GREEN 测试优先步骤");
+    expect(writingPlans).toContain("不能作为唯一验证");
+    expect(writingPlans).toContain("写 marker 前自审计划");
+    expect(writingPlans).toContain("不要写 TBD、TODO");
+    expect(writingPlans).toContain("只有计划可执行时才追加 `<!-- vela:plan-ready -->`");
     expect(writingPlans).not.toContain("REQUIRED SUB-SKILL");
     expect(writingPlans).not.toContain("subagent-driven-development");
     expect(writingPlans).not.toContain("docs/superpowers/plans");
@@ -186,16 +185,16 @@ describe("Vela OpenCode profile files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const executingPlans = files.find((file) => file.path === "skills/superpowers/executing-plans/SKILL.md")!.content;
 
-    expect(executingPlans).toContain("# Executing Plans");
-    expect(executingPlans).toContain("Execute `.vela/plan.md` in the current Vela worktree and same OpenCode session");
-    expect(executingPlans).toContain("load and follow `superpowers/test-driven-development` before editing production behavior code");
-    expect(executingPlans).toContain("If the approved plan lacks required RED/GREEN coverage");
-    expect(executingPlans).toContain("use `superpowers/systematic-debugging` before trying random fixes");
-    expect(executingPlans).toContain("Before any completion claim, commit, or PR handoff, use `superpowers/verification-before-completion`");
-    expect(executingPlans).toContain("choose the local commit strategy yourself, create the local commit, then write `.vela/pr.md`");
-    expect(executingPlans).toContain("Default to one coherent commit unless the approved plan or repository convention clearly requires splitting");
-    expect(executingPlans).toContain("create a GitHub PR. `.vela/pr.md` is still required");
-    expect(executingPlans).toContain("If blocked, use OpenCode-native `question`");
+    expect(executingPlans).toContain("# 执行计划");
+    expect(executingPlans).toContain("在当前 Vela worktree 和同一个 OpenCode session 中执行 `.vela/plan.md`");
+    expect(executingPlans).toContain("加载并遵循 `superpowers/test-driven-development`");
+    expect(executingPlans).toContain("缺少必要 RED/GREEN 覆盖");
+    expect(executingPlans).toContain("先用 `superpowers/systematic-debugging`");
+    expect(executingPlans).toContain("任何完成声明、commit 或 PR handoff 前");
+    expect(executingPlans).toContain("自己选择本地 commit 策略、创建本地 commit，然后写 `.vela/pr.md`");
+    expect(executingPlans).toContain("默认一个内聚 commit");
+    expect(executingPlans).toContain("不要切换 agent、创建另一个 worktree、push、merge 或创建 GitHub PR");
+    expect(executingPlans).toContain("遇到阻塞时使用 OpenCode 原生 `question`");
     expect(executingPlans).not.toContain("test design is non-trivial");
     expect(executingPlans).not.toContain("subagent-driven-development");
     expect(executingPlans).not.toContain("finishing-a-development-branch");
@@ -205,22 +204,22 @@ describe("Vela OpenCode profile files", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const tdd = files.find((file) => file.path === "skills/superpowers/test-driven-development/SKILL.md")!.content;
 
-    expect(tdd).toContain("Write the test first, watch it fail for the expected reason");
-    expect(tdd).toContain("NO PRODUCTION BEHAVIOR CODE WITHOUT A FAILING TEST FIRST");
-    expect(tdd).toContain("new features, bug fixes, refactoring, and behavior changes");
-    expect(tdd).toContain("backend and frontend behavior changes need coverage for their own surface");
-    expect(tdd).toContain("Do not replace behavior tests with static grep");
+    expect(tdd).toContain("先写测试，确认它因为预期原因失败");
+    expect(tdd).toContain("没有先失败的测试，就不要写生产行为代码");
+    expect(tdd).toContain("新功能、bug 修复、重构和行为变化");
+    expect(tdd).toContain("后端和前端行为变化各自需要覆盖");
+    expect(tdd).toContain("不要用静态 grep、读源码或注释替代行为测试");
   });
 
   it("requires real surface QA before completion handoff", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const verification = files.find((file) => file.path === "skills/superpowers/verification-before-completion/SKILL.md")!.content;
 
-    expect(verification).toContain("Tests are required evidence when behavior changed, but tests alone do not prove");
-    expect(verification).toContain("Run a Manual QA Gate through the matching surface");
-    expect(verification).toContain("browser for browser UI, HTTP call for APIs");
-    expect(verification).toContain("Static inspection, grep, source reading, or comments are not behavior verification");
-    expect(verification).toContain("report not verified and explain the blocker");
+    expect(verification).toContain("行为改变时测试是必要证据");
+    expect(verification).toContain("跑一次手工 QA gate");
+    expect(verification).toContain("浏览器 UI 用浏览器，API 用 HTTP 调用");
+    expect(verification).toContain("静态检查、grep、读源码或注释不是行为验证");
+    expect(verification).toContain("报告未验证并解释阻塞");
   });
 
   it("discloses commit and PR title type rules only at completion time", () => {
@@ -228,10 +227,10 @@ describe("Vela OpenCode profile files", () => {
     const verification = files.find((file) => file.path === "skills/superpowers/verification-before-completion/SKILL.md")!.content;
 
     expect(verification).toContain("`<type>: 中文标题`");
-    expect(verification).toContain("`feat`, `fix`, `to`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `revert`, `merge`, or `sync`");
-    expect(verification).toContain("Use `to` only for an intermediate diff");
-    expect(verification).toContain("use `fix` for the final commit");
-    expect(verification).toContain("public PR title/body");
+    expect(verification).toContain("`feat`、`fix`、`to`、`docs`、`style`、`refactor`、`perf`、`test`、`chore`、`revert`、`merge` 或 `sync`");
+    expect(verification).toContain("`to` 只用于中间 diff");
+    expect(verification).toContain("最终修复问题的提交用 `fix`");
+    expect(verification).toContain("公共 PR 标题/正文");
   });
 
   it("requires build-plan runs to report honest verification status", () => {
@@ -239,20 +238,20 @@ describe("Vela OpenCode profile files", () => {
     const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
     const command = files.find((file) => file.path === "commands/build-plan.md")!.content;
 
-    expect(builder).toContain("Do not mark the task complete if verification did not run");
-    expect(builder).toContain("COMMIT AND PR HANDOFF CONTRACT");
-    expect(builder).toContain("Do not ask the user whether to commit, split commits, write `.vela/pr.md`, continue execution, or enter PR-ready state");
-    expect(builder).toContain("`.vela/pr.md` is PR handoff, not GitHub PR creation");
-    expect(builder).toContain("If implementation or planned verification requires dependency/lockfile changes");
-    expect(command).toContain("If verification cannot run, report the task as not verified");
+    expect(builder).toContain("如果验证没有运行，不要把任务标记为完成");
+    expect(builder).toContain("COMMIT 和 PR HANDOFF 契约");
+    expect(builder).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
+    expect(builder).toContain("`.vela/pr.md` 是 PR handoff，不是 GitHub PR 创建");
+    expect(builder).toContain("如果实现或计划验证必须改依赖/lockfile");
+    expect(command).toContain("如果验证无法运行，报告任务未验证");
   });
 
   it("requires the planner to ask the user what to do after a ready plan", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
 
-    expect(planner).toContain("After appending the plan-ready marker, you MUST immediately call the OpenCode-native Question tool");
-    expect(planner).toContain("wait for the user's post-plan decision answer");
+    expect(planner).toContain("追加 plan-ready marker 后，必须立即调用 OpenCode 原生 Question 工具");
+    expect(planner).toContain("等待用户的计划后置决策回答");
     expect(planner).not.toContain("/build-plan");
     expect(planner).toContain("Request Review");
     expect(planner).toContain("Revise Plan");
@@ -366,7 +365,7 @@ describe("Vela OpenCode profile files", () => {
 
       await expect(
         hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_plan" }, { args: { filePath: "src/app.ts" } })
-      ).rejects.toThrow("Vela planner can only write the current task plan.md");
+      ).rejects.toThrow("Vela planner 只能写当前任务的 plan.md");
 
       await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
 
@@ -429,7 +428,7 @@ describe("Vela OpenCode profile files", () => {
         { tool: "write", sessionID, callID: "call_pilot_spec" },
         { args: { filePath: "docs/superpowers/specs/2026-06-06-design.md", text: "# Spec\n" } }
       )
-    ).rejects.toThrow("Vela Pilot must not write docs/superpowers/specs files");
+    ).rejects.toThrow("Vela Pilot 不得写 docs/superpowers/specs 文件");
   });
 
   it("allows Vela Pilot execution sessions to edit source without TDD write-time gates", async () => {
@@ -534,7 +533,7 @@ describe("Vela OpenCode profile files", () => {
     const command = files.find((file) => file.path === "commands/build-plan.md")!.content;
 
     expect(command).not.toContain("<taskId>");
-    expect(command).toContain("current OpenCode worktree");
+    expect(command).toContain("当前 OpenCode worktree");
   });
 
   it("uses Superpowers planning discipline instead of mandatory performative questions", () => {
@@ -543,8 +542,8 @@ describe("Vela OpenCode profile files", () => {
 
     expect(planner).toContain("superpowers/writing-plans");
     expect(planner).toContain("superpowers/brainstorming");
-    expect(planner).toContain("The OpenCode tool name is `question`; call it with a `questions` array");
-    expect(planner).toContain("Do not write questions as markdown and answer them yourself");
+    expect(planner).toContain("OpenCode 工具名是 `question`；调用时传 `questions` 数组");
+    expect(planner).toContain("不要把问题写成 markdown 再自己回答");
     expect(planner).not.toContain("at least ONCE");
     expect(planner).not.toContain("workflow plugin will BLOCK");
   });
@@ -554,14 +553,14 @@ describe("Vela OpenCode profile files", () => {
     const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
     const plugin = files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content;
 
-    expect(builder).toContain("You must run the verification commands specified in the plan");
-    expect(builder).toContain("The Vela workflow plugin will block attempts to signal completion without running verification");
-    expect(builder).toContain("MANDATORY VERIFICATION SEQUENCE");
+    expect(builder).toContain("必须运行计划指定的验证命令");
+    expect(builder).toContain("Vela workflow plugin 会阻止未运行验证就发出完成信号");
+    expect(builder).toContain("强制验证顺序");
 
     expect(plugin).toContain("isVerificationCommand");
     expect(plugin).toContain("isCompletionCommand");
-    expect(plugin).toContain("You reported the task as complete without running verification");
-    expect(plugin).toContain("Vela delivery session ended without verification");
+    expect(plugin).toContain("你在未运行验证的情况下报告任务完成");
+    expect(plugin).toContain("Vela 交付 session 在没有验证的情况下结束");
   });
 
   it("checks verification status on complete event and fails if edits exist but no verification was run", async () => {
@@ -597,7 +596,7 @@ describe("Vela OpenCode profile files", () => {
       // End session without verification -> should throw error and write flag file
       await expect(
         hooks["event"]({ event: { type: "complete" } })
-      ).rejects.toThrow("Vela delivery session ended without verification");
+      ).rejects.toThrow("Vela 交付 session 在没有验证的情况下结束");
 
       const flagPath = join(worktree, ".vela", "verification-status.json");
       expect(existsSync(flagPath)).toBe(true);
@@ -638,7 +637,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("without a local git commit");
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有本地 git commit");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -680,7 +679,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("without .vela/pr.md");
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有 .vela/pr.md");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -732,7 +731,7 @@ describe("Vela OpenCode profile files", () => {
             }
           }
         )
-      ).rejects.toThrow("Vela delivery must not ask the user whether to commit or write .vela/pr.md");
+      ).rejects.toThrow("Vela 交付阶段不得询问用户是否 commit 或是否写 .vela/pr.md");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -854,7 +853,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Verification command failed: npm test");
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("验证命令失败：npm test");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -908,7 +907,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Vela plan checklist was not updated");
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Vela 计划 checklist 未更新");
 
       writeFileSync(
         planPath,
