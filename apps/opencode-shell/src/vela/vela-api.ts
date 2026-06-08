@@ -175,6 +175,7 @@ export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {
 
 const artifactWorkspaceLabels: Record<string, string> = {
   plan: "计划",
+  pr: "PR 草稿",
 }
 
 export function artifactWorkspaceEntries(gates: Pick<VelaArtifactGates, "artifactWorkspace">): VelaArtifactWorkspaceEntry[] {

@@ -197,7 +197,7 @@ This plan does not redo:
 - Modify: `apps/opencode-shell/src/pages/session/helpers.ts`
 - Modify: `apps/opencode-shell/src/pages/session/helpers-tabs.test.ts`
 
-- [ ] **Step 1: Add failing tab behavior test**
+- [x] **Step 1: Add failing tab behavior test**
 
   Update `helpers-tabs.test.ts` so Vela artifact tab is treated as persistent when artifacts are available:
 
@@ -213,7 +213,7 @@ This plan does not redo:
 
   Expected before implementation: FAIL because artifact is currently closable.
 
-- [ ] **Step 2: Remove artifact tab close UI**
+- [x] **Step 2: Remove artifact tab close UI**
 
   In `session-side-panel.tsx`:
 
@@ -232,7 +232,7 @@ This plan does not redo:
 - Modify: `apps/opencode-shell/src/vela/vela-api.test.ts`
 - Test: add `apps/opencode-shell/src/vela/vela-artifact-panel.test.tsx` if current test setup supports Solid component rendering
 
-- [ ] **Step 1: Preserve Vela-owned tab shell**
+- [x] **Step 1: Preserve Vela-owned tab shell**
 
   Keep the right-side tab as a Vela-owned surface named `产物`.
 
@@ -244,7 +244,7 @@ This plan does not redo:
 
   It must not create another custom markdown renderer.
 
-- [ ] **Step 2: Render artifact contents with OpenCode UI primitives**
+- [x] **Step 2: Render artifact contents with OpenCode UI primitives**
 
   Current `VelaArtifactPanel` already uses `@opencode-ai/ui/markdown`.
 
@@ -258,7 +258,7 @@ This plan does not redo:
 
   Do not implement line comments in this task.
 
-- [ ] **Step 3: Decide line-question integration as a follow-up**
+- [x] **Step 3: Decide line-question integration as a follow-up**
 
   Document in code comments or plan notes:
 
@@ -289,7 +289,7 @@ This plan does not redo:
   - inherits local environment at runtime without writing secrets into status files;
   - keeps Docker/cloud out of the first version to avoid LiteLLM/CF/local-worker networking tail risk.
 
-- [ ] **Step 1: Add live assertions for topbar and artifact tab**
+- [x] **Step 1: Add live assertions for topbar and artifact tab**
 
   In the headed live PR test:
 
@@ -298,7 +298,7 @@ This plan does not redo:
   - assert browser-like forward/back controls are absent in Vela shell mode;
   - assert artifact tab is visible and has no close button.
 
-- [ ] **Step 2: Add live assertion for terminal stage**
+- [x] **Step 2: Add live assertion for terminal stage**
 
   The live test must fail if final task stage is not `pr_ready` or `pr_created`.
 
@@ -309,7 +309,7 @@ This plan does not redo:
   - `.vela/verification-status.json`;
   - `.vela/pr.md` presence.
 
-- [ ] **Step 3: Run a fast non-live gate first**
+- [x] **Step 3: Run a fast non-live gate first**
 
   Run:
 

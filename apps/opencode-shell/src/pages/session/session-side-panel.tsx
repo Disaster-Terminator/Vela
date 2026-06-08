@@ -271,27 +271,7 @@ export function SessionSidePanel(props: {
                           </div>
                         </Tabs.Trigger>
                         <Show when={artifactsAvailable() || artifactsOpen()}>
-                          <Tabs.Trigger
-                            value="artifact"
-                            closeButton={
-                              <TooltipKeybind
-                                title={language.t("common.closeTab")}
-                                keybind={command.keybind("tab.close")}
-                                placement="bottom"
-                                gutter={10}
-                              >
-                                <IconButton
-                                  icon="close-small"
-                                  variant="ghost"
-                                  class="h-5 w-5"
-                                  onClick={() => tabs().close("artifact")}
-                                  aria-label={language.t("common.closeTab")}
-                                />
-                              </TooltipKeybind>
-                            }
-                            hideCloseButton
-                            onMiddleClick={() => tabs().close("artifact")}
-                          >
+                          <Tabs.Trigger value="artifact">
                             <div>产物</div>
                           </Tabs.Trigger>
                         </Show>

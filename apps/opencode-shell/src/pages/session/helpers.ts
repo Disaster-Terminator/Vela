@@ -75,7 +75,6 @@ export const createSessionTabs = (input: TabsInput) => {
       if (context()) return
       return active
     }
-    if (active === "artifact") return active
     if (!openedTabs().includes(active)) return
     return active
   })

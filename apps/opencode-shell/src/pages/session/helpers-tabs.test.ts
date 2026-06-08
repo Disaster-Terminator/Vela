@@ -22,7 +22,7 @@ describe("createSessionTabs Vela artifacts", () => {
       expect(result.activeTab()).toBe("artifact")
       expect(result.activeFileTab()).toBeUndefined()
       expect(result.openedTabs()).toEqual(["norm:src/a.ts"])
-      expect(result.closableTab()).toBe("artifact")
+      expect(result.closableTab()).toBeUndefined()
       dispose()
     })
   })

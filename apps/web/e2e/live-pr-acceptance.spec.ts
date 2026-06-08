@@ -17,7 +17,10 @@ const wizardCloseMs = Number.parseInt(process.env.VELA_E2E_WIZARD_CLOSE_MS ?? "3
 const requirement =
   `Article 增加 status 枚举（draft/published），编辑器新增"保存草稿"，列表默认过滤 draft，个人主页增加 Drafts Tab`;
 
-type Snapshot = { task?: { id: string; stage: string; title?: string } };
+type Snapshot = {
+  task?: { id: string; stage: string; title?: string };
+  repair?: { reason?: string; message?: string };
+};
 
 type Observation = {
   at: string;
@@ -72,6 +75,14 @@ function snapshotProcesses(): string {
     );
   } catch (error) {
     return `ps snapshot failed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+function readTextIfExists(path: string): string | undefined {
+  try {
+    return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -137,6 +148,14 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     lastTaskId = taskId;
     rec.push("task_id_captured", { taskId });
     console.log(`[E2E] taskId=${taskId}`);
+
+    await page.waitForURL((url) => url.origin === new URL(shellBaseUrl).origin, { timeout: 60_000 });
+    await expect(page.locator('[data-action="vela-home"]')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("[data-vela-task-metadata]")).toContainText(`trace ${taskId.slice(0, 8)}`);
+    await expect(page.locator("[data-vela-task-metadata]")).toHaveAttribute("title", new RegExp(taskId));
+    await expect(page.getByText("产物").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('button[aria-label="Go back"], button[aria-label="Go forward"], button[aria-label="后退"], button[aria-label="前进"]')).toHaveCount(0);
+    rec.push("opencode_shell_chrome_verified", { taskId, url: page.url() });
 
     // 3. Question/permission automation in OpenCode Shell or Vela Web.
     async function handleQuestionWizard(): Promise<boolean> {
@@ -302,7 +321,19 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     // 6. Verify final stage
     let final = await fetchJson<Snapshot>(`${apiBaseUrl}/api/tasks/${taskId}/snapshot`);
     rec.push("task_completed", { stage: final.task?.stage });
-    expect(final.task?.stage).toMatch(/^pr_/);
+    if (final.task?.stage !== "pr_ready" && final.task?.stage !== "pr_created") {
+      const worktreeDir = resolve(worktreeRoot, taskId);
+      const verificationStatusPath = resolve(worktreeDir, ".vela/verification-status.json");
+      const prHandoffPath = resolve(worktreeDir, ".vela/tasks", taskId, "pr.md");
+      rec.push("terminal_stage_not_pr_ready", {
+        stage: final.task?.stage,
+        repair: final.repair,
+        verificationStatus: readTextIfExists(verificationStatusPath)?.slice(0, 2000),
+        prHandoffExists: existsSync(prHandoffPath),
+        prHandoffPath
+      });
+    }
+    expect(final.task?.stage).toMatch(/^(pr_ready|pr_created)$/);
 
     // 7. Navigate to Vela Web delivery report and create the PR from the visible button.
     if (await isPageAlive()) {

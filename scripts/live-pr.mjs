@@ -19,6 +19,7 @@ export function parseLivePrArgs(argv = []) {
     command,
     runId: valueAfter("--run-id") ?? (command !== "start" ? tokens.find((item) => !item.startsWith("-")) : undefined),
     sha: valueAfter("--sha"),
+    repo: valueAfter("--repo"),
     headless: tokens.includes("--headless"),
     headed: tokens.includes("--headed"),
     noInstall: tokens.includes("--no-install")
@@ -39,6 +40,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
   const webBaseUrl = `http://127.0.0.1:${ports.web}`;
   const shellBaseUrl = `http://127.0.0.1:${ports.shell}`;
   const opencodeServerUrl = `http://127.0.0.1:${ports.opencode}`;
+  const sandboxRepoPath = args.repo ? resolve(root, args.repo) : undefined;
 
   return {
     schemaVersion: 1,
@@ -68,6 +70,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_EVIDENCE_DIR: evidenceDir,
       VELA_PLAYWRIGHT_OUTPUT_DIR: playwrightOutputDir,
       VELA_PLAYWRIGHT_REPORT_DIR: playwrightReportDir,
+      ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
       VELA_WORKTREE_ROOT: resolve(runDir, "tasks")
     },
     install: !args.noInstall,
@@ -77,10 +80,14 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
 
 async function start(args) {
   const sha = resolveGitSha(args.sha ?? "HEAD");
+  const repo = args.repo ?? process.env.VELA_SANDBOX_REPO_PATH ?? defaultSandboxRepoPath();
+  if (!repo) {
+    throw new Error("Missing sandbox repo. Pass --repo <path> or set VELA_SANDBOX_REPO_PATH.");
+  }
   const ports = await allocatePorts(4);
   const config = buildLivePrRunConfig({
     projectRoot,
-    args: { ...args, sha },
+    args: { ...args, sha, repo },
     ports: {
       api: ports[0],
       web: ports[1],
@@ -302,10 +309,15 @@ function requiredRunId(args) {
 
 function printHelp() {
   console.log(`Usage:
-  node scripts/live-pr.mjs start [--sha HEAD] [--run-id id] [--headless] [--no-install]
+  node scripts/live-pr.mjs start [--sha HEAD] [--run-id id] [--repo /path/to/sandbox] [--headless] [--no-install]
   node scripts/live-pr.mjs status [runId]
   node scripts/live-pr.mjs logs <runId>
   node scripts/live-pr.mjs stop <runId>`);
+}
+
+function defaultSandboxRepoPath() {
+  const candidate = resolve(projectRoot, "../conduit-realworld-example-app");
+  return existsSync(candidate) ? candidate : undefined;
 }
 
 async function main(argv) {

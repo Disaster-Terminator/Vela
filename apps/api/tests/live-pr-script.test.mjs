@@ -3,7 +3,7 @@ import { buildLivePrRunConfig, parseLivePrArgs } from "../../../scripts/live-pr.
 
 describe("live PR async runner script", () => {
   it("defaults to a headed asynchronous live run pinned to a git sha", () => {
-    const parsed = parseLivePrArgs(["start", "--sha", "abc1234", "--run-id", "live-test"]);
+    const parsed = parseLivePrArgs(["start", "--sha", "abc1234", "--run-id", "live-test", "--repo", "/sandbox"]);
     const config = buildLivePrRunConfig({
       projectRoot: "/repo",
       args: parsed,
@@ -28,6 +28,7 @@ describe("live PR async runner script", () => {
       VELA_API_BASE_URL: "http://127.0.0.1:19101",
       VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
       VELA_EVIDENCE_DIR: "/repo/.vela/live-runs/live-test/evidence",
+      VELA_SANDBOX_REPO_PATH: "/sandbox",
       VELA_WORKTREE_ROOT: "/repo/.vela/live-runs/live-test/tasks"
     });
     expect(config.playwrightArgs).toEqual(["acceptance:live-pr"]);

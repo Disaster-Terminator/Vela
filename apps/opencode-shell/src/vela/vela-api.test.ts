@@ -76,10 +76,14 @@ describe("Vela artifact gate API", () => {
           root: ".vela/tasks/task-1",
           files: {
             plan: ".vela/tasks/task-1/plan.md",
+            pr: ".vela/tasks/task-1/pr.md",
           },
         },
       }),
-    ).toEqual([{ key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" }])
+    ).toEqual([
+      { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" },
+      { key: "pr", label: "PR 草稿", path: ".vela/tasks/task-1/pr.md" },
+    ])
   })
 
   it("loads artifact workspace markdown after syncing task gates", async () => {
