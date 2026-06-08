@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildLivePrRunConfig, parseLivePrArgs } from "../../../scripts/live-pr.mjs";
+import { buildLivePrRunConfig, copyOpenCodeProfileConfig, parseLivePrArgs } from "../../../scripts/live-pr.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -77,6 +78,54 @@ describe("live PR async runner script", () => {
     expect(config.mode).toBe("headless");
     expect(config.playwrightArgs).toEqual(["acceptance:live-pr:current:headless"]);
     expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:current:headless"]]);
+  });
+
+  it("pins OpenCode model settings into the async live run status env", () => {
+    const parsed = parseLivePrArgs(["start", "--sha", "abc1234", "--run-id", "live-test"]);
+    const config = buildLivePrRunConfig({
+      projectRoot: "/repo",
+      args: parsed,
+      ports: { api: "19101", web: "19102", shell: "19103", opencode: "19104" },
+      now: "2026-06-08T12:00:00.000Z",
+      env: {
+        VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
+        VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
+        VELA_OPENCODE_AGENT: "pilot"
+      }
+    });
+
+    expect(config.env).toMatchObject({
+      VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
+      VELA_OPENCODE_AGENT: "pilot"
+    });
+  });
+
+  it("copies the configured OpenCode provider profile into the isolated live profile", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-live-profile-"));
+    const sourceProfileRoot = join(root, ".vela/opencode");
+    const targetProfileRoot = join(root, ".vela/live-runs/live-test/opencode-profile");
+    const sourceConfigDir = join(sourceProfileRoot, "xdg/config/opencode");
+    mkdirSync(sourceConfigDir, { recursive: true });
+    writeFileSync(
+      join(sourceConfigDir, "opencode.json"),
+      JSON.stringify({
+        provider: {
+          "litellm-cloud": {
+            name: "LiteLLM",
+            options: { baseURL: "https://llm.example.test/v1", apiKey: "{file:.litellm_api_key}" },
+            models: { "gpt-5.5": {} }
+          }
+        }
+      })
+    );
+    writeFileSync(join(sourceConfigDir, ".litellm_api_key"), "secret-token\n");
+
+    const copied = copyOpenCodeProfileConfig({ projectRoot: root, targetProfileRoot });
+
+    expect(copied).toBe(true);
+    expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/opencode.json"), "utf8")).toContain("litellm-cloud");
+    expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("secret-token\n");
   });
 
   it("exposes short developer-facing live scripts with headed as the default", () => {

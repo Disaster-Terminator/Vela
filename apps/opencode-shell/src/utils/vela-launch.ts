@@ -33,6 +33,7 @@ function optionalLaunchFlag(input: string | null | undefined) {
 }
 
 const VELA_LAUNCH_STORAGE_KEY = "vela.launch.v1"
+const VELA_LAUNCH_PROMPT_STORAGE_PREFIX = "vela.launch-prompt.consumed.v1"
 
 type StoredVelaLaunch = {
   velaApiUrl?: string
@@ -107,6 +108,34 @@ export function rememberVelaLaunch(input: {
       debugChrome: input.debugChrome === true,
     }),
   )
+}
+
+function hashLaunchPrompt(input: string) {
+  let hash = 2166136261
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+export function consumeVelaLaunchPromptOnce(input: {
+  prompt?: string | null
+  sessionKey?: string
+  velaTaskId?: string
+}) {
+  const text = normalizeLaunchText(input.prompt)
+  if (!text) return
+
+  const sessionKey = normalizeLaunchText(input.sessionKey) ?? "session"
+  const taskKey = normalizeLaunchText(input.velaTaskId) ?? "task"
+  const key = `${taskKey}:${sessionKey}:${hashLaunchPrompt(text)}`
+  const marker = `${VELA_LAUNCH_PROMPT_STORAGE_PREFIX}:${key}`
+  const store = storage()
+  if (!store) return { key, text }
+  if (store.getItem(marker)) return
+  store.setItem(marker, "1")
+  return { key, text }
 }
 
 export function resolveVelaShell(input: { params: URLSearchParams; showOpenCodeChrome?: boolean }) {

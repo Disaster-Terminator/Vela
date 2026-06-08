@@ -46,7 +46,7 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("prepares an OpenCode shell task without auto-sending the prompt when shell is exposed", async () => {
+  it("prepares an OpenCode shell task with a launch prompt for shell-side submission", async () => {
     const calls: string[] = [];
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-"));
     const app = buildApiApp({

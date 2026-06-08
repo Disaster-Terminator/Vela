@@ -83,6 +83,7 @@ interface PromptInputProps {
   onQueue?: (draft: FollowupDraft) => void
   onAbort?: () => void
   onSubmit?: () => void
+  autoSubmitKey?: string
 }
 
 const EXAMPLES = [
@@ -1292,6 +1293,22 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const agentsShouldFadeIn = createMemo((prev) => prev ?? agentsLoading())
   const providersLoading = () => agentsLoading() || providersQuery.isLoading || globalProvidersQuery.isLoading
   const providersShouldFadeIn = createMemo((prev) => prev ?? providersLoading())
+  let lastAutoSubmitKey: string | undefined
+
+  createEffect(() => {
+    const key = props.autoSubmitKey
+    if (!key || key === lastAutoSubmitKey) return
+    if (!prompt.ready() || providersLoading()) return
+    if (params.id && !info()) return
+    if (!local.model.current() || !local.agent.current()) return
+    if (promptLength(prompt.current()) === 0 && imageAttachments().length === 0 && commentCount() === 0) return
+
+    lastAutoSubmitKey = key
+    requestAnimationFrame(() => {
+      const event = new Event("submit", { cancelable: true })
+      void handleSubmit(event)
+    })
+  })
 
   const [promptReady] = createResource(
     () => prompt.ready().promise,

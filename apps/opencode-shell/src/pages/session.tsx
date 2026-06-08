@@ -14,6 +14,7 @@ import {
   onMount,
   untrack,
   createResource,
+  createSignal,
 } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createMediaQuery } from "@solid-primitives/media"
@@ -67,6 +68,7 @@ import { extractPromptFromParts } from "@/utils/prompt"
 import { same } from "@/utils/same"
 import { formatServerError } from "@/utils/server-errors"
 import { useUsageExceededDialogs } from "./session/usage-exceeded-dialogs"
+import { consumeVelaLaunchPromptOnce } from "@/utils/vela-launch"
 
 const emptyUserMessages: UserMessage[] = []
 type FollowupItem = FollowupDraft & { id: string }
@@ -208,6 +210,7 @@ export default function Page() {
   const { params, sessionKey, tabs, view } = useSessionLayout()
   const velaTaskId = createMemo(() => searchParams.vela_task_id || searchParams.task)
   const velaApiUrl = createMemo(() => searchParams.vela_api_url)
+  const [launchPromptAutoSubmitKey, setLaunchPromptAutoSubmitKey] = createSignal<string | undefined>()
 
   createEffect(() => {
     if (!prompt.ready()) return
@@ -215,6 +218,13 @@ export default function Page() {
       const text = searchParams.prompt
       if (!text) return
       prompt.set([{ type: "text", content: text, start: 0, end: text.length }], text.length)
+      setLaunchPromptAutoSubmitKey(
+        consumeVelaLaunchPromptOnce({
+          prompt: text,
+          sessionKey: sessionKey(),
+          velaTaskId: velaTaskId(),
+        })?.key,
+      )
       setSearchParams({ ...searchParams, prompt: undefined })
     })
   })
@@ -1671,6 +1681,7 @@ export default function Page() {
         inputRef = el
       }}
       newSessionWorktree={newSessionWorktree()}
+      autoSubmitKey={launchPromptAutoSubmitKey()}
       onNewSessionWorktreeChange={(value) => setStore("newSessionWorktree", value)}
       onNewSessionWorktreeReset={() => setStore("newSessionWorktree", "main")}
       onSubmit={() => {

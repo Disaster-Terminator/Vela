@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ export function parseLivePrArgs(argv = []) {
   };
 }
 
-export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, ports, now = new Date().toISOString() }) {
+export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, ports, now = new Date().toISOString(), env = process.env }) {
   const sha = args.sha ?? "HEAD";
   const shortSha = sha.slice(0, 12).replace(/[^a-zA-Z0-9._-]/g, "");
   const runId = args.runId ?? `live-pr-${now.replace(/[-:.TZ]/g, "").slice(0, 14)}-${shortSha || "head"}`;
@@ -99,6 +99,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_PLAYWRIGHT_OUTPUT_DIR: playwrightOutputDir,
       VELA_PLAYWRIGHT_REPORT_DIR: playwrightReportDir,
       VELA_OPENCODE_PROFILE_ROOT: profileRoot,
+      ...pickOpenCodeRuntimeEnv(env),
       ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
       VELA_WORKTREE_ROOT: resolve(runDir, "tasks")
     },
@@ -139,6 +140,11 @@ async function start(args) {
       throw new Error(result.stderr || result.stdout || "git worktree add failed");
     }
   }
+  copyOpenCodeProfileConfig({
+    projectRoot,
+    sourceProfileRoot: process.env.VELA_OPENCODE_PROFILE_ROOT,
+    targetProfileRoot: config.paths.profileRoot
+  });
 
   const fd = openSync(config.paths.logPath, "a");
   const child = spawn(process.execPath, [scriptPath, "run", "--run-id", config.runId], {
@@ -154,11 +160,33 @@ async function start(args) {
   console.log(`live PR run started: ${config.runId}`);
   console.log(`sha: ${sha}`);
   console.log(`mode: ${config.mode}`);
-  console.log(`frontend: headed browser will open automatically`);
+  console.log(
+    config.mode === "headed"
+      ? "frontend: headed browser opens when Playwright reaches the acceptance phase"
+      : "frontend: headless acceptance run"
+  );
   console.log(`status: pnpm run live:status -- ${config.runId}`);
   console.log(`report: ${resolve(config.paths.reportDir, "index.html")}`);
   console.log(`evidence: ${config.paths.evidenceDir}`);
   console.log(`stop: pnpm run live:stop -- ${config.runId}`);
+}
+
+function pickOpenCodeRuntimeEnv(env) {
+  return Object.fromEntries(
+    ["VELA_OPENCODE_MODEL", "VELA_OPENCODE_FALLBACK_MODEL", "VELA_OPENCODE_AGENT"]
+      .map((key) => [key, env[key]])
+      .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+  );
+}
+
+export function copyOpenCodeProfileConfig({ projectRoot: root = projectRoot, sourceProfileRoot, targetProfileRoot }) {
+  const sourceRoot = sourceProfileRoot ? resolve(root, sourceProfileRoot) : resolve(root, ".vela/opencode");
+  const sourceConfigDir = resolve(sourceRoot, "xdg/config/opencode");
+  const targetConfigDir = resolve(targetProfileRoot, "xdg/config/opencode");
+  if (!existsSync(sourceConfigDir)) return false;
+  mkdirSync(targetConfigDir, { recursive: true });
+  cpSync(sourceConfigDir, targetConfigDir, { recursive: true, force: true, errorOnExist: false });
+  return true;
 }
 
 function run(args) {

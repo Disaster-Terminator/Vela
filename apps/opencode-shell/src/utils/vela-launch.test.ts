@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { rememberVelaLaunch, resolveVelaLaunch, resolveVelaShell } from "./vela-launch"
+import { consumeVelaLaunchPromptOnce, rememberVelaLaunch, resolveVelaLaunch, resolveVelaShell } from "./vela-launch"
 
 function installSessionStorage() {
   const values = new Map<string, string>()
@@ -135,5 +135,32 @@ describe("resolveVelaLaunch", () => {
     expect(shell.velaApiUrl).toBe("http://127.0.0.1:8787")
     expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
     expect(shell.showOpenCodeChrome).toBe(false)
+  })
+
+  it("consumes a Vela launch prompt once per task and session", () => {
+    const first = consumeVelaLaunchPromptOnce({
+      prompt: "vela: 给文章增加状态",
+      sessionKey: "/tmp/repo/session/ses_1",
+      velaTaskId: "task-1",
+    })
+    const repeated = consumeVelaLaunchPromptOnce({
+      prompt: "vela: 给文章增加状态",
+      sessionKey: "/tmp/repo/session/ses_1",
+      velaTaskId: "task-1",
+    })
+    const nextSession = consumeVelaLaunchPromptOnce({
+      prompt: "vela: 给文章增加状态",
+      sessionKey: "/tmp/repo/session/ses_2",
+      velaTaskId: "task-1",
+    })
+
+    expect(first).toMatchObject({ text: "vela: 给文章增加状态" })
+    expect(first?.key).toContain("task-1")
+    expect(repeated).toBeUndefined()
+    expect(nextSession).toMatchObject({ text: "vela: 给文章增加状态" })
+  })
+
+  it("ignores blank launch prompts", () => {
+    expect(consumeVelaLaunchPromptOnce({ prompt: "  ", sessionKey: "session", velaTaskId: "task" })).toBeUndefined()
   })
 })
