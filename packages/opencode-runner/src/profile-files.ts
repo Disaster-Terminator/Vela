@@ -708,12 +708,33 @@ function materialLowRiskAssumptions(planText) {
     .filter((line) => !/\\[(?:需求原文|用户回答|仓库约束)\\]/.test(line))
 }
 
-function assertPlanReadyClarificationDiscipline(planText) {
-  if (!String(planText).includes(PLAN_READY_MARKER)) return
+function planReadyClarificationWarnings(planText) {
+  if (!String(planText).includes(PLAN_READY_MARKER)) return []
   const materialAssumptions = materialLowRiskAssumptions(planText)
-  if (materialAssumptions.length === 0) return
+  if (materialAssumptions.length === 0) return []
   const examples = materialAssumptions.slice(0, 3).join("；")
-  throw new Error("Vela plan-ready 不能包含会改变实现或用户可见语义的低风险假设：" + examples + "。请先用 OpenCode question 澄清，或把它改为带 [需求原文]/[用户回答]/[仓库约束] 来源的已确认决策后再 ready。")
+  return ["Vela warning: plan-ready 中存在疑似会改变实现或用户可见语义的低风险假设：" + examples + "。建议用 OpenCode question 澄清，或改为带 [需求原文]/[用户回答]/[仓库约束] 来源的已确认决策。"]
+}
+
+function recordWorkflowWarnings(directory, warnings) {
+  if (!warnings.length) return
+  const flagDir = resolve(directory, ".vela")
+  try { mkdirSync(flagDir, { recursive: true }) } catch {}
+  const warningPath = resolve(flagDir, "workflow-warnings.json")
+  let previous = []
+  if (existsSync(warningPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(warningPath, "utf8"))
+      previous = Array.isArray(parsed?.warnings) ? parsed.warnings : []
+    } catch {
+      previous = []
+    }
+  }
+  const next = warnings.map((message) => ({ message, createdAt: new Date().toISOString() }))
+  writeFileSync(warningPath, JSON.stringify({ warnings: [...previous, ...next] }, null, 2))
+  for (const message of warnings) {
+    console.warn(message)
+  }
 }
 
 export const VelaWorkflowPlugin = async (ctx) => {
@@ -802,7 +823,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
     if ((input.tool === "edit" || input.tool === "write") && isPlanPathTarget(input, output, directory)) {
       const planPath = currentPlanPath(directory, input)
       if (planPath && existsSync(planPath)) {
-        assertPlanReadyClarificationDiscipline(readFileSync(planPath, "utf8"))
+        recordWorkflowWarnings(directory, planReadyClarificationWarnings(readFileSync(planPath, "utf8")))
       }
     }
     if (input.tool !== "bash" || typeof input.command !== "string" || !input.sessionID) return

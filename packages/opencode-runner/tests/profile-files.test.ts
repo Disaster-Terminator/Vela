@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -971,7 +971,7 @@ describe("Vela OpenCode profile files", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("blocks plan-ready when material product decisions are hidden as low-risk assumptions", async () => {
+  it("warns but does not block plan-ready when material product decisions are hidden as low-risk assumptions", async () => {
     const taskId = "task-for-material-assumption-check";
     const sessionID = "ses_plan_material_assumption";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-material-assumption-test-"));
@@ -1009,6 +1009,10 @@ describe("Vela OpenCode profile files", () => {
         { tool: "write", sessionID, callID: "call_plan_ready" },
         { args: { filePath: ".vela/plan.md" } }
       )
-    ).rejects.toThrow("Vela plan-ready 不能包含会改变实现或用户可见语义的低风险假设");
+    ).resolves.toBeUndefined();
+
+    const warningFile = join(worktree, ".vela", "workflow-warnings.json");
+    expect(existsSync(warningFile)).toBe(true);
+    expect(readFileSync(warningFile, "utf8")).toContain("疑似会改变实现或用户可见语义的低风险假设");
   });
 });
