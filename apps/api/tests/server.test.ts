@@ -550,7 +550,7 @@ describe("API server environment", () => {
     });
   });
 
-  it("prepares a manual OpenCode shell session without dispatching a prompt or env model", async () => {
+  it("prepares a manual OpenCode shell session without dispatching a prompt but pins the env model", async () => {
     const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
     vi.stubGlobal(
       "fetch",
@@ -600,7 +600,12 @@ describe("API server environment", () => {
     expect(requests.some((request) => request.url.includes("/prompt_async"))).toBe(false);
     const createSession = requests.find((request) => request.url.endsWith("/session"));
     expect(createSession?.body).toBeTruthy();
-    expect(JSON.parse(createSession?.body ?? "{}")).not.toHaveProperty("model");
+    expect(JSON.parse(createSession?.body ?? "{}")).toMatchObject({
+      title: "全量审查这个作业",
+      agent: "vela-pilot",
+      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      permission: expect.arrayContaining([{ permission: "question", pattern: "*", action: "allow" }])
+    });
   });
 
   it("falls back to the configured secondary OpenCode model when planning prompt dispatch fails", async () => {

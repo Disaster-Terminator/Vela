@@ -252,24 +252,19 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
         primarySessionRef: binding.runtime.primarySessionRef,
         serverUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
         createSession: () =>
-          autoPrompt
-            ? createOpenCodeSessionWithModelFallback(
-                client,
-                {
-                  title: task.title,
-                  agent: VELA_PILOT_AGENT,
-                  permission: buildPilotPermissionRules()
-                },
-                configuredModel,
-                configuredFallbackModel,
-                (model) => {
-                  planningModel = model;
-                }
-              )
-            : client.createSession({
-                title: task.title,
-                permission: buildPilotPermissionRules()
-              })
+          createOpenCodeSessionWithModelFallback(
+            client,
+            {
+              title: task.title,
+              agent: VELA_PILOT_AGENT,
+              permission: buildPilotPermissionRules()
+            },
+            configuredModel,
+            configuredFallbackModel,
+            (model) => {
+              planningModel = model;
+            }
+          )
       });
       if (!autoPrompt) {
         return { primarySessionRef: sessionResolution.primarySessionRef };

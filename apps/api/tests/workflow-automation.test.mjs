@@ -119,6 +119,31 @@ describe("workflow automation scripts", () => {
     expect(logs.at(-1)).toBe("[committer] committed abc1234");
   });
 
+  it("stages only explicit files when committer receives --add", () => {
+    const logs = [];
+    const { calls, spawnSync } = spawnStub([
+      { status: 0, stdout: "", stderr: "" },
+      { status: 0, stdout: "M apps/api/src/server.ts\n", stderr: "" },
+      { status: 0, stdout: "", stderr: "" },
+      { status: 0, stdout: "def5678\n", stderr: "" }
+    ]);
+
+    const result = runCommitterWorkflow(["--add", "apps/api/src/server.ts", "package.json", "--", "-m", "fix: pin live model"], {
+      spawnSync,
+      log: (line) => logs.push(line),
+      error: () => {}
+    });
+
+    expect(result.status).toBe(0);
+    expect(calls.map((call) => [call.command, call.args])).toEqual([
+      ["git", ["add", "--", "apps/api/src/server.ts", "package.json"]],
+      ["git", ["status", "--short"]],
+      ["git", ["commit", "-m", "fix: pin live model"]],
+      ["git", ["rev-parse", "--short", "HEAD"]]
+    ]);
+    expect(logs.at(-1)).toBe("[committer] committed def5678");
+  });
+
   it("runs the push workflow in the collaboration-safe order", () => {
     const logs = [];
     const { calls, spawnSync } = spawnStub([

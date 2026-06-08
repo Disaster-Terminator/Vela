@@ -8,8 +8,19 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export function runCommitterWorkflow(args, options = {}) {
   const ctx = workflowContext(options);
   if (!args.length) {
-    ctx.error("Usage: node scripts/committer [git commit args]");
+    ctx.error("Usage: node scripts/committer [--add <file...> --] [git commit args]");
     return { status: 2 };
+  }
+  const parsed = parseCommitterArgs(args);
+  if (parsed.error) {
+    ctx.error(parsed.error);
+    ctx.error("Usage: node scripts/committer [--add <file...> --] [git commit args]");
+    return { status: 2 };
+  }
+
+  if (parsed.addFiles.length > 0) {
+    const add = runCaptured("git", ["add", "--", ...parsed.addFiles], ctx);
+    if (add.status !== 0) return add;
   }
 
   const status = runCaptured("git", ["status", "--short"], ctx);
@@ -19,13 +30,35 @@ export function runCommitterWorkflow(args, options = {}) {
     return { status: 1 };
   }
 
-  const commit = runCaptured("git", ["commit", ...args], ctx);
+  const commit = runCaptured("git", ["commit", ...parsed.commitArgs], ctx);
   if (commit.status !== 0) return commit;
 
   const sha = runCaptured("git", ["rev-parse", "--short", "HEAD"], ctx);
   if (sha.status !== 0) return sha;
   ctx.log(`[committer] committed ${String(sha.stdout ?? "").trim()}`);
   return { status: 0 };
+}
+
+function parseCommitterArgs(args) {
+  const addIndex = args.indexOf("--add");
+  if (addIndex < 0) {
+    return { addFiles: [], commitArgs: args };
+  }
+
+  const separatorIndex = args.indexOf("--", addIndex + 1);
+  if (separatorIndex < 0) {
+    return { addFiles: [], commitArgs: [], error: "[committer] --add requires -- before git commit args" };
+  }
+
+  const addFiles = args.slice(addIndex + 1, separatorIndex);
+  const commitArgs = [...args.slice(0, addIndex), ...args.slice(separatorIndex + 1)];
+  if (addFiles.length === 0) {
+    return { addFiles: [], commitArgs: [], error: "[committer] --add requires at least one file" };
+  }
+  if (commitArgs.length === 0) {
+    return { addFiles: [], commitArgs: [], error: "[committer] missing git commit args" };
+  }
+  return { addFiles, commitArgs };
 }
 
 export function runPusherWorkflow(args, options = {}) {
