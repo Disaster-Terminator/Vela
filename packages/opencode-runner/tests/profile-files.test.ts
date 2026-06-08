@@ -131,6 +131,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("任务阅读、任务理解、Workflow Profile、决策来源清单");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
+    expect(pilot).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
     expect(pilot).toContain("只有所有会改变实现或验收的决策都有来源时");
     expect(pilot).toContain("## 计划后置决策门禁");
@@ -178,6 +179,7 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("SP hard gate 在 Vela 中仍然有效");
     expect(brainstorming).toContain("借鉴 OMO 的边界");
     expect(brainstorming).toContain("用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值");
+    expect(brainstorming).toContain("`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束");
     expect(brainstorming).toContain("不要把会改变实现的决策藏进假设");
     expect(brainstorming).toContain("不同代码、测试、用户可见行为、API/DB 形状");
     expect(brainstorming).toContain("API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
@@ -202,6 +204,7 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设");
     expect(writingPlans).toContain("requiredEvidence");
     expect(writingPlans).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
+    expect(writingPlans).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
     expect(writingPlans).toContain("RED/GREEN 测试优先步骤");
     expect(writingPlans).toContain("不能作为唯一验证");
@@ -1209,6 +1212,7 @@ describe("Vela OpenCode profile files", () => {
         "## 已确认决策",
         "",
         "- **[需求原文]** Article 增加 status 枚举。",
+        "- 单篇草稿仅作者可访问。[仓库约束] 符合常规 draft 语义。",
         "- 仅在 updatedAt 与 createdAt 差异超过 60 秒时才展示最后编辑时间。[低风险假设]",
         "",
         "## 低风险假设",
@@ -1232,5 +1236,6 @@ describe("Vela OpenCode profile files", () => {
     expect(existsSync(warningFile)).toBe(true);
     expect(readFileSync(warningFile, "utf8")).toContain("疑似会改变实现或用户可见语义的低风险假设");
     expect(readFileSync(warningFile, "utf8")).toContain("最后编辑时间");
+    expect(readFileSync(warningFile, "utf8")).toContain("常规 draft 语义");
   });
 });

@@ -451,6 +451,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (existing) return { pr: existing };
     const binding = storage.getRuntimeBinding(task.id);
     if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    if (hasFailedPluginVerificationStatus(binding.worktree.path)) {
+      const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed_before_pr" });
+      return reply.code(409).send({ error: "task verification failed", code: "TASK_VERIFICATION_FAILED", task: updated });
+    }
     if (!options.createPr) return reply.code(501).send({ error: "PR provider is not configured", code: "PR_PROVIDER_NOT_CONFIGURED" });
     const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
     const prRequest = {
@@ -693,9 +698,21 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
 function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   const planSynced = syncPlanArtifact(storage, task);
   const latestTask = planSynced.task;
+  const failedVerification = syncFailedPluginVerificationStatus(storage, latestTask);
+  if (failedVerification.synced) return { synced: true, task: failedVerification.task };
   const prSynced = syncPrHandoffArtifact(storage, latestTask, options);
   const promoted = promotePrReadyWhenArtifactsComplete(storage, prSynced.task, options);
   return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
+}
+
+function syncFailedPluginVerificationStatus(storage: SqliteStorage, task: Task) {
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding || !hasFailedPluginVerificationStatus(binding.worktree.path)) return { synced: false, task };
+  if (!["planning", "plan_ready", "executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
+  if (task.stage === "needs_repair") return { synced: false, task };
+  const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed" });
+  return { synced: true, task: updated };
 }
 
 function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
@@ -1238,10 +1255,12 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const prHandoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
   const pr = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
+  const runtimeBinding = storage.getRuntimeBinding(task.id);
+  const failedPluginVerification = runtimeBinding ? hasFailedPluginVerificationStatus(runtimeBinding.worktree.path) : false;
   return {
     task,
     plan,
-    runtime: publicRuntimeBinding(storage.getRuntimeBinding(task.id)),
+    runtime: publicRuntimeBinding(runtimeBinding),
     artifacts: artifactsForTask(storage, task.id),
     events,
     timeline: runtimeTimelineFromEvents(events),
@@ -1263,7 +1282,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
       canAcceptPlan: task.stage === "plan_ready",
       canRun: ["plan_ready", "failed", "needs_repair"].includes(task.stage),
       canAbort: ["planning", "executing", "waiting_permission", "waiting_question"].includes(task.stage),
-      canCreatePr: task.stage === "pr_ready"
+      canCreatePr: task.stage === "pr_ready" && !failedPluginVerification
     },
     shellTarget: taskShellTarget(storage, options, task)
   };

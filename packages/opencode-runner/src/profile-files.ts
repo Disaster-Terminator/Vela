@@ -134,6 +134,7 @@ function velaBrainstormingSkill(): string {
     "SP hard gate 在 Vela 中仍然有效：新功能、bug 修复、重构或行为变化在写 ready 计划前，必须完成任务阅读、仓库探索、用户拥有未知的澄清和决策来源记录。不要因为任务看起来简单就跳过。",
     "",
     "借鉴 OMO 的边界：仓库/系统事实先用 read、search、LSP、测试配置等探索解决；用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值和失败/空状态不是仓库事实，探索不能确认时必须用 OpenCode 原生 `question`。",
+    "`[仓库约束]` 只能用于当前仓库已有代码、测试、文档或配置明确证明的事实，并在说明中引用具体路径、符号或现有行为。`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束。",
     "",
     "不要把会改变实现的决策藏进假设。如果两个合理选择会产生不同代码、测试、用户可见行为、API/DB 形状、迁移行为、校验方式、权限、成本或验收标准，必须在计划 ready 前提问。",
     "API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；agent 认为“保守”或“低风险”不等于用户已确认。",
@@ -169,6 +170,7 @@ function velaWritingPlansSkill(): string {
     "- 必须包含：任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- Workflow Profile 必须声明 `taskType` 和 `requiredEvidence`。`requiredEvidence` 至少要包含可回归测试证据，或明确的 no-test rationale / 测试面豁免理由。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。agent 偏好或推断不是已确认决策。",
+    "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。无法给出确认来源的产品语义必须用 `question` 澄清，或保持计划未 ready。",
     "- 使用具体路径和命令。不要写 TBD、TODO、后续实现等占位说法。",
     "- 计划范围只覆盖当前 Vela 任务和当前用户回答。",
@@ -338,7 +340,7 @@ function pilotPrompt(): string {
     "- OpenCode 工具名是 `question`；调用时传 `questions` 数组。每个 option 对象必须同时包含 `label` 和非空 `description`。",
     "- 只有歧义会改变实现、安全、成本、迁移行为、用户可见语义、权限、验证或成功标准时才提问；新功能、bug 修复、重构或行为变化必须先判断是否存在这类用户拥有未知。",
     "- 不要把会改变实现的决策藏进假设。如果两个合理答案会产生不同代码、测试、API/DB 形状或验收行为，必须提问。",
-    "- API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；没有 `[需求原文]`、`[用户回答]` 或 `[仓库约束]` 来源时，不能写成低风险假设后 plan-ready。",
+    "- API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；没有 `[需求原文]`、`[用户回答]` 或带具体仓库证据的 `[仓库约束]` 来源时，不能写成低风险假设后 plan-ready。",
     "- 如果多个已知决策阻塞计划，用一次 OpenCode `question` 调用问一组短而聚焦的问题。前一批回答暴露新歧义时，允许继续问下一批。",
     "- 不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`、是否进入 PR-ready，或用户选择 `执行计划` 后是否继续；这些是交付责任，不是用户门禁。",
     "- 普通 assistant 文本不是合法等待状态。除非同一回合也调用了 OpenCode 原生 `question`，否则不要用 `是否符合你的预期`、`确认后`、`请确认`、`请选择`、`你希望选择哪个方案` 这类话结束回合。",
@@ -351,6 +353,7 @@ function pilotPrompt(): string {
     "- 计划必须包含：任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- Workflow Profile 必须声明 `taskType` 和 `requiredEvidence`。`requiredEvidence` 至少要包含可回归测试证据，或明确的 no-test rationale / 测试面豁免理由。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。仓库推断可以支撑低风险假设，但不是已确认用户决策。",
+    "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。这表示产品语义没有确认来源，必须用 OpenCode `question` 澄清，或保持计划未 ready。",
     "- 低风险假设只能覆盖不会改变代码形状、测试、契约或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
     "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，把测试策略写入 `requiredEvidence`，并包含真实表面 QA 步骤。",
@@ -781,6 +784,7 @@ function markdownSectionLines(markdown, headingPattern) {
 
 function materialLowRiskAssumptions(planText) {
   const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态)/i
+  const conventionalSourcePattern = /(?:常规|标准|自然|符合|保守|体验|语义|通常|默认体验)/i
   const assumptionSectionLines = markdownSectionLines(planText, /低风险假设|assumptions?/i)
     .map((line) => line.trim())
     .filter((line) => /^[-*]\\s+/.test(line))
@@ -792,14 +796,21 @@ function materialLowRiskAssumptions(planText) {
     .filter((line) => /^[-*]\\s+/.test(line))
     .filter((line) => /\\[低风险假设\\]/.test(line))
     .filter((line) => materialPattern.test(line))
-  return [...assumptionSectionLines, ...mixedConfirmedDecisionLines]
+  const conventionalRepoConstraintLines = String(planText)
+    .split(/\\r?\\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]\\s+/.test(line))
+    .filter((line) => /\\[仓库约束\\]/.test(line))
+    .filter((line) => materialPattern.test(line))
+    .filter((line) => conventionalSourcePattern.test(line))
+  return [...assumptionSectionLines, ...mixedConfirmedDecisionLines, ...conventionalRepoConstraintLines]
 }
 
 function planReadyClarificationWarnings(planText) {
   if (!String(planText).includes(PLAN_READY_MARKER)) return []
   const materialAssumptions = materialLowRiskAssumptions(planText)
   if (materialAssumptions.length === 0) return []
-  const examples = materialAssumptions.slice(0, 3).join("；")
+  const examples = materialAssumptions.slice(0, 5).join("；")
   return ["Vela warning: plan-ready 中存在疑似会改变实现或用户可见语义的低风险假设：" + examples + "。建议用 OpenCode question 澄清，或改为带 [需求原文]/[用户回答]/[仓库约束] 来源的已确认决策。"]
 }
 

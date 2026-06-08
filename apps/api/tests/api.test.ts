@@ -237,6 +237,126 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("demotes PR-ready manual shell tasks when plugin verification fails after handoff sync", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-late-failed-verification-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePrHandoff(
+      worktree,
+      [
+        "# Vela PR Handoff",
+        "",
+        "## Public PR Title",
+        "feat: 文章增加 draft/published 状态",
+        "",
+        "## Public PR Body",
+        "为 conduit 应用增加完整的草稿/发布体系。",
+        "",
+        "## Verification Evidence",
+        "",
+        "- `npm test` 通过"
+      ].join("\n")
+    );
+
+    const readySync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    expect(readySync.json()).toMatchObject({ synced: true, task: { stage: "pr_ready" } });
+
+    writeFileSync(
+      join(worktree, ".vela", "verification-status.json"),
+      JSON.stringify({ verified: false, taskId, reason: "Plan checklist was not updated during execution." })
+    );
+
+    const repairSync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(repairSync.json()).toMatchObject({ synced: true, task: { stage: "needs_repair" } });
+    expect(snapshot.json().task.stage).toBe("needs_repair");
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    await app.close();
+  });
+
+  it("rejects PR creation when plugin verification failed after PR-ready promotion", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-pr-create-failed-verification-"));
+    const createPrCalls: CreatePrInput[] = [];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      },
+      async createPr(input) {
+        createPrCalls.push(input);
+        return { url: "https://github.test/org/repo/pull/1", number: 1, provider: "github" };
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePrHandoff(
+      worktree,
+      [
+        "## Public PR Title",
+        "",
+        "feat: 文章增加 draft/published 状态",
+        "",
+        "## Public PR Body",
+        "",
+        "为 conduit 应用增加完整的草稿/发布体系。",
+        "",
+        "## Verification Evidence",
+        "",
+        "- `npm test` 通过"
+      ].join("\n")
+    );
+
+    const readySync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    expect(readySync.json()).toMatchObject({ task: { stage: "pr_ready" } });
+
+    writeFileSync(
+      join(worktree, ".vela", "verification-status.json"),
+      JSON.stringify({ verified: false, taskId, reason: "Plan checklist was not updated during execution." })
+    );
+
+    const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "TASK_VERIFICATION_FAILED", task: { stage: "needs_repair" } });
+    expect(createPrCalls).toEqual([]);
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    await app.close();
+  });
+
   it("recovers an orphan manual shell task from worktree artifacts and promotes it to PR-ready", async () => {
     const taskId = "orphan-task";
     const worktreeRoot = mkdtempSync(join(tmpdir(), "vela-orphan-worktrees-"));
