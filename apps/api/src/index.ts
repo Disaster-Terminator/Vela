@@ -897,7 +897,7 @@ function normalizePrTitle(value: string): string | undefined {
 
 function extractPrHandoffVerificationSummary(content: string) {
   const lines = content.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^#+\s*(?:验证|verification)/i.test(line.trim()));
+  const start = lines.findIndex((line) => /^#+\s*(?:验证|verification)(?:\s+(?:evidence|summary|report|证据|结果|报告))?/i.test(line.trim()));
   if (start < 0) return undefined;
   const startHeadingLine = lines[start] ?? "";
   const startLevel = markdownHeading(startHeadingLine)?.level ?? 1;
@@ -909,7 +909,7 @@ function extractPrHandoffVerificationSummary(content: string) {
   }
   const summary = section
     .map((line) => line.trim())
-    .filter((line) => line && (/`[^`]+`/.test(line) || /(passed?|通过|成功|success)/i.test(line)))
+    .filter((line) => line && (/`[^`]+`/.test(line) || /(passed?|passing|通过|成功|success|succeeded|✅|✓)/i.test(line)))
     .join("\n");
   return summary || undefined;
 }

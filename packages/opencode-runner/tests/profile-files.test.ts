@@ -99,6 +99,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("普通 assistant 文本不是合法等待状态");
     expect(pilot).toContain("问一组短而聚焦的问题");
     expect(pilot).toContain("允许继续问下一批");
+    expect(pilot).toContain("API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义和验收标准");
+    expect(pilot).toContain("不能写成低风险假设后 plan-ready");
     expect(pilot).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
     expect(pilot).toContain("`.vela/plan.md`");
     expect(pilot).toContain("`.vela/pr.md`");
@@ -109,6 +111,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("不要问是否写计划");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
+    expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移或验收");
     expect(pilot).toContain("## 计划后置决策门禁");
     expect(pilot).toContain("superpowers/writing-plans");
     expect(pilot).toContain("superpowers/brainstorming");
@@ -384,6 +387,52 @@ describe("Vela OpenCode profile files", () => {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
     }
+  });
+
+  it("treats native OpenCode execute-plan question replies as the delivery transition", async () => {
+    const taskId = "task-native-question-execute";
+    const sessionID = "ses_native_question_execute";
+    const root = mkdtempSync(join(tmpdir(), "vela-native-question-execute-"));
+    const worktree = join(root, taskId);
+    writePlan(
+      worktree,
+      [
+        "# Plan",
+        "",
+        "Verification:",
+        "- `pnpm test`",
+        "- `pnpm build`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+    writeFileSync(join(worktree, ".vela/agent-mode.json"), JSON.stringify({ agent: VELA_PILOT_AGENT }));
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-native-question-execute.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    await hooks["event"]({
+      event: {
+        type: "question.replied",
+        properties: {
+          sessionID,
+          requestID: "que_plan_decision",
+          answers: [["执行计划"]]
+        }
+      }
+    });
+
+    await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+    await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_build", command: "pnpm build" }, { args: {} });
+    await hooks["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_build", command: "pnpm build" },
+      { args: {}, state: { structured: { exitCode: 0 } } }
+    );
+
+    await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
   });
 
   it("does not apply planner or mandatory-question guards to Vela Pilot source edits", async () => {

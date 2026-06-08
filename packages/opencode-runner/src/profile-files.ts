@@ -331,6 +331,7 @@ function pilotPrompt(): string {
     "- OpenCode 工具名是 `question`；调用时传 `questions` 数组。每个 option 对象必须同时包含 `label` 和非空 `description`。",
     "- 只有歧义会改变实现、安全、成本、迁移行为、用户可见语义、权限、验证或成功标准时才提问。",
     "- 不要把会改变实现的决策藏进假设。如果两个合理答案会产生不同代码、测试、API/DB 形状或验收行为，必须提问。",
+    "- API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义和验收标准都属于产品语义；没有 `[需求原文]`、`[用户回答]` 或 `[仓库约束]` 来源时，不能写成低风险假设后 plan-ready。",
     "- 如果多个已知决策阻塞计划，用一次 OpenCode `question` 调用问一组短而聚焦的问题。前一批回答暴露新歧义时，允许继续问下一批。",
     "- 不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`、是否进入 PR-ready，或用户选择 `执行计划` 后是否继续；这些是交付责任，不是用户门禁。",
     "- 普通 assistant 文本不是合法等待状态。除非同一回合也调用了 OpenCode 原生 `question`，否则不要用 `是否符合你的预期`、`确认后`、`请确认`、`请选择`、`你希望选择哪个方案` 这类话结束回合。",
@@ -342,6 +343,7 @@ function pilotPrompt(): string {
     "- 除非用户需求明确要求其他语言，否则计划必须用中文。",
     "- 计划必须包含：任务理解、已确认决策、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。仓库推断可以支撑低风险假设，但不是已确认用户决策。",
+    "- 低风险假设只能覆盖不会改变代码形状或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
     "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤。",
     "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；一旦足够清晰，直接写计划。",
     "- 只有没有阻塞澄清且计划可执行时，才追加 `<!-- vela:plan-ready -->`。",
@@ -589,6 +591,28 @@ function collectQuestionText(value, chunks = []) {
   return chunks
 }
 
+function collectQuestionAnswers(value, chunks = []) {
+  if (typeof value === "string") {
+    chunks.push(value)
+    return chunks
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectQuestionAnswers(item, chunks)
+    return chunks
+  }
+  if (value && typeof value === "object") {
+    for (const key of ["answers", "answer", "label", "value", "text", "content"]) {
+      collectQuestionAnswers(value[key], chunks)
+    }
+  }
+  return chunks
+}
+
+function isExecutePlanQuestionReply(event) {
+  const text = collectQuestionAnswers(event?.properties || event || {}).join(" ")
+  return /(?:^|\\s)执行计划(?:\\s|$)/.test(text) || /(?:^|\\s)Execute Plan(?:\\s|$)/i.test(text)
+}
+
 function isDeliveryHandoffQuestion(output) {
   const text = collectQuestionText(output?.args || {}).join(" ")
   const mentionsCommit = /(?:\\bcommit\\b|提交)/i.test(text)
@@ -756,6 +780,17 @@ function recordWorkflowWarnings(directory, warnings) {
   }
 }
 
+function markDeliverySessionFromReadyPlan(sessionID, directory, plannedVerificationBySession, deliverySessions) {
+  if (!sessionID) return false
+  const planPath = currentPlanPath(directory, { sessionID })
+  if (!planPath || !existsSync(planPath)) return false
+  const planText = readFileSync(planPath, "utf8")
+  if (!planText.includes(PLAN_READY_MARKER)) return false
+  deliverySessions.add(sessionID)
+  plannedVerificationBySession.set(sessionID, extractPlannedVerificationCommands(planText))
+  return true
+}
+
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const deliverySessions = new Set()
@@ -884,6 +919,10 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
   },
   event: async ({ event }) => {
+    if (event.type === "question.replied" && isExecutePlanQuestionReply(event)) {
+      markDeliverySessionFromReadyPlan(event.properties?.sessionID, directory, plannedVerificationBySession, deliverySessions)
+      return
+    }
     if (event.type === "complete" || event.type === "session.idle") {
       // Check whether any delivery segment had edits without verification.
       for (const sid of editedSessions) {
