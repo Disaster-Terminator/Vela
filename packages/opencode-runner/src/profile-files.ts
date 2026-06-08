@@ -132,6 +132,7 @@ function velaBrainstormingSkill(): string {
     "这是 Vela 适配版 Superpowers brainstorming：先理解当前仓库，再上浮会改变实现的关键决策，最后把已确认设计写入 `.vela/plan.md`，不要另写独立 spec。",
     "",
     "不要把会改变实现的决策藏进假设。如果两个合理选择会产生不同代码、测试、用户可见行为、API/DB 形状、迁移行为、校验方式、权限、成本或验收标准，必须在计划 ready 前提问。",
+    "API 默认值、权限可见性、跳转目的地、必填校验、迁移语义和验收标准都属于产品语义；agent 认为“保守”或“低风险”不等于用户已确认。",
     "",
     "## 流程",
     "",
@@ -167,6 +168,7 @@ function velaWritingPlansSkill(): string {
     "- 不要创建额外 worktree、设计文档、commit、push、PR 或子代理交接。",
     "- 行为变化、bug 修复或重构必须为每个变化面写 RED/GREEN 测试优先步骤。如果没有可行测试面，用 `question` 上浮或把任务记录为未 ready，不要把缺口藏成假设。",
     "- 对行为变化，静态检查、grep 或读源码不能作为唯一验证。",
+    "- 低风险假设不能包含会改变 API 默认值、权限可见性、跳转、校验、迁移语义或验收标准的决策；这些要么来自用户/仓库证据，要么用 `question` 澄清。",
     "",
     "## Ready 门禁",
     "",
@@ -223,10 +225,11 @@ function velaTestDrivenDevelopmentSkill(): string {
     "",
     "1. 识别需要改变的最小行为。",
     "2. 仓库有可行测试面时，对真实代码新增或更新聚焦测试。",
-    "3. 修改生产行为代码前，运行聚焦测试并确认它因预期原因失败。",
-    "4. 实现让测试通过的最小代码改动。",
-    "5. 重新运行聚焦测试。",
-    "6. 对每个行为变化面重复；后端和前端行为变化各自需要覆盖，除非某一面确实没有可行测试面。",
+    "3. 测试必须写入当前仓库内的测试文件，并且能在 `git diff --name-only` 中看到；只运行现有测试、curl、build 或 `node --check` 不等于 TDD。",
+    "4. 修改生产行为代码前，运行聚焦测试并确认它因预期原因失败。",
+    "5. 实现让测试通过的最小代码改动。",
+    "6. 重新运行聚焦测试。",
+    "7. 对每个行为变化面重复；后端和前端行为变化各自需要覆盖，除非某一面确实没有可行测试面。",
     "",
     "Vela 例外范围很窄：纯提示词改动、生成代码、纯配置，或确实没有可行测试面。例外影响交付信心时，用 OpenCode 原生 `question` 上浮，或报告任务未验证。不要用静态 grep、读源码或注释替代行为测试。"
   ].join("\n");
@@ -268,13 +271,15 @@ function velaVerificationBeforeCompletionSkill(): string {
     "4. 静态检查、grep、读源码或注释不是行为验证。它们可以补充证据，不能替代测试或表面 QA。",
     "5. 记录精确命令、表面操作和通过/失败结果。必需验证无法运行时，报告未验证并解释阻塞，不要声称完成。",
     "6. commit 前检查 `git status` 和 diff。",
-    "7. 只有验证可接受后才创建本地 commit。commit message 的自然语言部分使用中文；仓库已有规范只决定 type/scope/格式，除非用户明确要求，否则不要把正文切回英文。",
-    "8. 如果仓库没有更清楚的 type/scope 格式，commit subject 和公共 PR 标题使用 Vela 类型契约：`<type>: 中文标题`，其中 `type` 只能是 `feat`、`fix`、`to`、`docs`、`style`、`refactor`、`perf`、`test`、`chore`、`revert`、`merge` 或 `sync`。",
-    "9. 根据真实改动选择 type。`to` 只用于中间 diff 且故意不完成修复；最终修复问题的提交用 `fix`。",
-    "10. commit 后写 `.vela/pr.md`，包含公共 PR 标题/正文、验证证据、分支和 commit SHA。Vela task id 只能放在 Internal Notes，绝不能泄露到公共 PR 标题/正文。",
-    "11. 在 `.vela/pr.md` 中，公共标题和公共正文必须作为原始 markdown 内容写在 `## Public PR Title` 和 `## Public PR Body` 下。不要把任一字段包进 fenced code block。第一个非空标题行必须就是 GitHub PR 标题，例如 `feat: 增加文章草稿状态`。",
-    "12. commit 策略不是用户问题。默认一个内聚本地 commit，除非已批准计划或仓库规范明确要求拆分。",
-    "13. `.vela/pr.md` 是 PR handoff，不是 GitHub PR 创建。用户说 `不要创建 PR` 时，表示不要 push 分支、不要调用 GitHub PR API；不表示可以跳过 `.vela/pr.md`。",
+    "7. PR handoff 必须列出新增或修改的测试文件；如果没有可回归测试文件，明确写“未新增可回归测试文件”及原因。",
+    "8. 只有验证可接受后才创建本地 commit。commit message 的自然语言部分使用中文；仓库已有规范只决定 type/scope/格式，除非用户明确要求，否则不要把正文切回英文。",
+    "9. 如果仓库没有更清楚的 type/scope 格式，commit subject 和公共 PR 标题使用 Vela 类型契约：`<type>: 中文标题`，其中 `type` 只能是 `feat`、`fix`、`to`、`docs`、`style`、`refactor`、`perf`、`test`、`chore`、`revert`、`merge` 或 `sync`。",
+    "10. 根据真实改动选择 type。`to` 只用于中间 diff 且故意不完成修复；最终修复问题的提交用 `fix`。",
+    "11. commit 后写 `.vela/pr.md`，包含公共 PR 标题/正文、验证证据、分支和 commit SHA。Vela task id 只能放在 Internal Notes，绝不能泄露到公共 PR 标题/正文。",
+    "12. `.vela/*` 是 Vela 运行态 artifact，必须写在 worktree 中供 Vela 同步，但不得进入 git commit；如果 `git status` 不显示 `.vela/pr.md` 是正常的。",
+    "13. 在 `.vela/pr.md` 中，公共标题和公共正文必须作为原始 markdown 内容写在 `## Public PR Title` 和 `## Public PR Body` 下。不要把任一字段包进 fenced code block。第一个非空标题行必须就是 GitHub PR 标题，例如 `feat: 增加文章草稿状态`。",
+    "14. commit 策略不是用户问题。默认一个内聚本地 commit，除非已批准计划或仓库规范明确要求拆分。",
+    "15. `.vela/pr.md` 是 PR handoff，不是 GitHub PR 创建。用户说 `不要创建 PR` 时，表示不要 push 分支、不要调用 GitHub PR API；不表示可以跳过 `.vela/pr.md`。",
     "",
     "不要 push、merge 或创建 PR。Vela API/UI 负责 PR 创建。"
   ].join("\n");
@@ -668,6 +673,20 @@ function isSuperpowersSpecPath(path) {
   return /(^|\\/)docs\\/superpowers\\/specs\\//.test(path)
 }
 
+function isVelaRuntimeArtifactPath(path) {
+  return /(^|\\/)\\.vela\\//.test(path)
+}
+
+function isTestFilePath(path) {
+  return /(?:^|\\/)(?:__tests__\\/|tests?\\/)|(?:\\.|-)(?:test|spec)\\.[^/]+$/.test(path)
+}
+
+function productionFilesWithoutTests(files) {
+  const productionFiles = files.filter((file) => file && !isVelaRuntimeArtifactPath(file) && !isTestFilePath(file))
+  const testFiles = files.filter((file) => file && isTestFilePath(file))
+  return testFiles.length === 0 ? productionFiles : []
+}
+
 function hasPlanProgress(directory, input) {
   const planPath = currentPlanPath(directory, input)
   if (!planPath || !existsSync(planPath)) return true
@@ -741,12 +760,14 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const deliverySessions = new Set()
   const editedSessions = new Set()
+  const editedFilesBySession = new Map()
   const verifiedSessions = new Set()
   const committedSessions = new Set()
   const plannedVerificationBySession = new Map()
   const ranVerificationBySession = new Map()
   const failedVerificationBySession = new Map()
   const pilotSessions = new Set()
+  const warnedMissingTestFileSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "command.execute.before": async (input) => {
@@ -785,6 +806,11 @@ export const VelaWorkflowPlugin = async (ctx) => {
         }
         if (input.sessionID) {
           editedSessions.add(input.sessionID)
+          if (targetPath) {
+            const files = editedFilesBySession.get(input.sessionID) || new Set()
+            files.add(targetPath)
+            editedFilesBySession.set(input.sessionID, files)
+          }
         }
         return
       }
@@ -908,6 +934,15 @@ export const VelaWorkflowPlugin = async (ctx) => {
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without .vela/pr.md PR handoff." }))
           throw new Error("Vela 交付 session 结束时没有 .vela/pr.md。本地 commit 后，请写包含公共 PR 标题/正文、验证证据、commit SHA 和分支的 PR handoff。Vela task id 只能放在 Internal Notes。")
+        }
+        if (deliverySessions.has(sid) && !warnedMissingTestFileSessions.has(sid)) {
+          const changedProductionFiles = productionFilesWithoutTests(Array.from(editedFilesBySession.get(sid) || []))
+          if (changedProductionFiles.length > 0) {
+            warnedMissingTestFileSessions.add(sid)
+            recordWorkflowWarnings(directory, [
+              "Vela warning: 本次执行修改了生产代码但没有修改任何可回归测试文件。测试应写入仓库内 test/spec 文件并被 git diff 跟踪；curl、build、node --check 和现有无关测试只能作为补充验证。"
+            ])
+          }
         }
       }
     }

@@ -1,6 +1,6 @@
-import { mkdtempSync, existsSync, lstatSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRepoRunner, createRepoRunnerFromEnv } from "../src/index.js";
@@ -29,6 +29,25 @@ describe("repo worktree runner", () => {
     expect(worktree.path).toBe(resolve(worktreeRoot, "task-1"));
     expect(diff.full).toContain("+hello from task");
     expect(diff.stat).toContain("README.md");
+  });
+
+  it("excludes Vela runtime artifacts from task worktree git status", () => {
+    const { baseRepoPath, worktreeRoot } = createFixtureRepo();
+    const runner = createRepoRunner({ baseRepoPath, worktreeRoot });
+    const worktree = runner.createTaskWorktree({ taskId: "artifact-task" });
+
+    mkdirSync(join(worktree.path, ".vela"));
+    writeFileSync(join(worktree.path, ".vela", "agent-mode.json"), "{}\n");
+    writeFileSync(join(worktree.path, ".vela", "plan.md"), "# Plan\n");
+    writeFileSync(join(worktree.path, ".vela", "pr.md"), "# PR\n");
+    writeFileSync(join(worktree.path, "README.md"), "changed\n");
+
+    const status = git(worktree.path, "status", "--porcelain");
+    const excludePath = git(worktree.path, "rev-parse", "--git-path", "info/exclude");
+
+    expect(status).toContain("README.md");
+    expect(status).not.toContain(".vela");
+    expect(readText(resolveMaybe(worktree.path, excludePath))).toContain("/.vela/");
   });
 
   it("creates task worktrees from the latest upstream baseline when available", () => {
@@ -177,6 +196,14 @@ function cloneRemote(remotePath: string, name: string): string {
   git(clonePath, "config", "user.email", "vela@example.test");
   git(clonePath, "config", "user.name", "Vela Test");
   return clonePath;
+}
+
+function resolveMaybe(cwd: string, path: string): string {
+  return isAbsolute(path) ? path : resolve(cwd, path);
+}
+
+function readText(path: string): string {
+  return readFileSync(path, "utf8");
 }
 
 function git(cwd: string, ...args: string[]): string {

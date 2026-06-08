@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export const repoRunnerPackageName = "@vela/repo-runner";
 
@@ -60,6 +60,7 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
       const branch = `vela/${safeTaskId}`;
 
       git(baseRepoPath, "worktree", "add", "-b", branch, worktreePath, baseSha);
+      excludeVelaRuntimeArtifacts(worktreePath);
       if (options.linkDependencyDirs) {
         linkDependencyDirs(baseRepoPath, worktreePath);
       }
@@ -112,6 +113,16 @@ export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): R
 
 function resolveTaskWorktreePath(worktreeRoot: string, safeTaskId: string, layout: "flat" | "task-root"): string {
   return layout === "task-root" ? resolveManagedPath(worktreeRoot, safeTaskId, "worktree") : resolveManagedPath(worktreeRoot, safeTaskId);
+}
+
+function excludeVelaRuntimeArtifacts(worktreePath: string): void {
+  const rawExcludePath = git(worktreePath, "rev-parse", "--git-path", "info/exclude");
+  const excludePath = isAbsolute(rawExcludePath) ? rawExcludePath : resolve(worktreePath, rawExcludePath);
+  mkdirSync(dirname(excludePath), { recursive: true });
+  const current = existsSync(excludePath) ? readFileSync(excludePath, "utf8") : "";
+  if (current.split(/\r?\n/).some((line) => line.trim() === "/.vela/")) return;
+  const prefix = current.length === 0 || current.endsWith("\n") ? "" : "\n";
+  appendFileSync(excludePath, `${prefix}# Vela runtime artifacts\n/.vela/\n`);
 }
 
 function linkDependencyDirs(baseRepoPath: string, worktreePath: string): void {
