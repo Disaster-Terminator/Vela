@@ -13,7 +13,23 @@ import {
 
 function writePlan(worktree: string, content = "# Plan\n\n<!-- vela:plan-ready -->\n") {
   mkdirSync(join(worktree, ".vela"), { recursive: true });
-  writeFileSync(join(worktree, ".vela", "plan.md"), content);
+  const defaultPlan = [
+    "# Plan",
+    "",
+    "## Workflow Profile",
+    "",
+    "taskType: maintenance",
+    "requiredEvidence:",
+    "- changed or added test, or explicit no-test rationale",
+    "- focused verification command result",
+    "",
+    "Verification:",
+    "- `pnpm test`",
+    "",
+    "<!-- vela:plan-ready -->",
+    ""
+  ].join("\n");
+  writeFileSync(join(worktree, ".vela", "plan.md"), content === "# Plan\n\n<!-- vela:plan-ready -->\n" ? defaultPlan : content);
 }
 
 function writePrHandoff(worktree: string, content = "# PR\n\n## 验证\n- pnpm test passed\n") {
@@ -112,7 +128,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
     expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
-    expect(pilot).toContain("任务阅读、任务理解、决策来源清单");
+    expect(pilot).toContain("任务阅读、任务理解、Workflow Profile、决策来源清单");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
@@ -183,7 +199,8 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("# 编写计划");
     expect(writingPlans).toContain("在当前仓库 worktree cwd 下写唯一可执行 Vela 计划");
     expect(writingPlans).toContain("计划必须用中文");
-    expect(writingPlans).toContain("任务阅读、任务理解、决策来源清单、低风险假设");
+    expect(writingPlans).toContain("任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设");
+    expect(writingPlans).toContain("requiredEvidence");
     expect(writingPlans).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
     expect(writingPlans).toContain("RED/GREEN 测试优先步骤");
@@ -410,6 +427,13 @@ describe("Vela OpenCode profile files", () => {
       worktree,
       [
         "# Plan",
+        "",
+        "## Workflow Profile",
+        "",
+        "taskType: feature",
+        "requiredEvidence:",
+        "- changed or added test",
+        "- focused verification command result",
         "",
         "Verification:",
         "- `pnpm test`",
@@ -809,10 +833,10 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("blocks when delivery changes production files without tracked tests", async () => {
-    const taskId = "task-for-missing-test-warning";
+  it("blocks ready plans that omit workflow-profile test strategy", async () => {
+    const taskId = "task-for-missing-profile-test-strategy";
     const sessionID = "ses_build_missing_test_warning";
-    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-test-warning-"));
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-profile-test-strategy-"));
     const worktree = join(root, taskId);
     writePlan(
       worktree,
@@ -845,24 +869,9 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
-      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
-      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "pnpm test" }, { args: {} });
-      await hooks["tool.execute.after"](
-        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
-        { args: {}, state: { structured: { exitCode: 0 } } }
-      );
-      await hooks["tool.execute.after"](
-        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
-        { args: {}, state: { structured: { exitCode: 0 } } }
-      );
-      writePrHandoff(worktree);
-
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有修改任何可回归测试文件");
-
-      const flagPath = join(worktree, ".vela", "verification-status.json");
-      expect(existsSync(flagPath)).toBe(true);
-      expect(readFileSync(flagPath, "utf8")).toContain("Production code changed without a regression test file");
+      await expect(
+        hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] })
+      ).rejects.toThrow("Workflow Profile");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -878,6 +887,13 @@ describe("Vela OpenCode profile files", () => {
       worktree,
       [
         "# Plan",
+        "",
+        "## Workflow Profile",
+        "",
+        "taskType: feature",
+        "requiredEvidence:",
+        "- changed or added test",
+        "- focused verification command result",
         "",
         "Verification:",
         "- `pnpm test`",
@@ -942,6 +958,13 @@ describe("Vela OpenCode profile files", () => {
       [
         "# Plan",
         "",
+        "## Workflow Profile",
+        "",
+        "taskType: feature",
+        "requiredEvidence:",
+        "- changed or added test",
+        "- focused verification command result",
+        "",
         "Verification:",
         "- `npm test`",
         "",
@@ -1003,6 +1026,13 @@ describe("Vela OpenCode profile files", () => {
       planPath,
       [
         "# Plan",
+        "",
+        "## Workflow Profile",
+        "",
+        "taskType: feature",
+        "requiredEvidence:",
+        "- changed or added test",
+        "- focused verification command result",
         "",
         "- [ ] Write test",
         "- [ ] Implement feature",
@@ -1068,16 +1098,22 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("blocks delivery completion after production edits without a changed test file", async () => {
-    const taskId = "task-for-missing-test-file";
+  it("blocks ready plans that neither require tests nor provide a no-test rationale", async () => {
+    const taskId = "task-for-missing-required-evidence";
     const sessionID = "ses_missing_test_file";
-    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-test-file-"));
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-required-evidence-"));
     const worktree = join(root, taskId);
     mkdirSync(join(worktree, ".vela"), { recursive: true });
     writeFileSync(
       join(worktree, ".vela", "plan.md"),
       [
         "# Plan",
+        "",
+        "## Workflow Profile",
+        "",
+        "taskType: feature",
+        "requiredEvidence:",
+        "- focused verification command result",
         "",
         "- [x] Write test",
         "- [x] Implement feature",
@@ -1106,20 +1142,9 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
-      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_edit" }, { args: { filePath: "src/app.ts" } });
-      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "pnpm test" }, { args: {} });
-      await hooks["tool.execute.after"](
-        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
-        { args: {}, state: { structured: { exitCode: 0 } } }
-      );
-      await hooks["tool.execute.after"](
-        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
-        { args: {}, state: { structured: { exitCode: 0 } } }
-      );
-      writePrHandoff(worktree);
-
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有修改任何可回归测试文件");
+      await expect(
+        hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] })
+      ).rejects.toThrow("requiredEvidence");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
