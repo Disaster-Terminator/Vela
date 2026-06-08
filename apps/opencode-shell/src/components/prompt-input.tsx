@@ -1330,6 +1330,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       fallbackLabel: language.t("dialog.model.select.title"),
     }),
   )
+  const modelBindingBadge = () => (
+    <Show when={displayedModel().badge}>
+      <span
+        data-model-binding={displayedModel().badge}
+        class="shrink-0 rounded-[4px] border border-v2-border-border bg-v2-surface-surface-muted px-1 text-[10px] font-[520] leading-4 text-v2-text-text-muted"
+      >
+        {displayedModel().badge}
+      </span>
+    </Show>
+  )
 
   const modelControl = () => (
     <Show when={!providersLoading()}>
@@ -1363,6 +1373,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 />
               </Show>
               <span class="truncate">{displayedModel().name}</span>
+              {modelBindingBadge()}
               <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
             </Button>
           </TooltipKeybind>
@@ -1395,6 +1406,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               />
             </Show>
             <span class="truncate">{displayedModel().name}</span>
+            {modelBindingBadge()}
             <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
           </ModelSelectorPopover>
         </TooltipKeybind>
@@ -1839,6 +1851,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                     />
                                   </Show>
                                   <span class="truncate">{displayedModel().name}</span>
+                                  {modelBindingBadge()}
                                   <Icon name="chevron-down" size="small" class="shrink-0" />
                                 </Button>
                               </TooltipKeybind>
@@ -1870,6 +1883,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                   />
                                 </Show>
                                 <span class="truncate">{displayedModel().name}</span>
+                                {modelBindingBadge()}
                                 <Icon name="chevron-down" size="small" class="shrink-0" />
                               </ModelSelectorPopover>
                             </TooltipKeybind>

@@ -17,6 +17,7 @@ describe("resolvePromptModelDisplay", () => {
       bound: true,
       name: "openai/deepseek-v4-flash",
       providerID: "litellm-cloud",
+      badge: "session",
     })
   })
 
@@ -36,6 +37,7 @@ describe("resolvePromptModelDisplay", () => {
       bound: false,
       name: "openai/deepseek-v4-flash",
       providerID: "litellm-cloud",
+      badge: undefined,
     })
   })
 
@@ -50,6 +52,7 @@ describe("resolvePromptModelDisplay", () => {
       bound: false,
       name: "Big Pickle",
       providerID: "opencode",
+      badge: undefined,
     })
   })
 })

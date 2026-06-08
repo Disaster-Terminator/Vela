@@ -26,6 +26,7 @@ export function resolvePromptModelDisplay(input: {
       bound: false,
       name: input.currentModel.name ?? input.selectedModel.modelID,
       providerID: input.selectedModel.providerID,
+      badge: undefined,
     }
   }
 
@@ -36,6 +37,7 @@ export function resolvePromptModelDisplay(input: {
       bound: true,
       name: bound?.name ?? sessionModel.id,
       providerID: sessionModel.providerID,
+      badge: "session",
     }
   }
 
@@ -43,5 +45,6 @@ export function resolvePromptModelDisplay(input: {
     bound: false,
     name: input.currentModel?.name ?? input.fallbackLabel,
     providerID: input.currentModel?.provider.id,
+    badge: undefined,
   }
 }
