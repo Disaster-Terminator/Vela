@@ -167,15 +167,14 @@ function velaWritingPlansSkill(): string {
     "## 计划契约",
     "",
     "- 除非用户明确要求其他语言，否则计划必须用中文。",
-    "- 必须包含：任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
-    "- Workflow Profile 必须声明 `taskType` 和 `requiredEvidence`。`requiredEvidence` 至少要包含可回归测试证据，或明确的 no-test rationale / 测试面豁免理由。",
+    "- 必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。agent 偏好或推断不是已确认决策。",
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。无法给出确认来源的产品语义必须用 `question` 澄清，或保持计划未 ready。",
     "- 使用具体路径和命令。不要写 TBD、TODO、后续实现等占位说法。",
     "- 计划范围只覆盖当前 Vela 任务和当前用户回答。",
     "- 不要创建额外 worktree、设计文档、commit、push、PR 或子代理交接。",
-    "- 行为变化、bug 修复或重构必须为每个变化面写 RED/GREEN 测试优先步骤，并把它写入 Workflow Profile 的 `requiredEvidence`。如果没有可行测试面，用 `question` 上浮，或在 `requiredEvidence` 写明确 no-test rationale；不要把缺口藏成假设。",
+    "- 行为变化、bug 修复或重构必须为每个变化面写 RED/GREEN 测试优先步骤。如果没有可行测试面，用 `question` 上浮，或在计划里写明确的无法测试理由；不要把缺口藏成假设。",
     "- 对行为变化，静态检查、grep 或读源码不能作为唯一验证。",
     "- 低风险假设不能包含会改变 API 默认值、权限可见性、跳转、校验、迁移语义、展示位置、展示阈值、文案或验收标准的决策；这些要么来自用户/仓库证据，要么用 `question` 澄清。",
     "",
@@ -350,13 +349,12 @@ function pilotPrompt(): string {
     "- 写或修订计划前，用 OpenCode 原生 skill 工具加载 compact `superpowers/writing-plans`。新功能、bug 修复、重构或行为变化，在写计划前加载 compact `superpowers/brainstorming`。",
     "- 按 Vela launch prompt 给出的精确路径写或更新 `.vela/plan.md`，路径相对当前仓库 worktree cwd。",
     "- 除非用户需求明确要求其他语言，否则计划必须用中文。",
-    "- 计划必须包含：任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
-    "- Workflow Profile 必须声明 `taskType` 和 `requiredEvidence`。`requiredEvidence` 至少要包含可回归测试证据，或明确的 no-test rationale / 测试面豁免理由。",
+    "- 计划必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。仓库推断可以支撑低风险假设，但不是已确认用户决策。",
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。这表示产品语义没有确认来源，必须用 OpenCode `question` 澄清，或保持计划未 ready。",
     "- 低风险假设只能覆盖不会改变代码形状、测试、契约或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
-    "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，把测试策略写入 `requiredEvidence`，并包含真实表面 QA 步骤。",
+    "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤；如果没有可行测试面，用 OpenCode `question` 上浮或在计划里写明确的无法测试理由。",
     "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；只有所有会改变实现或验收的决策都有来源时，才直接写 ready 计划。",
     "- 只有没有阻塞澄清且计划可执行时，才追加 `<!-- vela:plan-ready -->`。",
     "- plan-ready 回复不要包含长执行流水。可执行细节属于 `.vela/plan.md`；用户选择 `执行计划` 后直接执行该计划。",
@@ -522,46 +520,6 @@ function currentAgent(input, directory) {
   }
 }
 
-function markdownSectionText(markdown, headingPattern) {
-  const lines = String(markdown).split(/\\r?\\n/)
-  const result = []
-  let active = false
-  for (const line of lines) {
-    const heading = line.match(/^#+\\s+(.+)$/)?.[1]?.trim() || ""
-    if (heading) {
-      if (active) break
-      active = headingPattern.test(heading)
-      continue
-    }
-    if (active) result.push(line)
-  }
-  return result.join("\\n")
-}
-
-function planReadyContractErrors(planText) {
-  const profileText = markdownSectionText(planText, /^(?:Workflow Profile|工作流(?:画像|配置|Profile))$/i)
-  const errors = []
-  if (!profileText.trim()) {
-    errors.push("missing Workflow Profile section")
-    return errors
-  }
-  if (!/taskType\\s*[:：]|任务类型\\s*[:：]/i.test(profileText)) {
-    errors.push("Workflow Profile missing taskType")
-  }
-  if (!/requiredEvidence\\s*[:：]|(?:必要|所需|需要的?)证据\\s*[:：]/i.test(profileText)) {
-    errors.push("Workflow Profile missing requiredEvidence")
-    return errors
-  }
-  const declaresRegressionTest =
-    /(?:changed or added test|regression test|可回归测试|新增(?:或修改)?测试|修改测试|测试文件|RED\\s*\\/\\s*GREEN|红绿|TDD)/i.test(profileText)
-  const declaresNoTestRationale =
-    /(?:explicit no-test rationale|no-test rationale|test-surface exemption|测试面豁免|无测试理由|无法测试|不可行测试面|没有可行测试面|未新增可回归测试文件.*(?:原因|理由|不可行|豁免))/i.test(profileText)
-  if (!declaresRegressionTest && !declaresNoTestRationale) {
-    errors.push("requiredEvidence must declare regression-test evidence or an explicit no-test rationale")
-  }
-  return errors
-}
-
 function assertPlanReady(directory, input) {
   const taskId = currentTaskId(input, directory)
   if (!taskId) throw new Error("Vela task id is missing; cannot switch from planning to build.")
@@ -570,8 +528,6 @@ function assertPlanReady(directory, input) {
   const planText = readFileSync(planPath, "utf8")
   if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
   if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
-  const contractErrors = planReadyContractErrors(planText)
-  if (contractErrors.length > 0) throw new Error("Vela plan is not ready: " + contractErrors.join("; "))
   return planText
 }
 

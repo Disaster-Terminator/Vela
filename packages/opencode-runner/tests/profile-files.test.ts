@@ -13,23 +13,7 @@ import {
 
 function writePlan(worktree: string, content = "# Plan\n\n<!-- vela:plan-ready -->\n") {
   mkdirSync(join(worktree, ".vela"), { recursive: true });
-  const defaultPlan = [
-    "# Plan",
-    "",
-    "## Workflow Profile",
-    "",
-    "taskType: maintenance",
-    "requiredEvidence:",
-    "- changed or added test, or explicit no-test rationale",
-    "- focused verification command result",
-    "",
-    "Verification:",
-    "- `pnpm test`",
-    "",
-    "<!-- vela:plan-ready -->",
-    ""
-  ].join("\n");
-  writeFileSync(join(worktree, ".vela", "plan.md"), content === "# Plan\n\n<!-- vela:plan-ready -->\n" ? defaultPlan : content);
+  writeFileSync(join(worktree, ".vela", "plan.md"), content);
 }
 
 function writePrHandoff(worktree: string, content = "# PR\n\n## 验证\n- pnpm test passed\n") {
@@ -128,7 +112,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
     expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
-    expect(pilot).toContain("任务阅读、任务理解、Workflow Profile、决策来源清单");
+    expect(pilot).toContain("任务阅读、任务理解、决策来源清单");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(pilot).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
@@ -201,8 +185,7 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("# 编写计划");
     expect(writingPlans).toContain("在当前仓库 worktree cwd 下写唯一可执行 Vela 计划");
     expect(writingPlans).toContain("计划必须用中文");
-    expect(writingPlans).toContain("任务阅读、任务理解、Workflow Profile、决策来源清单、低风险假设");
-    expect(writingPlans).toContain("requiredEvidence");
+    expect(writingPlans).toContain("任务阅读、任务理解、决策来源清单、低风险假设");
     expect(writingPlans).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(writingPlans).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
@@ -430,13 +413,6 @@ describe("Vela OpenCode profile files", () => {
       worktree,
       [
         "# Plan",
-        "",
-        "## Workflow Profile",
-        "",
-        "taskType: feature",
-        "requiredEvidence:",
-        "- changed or added test",
-        "- focused verification command result",
         "",
         "Verification:",
         "- `pnpm test`",
@@ -836,10 +812,10 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("blocks ready plans that omit workflow-profile test strategy", async () => {
-    const taskId = "task-for-missing-profile-test-strategy";
+  it("allows ready plans without Vela-private workflow profile schemas", async () => {
+    const taskId = "task-for-plan-without-private-schema";
     const sessionID = "ses_build_missing_test_warning";
-    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-profile-test-strategy-"));
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-without-private-schema-"));
     const worktree = join(root, taskId);
     writePlan(
       worktree,
@@ -874,7 +850,7 @@ describe("Vela OpenCode profile files", () => {
 
       await expect(
         hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] })
-      ).rejects.toThrow("Workflow Profile");
+      ).resolves.toBeUndefined();
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -890,13 +866,6 @@ describe("Vela OpenCode profile files", () => {
       worktree,
       [
         "# Plan",
-        "",
-        "## Workflow Profile",
-        "",
-        "taskType: feature",
-        "requiredEvidence:",
-        "- changed or added test",
-        "- focused verification command result",
         "",
         "Verification:",
         "- `pnpm test`",
@@ -961,13 +930,6 @@ describe("Vela OpenCode profile files", () => {
       [
         "# Plan",
         "",
-        "## Workflow Profile",
-        "",
-        "taskType: feature",
-        "requiredEvidence:",
-        "- changed or added test",
-        "- focused verification command result",
-        "",
         "Verification:",
         "- `npm test`",
         "",
@@ -1030,13 +992,6 @@ describe("Vela OpenCode profile files", () => {
       [
         "# Plan",
         "",
-        "## Workflow Profile",
-        "",
-        "taskType: feature",
-        "requiredEvidence:",
-        "- changed or added test",
-        "- focused verification command result",
-        "",
         "- [ ] Write test",
         "- [ ] Implement feature",
         "",
@@ -1095,59 +1050,6 @@ describe("Vela OpenCode profile files", () => {
       );
       writePrHandoff(worktree);
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
-    } finally {
-      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
-      else process.env.VELA_API_URL = originalApiUrl;
-    }
-  });
-
-  it("blocks ready plans that neither require tests nor provide a no-test rationale", async () => {
-    const taskId = "task-for-missing-required-evidence";
-    const sessionID = "ses_missing_test_file";
-    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-required-evidence-"));
-    const worktree = join(root, taskId);
-    mkdirSync(join(worktree, ".vela"), { recursive: true });
-    writeFileSync(
-      join(worktree, ".vela", "plan.md"),
-      [
-        "# Plan",
-        "",
-        "## Workflow Profile",
-        "",
-        "taskType: feature",
-        "requiredEvidence:",
-        "- focused verification command result",
-        "",
-        "- [x] Write test",
-        "- [x] Implement feature",
-        "",
-        "Verification:",
-        "- `pnpm test`",
-        "",
-        "<!-- vela:plan-ready -->"
-      ].join("\n")
-    );
-
-    const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow-missing-test-file.mjs");
-    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
-
-    const originalApiUrl = process.env.VELA_API_URL;
-    process.env.VELA_API_URL = "http://vela.test/";
-    try {
-      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
-      const hooks = await plugin.default({
-        directory: worktree,
-        fetch: async () =>
-          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          })
-      });
-
-      await expect(
-        hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] })
-      ).rejects.toThrow("requiredEvidence");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
