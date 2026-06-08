@@ -328,7 +328,7 @@ This plan does not redo:
 
 - No source files beyond Tasks 1-5.
 
-- [ ] **Step 1: Review diff**
+- [x] **Step 1: Review diff**
 
   Run:
 
@@ -339,7 +339,7 @@ This plan does not redo:
 
   Expected: only files listed in this plan changed.
 
-- [ ] **Step 2: Commit with script**
+- [x] **Step 2: Commit with script**
 
   Run:
 
@@ -350,7 +350,7 @@ This plan does not redo:
 
   Expected: commit succeeds.
 
-- [ ] **Step 3: Push with script**
+- [x] **Step 3: Push with script**
 
   Run:
 

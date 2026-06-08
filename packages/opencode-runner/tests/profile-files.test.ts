@@ -116,6 +116,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("允许继续问下一批");
     expect(pilot).toContain("API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
     expect(pilot).toContain("不能写成低风险假设后 plan-ready");
+    expect(pilot).toContain("复杂 L2 需求或产品语义");
+    expect(pilot).toContain("不能用“保守”“低风险”“常规”自判通过");
     expect(pilot).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
     expect(pilot).toContain("`.vela/plan.md`");
     expect(pilot).toContain("`.vela/pr.md`");
@@ -251,6 +253,8 @@ describe("Vela OpenCode profile files", () => {
     expect(tdd).toContain("新功能、bug 修复、重构和行为变化");
     expect(tdd).toContain("测试必须写入当前仓库内的测试文件");
     expect(tdd).toContain("能在 `git diff --name-only` 中看到");
+    expect(tdd).toContain("必须创建最小可跟踪测试文件或 test seam");
+    expect(tdd).toContain("用户通过 OpenCode 原生 `question` 明确豁免");
     expect(tdd).toContain("后端和前端行为变化各自需要覆盖");
     expect(tdd).toContain("没有后端 controller 测试基础设施");
     expect(tdd).toContain("没有前端组件测试基础设施");
@@ -267,6 +271,7 @@ describe("Vela OpenCode profile files", () => {
     expect(verification).toContain("浏览器 UI 用浏览器，API 用 HTTP 调用");
     expect(verification).toContain("必须列出新增或修改的测试文件");
     expect(verification).toContain("未新增可回归测试文件");
+    expect(verification).toContain("必须引用用户通过 OpenCode `question` 明确豁免");
     expect(verification).toContain("`.vela/*` 是 Vela 运行态 artifact");
     expect(verification).toContain("/api/tasks/<taskId>/artifact-gates/sync");
     expect(verification).toContain("`controls.canCreatePr` 为 true");

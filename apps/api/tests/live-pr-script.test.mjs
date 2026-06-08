@@ -17,6 +17,8 @@ describe("live PR async runner script", () => {
     expect(config.paths.runDir).toBe("/repo/.vela/live-runs/live-test");
     expect(config.paths.repoDir).toBe("/repo/.vela/live-runs/live-test/repo");
     expect(config.paths.evidenceDir).toBe("/repo/.vela/live-runs/live-test/evidence");
+    expect(config.paths.runtimeDir).toBe("/repo/.vela/live-runs/live-test/runtime");
+    expect(config.paths.profileRoot).toBe("/repo/.vela/live-runs/live-test/opencode-profile");
     expect(config.env).toMatchObject({
       CI: "1",
       VELA_E2E: "1",
@@ -27,11 +29,34 @@ describe("live PR async runner script", () => {
       VELA_WEB_BASE_URL: "http://127.0.0.1:19102",
       VELA_API_BASE_URL: "http://127.0.0.1:19101",
       VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
+      VELA_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
+      VELA_ACTIVE_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
       VELA_EVIDENCE_DIR: "/repo/.vela/live-runs/live-test/evidence",
+      VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela/live-runs/live-test/opencode-profile",
       VELA_SANDBOX_REPO_PATH: "/sandbox",
       VELA_WORKTREE_ROOT: "/repo/.vela/live-runs/live-test/tasks"
     });
-    expect(config.playwrightArgs).toEqual(["acceptance:live-pr"]);
+    expect(config.preflightArgs).toEqual([
+      "--filter",
+      "@vela/core",
+      "--filter",
+      "@vela/opencode-runner",
+      "--filter",
+      "@vela/pr",
+      "--filter",
+      "@vela/repo-runner",
+      "--filter",
+      "@vela/storage",
+      "--filter",
+      "@vela/verifier",
+      "build"
+    ]);
+    expect(config.steps).toEqual([
+      ["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]],
+      ["pnpm", config.preflightArgs],
+      ["pnpm", ["run", "acceptance:live-pr:current"]]
+    ]);
+    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:current"]);
   });
 
   it("supports headless mode for unattended runs", () => {
@@ -44,6 +69,7 @@ describe("live PR async runner script", () => {
     });
 
     expect(config.mode).toBe("headless");
-    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:headless"]);
+    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:current:headless"]);
+    expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:current:headless"]]);
   });
 });

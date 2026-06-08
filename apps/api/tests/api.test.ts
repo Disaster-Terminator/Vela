@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ChangeArtifact, PrArtifact, Task, TaskRuntimeBinding, VerifyReport } from "@vela/core";
 import { buildApiApp, type CreatePrInput } from "../src/index.js";
+import { createSqliteStorage } from "@vela/storage";
 
 function writePlan(worktree: string, content = "# Build plan\n\nDo the work.\n\n<!-- vela:plan-ready -->\n") {
   mkdirSync(join(worktree, ".vela"), { recursive: true });
@@ -1087,6 +1088,147 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("consumes matched native OpenCode questions when a reply is observed", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-question-resolved-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: postPlanQuestionAskedEvent(worktree)
+    });
+    const firstReply = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: questionRepliedEvent(worktree, [["执行计划"]])
+    });
+    const duplicateReply = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: questionRepliedEvent(worktree, [["执行计划"]])
+    });
+
+    expect(firstReply.json()).toMatchObject({ action: "pilot_execute_plan" });
+    expect(duplicateReply.json()).toMatchObject({ accepted: true, questionId: "que_plan_decision" });
+    expect(duplicateReply.json().action).toBeUndefined();
+    await app.close();
+  });
+
+  it("reconciles stale pending OpenCode questions from recorded reply events", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-question-reconciled-"));
+    const dbDir = mkdtempSync(join(tmpdir(), "vela-runtime-question-reconciled-db-"));
+    const dbPath = join(dbDir, "vela.db");
+    const app = buildApiApp({
+      databasePath: dbPath,
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: postPlanQuestionAskedEvent(worktree)
+    });
+    const staleStore = createSqliteStorage({ databasePath: dbPath });
+    staleStore.appendEvent({
+      id: "event-stale-question-replied",
+      taskId,
+      type: "runtime_event",
+      stage: "planning",
+      payload: {
+        subtype: "question_replied",
+        questionId: "que_plan_decision",
+        answers: [["执行计划"]]
+      },
+      createdAt: "2026-06-08T00:00:01.000Z"
+    });
+    staleStore.close();
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().blockingInteraction).toBeNull();
+    await app.close();
+  });
+
+  it("clears stored native OpenCode questions when they are rejected through Vela", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-question-rejected-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      runtimeAdapter: {
+        async steer() {},
+        async abort() {},
+        async respondPermission() {},
+        async rejectQuestion() {}
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: postPlanQuestionAskedEvent(worktree)
+    });
+    const beforeReject = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const rejected = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/questions/que_plan_decision/reject` });
+    const afterReject = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(beforeReject.json().blockingInteraction).toMatchObject({
+      kind: "question",
+      source: "opencode_runtime",
+      question: {
+        answerMode: "runtime_question",
+        questionId: "que_plan_decision"
+      }
+    });
+    expect(rejected.statusCode).toBe(200);
+    expect(afterReject.json().blockingInteraction).toBeNull();
+    await app.close();
+  });
+
+  it("clears stale local questions even when the OpenCode backend reject fails", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-question-stale-rejected-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      runtimeAdapter: {
+        async steer() {},
+        async abort() {},
+        async respondPermission() {},
+        async rejectQuestion() {
+          throw new Error("question not found");
+        }
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: postPlanQuestionAskedEvent(worktree)
+    });
+    const rejected = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/questions/que_plan_decision/reject` });
+    const afterReject = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(rejected.statusCode).toBe(200);
+    expect(rejected.json()).toMatchObject({ accepted: true, runtimeRejected: false, runtimeError: "question not found" });
+    expect(afterReject.json().blockingInteraction).toBeNull();
+    await app.close();
+  });
+
   it("repairs matched post-plan execution replies when the plan is not ready", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-plan-reply-unready-"));
     const app = buildApiApp({
@@ -1131,6 +1273,79 @@ describe("Vela OpenCode-native API", () => {
           type: "stage_transitioned",
           stage: "needs_repair",
           payload: expect.objectContaining({ reason: "post_plan_decision_before_plan_ready" })
+        })
+      ])
+    );
+    await app.close();
+  });
+
+  it("does not execute directly from needs_repair before the repair gate is resolved", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-plan-repair-blocks-run-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, "# Draft plan\n\nNo ready marker yet.\n");
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: postPlanQuestionAskedEvent(worktree)
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: questionRepliedEvent(worktree, [["执行计划"]])
+    });
+
+    const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(execute.statusCode).toBe(409);
+    expect(execute.json()).toMatchObject({ error: "task does not have a ready plan" });
+    expect(snapshot.json().task.stage).toBe("needs_repair");
+    expect(snapshot.json().controls.canRun).toBe(false);
+    await app.close();
+  });
+
+  it("recovers a plan-ready task from the post-plan repair state once the ready marker is present", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-plan-repair-recovery-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, "# Draft plan\n\nNo ready marker yet.\n");
+
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: postPlanQuestionAskedEvent(worktree)
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: questionRepliedEvent(worktree, [["执行计划"]])
+    });
+    writePlan(worktree);
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.statusCode).toBe(200);
+    expect(snapshot.json().task.stage).toBe("plan_ready");
+    expect(snapshot.json().repair).toBeUndefined();
+    expect(snapshot.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "stage_transitioned",
+          stage: "plan_ready",
+          payload: expect.objectContaining({ reason: "post_plan_repair_resolved" })
         })
       ])
     );

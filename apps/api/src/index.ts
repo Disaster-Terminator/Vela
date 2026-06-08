@@ -340,9 +340,11 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const validation = validateRuntimeEventBinding(binding, request.body);
     if (validation) return reply.code(409).send({ error: validation });
     const translated = translateOpenCodeEvent(request.body);
-    const result = appendTranslatedOpenCodeEvent(storage, task, translated);
+    const matchedQuestionRecord =
+      translated.type === "question_replied" ? matchedStoredQuestionRequestRecord(storage, task.id, translated.questionId) : undefined;
+    const matchedQuestion = matchedQuestionRecord ? storedQuestionRequest(matchedQuestionRecord) : undefined;
+    const result = appendTranslatedOpenCodeEvent(storage, task, translated, matchedQuestionRecord);
     if (translated.type === "question_replied") {
-      const matchedQuestion = matchedStoredQuestionRequest(storage, task.id, translated.questionId);
       const decision = velaPlanDecisionAnswer(matchedQuestion, translated.answers);
       if (decision === "execute_plan") {
         const synced = syncArtifacts(storage, task, options);
@@ -421,6 +423,7 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       const pendingQuestion = pendingQuestions.find((item) => item.id === request.params.questionId);
       const decision = velaPlanDecisionAnswer(pendingQuestion, request.body.answers ?? []);
       await options.runtimeAdapter?.respondQuestion?.(binding, request.params.questionId, request.body.answers ?? []);
+      resolveStoredQuestionReply(storage, matchedStoredQuestionRequestRecord(storage, task.id, request.params.questionId), request.body.answers ?? []);
       if (decision === "execute_plan") {
         const started = await startPilotExecution(storage, options, task.id, reply);
         if (!started) return;
@@ -443,8 +446,23 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (!task) return taskNotFound(reply);
     const binding = storage.getRuntimeBinding(task.id);
     if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
-    await options.runtimeAdapter?.rejectQuestion?.(binding, request.params.questionId);
-    return { accepted: true };
+    let runtimeRejected = false;
+    let runtimeError: string | undefined;
+    try {
+      if (options.runtimeAdapter?.rejectQuestion) {
+        await options.runtimeAdapter.rejectQuestion(binding, request.params.questionId);
+        runtimeRejected = true;
+      }
+    } catch (error) {
+      runtimeError = formatUnknownError(error);
+      appendEvent(storage, task.id, "runtime_event", task.stage, {
+        subtype: "question_reject_failed",
+        questionId: request.params.questionId,
+        message: runtimeError
+      });
+    }
+    resolveStoredQuestionReject(storage, matchedStoredQuestionRequestRecord(storage, task.id, request.params.questionId));
+    return { accepted: true, runtimeRejected, ...(runtimeError ? { runtimeError } : {}) };
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/abort", async (request, reply) => {
@@ -725,10 +743,16 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
     appendEvent(storage, task.id, "stage_transitioned", "plan_ready", { reason: "plan_workspace_synced" });
     return { synced: true, task: updated };
   }
+  if (latest.stage === "needs_repair" && latestRepairReason(storage.listEvents(task.id)) === "post_plan_decision_before_plan_ready") {
+    const updated = storage.updateTaskStage(task.id, "plan_ready", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "plan_ready", { reason: "post_plan_repair_resolved" });
+    return { synced: true, task: updated };
+  }
   return { synced: true, task: latest };
 }
 
 function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
+  syncStoredQuestionRepliesFromEvents(storage, task);
   const planSynced = syncPlanArtifact(storage, task);
   const latestTask = planSynced.task;
   const failedVerification = syncFailedPluginVerificationStatus(storage, latestTask);
@@ -850,20 +874,25 @@ function pluginVerificationRepair(worktreePath: string) {
   };
 }
 
-function taskRepair(events: TaskEvent[], runtimeBinding: TaskRuntimeBinding | undefined) {
+function taskRepair(task: Task, events: TaskEvent[], runtimeBinding: TaskRuntimeBinding | undefined) {
+  if (task.stage !== "needs_repair") return undefined;
   const pluginRepair = runtimeBinding ? pluginVerificationRepair(runtimeBinding.worktree.path) : undefined;
   if (pluginRepair) return pluginRepair;
 
-  const latestRepairReason = [...events]
-    .reverse()
-    .find((event) => event.type === "stage_transitioned" && event.stage === "needs_repair" && typeof event.payload.reason === "string")?.payload.reason;
-  if (latestRepairReason === "post_plan_decision_before_plan_ready") {
+  const repairReason = latestRepairReason(events);
+  if (repairReason === "post_plan_decision_before_plan_ready") {
     return {
-      reason: latestRepairReason,
+      reason: repairReason,
       message: "已收到“执行计划”，但计划文件还没有 ready marker，已阻止进入执行。"
     };
   }
   return undefined;
+}
+
+function latestRepairReason(events: TaskEvent[]) {
+  return [...events]
+    .reverse()
+    .find((event) => event.type === "stage_transitioned" && event.stage === "needs_repair" && typeof event.payload.reason === "string")?.payload.reason;
 }
 
 function hasPassedPluginVerificationStatus(worktreePath: string) {
@@ -1079,10 +1108,60 @@ function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, a
 }
 
 function matchedStoredQuestionRequest(storage: SqliteStorage, taskId: string, backendQuestionId: string): OpenCodeQuestionRequest | undefined {
-  const record = [...storage.listQuestionRequests(taskId)]
+  const record = matchedStoredQuestionRequestRecord(storage, taskId, backendQuestionId);
+  return record ? storedQuestionRequest(record) : undefined;
+}
+
+function matchedStoredQuestionRequestRecord(storage: SqliteStorage, taskId: string, backendQuestionId: string): QuestionRequestRecord | undefined {
+  return [...storage.listQuestionRequests(taskId)]
     .reverse()
     .find((question) => question.backendQuestionId === backendQuestionId && question.status === "pending");
-  return record ? storedQuestionRequest(record) : undefined;
+}
+
+function resolveStoredQuestionReply(storage: SqliteStorage, record: QuestionRequestRecord | undefined, answers: string[][], resolvedAt = new Date().toISOString()): void {
+  if (!record) return;
+  storage.resolveQuestionRequest(record.id, {
+    status: "answered",
+    answers,
+    resolvedAt
+  });
+}
+
+function resolveStoredQuestionReject(storage: SqliteStorage, record: QuestionRequestRecord | undefined): void {
+  if (!record) return;
+  storage.resolveQuestionRequest(record.id, {
+    status: "rejected",
+    answers: [],
+    resolvedAt: new Date().toISOString()
+  });
+}
+
+function syncStoredQuestionRepliesFromEvents(storage: SqliteStorage, task: Task): void {
+  const repliesByQuestionId = new Map<string, { answers: string[][]; createdAt: string }>();
+  for (const event of storage.listEvents(task.id)) {
+    if (event.type !== "runtime_event" || event.payload.subtype !== "question_replied") continue;
+    const questionId = typeof event.payload.questionId === "string" ? event.payload.questionId : undefined;
+    const answers = stringMatrix(event.payload.answers);
+    if (!questionId || !answers) continue;
+    repliesByQuestionId.set(questionId, { answers, createdAt: event.createdAt });
+  }
+  if (repliesByQuestionId.size === 0) return;
+  for (const question of storage.listQuestionRequests(task.id)) {
+    if (question.status !== "pending" || !question.backendQuestionId) continue;
+    const reply = repliesByQuestionId.get(question.backendQuestionId);
+    if (!reply) continue;
+    resolveStoredQuestionReply(storage, question, reply.answers, reply.createdAt);
+  }
+}
+
+function stringMatrix(value: unknown): string[][] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const matrix: string[][] = [];
+  for (const row of value) {
+    if (!Array.isArray(row) || row.some((item) => typeof item !== "string")) return undefined;
+    matrix.push([...row]);
+  }
+  return matrix;
 }
 
 function storedQuestionRequest(record: QuestionRequestRecord): OpenCodeQuestionRequest | undefined {
@@ -1130,7 +1209,7 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
   }
   const synced = syncArtifacts(storage, task, options);
   task = synced.task;
-  if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
+  if (!["plan_ready", "executing", "failed"].includes(task.stage)) {
     reply.code(409).send({ error: "task does not have a ready plan" });
     return undefined;
   }
@@ -1178,7 +1257,7 @@ async function acceptPilotPlanExecution(storage: SqliteStorage, options: BuildAp
   return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
 }
 
-function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event: VelaOpenCodeEvent) {
+function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event: VelaOpenCodeEvent, matchedQuestionRecord?: QuestionRequestRecord) {
   if (event.type === "permission_requested") {
     storage.createPermissionRequest({
       id: randomUUID(),
@@ -1217,6 +1296,7 @@ function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event
     return { questionId: event.questionId };
   }
   if (event.type === "question_replied") {
+    resolveStoredQuestionReply(storage, matchedQuestionRecord, event.answers);
     appendEvent(storage, task.id, "runtime_event", task.stage, {
       subtype: "question_replied",
       questionId: event.questionId,
@@ -1285,7 +1365,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const pr = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
   const runtimeBinding = storage.getRuntimeBinding(task.id);
   const failedPluginVerification = runtimeBinding ? hasFailedPluginVerificationStatus(runtimeBinding.worktree.path) : false;
-  const repair = taskRepair(events, runtimeBinding);
+  const repair = taskRepair(task, events, runtimeBinding);
   const failedPrHandoffVerification = Boolean(prHandoffVerificationFailureReason(prHandoff));
   const hasVerificationEvidence = verify?.status === "passed" || (runtimeBinding ? hasPassedPluginVerificationStatus(runtimeBinding.worktree.path) : false);
   const prHandoffReady = task.stage === "pr_ready" && hasVerificationEvidence && !failedPluginVerification && !failedPrHandoffVerification;
@@ -1313,7 +1393,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
         : null),
     controls: {
       canAcceptPlan: task.stage === "plan_ready",
-      canRun: ["plan_ready", "failed", "needs_repair"].includes(task.stage),
+      canRun: ["plan_ready", "failed"].includes(task.stage),
       canAbort: ["planning", "executing", "waiting_permission", "waiting_question"].includes(task.stage),
       canCreatePr: prHandoffReady
     },
@@ -1327,9 +1407,31 @@ function artifactsForTask(storage: SqliteStorage, taskId: string) {
 
 function blockingInteraction(storage: SqliteStorage, task: Task) {
   const question = storage.listQuestionRequests(task.id).find((item) => item.status === "pending");
-  if (question) return { kind: "question", id: question.id, payload: question.payload };
+  const questionRequest = question ? storedQuestionRequest(question) : undefined;
+  if (questionRequest) {
+    return {
+      kind: "question",
+      source: "opencode_runtime",
+      question: {
+        answerMode: "runtime_question",
+        questionId: questionRequest.id,
+        questions: questionRequest.questions
+      }
+    };
+  }
   const permission = storage.listPermissionRequests(task.id).find((item) => item.status === "pending");
-  if (permission) return { kind: "permission", id: permission.id, payload: permission };
+  if (permission) {
+    return {
+      kind: "permission",
+      source: "opencode_runtime",
+      permission: {
+        id: permission.backendPermissionId ?? permission.id,
+        title: permission.tool,
+        command: permission.inputSummary,
+        risk: permission.riskLevel
+      }
+    };
+  }
   return null;
 }
 

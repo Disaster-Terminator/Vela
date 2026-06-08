@@ -332,7 +332,7 @@ test("create PR shows pending feedback and updates to the created PR state", asy
   await expect(page.getByRole("link", { name: /#42/ })).toBeVisible();
 });
 
-test("auto acceptance harness clicks question, permission, and create PR through public UI", async ({ page }) => {
+test("mock acceptance harness clicks question, permission, and create PR through public UI", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const autoTaskId = "auto-acceptance-fixture";
   let state: "question" | "permission" | "pr_ready" | "pr_created" = "question";

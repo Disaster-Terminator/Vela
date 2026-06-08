@@ -32,6 +32,8 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
   const runId = args.runId ?? `live-pr-${now.replace(/[-:.TZ]/g, "").slice(0, 14)}-${shortSha || "head"}`;
   const runDir = resolve(root, ".vela/live-runs", runId);
   const repoDir = resolve(runDir, "repo");
+  const runtimeDir = resolve(runDir, "runtime");
+  const profileRoot = resolve(runDir, "opencode-profile");
   const evidenceDir = resolve(runDir, "evidence");
   const playwrightOutputDir = resolve(runDir, "playwright-results");
   const playwrightReportDir = resolve(runDir, "playwright-report");
@@ -41,6 +43,27 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
   const shellBaseUrl = `http://127.0.0.1:${ports.shell}`;
   const opencodeServerUrl = `http://127.0.0.1:${ports.opencode}`;
   const sandboxRepoPath = args.repo ? resolve(root, args.repo) : undefined;
+  const playwrightArgs = [mode === "headless" ? "acceptance:live-pr:current:headless" : "acceptance:live-pr:current"];
+  const preflightArgs = [
+    "--filter",
+    "@vela/core",
+    "--filter",
+    "@vela/opencode-runner",
+    "--filter",
+    "@vela/pr",
+    "--filter",
+    "@vela/repo-runner",
+    "--filter",
+    "@vela/storage",
+    "--filter",
+    "@vela/verifier",
+    "build"
+  ];
+  const steps = [
+    ...(args.noInstall ? [] : [["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]]]),
+    ["pnpm", preflightArgs],
+    ["pnpm", ["run", ...playwrightArgs]]
+  ];
 
   return {
     schemaVersion: 1,
@@ -51,6 +74,8 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
     paths: {
       runDir,
       repoDir,
+      runtimeDir,
+      profileRoot,
       evidenceDir,
       logPath: resolve(runDir, "live-pr.log"),
       statusPath: resolve(runDir, "status.json")
@@ -67,14 +92,19 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_WEB_BASE_URL: webBaseUrl,
       VELA_API_BASE_URL: apiBaseUrl,
       VELA_OPENCODE_SHELL_URL: shellBaseUrl,
+      VELA_DATABASE_PATH: resolve(runtimeDir, "vela-api.db"),
+      VELA_ACTIVE_DATABASE_PATH: resolve(runtimeDir, "vela-api.db"),
       VELA_EVIDENCE_DIR: evidenceDir,
       VELA_PLAYWRIGHT_OUTPUT_DIR: playwrightOutputDir,
       VELA_PLAYWRIGHT_REPORT_DIR: playwrightReportDir,
+      VELA_OPENCODE_PROFILE_ROOT: profileRoot,
       ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
       VELA_WORKTREE_ROOT: resolve(runDir, "tasks")
     },
     install: !args.noInstall,
-    playwrightArgs: [mode === "headless" ? "acceptance:live-pr:headless" : "acceptance:live-pr"]
+    preflightArgs,
+    playwrightArgs,
+    steps
   };
 }
 
@@ -134,11 +164,11 @@ function run(args) {
   appendLog(status, `[live-pr] run ${status.runId} sha=${status.sha} mode=${status.mode}`);
 
   const env = { ...process.env, ...status.env };
-  const steps = [];
-  if (status.install) {
-    steps.push(["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]]);
-  }
-  steps.push(["pnpm", ["run", ...status.playwrightArgs]]);
+  const steps = status.steps ?? [
+    ...(status.install ? [["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]]] : []),
+    ...(status.preflightArgs ? [["pnpm", status.preflightArgs]] : []),
+    ["pnpm", ["run", ...status.playwrightArgs]]
+  ];
 
   for (const [command, commandArgs] of steps) {
     appendLog(status, `[live-pr] ${command} ${commandArgs.join(" ")}`);
