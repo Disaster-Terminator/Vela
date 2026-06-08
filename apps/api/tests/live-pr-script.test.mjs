@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildLivePrRunConfig, copyOpenCodeProfileConfig, parseLivePrArgs } from "../../../scripts/live-pr.mjs";
+import { buildLivePrRunConfig, buildLivePrStepEnv, copyOpenCodeProfileConfig, parseLivePrArgs } from "../../../scripts/live-pr.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -99,6 +99,19 @@ describe("live PR async runner script", () => {
       VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
       VELA_OPENCODE_AGENT: "pilot"
     });
+  });
+
+  it("drops inherited color-control variables from live child processes", () => {
+    const env = buildLivePrStepEnv({
+      NO_COLOR: "1",
+      FORCE_COLOR: "1",
+      PATH: "/usr/bin",
+      VELA_E2E: "1"
+    });
+
+    expect(env).toMatchObject({ PATH: "/usr/bin", VELA_E2E: "1" });
+    expect(env).not.toHaveProperty("NO_COLOR");
+    expect(env).not.toHaveProperty("FORCE_COLOR");
   });
 
   it("copies the configured OpenCode provider profile into the isolated live profile", () => {

@@ -151,7 +151,7 @@ async function start(args) {
     cwd: projectRoot,
     detached: true,
     stdio: ["ignore", fd, fd],
-    env: process.env
+    env: buildLivePrStepEnv(process.env)
   });
   child.unref();
   closeSync(fd);
@@ -179,6 +179,13 @@ function pickOpenCodeRuntimeEnv(env) {
   );
 }
 
+export function buildLivePrStepEnv(env) {
+  const next = { ...env };
+  delete next.NO_COLOR;
+  delete next.FORCE_COLOR;
+  return next;
+}
+
 export function copyOpenCodeProfileConfig({ projectRoot: root = projectRoot, sourceProfileRoot, targetProfileRoot }) {
   const sourceRoot = sourceProfileRoot ? resolve(root, sourceProfileRoot) : resolve(root, ".vela/opencode");
   const sourceConfigDir = resolve(sourceRoot, "xdg/config/opencode");
@@ -194,7 +201,7 @@ function run(args) {
   writeStatus({ ...status, status: "running", runnerPid: process.pid, updatedAt: new Date().toISOString() });
   appendLog(status, `[live-pr] run ${status.runId} sha=${status.sha} mode=${status.mode}`);
 
-  const env = { ...process.env, ...status.env };
+  const env = buildLivePrStepEnv({ ...process.env, ...status.env });
   const steps = status.steps ?? [
     ...(status.install ? [["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]]] : []),
     ...(status.preflightArgs ? [["pnpm", status.preflightArgs]] : []),

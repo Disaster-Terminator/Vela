@@ -22,7 +22,8 @@ import {
   shouldExposeOpenCodeApp,
   shouldStartOpenCodeApp,
   stopVelaDevRuntime,
-  stopRecordedDevRuntime
+  stopRecordedDevRuntime,
+  waitForVelaApiReadiness
 } from "../../../scripts/dev-runtime.mjs";
 import {
   diagnoseOpenCodeSessionMessageColumns,
@@ -1239,6 +1240,32 @@ describe("runtime dev launcher", () => {
     expect(spawned).toHaveLength(1);
     expect(calls).toHaveLength(4);
     expect(calls[1]?.signal).toBeTruthy();
+  });
+
+  it("waits for the Vela API health endpoint before continuing", async () => {
+    const calls = [];
+    const sleeps = [];
+
+    await waitForVelaApiReadiness("http://127.0.0.1:8787", {
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), signal: init?.signal });
+        if (calls.length === 1) throw new TypeError("fetch failed");
+        if (calls.length === 2) return new Response("starting", { status: 503 });
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      probeTimeoutMs: 1
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      "http://127.0.0.1:8787/api/runtime/status",
+      "http://127.0.0.1:8787/api/runtime/status",
+      "http://127.0.0.1:8787/api/runtime/status"
+    ]);
+    expect(calls.every((call) => call.signal)).toBe(true);
+    expect(sleeps).toEqual([250, 250]);
   });
 
   it("falls back to the bundled OpenCode server command when local server commands cannot start", async () => {

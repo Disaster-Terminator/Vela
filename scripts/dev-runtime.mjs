@@ -801,6 +801,33 @@ async function probeOpenCodeServerReadiness(serverUrl, fetchImpl, timeoutMs = 10
   }
 }
 
+export async function waitForVelaApiReadiness(apiBaseUrl, deps = {}) {
+  const fetchImpl = deps.fetch ?? fetch;
+  const sleepImpl = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const deadline = Date.now() + (deps.timeoutMs ?? 30000);
+  let childFailure;
+  deps.child?.once?.("error", (error) => {
+    childFailure = error;
+  });
+  deps.child?.once?.("exit", (code, signal) => {
+    childFailure = new Error(`Vela API process exited before becoming ready (${signal ?? code ?? "unknown"})`);
+  });
+
+  while (Date.now() < deadline) {
+    if (childFailure) throw childFailure;
+    try {
+      const response = await fetchOpenCodeProbe(apiBaseUrl, "/api/runtime/status", fetchImpl, deps.probeTimeoutMs ?? 1000);
+      if (response.ok) return;
+    } catch {
+      // keep probing until the API finishes booting or the child exits
+    }
+    await sleepImpl(250);
+  }
+
+  deps.child?.kill?.("SIGTERM");
+  throw new Error(`Vela API did not become reachable: ${apiBaseUrl}`);
+}
+
 /**
  * @param {number} port
  */
@@ -1052,6 +1079,7 @@ async function main(argv, env = process.env) {
     stdio: "inherit"
   });
   children.push(apiChild);
+  await waitForVelaApiReadiness(`http://127.0.0.1:${runtimeEnv.VELA_API_PORT}`, { child: apiChild, fetch, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
 
   if (args.web) {
     const webEnv = buildWebDevEnv(args, runtimeEnv);

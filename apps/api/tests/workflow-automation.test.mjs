@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runQualityGate } from "../../../scripts/quality-gate-lib.mjs";
 import { runCommitterWorkflow, runPusherWorkflow } from "../../../scripts/git-workflow.mjs";
+
+const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
 function spawnStub(results = []) {
   const calls = [];
@@ -12,6 +17,14 @@ function spawnStub(results = []) {
 }
 
 describe("workflow automation scripts", () => {
+  it("keeps GitHub CI quality gates quiet and allows Bun postinstall", () => {
+    const workflow = readFileSync(resolve(repoRoot, ".github/workflows/quality-gates.yml"), "utf8");
+    const workspace = readFileSync(resolve(repoRoot, "pnpm-workspace.yaml"), "utf8");
+
+    expect(workflow).toContain("pnpm run gate:ci -- --quiet");
+    expect(workspace).toMatch(/onlyBuiltDependencies:[\s\S]*-\s+"?bun"?/);
+  });
+
   it("summarizes successful quiet quality gates without streaming child output", () => {
     const logs = [];
     const errors = [];
