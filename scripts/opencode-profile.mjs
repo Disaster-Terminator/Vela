@@ -326,10 +326,11 @@ function resolvePath(value, root) {
 function usage() {
   return [
     "Usage:",
-    "  node scripts/opencode-profile.mjs [--profile-root <path>] [--config-dir <path>]",
+    "  node scripts/opencode-profile.mjs [--profile-root <path>] [--config-dir <path>] [--ensure]",
     "",
     "Prints the effective Vela-owned OpenCode profile paths, providers, models, and key fingerprints.",
-    "Secret values are never printed."
+    "Secret values are never printed.",
+    "By default this command is read-only. Use --ensure to generate or refresh Vela workflow files first."
   ].join("\n");
 }
 
@@ -340,6 +341,7 @@ function parseArgs(argv) {
   };
   return {
     help: argv.includes("--help") || argv.includes("-h"),
+    ensure: argv.includes("--ensure"),
     profileRoot: valueAfter("--profile-root"),
     configDir: valueAfter("--config-dir")
   };
@@ -351,8 +353,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.log(usage());
     process.exit(0);
   }
-  ensureVelaOpenCodeWorkflowProfile({ ...process.env, ...(args.profileRoot ? { VELA_OPENCODE_PROFILE_ROOT: args.profileRoot } : {}) }, projectRoot)
+  Promise.resolve()
     .then(async () => {
+      if (args.ensure) {
+        await ensureVelaOpenCodeWorkflowProfile({ ...process.env, ...(args.profileRoot ? { VELA_OPENCODE_PROFILE_ROOT: args.profileRoot } : {}) }, projectRoot);
+      }
       const profile = inspectOpenCodeProfile(args);
       const data = await inspectOpenCodeDataSchema({ ...args, root: projectRoot });
       console.log(`${formatOpenCodeProfileInspection(profile)}\n\n${formatOpenCodeDataSchemaInspection(data)}`);

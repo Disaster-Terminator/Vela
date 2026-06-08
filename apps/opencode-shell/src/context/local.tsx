@@ -7,50 +7,17 @@ import { useModels } from "@/context/models"
 import { useProviders } from "@/hooks/use-providers"
 import { Persist, persisted } from "@/utils/persist"
 import { isVelaInternalAgent, preferredVelaAgent } from "@/vela/vela-api"
+import { cloneLocalState, migrateModelSelectionState, type LocalSavedState, type LocalState, type ModelKey } from "./local-state"
 import { cycleModelVariant, getConfiguredAgentVariant, resolveModelVariant } from "./model-variant"
 import { useSDK } from "./sdk"
 import { useSync } from "./sync"
 
-export type ModelKey = { providerID: string; modelID: string; variant?: string }
-
-type State = {
-  agent?: string
-  model?: ModelKey
-  variant?: string | null
-}
-
-type Saved = {
-  session: Record<string, State | undefined>
-}
-
-const WORKSPACE_KEY = "__workspace__"
 const handoff = new Map<string, State>()
 
 const handoffKey = (dir: string, id: string) => `${dir}\n${id}`
 
-const migrate = (value: unknown) => {
-  if (!value || typeof value !== "object") return { session: {} }
-
-  const item = value as {
-    session?: Record<string, State | undefined>
-    pick?: Record<string, State | undefined>
-  }
-
-  if (item.session && typeof item.session === "object") return { session: item.session }
-  if (!item.pick || typeof item.pick !== "object") return { session: {} }
-
-  return {
-    session: Object.fromEntries(Object.entries(item.pick).filter(([key]) => key !== WORKSPACE_KEY)),
-  }
-}
-
-const clone = (value: State | undefined) => {
-  if (!value) return
-  return {
-    ...value,
-    model: value.model ? { ...value.model } : undefined,
-  } satisfies State
-}
+type State = LocalState
+type Saved = LocalSavedState
 
 export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
   name: "Local",
@@ -70,10 +37,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const [saved, setSaved] = persisted(
       {
         ...Persist.workspace(sdk.directory, "model-selection", ["model-selection.v1"]),
-        migrate,
+        migrate: migrateModelSelectionState,
       },
       createStore<Saved>({
         session: {},
+        workspace: undefined,
       }),
     )
 
@@ -123,7 +91,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
     const scope = createMemo<State | undefined>(() => {
       const session = id()
-      if (!session) return store.draft
+      if (!session) return store.draft ?? saved.workspace
       return saved.session[session] ?? handoff.get(handoffKey(sdk.directory, session))
     })
 
@@ -139,7 +107,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return
       }
 
-      setSaved("session", session, clone(next))
+      setSaved("session", session, cloneLocalState(next))
       handoff.delete(key)
     })
 
@@ -206,6 +174,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             return
           }
           setStore("draft", next)
+          setSaved("workspace", cloneLocalState(next))
         })
       },
       move(direction: 1 | -1) {
@@ -267,6 +236,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return
       }
       setStore("draft", state)
+      setSaved("workspace", cloneLocalState(state))
     }
 
     const recent = createMemo(() => models.recent.list().map(models.find).filter(Boolean))
@@ -304,6 +274,14 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             variant: selected(),
           })
           write({ model: item })
+          setSaved(
+            "workspace",
+            cloneLocalState({
+              ...(saved.workspace ?? { agent: agent.current()?.name }),
+              model: item,
+              variant: selected(),
+            }),
+          )
           if (!item) return
           models.setVisibility(item, true)
           if (!options?.recent) return
@@ -374,7 +352,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           setStore("draft", undefined)
         },
         promote(dir: string, session: string) {
-          const next = clone(snapshot())
+          const next = cloneLocalState(snapshot())
           if (!next) return
 
           if (dir === sdk.directory) {

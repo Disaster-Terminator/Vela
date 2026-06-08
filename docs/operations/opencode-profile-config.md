@@ -57,7 +57,7 @@ directory unless OpenCode is given an absolute path.
 
 ## Diagnostics
 
-Use:
+Use the read-only doctor:
 
 ```bash
 pnpm run opencode:doctor
@@ -65,6 +65,12 @@ pnpm run opencode:doctor
 
 The doctor prints the effective profile path, config path, provider IDs, model
 IDs, base URLs, and key fingerprints. It never prints full secret values.
+It must not generate or refresh the profile by default. To explicitly refresh
+the Vela workflow files in the local profile, use:
+
+```bash
+pnpm run opencode:refresh -- --skip-dispose
+```
 
 ## Development Shell UI
 

@@ -14,7 +14,7 @@
     "build": "vite build",
     "e2e": "playwright test",
     "observe:shell": "playwright test live-observe.spec.ts",
-    "test": "vitest run --environment node src/initial-loading.test.ts src/utils/vela-launch.test.ts src/vela/vela-api.test.ts src/vela/vela-metadata.test.ts src/vela/clipboard.test.ts src/pages/session/helpers-tabs.test.ts && bun test src/components/prompt-input/model-display.test.ts src/components/prompt-input/submit.test.ts",
+    "test": "vitest run --environment node src/initial-loading.test.ts src/utils/vela-launch.test.ts src/vela/vela-api.test.ts src/vela/vela-metadata.test.ts src/vela/clipboard.test.ts src/pages/session/helpers-tabs.test.ts && bun test src/context/local.test.ts src/components/prompt-input/model-display.test.ts src/components/prompt-input/submit.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "license": "MIT",
