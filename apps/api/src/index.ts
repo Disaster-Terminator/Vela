@@ -88,11 +88,14 @@ type PrReadyGateReason =
   | "commit_mismatch"
   | "pending_question"
   | "pending_permission"
-  | "api_binding_error";
+  | "api_binding_error"
+  | "test_evidence_missing";
 
 type PrReadyGate = {
   ready: boolean;
   reasons: PrReadyGateReason[];
+  testFiles: string[];
+  noTestWaiver: boolean;
   commitSha?: string;
   handoffCommitSha?: string;
 };
@@ -856,7 +859,9 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
   const hasStructuredExecutionEvidence = Boolean(change && verify?.status === "passed");
   const hasManualShellHandoffEvidence = Boolean(handoff && commitSha && handoff.commitSha === commitSha && hasVerificationEvidence);
   if (!hasStructuredExecutionEvidence && !hasManualShellHandoffEvidence) return { synced: false, task };
-  if (!handoff || !commitSha || handoff.commitSha !== commitSha) return { synced: false, task };
+  if (!binding || !handoff || !commitSha || handoff.commitSha !== commitSha) return { synced: false, task };
+  const testEvidence = trackedTestEvidenceForTask(binding, options, change, handoff);
+  if (testEvidence.required && testEvidence.testFiles.length === 0 && !testEvidence.noTestWaiver) return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
   finishCurrentExecutionRun(storage, updated, "completed", "pr_handoff_artifacts_ready");
   appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "pr_handoff_artifacts_ready" });
@@ -1095,6 +1100,7 @@ function extractPrHandoffVerificationSection(content: string) {
 
 function prHandoffVerificationFailureReason(handoff: PrHandoffArtifact | undefined) {
   if (!handoff) return undefined;
+  if (hasExplicitNoTestWaiver(handoff)) return undefined;
   const section = extractPrHandoffVerificationSection(prHandoffSourceMarkdown(handoff));
   const text = (section?.join("\n") || handoff.verificationSummary || "").trim();
   if (!text) return undefined;
@@ -1394,6 +1400,7 @@ function artifactWorkspaceForTask(storage: SqliteStorage, task: Task) {
 function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task: Task) {
   const events = storage.listEvents(task.id);
   const plan = latestArtifactPayload<VelaPlanArtifact>(storage, task.id, "plan");
+  const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const prHandoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
   const pr = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
@@ -1404,6 +1411,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const hasVerificationEvidence = verify?.status === "passed" || (runtimeBinding ? hasPassedPluginVerificationStatus(runtimeBinding.worktree.path) : false);
   const prReadyGate = prReadyGateForTask(storage, task, options, {
     binding: runtimeBinding,
+    change,
     prHandoff,
     verify,
     failedPluginVerification,
@@ -1452,6 +1460,7 @@ function prReadyGateForTask(
     binding: TaskRuntimeBinding | undefined;
     prHandoff: PrHandoffArtifact | undefined;
     verify: VerifyReport | undefined;
+    change: ChangeArtifact | undefined;
     failedPluginVerification: boolean;
     failedPrHandoffVerification: boolean;
     hasVerificationEvidence: boolean;
@@ -1461,6 +1470,7 @@ function prReadyGateForTask(
   const pendingQuestion = storage.listQuestionRequests(task.id).some((item) => item.status === "pending");
   const pendingPermission = storage.listPermissionRequests(task.id).some((item) => item.status === "pending");
   const commitSha = input.binding ? currentWorktreeHeadAfterBase(input.binding, options) : undefined;
+  const testEvidence = input.binding ? trackedTestEvidenceForTask(input.binding, options, input.change, input.prHandoff) : { required: true, testFiles: [], noTestWaiver: false };
 
   if (!input.binding) reasons.push("api_binding_error");
   if (!input.prHandoff) reasons.push("missing_pr_handoff");
@@ -1471,15 +1481,65 @@ function prReadyGateForTask(
     reasons.push("verification_missing");
   }
   if (input.prHandoff && commitSha && input.prHandoff.commitSha !== commitSha) reasons.push("commit_mismatch");
+  if (testEvidence.required && testEvidence.testFiles.length === 0 && !testEvidence.noTestWaiver) reasons.push("test_evidence_missing");
   if (pendingQuestion) reasons.push("pending_question");
   if (pendingPermission) reasons.push("pending_permission");
 
   return {
     ready: reasons.length === 0,
     reasons,
+    testFiles: testEvidence.testFiles,
+    noTestWaiver: testEvidence.noTestWaiver,
     ...(commitSha ? { commitSha } : {}),
     ...(input.prHandoff?.commitSha ? { handoffCommitSha: input.prHandoff.commitSha } : {})
   };
+}
+
+function trackedTestEvidenceForTask(
+  binding: TaskRuntimeBinding,
+  options: BuildApiAppOptions,
+  change: ChangeArtifact | undefined,
+  handoff: PrHandoffArtifact | undefined
+) {
+  const changedFiles = changedFilePathsAfterBase(binding, options, change);
+  const testFiles = changedFiles.filter(isTestFilePath);
+  return {
+    required: requiresTrackedTestEvidence(changedFiles),
+    testFiles,
+    noTestWaiver: hasExplicitNoTestWaiver(handoff)
+  };
+}
+
+function changedFilePathsAfterBase(binding: TaskRuntimeBinding, options: BuildApiAppOptions, change: ChangeArtifact | undefined): string[] {
+  const fromArtifact = change?.filesChanged.map((file) => file.path).filter(Boolean) ?? [];
+  if (fromArtifact.length > 0) return Array.from(new Set(fromArtifact));
+  const output = runGitCommand(binding.worktree.path, ["diff", "--name-only", binding.worktree.baseSha, "HEAD"], options);
+  return Array.from(new Set(output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)));
+}
+
+function requiresTrackedTestEvidence(changedFiles: string[]) {
+  if (changedFiles.length === 0) return true;
+  return changedFiles.some((file) => isBehaviorSourceFile(file) && !isTestFilePath(file));
+}
+
+function isBehaviorSourceFile(file: string) {
+  return /\.(?:[cm]?[jt]sx?|mjs|cjs|py|go|rs|java|kt|swift|css|scss|sql)$/i.test(file);
+}
+
+function isTestFilePath(file: string) {
+  const segments = file.split(/[\\/]+/).map((segment) => segment.toLowerCase());
+  if (segments.some((segment) => ["test", "tests", "__tests__", "spec", "specs"].includes(segment))) return true;
+  return /(?:^|[._-])(?:test|spec)\.[^\\/]+$/i.test(file);
+}
+
+function hasExplicitNoTestWaiver(handoff: PrHandoffArtifact | undefined) {
+  if (!handoff) return false;
+  const text = prHandoffSourceMarkdown(handoff);
+  return (
+    /(?:测试豁免|test\s+waiver|no-?test\s+waiver|豁免)/i.test(text) &&
+    /(?:未新增可回归测试文件|未(?:新增|添加|修改|写入|编写|补充|创建).{0,12}(?:可回归)?测试(?:文件)?|no\s+(?:regression\s+)?tests?\s+(?:added|written|changed))/i.test(text) &&
+    /(?:用户|OpenCode\s+question|question|同意|确认|批准|approved|waiv)/i.test(text)
+  );
 }
 
 function artifactsForTask(storage: SqliteStorage, taskId: string) {

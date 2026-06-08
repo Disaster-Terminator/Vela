@@ -64,10 +64,13 @@ export type VelaPrReadyGateReason =
   | "pending_question"
   | "pending_permission"
   | "api_binding_error"
+  | "test_evidence_missing"
 
 export type VelaPrReadyGate = {
   ready: boolean
   reasons: VelaPrReadyGateReason[]
+  testFiles?: string[]
+  noTestWaiver?: boolean
   commitSha?: string
   handoffCommitSha?: string
 }
@@ -192,6 +195,7 @@ const prReadyGateReasonLabels: Record<VelaPrReadyGateReason, string> = {
   pending_question: "仍有待回答问题",
   pending_permission: "仍有待处理权限",
   api_binding_error: "任务运行时绑定异常",
+  test_evidence_missing: "缺少跟踪的测试文件或测试豁免",
 }
 
 export function velaPrReadyGateNotice(gate: VelaPrReadyGate): string {

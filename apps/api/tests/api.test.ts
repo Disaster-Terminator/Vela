@@ -104,10 +104,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
     const taskId = created.json().task.id;
@@ -160,10 +157,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
@@ -216,10 +210,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
@@ -275,10 +266,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
@@ -324,10 +312,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
@@ -379,10 +364,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
@@ -439,10 +421,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      },
+      gitRun: gitRunWithChangedFiles(),
       async createPr(input) {
         createPrCalls.push(input);
         return { url: "https://github.test/org/repo/pull/1", number: 1, provider: "github" };
@@ -538,6 +517,7 @@ describe("Vela OpenCode-native API", () => {
         if (command === "rev-parse HEAD") return { stdout: "head\n" };
         if (command === "rev-parse --abbrev-ref HEAD") return { stdout: `vela/${taskId}\n` };
         if (command === "merge-base HEAD origin/main") return { stdout: "base\n" };
+        if (args[0] === "diff" && args[1] === "--name-only") return { stdout: "backend/helpers/status.test.js\nbackend/helpers/status.js\n" };
         throw new Error(`unexpected git command ${command}`);
       }
     });
@@ -574,10 +554,7 @@ describe("Vela OpenCode-native API", () => {
         async abort() {},
         async respondPermission() {}
       },
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      },
+      gitRun: gitRunWithChangedFiles(),
       async createPr(input) {
         createPrCalls.push(input);
         return {
@@ -649,10 +626,7 @@ describe("Vela OpenCode-native API", () => {
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
     const taskId = created.json().task.id;
@@ -710,10 +684,7 @@ describe("Vela OpenCode-native API", () => {
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
     const taskId = created.json().task.id;
@@ -767,10 +738,7 @@ describe("Vela OpenCode-native API", () => {
     const app = buildApiApp({
       databasePath: ":memory:",
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
     const taskId = created.json().task.id;
@@ -1417,10 +1385,7 @@ describe("Vela OpenCode-native API", () => {
       opencodeAppUrl: "http://127.0.0.1:5174",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      },
+      gitRun: gitRunWithChangedFiles(),
       async createPr(input) {
         createPrCalls.push(input);
         const pr: PrArtifact = {
@@ -1538,6 +1503,106 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("requires tracked test evidence or an explicit no-test waiver before PR-ready", async () => {
+    const createApp = (input: { changedFiles: string[] }) => {
+      const worktree = mkdtempSync(join(tmpdir(), "vela-tracked-test-evidence-"));
+      const app = buildApiApp({
+        databasePath: ":memory:",
+        githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+        bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+        gitRun(_cwd, args) {
+          if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+          if (args[0] === "diff" && args[1] === "--name-only") return { stdout: `${input.changedFiles.join("\n")}\n` };
+          throw new Error(`unexpected git command ${args.join(" ")}`);
+        }
+      });
+      return { app, worktree };
+    };
+    const handoff = [
+      "# 修复导航状态同步",
+      "",
+      "## 变更摘要",
+      "- 修复导航状态和任务执行状态的同步。",
+      "",
+      "## 验证",
+      "- pnpm test 通过。"
+    ].join("\n");
+
+    const missing = createApp({ changedFiles: ["frontend/src/routes/Article/Article.jsx"] });
+    const missingCreated = await missing.app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const missingTaskId = missingCreated.json().task.id;
+    writePlan(missing.worktree);
+    await missing.app.inject({ method: "POST", url: `/api/tasks/${missingTaskId}/artifact-gates/sync` });
+    await missing.app.inject({ method: "POST", url: `/api/tasks/${missingTaskId}/execute-plan` });
+    writePrHandoff(missing.worktree, handoff);
+    writePluginVerificationStatus(missing.worktree, missingTaskId);
+    await missing.app.inject({ method: "POST", url: `/api/tasks/${missingTaskId}/artifact-gates/sync` });
+    const missingSnapshot = await missing.app.inject({ method: "GET", url: `/api/tasks/${missingTaskId}/snapshot` });
+
+    expect(missingSnapshot.json().task.stage).toBe("executing");
+    expect(missingSnapshot.json().prReadyGate).toMatchObject({
+      ready: false,
+      reasons: ["test_evidence_missing"],
+      testFiles: [],
+      noTestWaiver: false
+    });
+    await missing.app.close();
+
+    const tracked = createApp({ changedFiles: ["frontend/src/routes/Article/Article.jsx", "frontend/src/routes/Article/Article.test.jsx"] });
+    const trackedCreated = await tracked.app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const trackedTaskId = trackedCreated.json().task.id;
+    writePlan(tracked.worktree);
+    await tracked.app.inject({ method: "POST", url: `/api/tasks/${trackedTaskId}/artifact-gates/sync` });
+    await tracked.app.inject({ method: "POST", url: `/api/tasks/${trackedTaskId}/execute-plan` });
+    writePrHandoff(tracked.worktree, handoff);
+    writePluginVerificationStatus(tracked.worktree, trackedTaskId);
+    await tracked.app.inject({ method: "POST", url: `/api/tasks/${trackedTaskId}/artifact-gates/sync` });
+    const trackedSnapshot = await tracked.app.inject({ method: "GET", url: `/api/tasks/${trackedTaskId}/snapshot` });
+
+    expect(trackedSnapshot.json().task.stage).toBe("pr_ready");
+    expect(trackedSnapshot.json().prReadyGate).toMatchObject({
+      ready: true,
+      reasons: [],
+      testFiles: ["frontend/src/routes/Article/Article.test.jsx"],
+      noTestWaiver: false
+    });
+    await tracked.app.close();
+
+    const waived = createApp({ changedFiles: ["docs/operations/handoff.md"] });
+    const waivedCreated = await waived.app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "更新文档" } });
+    const waivedTaskId = waivedCreated.json().task.id;
+    writePlan(waived.worktree);
+    await waived.app.inject({ method: "POST", url: `/api/tasks/${waivedTaskId}/artifact-gates/sync` });
+    await waived.app.inject({ method: "POST", url: `/api/tasks/${waivedTaskId}/execute-plan` });
+    writePrHandoff(
+      waived.worktree,
+      [
+        "# 更新交付文档",
+        "",
+        "## 变更摘要",
+        "- 更新文档说明。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。",
+        "",
+        "## 测试豁免",
+        "- 用户通过 OpenCode question 明确同意未新增可回归测试文件，因为本次只改文档。"
+      ].join("\n")
+    );
+    writePluginVerificationStatus(waived.worktree, waivedTaskId);
+    await waived.app.inject({ method: "POST", url: `/api/tasks/${waivedTaskId}/artifact-gates/sync` });
+    const waivedSnapshot = await waived.app.inject({ method: "GET", url: `/api/tasks/${waivedTaskId}/snapshot` });
+
+    expect(waivedSnapshot.json().task.stage).toBe("pr_ready");
+    expect(waivedSnapshot.json().prReadyGate).toMatchObject({
+      ready: true,
+      reasons: [],
+      testFiles: [],
+      noTestWaiver: true
+    });
+    await waived.app.close();
+  });
+
   it("reports concrete PR-ready gate reasons in task snapshots", async () => {
     const unbound = buildApiApp({ databasePath: ":memory:" });
     const unboundCreated = await unbound.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
@@ -1545,7 +1610,7 @@ describe("Vela OpenCode-native API", () => {
 
     expect(unboundSnapshot.json().prReadyGate).toMatchObject({
       ready: false,
-      reasons: ["api_binding_error", "missing_pr_handoff", "verification_missing"]
+      reasons: ["api_binding_error", "missing_pr_handoff", "verification_missing", "test_evidence_missing"]
     });
     await unbound.close();
 
@@ -1557,6 +1622,7 @@ describe("Vela OpenCode-native API", () => {
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
       gitRun(_cwd, args) {
         if (args.join(" ") === "rev-parse HEAD") return { stdout: `${head}\n` };
+        if (args[0] === "diff" && args[1] === "--name-only") return { stdout: "frontend/src/routes/Article/Article.jsx\nfrontend/src/routes/Article/Article.test.jsx\n" };
         throw new Error(`unexpected git command ${args.join(" ")}`);
       }
     });
@@ -1615,10 +1681,7 @@ describe("Vela OpenCode-native API", () => {
       databasePath: ":memory:",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     taskId = created.json().task.id;
@@ -1657,10 +1720,7 @@ describe("Vela OpenCode-native API", () => {
       databasePath: ":memory:",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      gitRun(_cwd, args) {
-        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
-        throw new Error(`unexpected git command ${args.join(" ")}`);
-      }
+      gitRun: gitRunWithChangedFiles()
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     taskId = created.json().task.id;
@@ -1970,6 +2030,15 @@ function permissionAskedEvent(worktree: string) {
         metadata: { command: "git push" }
       }
     }
+  };
+}
+
+function gitRunWithChangedFiles(changedFiles = ["frontend/src/routes/Article/Article.jsx", "frontend/src/routes/Article/Article.test.jsx"], head = "head") {
+  return (_cwd: string, args: string[]) => {
+    const command = args.join(" ");
+    if (command === "rev-parse HEAD") return { stdout: `${head}\n` };
+    if (args[0] === "diff" && args[1] === "--name-only") return { stdout: `${changedFiles.join("\n")}\n` };
+    throw new Error(`unexpected git command ${command}`);
   };
 }
 

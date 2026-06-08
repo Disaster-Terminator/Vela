@@ -152,11 +152,14 @@ export type PrReadyGateReason =
   | "commit_mismatch"
   | "pending_question"
   | "pending_permission"
-  | "api_binding_error";
+  | "api_binding_error"
+  | "test_evidence_missing";
 
 export type PrReadyGateViewModel = {
   ready: boolean;
   reasons: PrReadyGateReason[];
+  testFiles?: string[];
+  noTestWaiver?: boolean;
   commitSha?: string;
   handoffCommitSha?: string;
 };
@@ -444,7 +447,8 @@ const prReadyGateReasonLabels: Record<PrReadyGateReason, string> = {
   commit_mismatch: "PR handoff 与当前提交不一致",
   pending_question: "仍有待回答问题",
   pending_permission: "仍有待处理权限",
-  api_binding_error: "任务运行时绑定异常"
+  api_binding_error: "任务运行时绑定异常",
+  test_evidence_missing: "缺少跟踪的测试文件或测试豁免"
 };
 
 export function prReadyGateNotice(gate: PrReadyGateViewModel): string {
