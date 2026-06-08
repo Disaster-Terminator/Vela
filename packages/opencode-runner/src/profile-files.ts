@@ -156,6 +156,7 @@ function velaWritingPlansSkill(): string {
     "- 除非用户明确要求其他语言，否则计划必须用中文。",
     "- 必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。agent 偏好或推断不是已确认决策。",
+    "- `[需求原文]` 必须能对应用户真实写出的词句；只能标注用户明确说过或直接等价改写的内容。不要把自己补出的产品策略贴成 `[需求原文]`。",
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。无法给出确认来源的产品语义必须用 `question` 澄清，或保持计划未 ready。",
     "- 使用具体路径和命令。不要写 TBD、TODO、后续实现等占位说法。",
@@ -168,6 +169,7 @@ function velaWritingPlansSkill(): string {
     "## Ready 门禁",
     "",
     "- 写 marker 前自审计划：需求覆盖、占位符扫描、类型/命名一致性、测试覆盖、是否存在会改变实现的假设、是否有确认决策混入低风险假设。",
+    "- 逐条做来源审计：`[需求原文]` 是否真能对应用户词句，`[用户回答]` 是否来自 OpenCode question，`[仓库约束]` 是否有具体代码/测试/文档/配置证据。",
     "- 如果还有阻塞歧义，使用 OpenCode 原生 `question`，得到回答后再修订计划。",
     "- 只有计划可执行时才追加 `<!-- vela:plan-ready -->`。",
     "- 追加 marker 后，立即发起 Vela 计划后置 `question`：`执行计划`、`请求高标准审查`、`修改计划`。"
@@ -378,10 +380,12 @@ function pilotPrompt(): string {
     "- 除非用户需求明确要求其他语言，否则计划必须用中文。",
     "- 计划必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。仓库推断可以支撑低风险假设，但不是已确认用户决策。",
+    "- `[需求原文]` 必须能对应用户真实写出的词句；只能标注用户明确说过或直接等价改写的内容。不要把自己补出的产品策略贴成 `[需求原文]`。",
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。这表示产品语义没有确认来源，必须用 OpenCode `question` 澄清，或保持计划未 ready。",
     "- 低风险假设只能覆盖不会改变代码形状、测试、契约或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
     "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤；没有现成 controller/component 测试基础设施不等于没有可行测试面，必须先创建最小可跟踪测试文件或 test seam，例如 service/helper/纯函数/路由拼装/最小 driver，或拆出可测单元。只有尝试拆出 seam 后仍不可行，且用户通过 OpenCode 原生 `question` 明确豁免时，才允许无新增可回归测试文件。",
+    "- 计划 ready 前逐条做来源审计：删掉无法引用用户词句、用户回答或具体仓库证据的确认标签；剩下会改变实现或验收的决策必须用 OpenCode `question` 澄清。",
     "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；只有所有会改变实现或验收的决策都有来源时，才直接写 ready 计划。",
     "- 只有没有阻塞澄清且计划可执行时，才追加 `<!-- vela:plan-ready -->`。",
     "- plan-ready 回复不要包含长执行流水。可执行细节属于 `.vela/plan.md`；用户选择 `执行计划` 后直接执行该计划。",
@@ -552,6 +556,18 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
 function targetPathForTool(output, directory) {
   const filePath = output.args?.filePath || output.args?.path || output.args?.file
   return filePath ? resolve(directory, String(filePath)).replace(/\\\\/g, "/") : ""
+}
+
+function isVelaRuntimeArtifactPath(targetPath, directory, input) {
+  if (!targetPath) return false
+  const normalized = targetPath.replace(/\\\\/g, "/")
+  const artifactPaths = [
+    currentPlanPath(directory, input),
+    currentPrHandoffPath(directory),
+    resolve(directory, ".vela", "verification-status.json"),
+    resolve(directory, ".vela", "workflow-warnings.json")
+  ].map((path) => path.replace(/\\\\/g, "/"))
+  return artifactPaths.includes(normalized)
 }
 
 function isPlanPathTarget(input, output, directory) {
@@ -814,7 +830,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
         if (isPilot && targetPath && isSuperpowersSpecPath(targetPath)) {
           throw new Error("Vela Pilot 不得写 docs/superpowers/specs 文件。设计决策必须记录进 Vela 计划。")
         }
-        if (input.sessionID) {
+        if (input.sessionID && !isVelaRuntimeArtifactPath(targetPath, directory, input)) {
           editedSessions.add(input.sessionID)
           if (targetPath) {
             const files = editedFilesBySession.get(input.sessionID) || new Set()

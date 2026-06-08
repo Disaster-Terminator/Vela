@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildLivePrRunConfig, parseLivePrArgs } from "../../../scripts/live-pr.mjs";
+
+const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
 describe("live PR async runner script", () => {
   it("defaults to a headed asynchronous live run pinned to a git sha", () => {
@@ -17,6 +22,7 @@ describe("live PR async runner script", () => {
     expect(config.paths.runDir).toBe("/repo/.vela/live-runs/live-test");
     expect(config.paths.repoDir).toBe("/repo/.vela/live-runs/live-test/repo");
     expect(config.paths.evidenceDir).toBe("/repo/.vela/live-runs/live-test/evidence");
+    expect(config.paths.reportDir).toBe("/repo/.vela/live-runs/live-test/playwright-report");
     expect(config.paths.runtimeDir).toBe("/repo/.vela/live-runs/live-test/runtime");
     expect(config.paths.profileRoot).toBe("/repo/.vela/live-runs/live-test/opencode-profile");
     expect(config.env).toMatchObject({
@@ -71,5 +77,15 @@ describe("live PR async runner script", () => {
     expect(config.mode).toBe("headless");
     expect(config.playwrightArgs).toEqual(["acceptance:live-pr:current:headless"]);
     expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:current:headless"]]);
+  });
+
+  it("exposes short developer-facing live scripts with headed as the default", () => {
+    const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+
+    expect(pkg.scripts.live).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["live:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts["live:status"]).toBe("node scripts/live-pr.mjs status");
+    expect(pkg.scripts["live:stop"]).toBe("node scripts/live-pr.mjs stop");
+    expect(pkg.scripts.live).not.toContain("--headless");
   });
 });

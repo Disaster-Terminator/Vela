@@ -131,6 +131,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
     expect(pilot).toContain("任务阅读、任务理解、决策来源清单");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
+    expect(pilot).toContain("`[需求原文]` 必须能对应用户真实写出的词句");
+    expect(pilot).toContain("不要把自己补出的产品策略贴成 `[需求原文]`");
+    expect(pilot).toContain("计划 ready 前逐条做来源审计");
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(pilot).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
@@ -207,6 +210,8 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("在当前仓库 worktree cwd 下写唯一可执行 Vela 计划");
     expect(writingPlans).toContain("计划必须用中文");
     expect(writingPlans).toContain("任务阅读、任务理解、决策来源清单、低风险假设");
+    expect(writingPlans).toContain("`[需求原文]` 必须能对应用户真实写出的词句");
+    expect(writingPlans).toContain("逐条做来源审计");
     expect(writingPlans).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(writingPlans).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
@@ -702,6 +707,57 @@ describe("Vela OpenCode profile files", () => {
         { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+        verified: true,
+        taskId,
+        reason: "Delivery verification passed."
+      });
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("does not stale delivery verification when writing Vela PR handoff after tests", async () => {
+    const taskId = "task-for-pr-handoff-artifact-write";
+    const sessionID = "ses_pr_handoff_artifact_write";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-pr-artifact-write-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree, "# Plan\n\nVerification:\n- `pnpm test`\n\n<!-- vela:plan-ready -->");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-pr-artifact-write.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await markDeliveryFromQuestion(hooks, sessionID);
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "write", sessionID, callID: "call_test_write" }, { args: { filePath: "src/app.test.ts" } });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      await hooks["tool.execute.before"]({ tool: "write", sessionID, callID: "call_pr_handoff" }, { args: { filePath: ".vela/pr.md" } });
+      writePrHandoff(worktree);
 
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
       const flagPath = join(worktree, ".vela", "verification-status.json");

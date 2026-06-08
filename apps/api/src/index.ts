@@ -770,6 +770,7 @@ function syncFailedPluginVerificationStatus(storage: SqliteStorage, task: Task) 
   if (!["planning", "plan_ready", "executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
   if (task.stage === "needs_repair") return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+  finishCurrentExecutionRun(storage, updated, "failed", "plugin_verification_failed");
   appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed" });
   return { synced: true, task: updated };
 }
@@ -780,6 +781,7 @@ function syncFailedPrHandoffVerificationStatus(storage: SqliteStorage, task: Tas
   if (!reason) return { synced: false, task };
   if (!["planning", "plan_ready", "executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+  finishCurrentExecutionRun(storage, updated, "failed", "pr_handoff_verification_failed");
   appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "pr_handoff_verification_failed", detail: reason });
   return { synced: true, task: updated };
 }
@@ -825,6 +827,7 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
   if (!hasStructuredExecutionEvidence && !hasManualShellHandoffEvidence) return { synced: false, task };
   if (!handoff || !commitSha || handoff.commitSha !== commitSha) return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "pr_ready", new Date().toISOString());
+  finishCurrentExecutionRun(storage, updated, "completed", "pr_handoff_artifacts_ready");
   appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "pr_handoff_artifacts_ready" });
   return { synced: true, task: updated };
 }
@@ -1538,6 +1541,47 @@ function currentArtifactRecord(storage: SqliteStorage, taskId: string, kind: Art
 
 function appendEvent(storage: SqliteStorage, taskId: string, type: TaskEvent["type"], stage: TaskEvent["stage"], payload: Record<string, unknown>) {
   return storage.appendEvent({ id: randomUUID(), taskId, type, stage, payload, createdAt: new Date().toISOString() });
+}
+
+function finishCurrentExecutionRun(storage: SqliteStorage, task: Task, status: "completed" | "failed", reason: string) {
+  const binding = storage.getRuntimeBinding(task.id);
+  const run =
+    (binding?.runtime.currentExecutionRunId
+      ? storage.listExecutionRuns(task.id).find((item) => item.id === binding.runtime.currentExecutionRunId)
+      : undefined) ??
+    storage
+      .listExecutionRuns(task.id)
+      .filter((item) => item.status === "running")
+      .at(-1);
+  if (!run || (run.status === status && run.completedAt)) return;
+
+  const completedAt = new Date().toISOString();
+  storage.updateExecutionRun(run.id, {
+    status,
+    completedAt,
+    result: { reason }
+  });
+  storage.saveArtifact({
+    taskId: task.id,
+    kind: "execution_run",
+    payload: {
+      schemaVersion: "vela.execution_run.v1",
+      taskId: task.id,
+      executionRunId: run.id,
+      status,
+      reason
+    }
+  });
+  if (binding) {
+    const { currentExecutionRunId: _currentExecutionRunId, ...runtimeWithoutRun } = binding.runtime;
+    storage.updateRuntimeBinding(task.id, {
+      runtime: {
+        ...runtimeWithoutRun,
+        status: status === "completed" ? "completed" : "failed"
+      },
+      updatedAt: completedAt
+    });
+  }
 }
 
 function taskNotFound(reply: FastifyReply) {

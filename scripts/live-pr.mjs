@@ -77,6 +77,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       runtimeDir,
       profileRoot,
       evidenceDir,
+      reportDir: playwrightReportDir,
       logPath: resolve(runDir, "live-pr.log"),
       statusPath: resolve(runDir, "status.json")
     },
@@ -153,9 +154,11 @@ async function start(args) {
   console.log(`live PR run started: ${config.runId}`);
   console.log(`sha: ${sha}`);
   console.log(`mode: ${config.mode}`);
-  console.log(`status: node scripts/live-pr.mjs status ${config.runId}`);
-  console.log(`logs: node scripts/live-pr.mjs logs ${config.runId}`);
-  console.log(`stop: node scripts/live-pr.mjs stop ${config.runId}`);
+  console.log(`frontend: headed browser will open automatically`);
+  console.log(`status: pnpm run live:status -- ${config.runId}`);
+  console.log(`report: ${resolve(config.paths.reportDir, "index.html")}`);
+  console.log(`evidence: ${config.paths.evidenceDir}`);
+  console.log(`stop: pnpm run live:stop -- ${config.runId}`);
 }
 
 function run(args) {
@@ -322,6 +325,7 @@ function summarizeStatus(value) {
     paths: {
       repo: value.paths.repoDir,
       evidence: value.paths.evidenceDir,
+      report: value.paths.reportDir ? resolve(value.paths.reportDir, "index.html") : undefined,
       log: value.paths.logPath
     }
   };
@@ -339,6 +343,11 @@ function requiredRunId(args) {
 
 function printHelp() {
   console.log(`Usage:
+  pnpm run live
+  pnpm run live:headless
+  pnpm run live:status -- <runId>
+  pnpm run live:stop -- <runId>
+
   node scripts/live-pr.mjs start [--sha HEAD] [--run-id id] [--repo /path/to/sandbox] [--headless] [--no-install]
   node scripts/live-pr.mjs status [runId]
   node scripts/live-pr.mjs logs <runId>

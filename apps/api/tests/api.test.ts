@@ -1439,6 +1439,10 @@ describe("Vela OpenCode-native API", () => {
     expect(execute.statusCode).toBe(202);
     expect(snapshot.json().task.stage).toBe("pr_ready");
     expect(snapshot.json().artifacts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "pr_handoff" })]));
+    expect(snapshot.json().runtime.status).toBe("completed");
+    expect(snapshot.json().artifacts.find((artifact: { kind: string; status: string }) => artifact.kind === "execution_run" && artifact.status === "current")).toMatchObject({
+      payload: { status: "completed" }
+    });
     expect(snapshot.json().pr).toMatchObject({
       status: "ready",
       title: "修复导航状态同步",
@@ -1502,6 +1506,38 @@ describe("Vela OpenCode-native API", () => {
     expect(execute.statusCode).toBe(202);
     expect(snapshot.json().task.stage).toBe("executing");
     expect(snapshot.json().controls.canCreatePr).toBe(false);
+    await app.close();
+  });
+
+  it("marks the execution run failed when plugin verification sends the task to repair", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-execution-run-repair-"));
+    let taskId = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    taskId = created.json().task.id;
+    writePlan(worktree, `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    writePluginVerificationStatus(worktree, taskId, false);
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(execute.statusCode).toBe(202);
+    expect(sync.json()).toMatchObject({ synced: true, task: { stage: "needs_repair" } });
+    expect(snapshot.json().task.stage).toBe("needs_repair");
+    expect(snapshot.json().runtime.status).toBe("failed");
+    expect(snapshot.json().artifacts.find((artifact: { kind: string; status: string }) => artifact.kind === "execution_run" && artifact.status === "current")).toMatchObject({
+      payload: { status: "failed", reason: "plugin_verification_failed" }
+    });
     await app.close();
   });
 
