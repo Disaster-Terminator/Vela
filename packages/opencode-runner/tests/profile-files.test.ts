@@ -126,6 +126,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("返回 `执行计划`，你必须在同一个 session 里自己继续执行");
     expect(pilot).toContain("不要包含长执行流水");
     expect(pilot).toContain("不要问是否写计划");
+    expect(pilot).toContain("规划阶段不要只回复计划正文");
+    expect(pilot).toContain("如果不需要提问，必须先创建或更新 `.vela/plan.md`");
+    expect(pilot).toContain("如果还没写入 `.vela/plan.md`，不要说计划已经生成");
     expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
     expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");

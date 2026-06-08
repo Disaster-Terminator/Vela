@@ -311,27 +311,28 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   };
 }
 
-function buildPilotPrompt(task: { id: string }, requirement: string, worktreePath: string): string {
+function buildPilotPrompt(task: { id: string; stage?: string }, requirement: string, worktreePath: string): string {
   const workspace = buildVelaArtifactWorkspace(task.id);
   return [
-    "Vela Pilot task contract:",
+    "Vela Pilot 任务契约:",
     `Vela task id: ${task.id}`,
-    "Current OpenCode cwd is the task repo worktree. Treat cwd as the repository root.",
-    `Required plan file, relative to cwd: ${workspace.files.plan}`,
+    `当前阶段: ${task.stage ?? "planning"}`,
+    "当前 OpenCode cwd 是任务仓库 worktree。把 cwd 当作仓库根目录。",
+    `必须写入的计划文件，相对 cwd: ${workspace.files.plan}`,
     "",
-    "Rules:",
-    "- Communicate with the user in Chinese throughout this task.",
-    "- Write the Vela plan in Chinese.",
-    "- Run the Vela Pilot loop: read the task, inspect the repository, plan, clarify, edit, test, verify, and summarize for review.",
-    "- For complex or high-ambiguity tasks, call the OpenCode Question tool before committing to an implementation direction.",
-    "- Ask a short batch of focused questions in one OpenCode Question tool call when multiple details would materially change code, scope, tests, data, permissions, or UX.",
-    "- Do not ask whether you should write the plan. If blocking ambiguity remains, ask clarifying questions with the OpenCode Question tool; once clear enough, write the Chinese plan artifact directly.",
-    `- Write the plan only with the relative path ${workspace.files.plan}. Do not use an absolute path.`,
-    "- The plan file is a Vela runtime artifact inside the worktree-local `.vela/` directory, not a source file. Do not create nested `.vela/tasks/<taskId>` artifact directories.",
-    `- Keep the working plan current at ${workspace.files.plan}; this plan is a living artifact, not a handoff boundary.`,
-    "- Before claiming completion, report the exact verification commands and outcomes.",
+    "规划阶段规则:",
+    "- 全程用中文和用户交流、提问、写计划和总结。",
+    "- 当前阶段只做需求理解、仓库探索、必要澄清和计划 artifact；不要编辑产品源码、测试、依赖、package manifest、lockfile 或仓库配置。",
+    "- 规划阶段唯一可推进结果是：调用 OpenCode 原生 `question` 工具澄清阻塞决策，或创建/更新 `.vela/plan.md` 并在可执行时追加 `<!-- vela:plan-ready -->`。",
+    "- 如果需求仍有会改变实现的歧义，必须调用 OpenCode 原生 `question` 工具。多个已知阻塞决策可以一次问一组短而聚焦的问题。",
+    `- 如果不需要提问，必须创建或更新 \`${workspace.files.plan}\`。不要只在 assistant 回复中输出计划。`,
+    `- 只使用相对路径 \`${workspace.files.plan}\` 写计划；不要使用绝对路径。`,
+    "- 计划文件是 worktree-local `.vela/` 运行态 artifact，不是源码文件。不要创建嵌套 `.vela/tasks/<taskId>` artifact 目录。",
+    `- 计划必须用中文，路径固定为 \`${workspace.files.plan}\`，并包含任务阅读、任务理解、决策来源清单、低风险假设、精确文件、checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。`,
+    "- 不要问是否写计划。仍有阻塞歧义就用 `question`；没有阻塞歧义就直接写计划 artifact。",
+    "- 如果还没写入 `.vela/plan.md`，不要说计划已经生成或等待用户确认。",
     "",
-    "User requirement:",
+    "用户需求:",
     requirement
   ].join("\n");
 }
