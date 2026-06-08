@@ -342,6 +342,43 @@ describe("prompt submit worktree selection", () => {
     })
   })
 
+  test("uses the bound session model instead of the UI default for existing sessions", async () => {
+    params = { id: "session-1" }
+
+    const submit = createPromptSubmit({
+      info: () => ({
+        id: "session-1",
+        agent: "vela-pilot",
+        model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      }),
+      imageAttachments: () => [],
+      commentCount: () => 0,
+      autoAccept: () => false,
+      mode: () => "normal",
+      working: () => false,
+      editor: () => undefined,
+      queueScroll: () => undefined,
+      promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
+      addToHistory: () => undefined,
+      resetHistoryNavigation: () => undefined,
+      setMode: () => undefined,
+      setPopover: () => undefined,
+      onSubmit: () => undefined,
+    })
+
+    const event = { preventDefault: () => undefined } as unknown as Event
+
+    await submit.handleSubmit(event)
+
+    expect(optimistic).toHaveLength(1)
+    expect(optimistic[0]).toMatchObject({
+      message: {
+        agent: "vela-pilot",
+        model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
+      },
+    })
+  })
+
   test("routes slash submissions through OpenCode custom commands", async () => {
     params = { id: "session-1" }
     promptValue = [{ type: "text", content: "/explain src/app.ts", start: 0, end: 19 }]

@@ -173,7 +173,14 @@ export async function sendFollowupDraft(input: FollowupSendInput) {
 }
 
 type PromptSubmitInput = {
-  info: Accessor<{ id: string } | undefined>
+  info: Accessor<
+    | {
+        id: string
+        agent?: string
+        model?: { providerID: string; id: string; variant?: string }
+      }
+    | undefined
+  >
   imageAttachments: Accessor<ImageAttachmentPart[]>
   commentCount: Accessor<number>
   autoAccept: Accessor<boolean>
@@ -392,11 +399,18 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       return
     }
 
-    const model = {
-      modelID: currentModel.id,
-      providerID: currentModel.provider.id,
-    }
-    const agent = currentAgent.name
+    const sessionInfo = input.info()
+    const sessionModel = sessionInfo?.model
+    const model = sessionModel
+      ? {
+          modelID: sessionModel.id,
+          providerID: sessionModel.providerID,
+        }
+      : {
+          modelID: currentModel.id,
+          providerID: currentModel.provider.id,
+        }
+    const agent = sessionInfo?.agent ?? currentAgent.name
     const context = prompt.context.items().slice()
     const draft: FollowupDraft = {
       sessionID: session.id,
