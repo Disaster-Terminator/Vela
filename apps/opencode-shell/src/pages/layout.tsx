@@ -56,6 +56,7 @@ import { setNavigate } from "@/utils/notification-click"
 import { Worktree as WorktreeState } from "@/utils/worktree"
 import { setSessionHandoff } from "@/pages/session/handoff"
 import { resolveVelaShell } from "@/utils/vela-launch"
+import { postVelaRuntimeEvent } from "@/vela/vela-api"
 
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { useTheme, type ColorScheme } from "@opencode-ai/ui/theme/context"
@@ -416,6 +417,17 @@ export default function Layout(props: ParentProps) {
       }
 
       const unsub = serverSDK.event.listen((e) => {
+        const eventType = e.details?.type
+        if (eventType === "question.replied") {
+          const shell = velaShell()
+          if (shell.active && shell.velaApiUrl && shell.velaTaskId && pathKey(e.name) === pathKey(currentDir())) {
+            void postVelaRuntimeEvent(shell.velaApiUrl, shell.velaTaskId, {
+              directory: e.name,
+              payload: e.details,
+            })
+          }
+        }
+
         if (e.details?.type === "worktree.ready") {
           setBusy(e.name, false)
           WorktreeState.ready(e.name)

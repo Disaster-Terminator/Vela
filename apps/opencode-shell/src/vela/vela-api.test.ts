@@ -7,6 +7,7 @@ import {
   fetchVelaArtifactWorkspace,
   fetchVelaTaskSnapshot,
   isVelaInternalAgent,
+  postVelaRuntimeEvent,
   preferredVelaAgent,
   velaPrActionState,
 } from "./vela-api"
@@ -152,6 +153,34 @@ describe("Vela artifact gate API", () => {
 
     expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/pr {}"])
     expect(result?.pr.url).toBe("https://github.com/owner/repo/pull/1")
+  })
+
+  it("posts OpenCode runtime events back to the task-bound Vela API", async () => {
+    const calls: string[] = []
+    const event = {
+      directory: "/tmp/worktree",
+      payload: {
+        type: "question.replied",
+        properties: {
+          id: "que_1",
+          sessionID: "ses_1",
+          answers: [["执行计划"]],
+        },
+      },
+    }
+
+    const accepted = await postVelaRuntimeEvent("http://vela.test/", "task-1", event, async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(JSON.stringify({ accepted: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    })
+
+    expect(accepted).toBe(true)
+    expect(calls).toEqual([
+      `POST http://vela.test/api/tasks/task-1/runtime-events ${JSON.stringify(event)}`,
+    ])
   })
 
   it("derives the titlebar PR action from the Vela task snapshot", () => {

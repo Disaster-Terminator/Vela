@@ -518,6 +518,12 @@ export type VelaOpenCodeEvent =
       tool?: Record<string, unknown>;
     }
   | {
+      type: "question_replied";
+      sessionId: string;
+      questionId: string;
+      answers: string[][];
+    }
+  | {
       type: "raw_event";
       eventType: string;
       payload: unknown;
@@ -606,6 +612,16 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
       questionId: requireString(properties.id, "id"),
       questions: parseQuestionRequests(properties.questions),
       tool: isRecord(properties.tool) ? properties.tool : undefined
+    };
+  }
+
+  if (eventType === "question.replied") {
+    const questionId = typeof properties.requestID === "string" ? properties.requestID : requireString(properties.id, "id");
+    return {
+      type: "question_replied",
+      sessionId: requireString(properties.sessionID, "sessionID"),
+      questionId,
+      answers: parseQuestionAnswers(properties.answers)
     };
   }
 
@@ -903,6 +919,15 @@ function parseQuestionRequests(value: unknown): Array<{
       custom: typeof item.custom === "boolean" ? item.custom : undefined
     })
   );
+}
+
+function parseQuestionAnswers(value: unknown): string[][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter(Array.isArray)
+    .map((answers) => answers.filter((answer): answer is string => typeof answer === "string"));
 }
 
 async function requestNoContent(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<void> {

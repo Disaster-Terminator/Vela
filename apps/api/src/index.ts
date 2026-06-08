@@ -341,6 +341,29 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (validation) return reply.code(409).send({ error: validation });
     const translated = translateOpenCodeEvent(request.body);
     const result = appendTranslatedOpenCodeEvent(storage, task, translated);
+    if (translated.type === "question_replied" && task.stage === "plan_ready") {
+      const decision = velaPlanDecisionFromAnswers(translated.answers);
+      if (decision === "execute_plan") {
+        const started = await startPilotExecution(storage, options, task.id, reply);
+        if (!started) return;
+        return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
+      }
+      if (decision === "request_review") {
+        appendEvent(storage, task.id, "runtime_event", task.stage, {
+          subtype: "plan_review_requested",
+          questionId: translated.questionId,
+          mode: "pilot_subagent_review"
+        });
+        return reply.code(202).send({ accepted: true, action: "pilot_request_plan_review", task });
+      }
+      if (decision === "revise_plan") {
+        appendEvent(storage, task.id, "runtime_event", task.stage, {
+          subtype: "plan_revision_requested",
+          questionId: translated.questionId
+        });
+        return reply.code(202).send({ accepted: true, action: "pilot_revise_plan", task });
+      }
+    }
     return reply.code(202).send({ accepted: true, permissionId: result.permissionId, questionId: result.questionId });
   });
 
@@ -1014,6 +1037,10 @@ function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, a
   if (prompt.header !== "Vela 下一步" || prompt.question !== "计划已生成，下一步怎么处理？") return undefined;
   const labels = prompt.options.map((option) => option.label);
   if (!["执行计划", "请求高标准审查", "修改计划"].every((label) => labels.includes(label))) return undefined;
+  return velaPlanDecisionFromAnswers(answers);
+}
+
+function velaPlanDecisionFromAnswers(answers: string[][]) {
   if (answers[0]?.includes("执行计划")) return "execute_plan";
   if (answers[0]?.includes("请求高标准审查")) return "request_review";
   if (answers[0]?.includes("修改计划")) return "revise_plan";
@@ -1111,6 +1138,14 @@ function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event
       subtype: "question_requested",
       questionId: event.questionId,
       questions: event.questions
+    });
+    return { questionId: event.questionId };
+  }
+  if (event.type === "question_replied") {
+    appendEvent(storage, task.id, "runtime_event", task.stage, {
+      subtype: "question_replied",
+      questionId: event.questionId,
+      answers: event.answers
     });
     return { questionId: event.questionId };
   }

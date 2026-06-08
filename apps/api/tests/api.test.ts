@@ -1000,6 +1000,60 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("projects native OpenCode post-plan question replies from runtime events into execution", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-runtime-plan-reply-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: {
+        directory: worktree,
+        payload: {
+          type: "question.replied",
+          properties: {
+            id: "que_plan_decision",
+            requestID: "que_plan_decision",
+            sessionID: "ses_task",
+            answers: [["执行计划"]]
+          }
+        }
+      }
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({ accepted: true, action: "pilot_execute_plan", task: { stage: "executing" } });
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().runtime.status).toBe("executing");
+    expect(snapshot.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "runtime_event",
+          payload: expect.objectContaining({
+            subtype: "question_replied",
+            questionId: "que_plan_decision",
+            answers: [["执行计划"]]
+          })
+        }),
+        expect.objectContaining({
+          type: "stage_transitioned",
+          stage: "executing",
+          payload: expect.objectContaining({ reason: "pilot_plan_execution_started" })
+        })
+      ])
+    );
+    await app.close();
+  });
+
   it("promotes execution artifacts to a PR-ready handoff", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-pr-handoff-"));
     let taskId = "";

@@ -556,6 +556,26 @@ describe("OpenCode runner adapter", () => {
       translateOpenCodeEvent({
         directory: "/tmp/worktree",
         payload: {
+          type: "question.replied",
+          properties: {
+            id: "que_1",
+            requestID: "que_1",
+            sessionID: "ses_1",
+            answers: [["执行计划"]]
+          }
+        }
+      })
+    ).toEqual({
+      type: "question_replied",
+      sessionId: "ses_1",
+      questionId: "que_1",
+      answers: [["执行计划"]]
+    });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
           type: "message.part.updated",
           properties: {
             part: {

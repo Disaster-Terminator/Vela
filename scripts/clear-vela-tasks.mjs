@@ -38,19 +38,46 @@ function listTopLevelTaskWorkspaceDirs() {
     .map((name) => join(velaRoot, name));
 }
 
-function activeDevDatabaseNames() {
-  const names = new Set(["dev.db", "vela.db", "live-opencode-events.sqlite"]);
+function readDevRuntimeState() {
   const runtimePath = existsSync(join(runtimeRoot, "dev-runtime.json"))
     ? join(runtimeRoot, "dev-runtime.json")
     : join(velaRoot, "dev-runtime.json");
-  if (!existsSync(runtimePath)) return names;
+  if (!existsSync(runtimePath)) return undefined;
   try {
-    const runtime = JSON.parse(readFileSync(runtimePath, "utf8"));
-    if (runtime?.apiPort) names.add(`dev-${runtime.apiPort}.db`);
+    return JSON.parse(readFileSync(runtimePath, "utf8"));
   } catch {
-    // Keep the static defaults when runtime state is unreadable.
+    return undefined;
+  }
+}
+
+function activeDevDatabasePath() {
+  const runtime = readDevRuntimeState();
+  const raw = runtime?.activeDatabasePath ?? runtime?.databasePath;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+}
+
+function fallbackDevDatabaseName() {
+  return `dev-${process.env.VELA_API_PORT?.trim() || "8787"}.db`;
+}
+
+function activeDevDatabaseNames() {
+  const names = new Set(["vela.db"]);
+  const activePath = activeDevDatabasePath();
+  if (activePath) {
+    names.add(primaryDbNameFor(activePath));
+  } else {
+    names.add(fallbackDevDatabaseName());
   }
   return names;
+}
+
+function databaseRole(file) {
+  const name = primaryDbNameFor(file);
+  const activePath = activeDevDatabasePath();
+  if (activePath && name === primaryDbNameFor(activePath)) return "active";
+  if (name === "vela.db") return "standalone";
+  if (!activePath && name === fallbackDevDatabaseName()) return "candidate";
+  return "legacy";
 }
 
 function primaryDbNameFor(file) {
@@ -77,6 +104,7 @@ const primaryDbFiles = dbFiles.filter((file) => /\.(db|sqlite)$/.test(file));
 const sidecarDbFiles = dbFiles.filter((file) => /\.(db|sqlite)-(?:wal|shm)$/.test(file));
 const workspaceDirs = listTopLevelTaskWorkspaceDirs();
 const prunableDbFiles = listPrunableDbFiles(dbFiles);
+const activeDbPath = activeDevDatabasePath();
 const Database = loadDatabase();
 const dbReports = primaryDbFiles.map((file) => {
   try {
@@ -94,10 +122,11 @@ const dbReports = primaryDbFiles.map((file) => {
 console.log(`${dryRun ? "DRY RUN" : "EXECUTE"} clear Vela tasks`);
 console.log(`project: ${root}`);
 console.log(`backup: ${backupRoot}`);
+console.log(`active database: ${activeDbPath ?? `(none recorded; ${fallbackDevDatabaseName()} is a fallback candidate; standalone vela.db is kept)`}`);
 console.log(`databases: ${primaryDbFiles.length}`);
 for (const report of dbReports) {
   const suffix = "taskCount" in report ? ` tasks=${report.taskCount ?? "n/a"}` : ` error=${report.error}`;
-  console.log(`  db ${report.file}${suffix}`);
+  console.log(`  db ${report.file}${suffix} role=${databaseRole(report.file)}`);
 }
 if (sidecarDbFiles.length > 0) {
   console.log(`database sidecars: ${sidecarDbFiles.length}`);

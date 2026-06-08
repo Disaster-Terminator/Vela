@@ -138,6 +138,25 @@ export async function createVelaPullRequest(
   return (await response.json()) as { pr?: { url?: string | null; status?: string } }
 }
 
+export async function postVelaRuntimeEvent(
+  velaApiUrl: string,
+  taskId: string,
+  event: unknown,
+  fetchImpl: FetchLike = fetch,
+): Promise<boolean> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  try {
+    const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/runtime-events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(event),
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
 export function velaPrActionState(snapshot: VelaTaskSnapshot | undefined): VelaPrAction {
   const url = snapshot?.pr?.url
   if (url) return { kind: "view", label: "查看 PR", url }

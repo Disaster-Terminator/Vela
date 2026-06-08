@@ -173,6 +173,7 @@ describe("runtime dev launcher", () => {
       VELA_PROJECT_ROOT: root,
       VELA_REQUIRE_RUNTIME: "1",
       VELA_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
+      VELA_ACTIVE_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_SANDBOX_REPO_PATH: repo,
       VELA_WORKTREE_ROOT: ".vela/tasks",
       VELA_WORKTREE_LAYOUT: "task-root",
