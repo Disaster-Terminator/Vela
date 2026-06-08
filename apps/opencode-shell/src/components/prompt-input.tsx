@@ -1324,6 +1324,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const displayedModel = createMemo(() =>
     resolvePromptModelDisplay({
       sessionModel: info()?.model,
+      selectedModel: local.model.selected(),
       currentModel: local.model.current(),
       models: local.model.list(),
       fallbackLabel: language.t("dialog.model.select.title"),

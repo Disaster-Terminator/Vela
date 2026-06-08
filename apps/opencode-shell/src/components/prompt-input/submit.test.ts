@@ -27,6 +27,7 @@ const selectedAgents: string[] = []
 let params: { id?: string } = {}
 let selected = "/repo/worktree-a"
 let variant: string | undefined
+let selectedModel: { providerID: string; modelID: string } | undefined
 let syncCommands: Array<{ name: string; agent?: string }> = []
 let commandReject = false
 
@@ -93,6 +94,7 @@ beforeAll(async () => {
     useLocal: () => ({
       model: {
         current: () => ({ id: "model", provider: { id: "provider" } }),
+        selected: () => selectedModel,
         variant: { current: () => variant },
       },
       agent: {
@@ -237,6 +239,7 @@ beforeEach(() => {
   selectedAgents.length = 0
   selected = "/repo/worktree-a"
   variant = undefined
+  selectedModel = undefined
   syncCommands = []
   commandReject = false
   promptValue = [{ type: "text", content: "ls", start: 0, end: 2 }]
@@ -350,6 +353,44 @@ describe("prompt submit worktree selection", () => {
         id: "session-1",
         agent: "vela-pilot",
         model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
+      }),
+      imageAttachments: () => [],
+      commentCount: () => 0,
+      autoAccept: () => false,
+      mode: () => "normal",
+      working: () => false,
+      editor: () => undefined,
+      queueScroll: () => undefined,
+      promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
+      addToHistory: () => undefined,
+      resetHistoryNavigation: () => undefined,
+      setMode: () => undefined,
+      setPopover: () => undefined,
+      onSubmit: () => undefined,
+    })
+
+    const event = { preventDefault: () => undefined } as unknown as Event
+
+    await submit.handleSubmit(event)
+
+    expect(optimistic).toHaveLength(1)
+    expect(optimistic[0]).toMatchObject({
+      message: {
+        agent: "vela-pilot",
+        model: { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" },
+      },
+    })
+  })
+
+  test("uses the explicit session-local model selection over the bound session model", async () => {
+    params = { id: "session-1" }
+    selectedModel = { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" }
+
+    const submit = createPromptSubmit({
+      info: () => ({
+        id: "session-1",
+        agent: "vela-pilot",
+        model: { providerID: "litellm-cloud", id: "old-model" },
       }),
       imageAttachments: () => [],
       commentCount: () => 0,

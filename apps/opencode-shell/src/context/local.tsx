@@ -276,6 +276,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       current,
       recent,
       list: models.list,
+      selected() {
+        return scope()?.model
+      },
       cycle(direction: 1 | -1) {
         const items = recent()
         const item = current()

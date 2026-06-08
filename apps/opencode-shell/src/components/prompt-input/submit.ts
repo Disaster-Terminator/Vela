@@ -401,7 +401,13 @@ export function createPromptSubmit(input: PromptSubmitInput) {
 
     const sessionInfo = input.info()
     const sessionModel = sessionInfo?.model
-    const model = sessionModel
+    const selectedModel = local.model.selected()
+    const model = selectedModel
+      ? {
+          modelID: selectedModel.modelID,
+          providerID: selectedModel.providerID,
+        }
+      : sessionModel
       ? {
           modelID: sessionModel.id,
           providerID: sessionModel.providerID,

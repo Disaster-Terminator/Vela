@@ -40,6 +40,7 @@ export function inspectOpenCodeProfile(input = {}) {
       configDir,
       configPath,
       exists: false,
+      configModel: undefined,
       providers: []
     };
   }
@@ -59,6 +60,7 @@ export function inspectOpenCodeProfile(input = {}) {
     configDir,
     configPath,
     exists: true,
+    configModel: typeof config.model === "string" ? config.model : undefined,
     agents,
     commands,
     plugins,
@@ -77,7 +79,8 @@ export function formatOpenCodeProfileInspection(report) {
     `profileRoot: ${report.profileRoot}`,
     `configDir: ${report.configDir}`,
     `configPath: ${report.configPath}`,
-    `configExists: ${report.exists ? "yes" : "no"}`
+    `configExists: ${report.exists ? "yes" : "no"}`,
+    `configModel: ${report.configModel ?? "(not configured)"}`
   ];
   if (!report.exists) {
     return lines.join("\n");

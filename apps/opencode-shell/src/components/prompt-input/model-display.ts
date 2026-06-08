@@ -9,12 +9,26 @@ export type PromptSessionModel = {
   providerID: string
 }
 
+export type PromptSelectedModel = {
+  modelID: string
+  providerID: string
+}
+
 export function resolvePromptModelDisplay(input: {
   sessionModel?: PromptSessionModel
+  selectedModel?: PromptSelectedModel
   currentModel?: PromptModelListItem
   models: PromptModelListItem[]
   fallbackLabel: string
 }) {
+  if (input.selectedModel && input.currentModel) {
+    return {
+      bound: false,
+      name: input.currentModel.name ?? input.selectedModel.modelID,
+      providerID: input.selectedModel.providerID,
+    }
+  }
+
   const sessionModel = input.sessionModel
   if (sessionModel) {
     const bound = input.models.find((item) => item.id === sessionModel.id && item.provider.id === sessionModel.providerID)
