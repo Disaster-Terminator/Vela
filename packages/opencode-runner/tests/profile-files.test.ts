@@ -617,6 +617,51 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("marks verification stale immediately when files change after verification", async () => {
+    const taskId = "task-for-stale-verification-check";
+    const sessionID = "ses_stale_verification_check";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-stale-verification-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree, "# Plan\n\nVerification:\n- `pnpm test`\n\n<!-- vela:plan-ready -->");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-stale-verification.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await markDeliveryFromQuestion(hooks, sessionID);
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_late_edit" }, { args: { filePath: "src/app.ts" } });
+
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+        verified: false,
+        taskId,
+        reason: "Files changed after verification."
+      });
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
   it("requires delivery sessions to write the PR handoff after committing", async () => {
     const taskId = "task-for-pr-handoff-check";
     const sessionID = "ses_build_pr_handoff_check";
@@ -800,12 +845,12 @@ describe("Vela OpenCode profile files", () => {
 
       await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
 
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" }, { args: {} });
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
-      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
         { args: {}, state: { structured: { exitCode: 0 } } }

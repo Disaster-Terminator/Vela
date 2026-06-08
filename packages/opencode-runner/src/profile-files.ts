@@ -481,6 +481,18 @@ function currentPrHandoffPath(directory) {
   return resolve(directory, ".vela", "pr.md")
 }
 
+function writeVerificationStatus(directory, payload) {
+  const taskId = currentTaskId(payload || {}, directory)
+  const flagDir = resolve(directory, ".vela")
+  try { mkdirSync(flagDir, { recursive: true }) } catch {}
+  writeFileSync(resolve(flagDir, "verification-status.json"), JSON.stringify({
+    verified: false,
+    taskId,
+    updatedAt: new Date().toISOString(),
+    ...payload
+  }))
+}
+
 function currentAgent(input, directory) {
   if (typeof input?.agent === "string" && input.agent) return input.agent
   const modePath = resolve(directory, ".vela", "agent-mode.json")
@@ -775,7 +787,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const ranVerificationBySession = new Map()
   const failedVerificationBySession = new Map()
   const pilotSessions = new Set()
-  const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "tool.execute.before": async (input, output) => {
     const agent = currentAgent(input, directory)
@@ -807,6 +818,10 @@ export const VelaWorkflowPlugin = async (ctx) => {
             const files = editedFilesBySession.get(input.sessionID) || new Set()
             files.add(targetPath)
             editedFilesBySession.set(input.sessionID, files)
+          }
+          if (verifiedSessions.has(input.sessionID)) {
+            verifiedSessions.delete(input.sessionID)
+            writeVerificationStatus(directory, { taskId: currentTaskId(input, directory), reason: "Files changed after verification." })
           }
         }
         return
@@ -891,24 +906,15 @@ export const VelaWorkflowPlugin = async (ctx) => {
       for (const sid of editedSessions) {
         if (deliverySessions.has(sid) && failedVerificationBySession.has(sid)) {
           const failure = failedVerificationBySession.get(sid)
-          const taskId = currentTaskId({}, directory)
-          const flagDir = resolve(directory, ".vela")
-          try { mkdirSync(flagDir, { recursive: true }) } catch {}
-          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Verification command failed: " + failure.command, detail: failure.detail }))
+          writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Verification command failed: " + failure.command, detail: failure.detail })
           throw new Error("验证命令失败：" + failure.command + (failure.reason === "missing dependency" ? "（缺少依赖）" : "") + "。不要用语法检查替代失败测试；请修复/安装依赖，或用 Question 工具报告阻塞。")
         }
         if (deliverySessions.has(sid) && !hasPlanProgress(directory, { sessionID: sid })) {
-          const taskId = currentTaskId({}, directory)
-          const flagDir = resolve(directory, ".vela")
-          try { mkdirSync(flagDir, { recursive: true }) } catch {}
-          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Plan checklist was not updated during execution." }))
+          writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Plan checklist was not updated during execution." })
           throw new Error("Vela 计划 checklist 未更新。报告完成前，请在 .vela/plan.md 标记已完成步骤。")
         }
         if (deliverySessions.has(sid) && !verifiedSessions.has(sid)) {
-          const taskId = currentTaskId({}, directory)
-          const flagDir = resolve(directory, ".vela")
-          try { mkdirSync(flagDir, { recursive: true }) } catch {}
-          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Delivery session ended without running verification commands after code edits." }))
+          writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Delivery session ended without running verification commands after code edits." })
           throw new Error("Vela 交付 session 在没有验证的情况下结束。你编辑了代码，但没有运行 test/build/typecheck 命令。结束 session 前请运行验证，或用 Question 工具报告 'Not verified: <reason>'。")
         }
         if (deliverySessions.has(sid)) {
@@ -916,25 +922,16 @@ export const VelaWorkflowPlugin = async (ctx) => {
           const ran = ranVerificationBySession.get(sid) || new Set()
           const missing = planned.filter((command) => !ran.has(command))
           if (missing.length > 0) {
-            const taskId = currentTaskId({}, directory)
-            const flagDir = resolve(directory, ".vela")
-            try { mkdirSync(flagDir, { recursive: true }) } catch {}
-            writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: \`Missing planned verification commands: \${missing.join(", ")}\` }))
+            writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: \`Missing planned verification commands: \${missing.join(", ")}\` })
             throw new Error(\`Missing planned verification commands: \${missing.join(", ")}\`)
           }
         }
         if (deliverySessions.has(sid) && !committedSessions.has(sid)) {
-          const taskId = currentTaskId({}, directory)
-          const flagDir = resolve(directory, ".vela")
-          try { mkdirSync(flagDir, { recursive: true }) } catch {}
-          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without a local git commit." }))
+          writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Execution ended without a local git commit." })
           throw new Error("Vela 交付 session 结束时没有本地 git commit。验证通过后，请在当前 worktree 运行 git status/diff、git add 和 git commit，再报告完成。")
         }
         if (deliverySessions.has(sid) && !hasPrHandoff(directory)) {
-          const taskId = currentTaskId({}, directory)
-          const flagDir = resolve(directory, ".vela")
-          try { mkdirSync(flagDir, { recursive: true }) } catch {}
-          writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without .vela/pr.md PR handoff." }))
+          writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Execution ended without .vela/pr.md PR handoff." })
           throw new Error("Vela 交付 session 结束时没有 .vela/pr.md。本地 commit 后，请写包含公共 PR 标题/正文、验证证据、commit SHA 和分支的 PR handoff。Vela task id 只能放在 Internal Notes。")
         }
       }
