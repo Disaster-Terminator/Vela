@@ -25,6 +25,12 @@ bd dolt pull          # Pull teammates' bead changes before claiming
 bd dolt push          # Push beads data only when a Dolt remote exists
 ```
 
+## Codex Project Budget
+
+- 本项目的 Codex goal 默认不设置 `token_budget`；除非用户明确给出数字上限，按无限预算推进。
+- 当用户明确授权 Codex 子代理时，子代理调用额度不设限；子代理默认只读，用于审查、定位和风险校验。
+- 预算无限不改变责任边界：代码修改、架构判断、commit 仍由主代理负责；每个可独立交付改动仍需 bd 记录、targeted tests，必要时跑 headed live 验收。
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
