@@ -270,10 +270,24 @@ This plan does not redo:
 
 **Files:**
 
+- Create: `scripts/live-pr.mjs`
+- Modify: `package.json`
 - Modify: `apps/web/e2e/live-pr-acceptance.spec.ts`
 - Modify: `apps/web/e2e/live-pr-harness.ts`
 - Modify: `apps/web/playwright.live-pr.config.ts` only if naming/config drift is found
 - Modify: `apps/api/scripts/live-p0-smoke.mjs` only for API smoke assertions
+- Test: `apps/api/tests/live-pr-script.test.mjs`
+
+- [x] **Step 0: Add async local live PR runner**
+
+  Add a local runner that:
+
+  - pins the tested code with `git worktree --detach <sha>`;
+  - starts the live run in the background;
+  - assigns isolated API/web/OpenCode shell/OpenCode server ports;
+  - writes status/logs/evidence under `.vela/live-runs/<runId>/`;
+  - inherits local environment at runtime without writing secrets into status files;
+  - keeps Docker/cloud out of the first version to avoid LiteLLM/CF/local-worker networking tail risk.
 
 - [ ] **Step 1: Add live assertions for topbar and artifact tab**
 

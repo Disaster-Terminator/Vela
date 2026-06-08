@@ -1,0 +1,327 @@
+#!/usr/bin/env node
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { basename, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const scriptPath = fileURLToPath(import.meta.url);
+
+export function parseLivePrArgs(argv = []) {
+  const tokens = [...argv];
+  const command = tokens[0] && !tokens[0].startsWith("-") ? tokens.shift() : "status";
+  const valueAfter = (flag) => {
+    const index = tokens.indexOf(flag);
+    return index >= 0 ? tokens[index + 1] : undefined;
+  };
+  return {
+    command,
+    runId: valueAfter("--run-id") ?? (command !== "start" ? tokens.find((item) => !item.startsWith("-")) : undefined),
+    sha: valueAfter("--sha"),
+    headless: tokens.includes("--headless"),
+    headed: tokens.includes("--headed"),
+    noInstall: tokens.includes("--no-install")
+  };
+}
+
+export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, ports, now = new Date().toISOString() }) {
+  const sha = args.sha ?? "HEAD";
+  const shortSha = sha.slice(0, 12).replace(/[^a-zA-Z0-9._-]/g, "");
+  const runId = args.runId ?? `live-pr-${now.replace(/[-:.TZ]/g, "").slice(0, 14)}-${shortSha || "head"}`;
+  const runDir = resolve(root, ".vela/live-runs", runId);
+  const repoDir = resolve(runDir, "repo");
+  const evidenceDir = resolve(runDir, "evidence");
+  const playwrightOutputDir = resolve(runDir, "playwright-results");
+  const playwrightReportDir = resolve(runDir, "playwright-report");
+  const mode = args.headless ? "headless" : "headed";
+  const apiBaseUrl = `http://127.0.0.1:${ports.api}`;
+  const webBaseUrl = `http://127.0.0.1:${ports.web}`;
+  const shellBaseUrl = `http://127.0.0.1:${ports.shell}`;
+  const opencodeServerUrl = `http://127.0.0.1:${ports.opencode}`;
+
+  return {
+    schemaVersion: 1,
+    runId,
+    sha,
+    mode,
+    startedAt: now,
+    paths: {
+      runDir,
+      repoDir,
+      evidenceDir,
+      logPath: resolve(runDir, "live-pr.log"),
+      statusPath: resolve(runDir, "status.json")
+    },
+    ports,
+    env: {
+      CI: "1",
+      VELA_E2E: "1",
+      VELA_API_PORT: ports.api,
+      VELA_WEB_PORT: ports.web,
+      VELA_OPENCODE_APP_PORT: ports.shell,
+      VELA_OPENCODE_SERVER_URL: opencodeServerUrl,
+      VELA_OPENCODE_PORT_ATTEMPTS: "1",
+      VELA_WEB_BASE_URL: webBaseUrl,
+      VELA_API_BASE_URL: apiBaseUrl,
+      VELA_OPENCODE_SHELL_URL: shellBaseUrl,
+      VELA_EVIDENCE_DIR: evidenceDir,
+      VELA_PLAYWRIGHT_OUTPUT_DIR: playwrightOutputDir,
+      VELA_PLAYWRIGHT_REPORT_DIR: playwrightReportDir,
+      VELA_WORKTREE_ROOT: resolve(runDir, "tasks")
+    },
+    install: !args.noInstall,
+    playwrightArgs: [mode === "headless" ? "acceptance:live-pr:headless" : "acceptance:live-pr"]
+  };
+}
+
+async function start(args) {
+  const sha = resolveGitSha(args.sha ?? "HEAD");
+  const ports = await allocatePorts(4);
+  const config = buildLivePrRunConfig({
+    projectRoot,
+    args: { ...args, sha },
+    ports: {
+      api: ports[0],
+      web: ports[1],
+      shell: ports[2],
+      opencode: ports[3]
+    }
+  });
+  mkdirSync(config.paths.runDir, { recursive: true });
+  writeStatus({ ...config, status: "preparing" });
+
+  if (!existsSync(config.paths.repoDir)) {
+    const result = spawnSync("git", ["worktree", "add", "--detach", config.paths.repoDir, sha], {
+      cwd: projectRoot,
+      encoding: "utf8"
+    });
+    if (result.status !== 0) {
+      writeStatus({ ...readStatus(config.runId), status: "failed", completedAt: new Date().toISOString(), error: result.stderr || result.stdout });
+      throw new Error(result.stderr || result.stdout || "git worktree add failed");
+    }
+  }
+
+  const fd = openSync(config.paths.logPath, "a");
+  const child = spawn(process.execPath, [scriptPath, "run", "--run-id", config.runId], {
+    cwd: projectRoot,
+    detached: true,
+    stdio: ["ignore", fd, fd],
+    env: process.env
+  });
+  child.unref();
+  closeSync(fd);
+
+  writeStatus({ ...readStatus(config.runId), status: "running", runnerPid: child.pid, updatedAt: new Date().toISOString() });
+  console.log(`live PR run started: ${config.runId}`);
+  console.log(`sha: ${sha}`);
+  console.log(`mode: ${config.mode}`);
+  console.log(`status: node scripts/live-pr.mjs status ${config.runId}`);
+  console.log(`logs: node scripts/live-pr.mjs logs ${config.runId}`);
+  console.log(`stop: node scripts/live-pr.mjs stop ${config.runId}`);
+}
+
+function run(args) {
+  const status = readStatus(requiredRunId(args));
+  writeStatus({ ...status, status: "running", runnerPid: process.pid, updatedAt: new Date().toISOString() });
+  appendLog(status, `[live-pr] run ${status.runId} sha=${status.sha} mode=${status.mode}`);
+
+  const env = { ...process.env, ...status.env };
+  const steps = [];
+  if (status.install) {
+    steps.push(["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]]);
+  }
+  steps.push(["pnpm", ["run", ...status.playwrightArgs]]);
+
+  for (const [command, commandArgs] of steps) {
+    appendLog(status, `[live-pr] ${command} ${commandArgs.join(" ")}`);
+    const result = spawnSync(command, commandArgs, {
+      cwd: status.paths.repoDir,
+      env,
+      stdio: "inherit"
+    });
+    if (result.status !== 0) {
+      writeStatus({
+        ...readStatus(status.runId),
+        status: "failed",
+        exitCode: result.status ?? 1,
+        completedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      process.exit(result.status ?? 1);
+    }
+  }
+
+  writeStatus({
+    ...readStatus(status.runId),
+    status: "passed",
+    exitCode: 0,
+    completedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  });
+}
+
+function status(args) {
+  const runId = args.runId;
+  if (!runId) {
+    const runs = listRuns();
+    if (runs.length === 0) {
+      console.log("no live PR runs");
+      return;
+    }
+    for (const run of runs.slice(0, 10)) {
+      console.log(`${run.runId}\t${run.status}\t${run.sha?.slice(0, 12) ?? ""}\t${run.startedAt ?? ""}`);
+    }
+    return;
+  }
+  const current = readStatus(runId);
+  console.log(JSON.stringify(summarizeStatus(current), null, 2));
+}
+
+function logs(args) {
+  const current = readStatus(requiredRunId(args));
+  if (!existsSync(current.paths.logPath)) {
+    console.log(`log not found: ${current.paths.logPath}`);
+    return;
+  }
+  process.stdout.write(readFileSync(current.paths.logPath, "utf8"));
+}
+
+function stop(args) {
+  const current = readStatus(requiredRunId(args));
+  if (current.runnerPid) {
+    try {
+      process.kill(-current.runnerPid, "SIGTERM");
+    } catch {
+      try {
+        process.kill(current.runnerPid, "SIGTERM");
+      } catch {
+        // already stopped
+      }
+    }
+  }
+  spawnSync(process.execPath, ["scripts/dev-runtime.mjs", "--stop"], {
+    cwd: current.paths.repoDir,
+    stdio: "ignore",
+    env: { ...process.env, ...current.env }
+  });
+  writeStatus({ ...current, status: "stopped", completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  console.log(`stopped ${current.runId}`);
+}
+
+async function allocatePorts(count) {
+  const ports = [];
+  for (let index = 0; index < count; index += 1) {
+    ports.push(await allocatePort());
+  }
+  return ports;
+}
+
+async function allocatePort() {
+  return await new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? String(address.port) : "";
+      server.close(() => resolvePort(port));
+    });
+  });
+}
+
+function resolveGitSha(ref) {
+  const result = spawnSync("git", ["rev-parse", ref], { cwd: projectRoot, encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || `git rev-parse ${ref} failed`);
+  }
+  return result.stdout.trim();
+}
+
+function runDirFor(runId) {
+  return resolve(projectRoot, ".vela/live-runs", runId);
+}
+
+function statusPathFor(runId) {
+  return resolve(runDirFor(runId), "status.json");
+}
+
+function writeStatus(value) {
+  mkdirSync(value.paths.runDir, { recursive: true });
+  writeFileSync(value.paths.statusPath, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function readStatus(runId) {
+  const path = statusPathFor(runId);
+  if (!existsSync(path)) {
+    throw new Error(`live PR run not found: ${runId}`);
+  }
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+function listRuns() {
+  const root = resolve(projectRoot, ".vela/live-runs");
+  if (!existsSync(root)) return [];
+  return readdirSync(root)
+    .filter((entry) => existsSync(resolve(root, entry, "status.json")))
+    .map((entry) => readStatus(entry))
+    .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
+}
+
+function summarizeStatus(value) {
+  return {
+    runId: value.runId,
+    status: value.status,
+    sha: value.sha,
+    mode: value.mode,
+    startedAt: value.startedAt,
+    completedAt: value.completedAt,
+    exitCode: value.exitCode,
+    runnerPid: value.runnerPid,
+    urls: {
+      web: value.env.VELA_WEB_BASE_URL,
+      api: value.env.VELA_API_BASE_URL,
+      shell: value.env.VELA_OPENCODE_SHELL_URL
+    },
+    paths: {
+      repo: value.paths.repoDir,
+      evidence: value.paths.evidenceDir,
+      log: value.paths.logPath
+    }
+  };
+}
+
+function appendLog(status, line) {
+  mkdirSync(status.paths.runDir, { recursive: true });
+  writeFileSync(status.paths.logPath, `${line}\n`, { flag: "a" });
+}
+
+function requiredRunId(args) {
+  if (!args.runId) throw new Error(`run id is required. Try: node scripts/live-pr.mjs ${basename(args.command ?? "status")} <runId>`);
+  return args.runId;
+}
+
+function printHelp() {
+  console.log(`Usage:
+  node scripts/live-pr.mjs start [--sha HEAD] [--run-id id] [--headless] [--no-install]
+  node scripts/live-pr.mjs status [runId]
+  node scripts/live-pr.mjs logs <runId>
+  node scripts/live-pr.mjs stop <runId>`);
+}
+
+async function main(argv) {
+  const args = parseLivePrArgs(argv);
+  if (args.command === "--help" || args.command === "help") return printHelp();
+  if (args.command === "start") return start(args);
+  if (args.command === "run") return run(args);
+  if (args.command === "status") return status(args);
+  if (args.command === "logs") return logs(args);
+  if (args.command === "stop") return stop(args);
+  throw new Error(`unknown command: ${args.command}`);
+}
+
+if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
+}

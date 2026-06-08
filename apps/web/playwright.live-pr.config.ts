@@ -2,12 +2,14 @@ import { defineConfig, devices } from '@playwright/test';
 
 const webPort = process.env.VELA_WEB_PORT ?? '5173';
 const webBaseUrl = process.env.VELA_WEB_BASE_URL ?? `http://127.0.0.1:${webPort}`;
+const outputDir = process.env.VELA_PLAYWRIGHT_OUTPUT_DIR ?? '../../.vela/evidence/live-pr-playwright-results';
+const reportDir = process.env.VELA_PLAYWRIGHT_REPORT_DIR ?? '../../.vela/evidence/live-pr-playwright-report';
 
 export default defineConfig({
   testDir: './e2e',
   testMatch: ['live-pr-acceptance.spec.ts'],
-  outputDir: '../../.vela/evidence/live-pr-playwright-results',
-  reporter: [['list'], ['html', { outputFolder: '../../.vela/evidence/live-pr-playwright-report' }]],
+  outputDir,
+  reporter: [['list'], ['html', { outputFolder: reportDir }]],
   workers: 1,
   fullyParallel: false,
   use: {

@@ -29,6 +29,10 @@
     "acceptance:live-pr": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-pr.config.ts --headed",
     "acceptance:live-pr:headless": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-pr.config.ts",
     "acceptance:live-pr:debug": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-pr.config.ts --debug",
+    "acceptance:live-pr:async": "node scripts/live-pr.mjs start",
+    "acceptance:live-pr:status": "node scripts/live-pr.mjs status",
+    "acceptance:live-pr:logs": "node scripts/live-pr.mjs logs",
+    "acceptance:live-pr:stop": "node scripts/live-pr.mjs stop",
     "tasks:clear": "node scripts/clear-vela-tasks.mjs",
     "dev": "node scripts/dev-runtime.mjs --web"
   },
