@@ -816,7 +816,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const ranVerificationBySession = new Map()
   const failedVerificationBySession = new Map()
   const pilotSessions = new Set()
-  const warnedMissingTestFileSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
   "command.execute.before": async (input) => {
@@ -974,6 +973,16 @@ export const VelaWorkflowPlugin = async (ctx) => {
             throw new Error(\`Missing planned verification commands: \${missing.join(", ")}\`)
           }
         }
+        if (deliverySessions.has(sid)) {
+          const changedProductionFiles = productionFilesWithoutTests(Array.from(editedFilesBySession.get(sid) || []))
+          if (changedProductionFiles.length > 0) {
+            const taskId = currentTaskId({}, directory)
+            const flagDir = resolve(directory, ".vela")
+            try { mkdirSync(flagDir, { recursive: true }) } catch {}
+            writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Production code changed without a regression test file.", files: changedProductionFiles }))
+            throw new Error("Vela 交付修改了生产代码但没有修改任何可回归测试文件。测试应写入仓库内 test/spec 文件并被 git diff 跟踪；curl、build、node --check 和现有无关测试只能作为补充验证。")
+          }
+        }
         if (deliverySessions.has(sid) && !committedSessions.has(sid)) {
           const taskId = currentTaskId({}, directory)
           const flagDir = resolve(directory, ".vela")
@@ -987,15 +996,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
           try { mkdirSync(flagDir, { recursive: true }) } catch {}
           writeFileSync(verificationFlagPath, JSON.stringify({ verified: false, taskId, reason: "Execution ended without .vela/pr.md PR handoff." }))
           throw new Error("Vela 交付 session 结束时没有 .vela/pr.md。本地 commit 后，请写包含公共 PR 标题/正文、验证证据、commit SHA 和分支的 PR handoff。Vela task id 只能放在 Internal Notes。")
-        }
-        if (deliverySessions.has(sid) && !warnedMissingTestFileSessions.has(sid)) {
-          const changedProductionFiles = productionFilesWithoutTests(Array.from(editedFilesBySession.get(sid) || []))
-          if (changedProductionFiles.length > 0) {
-            warnedMissingTestFileSessions.add(sid)
-            recordWorkflowWarnings(directory, [
-              "Vela warning: 本次执行修改了生产代码但没有修改任何可回归测试文件。测试应写入仓库内 test/spec 文件并被 git diff 跟踪；curl、build、node --check 和现有无关测试只能作为补充验证。"
-            ])
-          }
         }
       }
     }

@@ -731,6 +731,7 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
   const binding = storage.getRuntimeBinding(task.id);
+  if (binding && hasFailedPluginVerificationStatus(binding.worktree.path)) return { synced: false, task };
   const commitSha = binding ? currentWorktreeHeadAfterBase(binding, options) : undefined;
   const hasVerificationEvidence = verify?.status === "passed" || prHandoffHasVerificationEvidence(handoff);
   const hasStructuredExecutionEvidence = Boolean(change && verify?.status === "passed");
@@ -765,6 +766,17 @@ function prHandoffHasVerificationEvidence(handoff: PrHandoffArtifact | undefined
   if (!handoff) return false;
   if (handoff.verificationSummary && handoff.verificationSummary !== "未记录验证报告") return true;
   return Boolean(extractPrHandoffVerificationSummary(prHandoffSourceMarkdown(handoff)));
+}
+
+function hasFailedPluginVerificationStatus(worktreePath: string) {
+  const statusPath = join(worktreePath, ".vela", "verification-status.json");
+  if (!existsSync(statusPath)) return false;
+  try {
+    const parsed = JSON.parse(readFileSync(statusPath, "utf8")) as { verified?: unknown };
+    return parsed.verified === false;
+  } catch {
+    return true;
+  }
 }
 
 function extractPrTitleFromHandoff(content: string): string | undefined {

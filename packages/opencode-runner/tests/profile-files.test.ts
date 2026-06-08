@@ -701,6 +701,7 @@ describe("Vela OpenCode profile files", () => {
 
       await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
@@ -739,6 +740,7 @@ describe("Vela OpenCode profile files", () => {
 
       await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
@@ -807,7 +809,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("warns but does not block when delivery changes production files without tracked tests", async () => {
+  it("blocks when delivery changes production files without tracked tests", async () => {
     const taskId = "task-for-missing-test-warning";
     const sessionID = "ses_build_missing_test_warning";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-test-warning-"));
@@ -856,11 +858,11 @@ describe("Vela OpenCode profile files", () => {
       );
       writePrHandoff(worktree);
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有修改任何可回归测试文件");
 
-      const warningFile = join(worktree, ".vela", "workflow-warnings.json");
-      expect(existsSync(warningFile)).toBe(true);
-      expect(readFileSync(warningFile, "utf8")).toContain("没有修改任何可回归测试文件");
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(existsSync(flagPath)).toBe(true);
+      expect(readFileSync(flagPath, "utf8")).toContain("Production code changed without a regression test file");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -917,6 +919,7 @@ describe("Vela OpenCode profile files", () => {
         { tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
         { args: {}, state: { structured: { exitCode: 0 } } }
@@ -1030,6 +1033,7 @@ describe("Vela OpenCode profile files", () => {
 
       await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "pnpm test" }, { args: {} });
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
@@ -1058,6 +1062,64 @@ describe("Vela OpenCode profile files", () => {
       );
       writePrHandoff(worktree);
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("blocks delivery completion after production edits without a changed test file", async () => {
+    const taskId = "task-for-missing-test-file";
+    const sessionID = "ses_missing_test_file";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-missing-test-file-"));
+    const worktree = join(root, taskId);
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+    writeFileSync(
+      join(worktree, ".vela", "plan.md"),
+      [
+        "# Plan",
+        "",
+        "- [x] Write test",
+        "- [x] Implement feature",
+        "",
+        "Verification:",
+        "- `pnpm test`",
+        "",
+        "<!-- vela:plan-ready -->"
+      ].join("\n")
+    );
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-missing-test-file.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_edit" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "pnpm test" }, { args: {} });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      writePrHandoff(worktree);
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有修改任何可回归测试文件");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
