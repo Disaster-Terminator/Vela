@@ -15,6 +15,11 @@ function writePrHandoff(worktree: string, content: string) {
   writeFileSync(join(worktree, ".vela", "pr.md"), content);
 }
 
+function writePluginVerificationStatus(worktree: string, taskId: string, verified = true) {
+  mkdirSync(join(worktree, ".vela"), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "verification-status.json"), JSON.stringify({ verified, taskId, updatedAt: "2026-06-08T00:00:00.000Z" }));
+}
+
 describe("Vela OpenCode-native API", () => {
   it("creates a runtime task and starts the OpenCode planning stage", async () => {
     const calls: string[] = [];
@@ -96,6 +101,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
     const taskId = created.json().task.id;
     writePlan(worktree, `# 字数统计计划\n\n- [ ] 实现\n- [ ] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -151,6 +157,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
     writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -238,6 +245,55 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("does not promote manual shell PR handoffs from textual verification evidence alone", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-text-only-verification-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePrHandoff(
+      worktree,
+      [
+        "## Public PR Title",
+        "",
+        "feat: 文章增加 draft/published 状态",
+        "",
+        "## Public PR Body",
+        "",
+        "为 conduit 应用增加完整的草稿/发布体系。",
+        "",
+        "## Verification Evidence",
+        "",
+        "- `npm test` 通过"
+      ].join("\n")
+    );
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.json().task.stage).not.toBe("pr_ready");
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().pr).toBeNull();
+    await app.close();
+  });
+
   it("demotes manual shell PR handoffs that disclose missing regression tests", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-missing-test-handoff-"));
     const app = buildApiApp({
@@ -261,6 +317,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
     writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -315,6 +372,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
     writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -378,6 +436,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
     const taskId = created.json().task.id;
     writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -421,6 +480,7 @@ describe("Vela OpenCode-native API", () => {
     mkdirSync(join(worktree, ".vela"), { recursive: true });
     writeFileSync(join(worktree, ".vela", "agent-mode.json"), JSON.stringify({ agent: "vela-pilot", taskId }));
     writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -520,6 +580,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
     const taskId = created.json().task.id;
     writePlan(worktree);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -581,6 +642,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
     const taskId = created.json().task.id;
     writePlan(worktree);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -641,6 +703,7 @@ describe("Vela OpenCode-native API", () => {
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
     const taskId = created.json().task.id;
     writePlan(worktree);
+    writePluginVerificationStatus(worktree, taskId);
     writePrHandoff(
       worktree,
       [
@@ -984,6 +1047,7 @@ describe("Vela OpenCode-native API", () => {
         "- pnpm test 通过。"
       ].join("\n")
     );
+    writePluginVerificationStatus(worktree, taskId);
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const prResponse = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });

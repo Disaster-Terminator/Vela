@@ -758,7 +758,7 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
   const binding = storage.getRuntimeBinding(task.id);
   if (binding && hasFailedPluginVerificationStatus(binding.worktree.path)) return { synced: false, task };
   const commitSha = binding ? currentWorktreeHeadAfterBase(binding, options) : undefined;
-  const hasVerificationEvidence = verify?.status === "passed" || prHandoffHasVerificationEvidence(handoff);
+  const hasVerificationEvidence = verify?.status === "passed" || (binding ? hasPassedPluginVerificationStatus(binding.worktree.path) : false);
   const hasStructuredExecutionEvidence = Boolean(change && verify?.status === "passed");
   const hasManualShellHandoffEvidence = Boolean(handoff && commitSha && handoff.commitSha === commitSha && hasVerificationEvidence);
   if (!hasStructuredExecutionEvidence && !hasManualShellHandoffEvidence) return { synced: false, task };
@@ -802,6 +802,17 @@ function hasFailedPluginVerificationStatus(worktreePath: string) {
     return parsed.verified === false;
   } catch {
     return true;
+  }
+}
+
+function hasPassedPluginVerificationStatus(worktreePath: string) {
+  const statusPath = join(worktreePath, ".vela", "verification-status.json");
+  if (!existsSync(statusPath)) return false;
+  try {
+    const parsed = JSON.parse(readFileSync(statusPath, "utf8")) as { verified?: unknown };
+    return parsed.verified === true;
+  } catch {
+    return false;
   }
 }
 
@@ -1165,7 +1176,8 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const runtimeBinding = storage.getRuntimeBinding(task.id);
   const failedPluginVerification = runtimeBinding ? hasFailedPluginVerificationStatus(runtimeBinding.worktree.path) : false;
   const failedPrHandoffVerification = Boolean(prHandoffVerificationFailureReason(prHandoff));
-  const prHandoffReady = task.stage === "pr_ready" && !failedPluginVerification && !failedPrHandoffVerification;
+  const hasVerificationEvidence = verify?.status === "passed" || (runtimeBinding ? hasPassedPluginVerificationStatus(runtimeBinding.worktree.path) : false);
+  const prHandoffReady = task.stage === "pr_ready" && hasVerificationEvidence && !failedPluginVerification && !failedPrHandoffVerification;
   return {
     task,
     plan,

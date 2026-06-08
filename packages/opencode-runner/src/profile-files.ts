@@ -486,7 +486,7 @@ function writeVerificationStatus(directory, payload) {
   const flagDir = resolve(directory, ".vela")
   try { mkdirSync(flagDir, { recursive: true }) } catch {}
   writeFileSync(resolve(flagDir, "verification-status.json"), JSON.stringify({
-    verified: false,
+    verified: payload?.verified === true,
     taskId,
     updatedAt: new Date().toISOString(),
     ...payload
@@ -933,6 +933,9 @@ export const VelaWorkflowPlugin = async (ctx) => {
         if (deliverySessions.has(sid) && !hasPrHandoff(directory)) {
           writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Execution ended without .vela/pr.md PR handoff." })
           throw new Error("Vela 交付 session 结束时没有 .vela/pr.md。本地 commit 后，请写包含公共 PR 标题/正文、验证证据、commit SHA 和分支的 PR handoff。Vela task id 只能放在 Internal Notes。")
+        }
+        if (deliverySessions.has(sid)) {
+          writeVerificationStatus(directory, { verified: true, taskId: currentTaskId({}, directory), reason: "Delivery verification passed." })
         }
       }
     }

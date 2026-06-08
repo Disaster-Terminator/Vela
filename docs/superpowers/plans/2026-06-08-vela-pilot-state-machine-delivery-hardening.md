@@ -56,12 +56,17 @@ PR-ready 的最低证据：
 
 - `apps/api/src/index.ts`
 - `apps/api/tests/api.test.ts`
+- `packages/opencode-runner/src/profile-files.ts`
+- `packages/opencode-runner/tests/profile-files.test.ts`
 
 待执行检查：
 
-- [ ] `artifact-gates/sync` 在存在 `verified:false` 时保持 `needs_repair`，不返回 `canCreatePr:true`。
-- [ ] no-test handoff 不能作为正向 PR-ready 证据；没有用户阻塞问答批准时进入 `needs_repair`。
-- [ ] PR 创建 endpoint 再次校验同一组证据，防止 stale UI。
+- [x] `artifact-gates/sync` 在存在 `verified:false` 时保持 `needs_repair`，不返回 `canCreatePr:true`。
+- [x] PR handoff 的文字验证证据只用于展示和失败识别，不再作为 `pr_ready` 正向门禁。
+- [x] 手动 OpenCode shell 交付必须有结构化 `verify_report:passed` 或 plugin 写出的 `.vela/verification-status.json { verified:true }` 才能进入 `pr_ready`。
+- [x] plugin 在完整通过验证、commit、`.vela/pr.md` 检查后写 `verified:true`。
+- [x] PR 创建 endpoint 和 snapshot controls 复用同一组验证证据，防止 stale UI。
+- [ ] no-test handoff 不能由 agent 自批；没有用户阻塞问答批准时进入 `needs_repair`。（已有自曝缺测试的失败识别，本轮未做“用户批准例外”建模。）
 
 ## Round 3: 执行入口和审查能力
 
