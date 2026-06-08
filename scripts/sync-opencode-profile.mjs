@@ -16,7 +16,6 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  *   providers?: string[];
  *   directProvider?: string;
  *   defaultModel?: string;
- *   fallbackModel?: string;
  *   hostConfigDir?: string;
  *   help?: boolean;
  * }} SyncArgs
@@ -42,7 +41,6 @@ export function parseSyncArgs(argv) {
     providers: splitCsv(valueAfter("--providers")),
     directProvider: valueAfter("--direct-provider"),
     defaultModel: valueAfter("--default-model"),
-    fallbackModel: valueAfter("--fallback-model"),
     hostConfigDir: valueAfter("--host-config-dir")
   };
 }
@@ -69,14 +67,13 @@ export function syncOpenCodeProfile(input) {
   }
   const directProvider = requireString(input.directProvider, "Missing --direct-provider");
   const defaultModel = requireString(input.defaultModel, "Missing --default-model");
-  const fallbackModel = requireString(input.fallbackModel, "Missing --fallback-model");
 
   const sourceConfigPath = join(sourceConfigDir, "opencode.json");
   const sourceConfig = readJson(sourceConfigPath);
   const targetConfigDir = join(targetProfileRoot, "xdg/config/opencode");
   mkdirSync(targetConfigDir, { recursive: true });
 
-  const targetConfig = buildProfileConfig(sourceConfig, providers);
+  const targetConfig = buildProfileConfig(sourceConfig, providers, defaultModel);
   for (const file of buildVelaOpenCodeProfileFiles().filter((entry) => entry.path !== "opencode.json")) {
     const target = join(targetConfigDir, file.path);
     mkdirSync(dirname(target), { recursive: true });
@@ -114,10 +111,8 @@ export function syncOpenCodeProfile(input) {
   }
 
   updateEnvFile(envPath, {
-    VELA_OPENCODE_PROFILE_ROOT: relativeEnvPath(targetProfileRoot, root),
-    VELA_OPENCODE_MODEL: defaultModel,
-    VELA_OPENCODE_FALLBACK_MODEL: fallbackModel
-  });
+    VELA_OPENCODE_PROFILE_ROOT: relativeEnvPath(targetProfileRoot, root)
+  }, ["VELA_OPENCODE_MODEL", "VELA_OPENCODE_FALLBACK_MODEL"]);
 
   return {
     targetConfigPath: join(targetConfigDir, "opencode.json"),
@@ -130,8 +125,9 @@ export function syncOpenCodeProfile(input) {
 /**
  * @param {Record<string, unknown>} sourceConfig
  * @param {string[]} providers
+ * @param {string} defaultModel
  */
-export function buildProfileConfig(sourceConfig, providers) {
+export function buildProfileConfig(sourceConfig, providers, defaultModel) {
   const sourceProviders = isRecord(sourceConfig.provider) ? sourceConfig.provider : {};
   const provider = {};
   for (const providerID of providers) {
@@ -145,6 +141,7 @@ export function buildProfileConfig(sourceConfig, providers) {
   return {
     ...(typeof sourceConfig.$schema === "string" ? { $schema: sourceConfig.$schema } : {}),
     provider,
+    model: defaultModel,
     agent: workflowConfig.agent,
     command: workflowConfig.command,
     plugin: workflowConfig.plugin
@@ -199,17 +196,22 @@ function resolveSecretFileInConfigDir(configDir, keyFile) {
 /**
  * @param {string} filePath
  * @param {Record<string, string>} updates
+ * @param {string[]} removeKeys
  */
-function updateEnvFile(filePath, updates) {
+function updateEnvFile(filePath, updates, removeKeys = []) {
   const existing = existsSync(filePath) ? readFileSync(filePath, "utf8").split(/\r?\n/) : [];
+  const remove = new Set(removeKeys);
   const seen = new Set();
-  const lines = existing.map((line) => {
+  const lines = existing.flatMap((line) => {
     const key = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/)?.[1];
+    if (key && remove.has(key)) {
+      return [];
+    }
     if (key && Object.prototype.hasOwnProperty.call(updates, key)) {
       seen.add(key);
-      return `${key}=${updates[key]}`;
+      return [`${key}=${updates[key]}`];
     }
-    return line;
+    return [line];
   });
   for (const [key, value] of Object.entries(updates)) {
     if (!seen.has(key)) {
@@ -265,10 +267,9 @@ function usage() {
     "    --source-config-dir <opencode-config-dir> \\",
     "    --authority-env <env-file> \\",
     "    --authority-env-key <source-key-name> \\",
-    "    --providers <primary-provider>,<fallback-provider> \\",
-    "    --direct-provider <fallback-provider> \\",
+    "    --providers <provider>[,<provider>...] \\",
+    "    --direct-provider <provider> \\",
     "    --default-model <provider/model> \\",
-    "    --fallback-model <provider/model> \\",
     "    [--target-profile-root .vela/opencode] [--env .env] [--host-config-dir <opencode-config-dir>]",
     "",
     "This is an explicit import/refresh helper. OpenCode still owns provider/model/key config at runtime.",

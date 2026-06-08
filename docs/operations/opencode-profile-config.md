@@ -95,6 +95,10 @@ runtime configuration dependency. It may copy provider definitions and key file
 contents from an existing OpenCode profile into Vela's isolated profile, but
 after import the source profile is not read at runtime.
 
+The imported default model is stored in the Vela-owned `opencode.json` `model`
+field. `VELA_OPENCODE_MODEL` is only an explicit runtime override; Vela does not
+own a model fallback chain.
+
 If a key rotates, refresh the Vela profile or update it through the OpenCode
 configuration surface. Do not hardcode source machine paths or source key names
 into Vela runtime code.

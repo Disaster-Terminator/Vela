@@ -86,7 +86,7 @@ describe("live PR async runner script", () => {
     expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:current:headless"]]);
   });
 
-  it("pins OpenCode model settings into the async live run status env", () => {
+  it("passes only the explicit OpenCode model override into the async live run status env", () => {
     const parsed = parseLivePrArgs(["start", "--sha", "abc1234", "--run-id", "live-test"]);
     const config = buildLivePrRunConfig({
       projectRoot: "/repo",
@@ -102,12 +102,12 @@ describe("live PR async runner script", () => {
 
     expect(config.env).toMatchObject({
       VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
-      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
       VELA_OPENCODE_AGENT: "pilot"
     });
+    expect(config.env).not.toHaveProperty("VELA_OPENCODE_FALLBACK_MODEL");
   });
 
-  it("loads ignored local .env model settings before creating the async live run status env", () => {
+  it("loads ignored local .env model override before creating the async live run status env", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-live-env-"));
     writeFileSync(
       join(root, ".env"),
@@ -129,9 +129,9 @@ describe("live PR async runner script", () => {
 
     expect(config.env).toMatchObject({
       VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
-      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
       VELA_OPENCODE_AGENT: "vela-pilot"
     });
+    expect(config.env).not.toHaveProperty("VELA_OPENCODE_FALLBACK_MODEL");
   });
 
   it("drops inherited color-control variables from live child processes", () => {

@@ -79,8 +79,8 @@ Typical `.env`:
 VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
 VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096
 VELA_OPENCODE_PROFILE_ROOT=.vela/opencode
-VELA_OPENCODE_MODEL=litellm-cloud/doubao-seed-2.0-lite
-VELA_OPENCODE_FALLBACK_MODEL=volcano/doubao-seed-2.0-lite
+# Optional explicit override. Leave empty to use .vela/opencode/.../opencode.json model.
+VELA_OPENCODE_MODEL=
 VELA_GITHUB_PR_PROVIDER=gh
 ```
 

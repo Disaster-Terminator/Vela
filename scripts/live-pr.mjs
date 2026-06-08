@@ -180,7 +180,7 @@ export function loadLivePrStartEnv(root = projectRoot, env = process.env) {
 
 function pickOpenCodeRuntimeEnv(env) {
   return Object.fromEntries(
-    ["VELA_OPENCODE_MODEL", "VELA_OPENCODE_FALLBACK_MODEL", "VELA_OPENCODE_AGENT"]
+    ["VELA_OPENCODE_MODEL", "VELA_OPENCODE_AGENT"]
       .map((key) => [key, env[key]])
       .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
   );

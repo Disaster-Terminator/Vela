@@ -291,17 +291,17 @@ describe("runtime dev launcher", () => {
       envPath,
       providers: ["metered", "direct"],
       directProvider: "direct",
-      defaultModel: "metered/fast-model",
-      fallbackModel: "direct/fallback-model"
+      defaultModel: "metered/fast-model"
     });
 
     const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
     expect(Object.keys(config.provider)).toEqual(["metered", "direct"]);
+    expect(config.model).toBe("metered/fast-model");
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.metered_key"), "utf8")).toBe("metered-secret\n");
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.direct_key"), "utf8")).toBe("direct-secret\n");
     expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_PROFILE_ROOT=.vela/opencode");
-    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_MODEL=metered/fast-model");
-    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_FALLBACK_MODEL=direct/fallback-model");
+    expect(readFileSync(envPath, "utf8")).not.toContain("VELA_OPENCODE_MODEL=");
+    expect(readFileSync(envPath, "utf8")).not.toContain("VELA_OPENCODE_FALLBACK_MODEL=");
     expect(JSON.stringify(config)).not.toContain("ROTATED_SOURCE_KEY");
     expect(JSON.stringify(config)).not.toContain(authorityEnv);
   });
@@ -335,8 +335,7 @@ describe("runtime dev launcher", () => {
         targetProfileRoot,
         providers: ["metered"],
         directProvider: "metered",
-        defaultModel: "metered/fast-model",
-        fallbackModel: "metered/fast-model"
+        defaultModel: "metered/fast-model"
       })
     ).toThrow(/must stay inside OpenCode config directory/);
   });

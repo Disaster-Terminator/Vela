@@ -229,8 +229,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
     return undefined;
   }
   const configuredServerUrl = serverUrl;
-  const configuredModel = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL) ?? parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL);
-  const configuredFallbackModel = distinctOpenCodeFallbackModel(configuredModel, parseOpenCodeModelRef(env.VELA_OPENCODE_FALLBACK_MODEL));
+  const configuredModel = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL);
   const promptVerify = {
     timeoutMs: parseNonNegativeInt(env.VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS, 420_000),
     intervalMs: parseNonNegativeInt(env.VELA_OPENCODE_PROMPT_VERIFY_INTERVAL_MS, 2_000)
@@ -246,25 +245,16 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
   return {
     async startPlanning(binding, { task, requirement, autoPrompt = true }) {
       const client = clientFor(binding);
-      let planningModel = configuredModel;
       writeVelaAgentMode(binding.worktree.path, { agent: VELA_PILOT_AGENT, taskId: task.id });
       const sessionResolution = await resolveOpenCodeExecutionSession({
         primarySessionRef: binding.runtime.primarySessionRef,
         serverUrl: binding.runtime.primarySessionRef.serverUrl || configuredServerUrl,
-        createSession: () =>
-          createOpenCodeSessionWithModelFallback(
-            client,
-            {
-              title: task.title,
-              agent: VELA_PILOT_AGENT,
-              permission: buildPilotPermissionRules()
-            },
-            configuredModel,
-            configuredFallbackModel,
-            (model) => {
-              planningModel = model;
-            }
-          )
+        createSession: () => client.createSession({
+          title: task.title,
+          agent: VELA_PILOT_AGENT,
+          permission: buildPilotPermissionRules(),
+          ...(configuredModel ? { model: toOpenCodeSessionModelRef(configuredModel) } : {})
+        })
       });
       if (!autoPrompt) {
         return { primarySessionRef: sessionResolution.primarySessionRef };
@@ -273,7 +263,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
         agent: VELA_PILOT_AGENT,
         parts: [{ type: "text", text: buildPilotPrompt(task, requirement, binding.worktree.path) }]
       } satisfies PromptAsyncInput;
-      await promptAsyncWithOpenCodeModelFallback(client, sessionResolution.session.id, prompt, planningModel, configuredFallbackModel, promptVerify);
+      await promptAsyncWithOpenCodeModel(client, sessionResolution.session.id, prompt, configuredModel, promptVerify);
       return { primarySessionRef: sessionResolution.primarySessionRef };
     },
     async steer(binding, message, delivery = "deferred") {
@@ -338,56 +328,15 @@ function writeVelaAgentMode(worktreePath: string, mode: { agent: string; taskId:
   writeFileSync(markerPath, `${JSON.stringify(mode, null, 2)}\n`);
 }
 
-function distinctOpenCodeFallbackModel(
-  primary: OpenCodePromptModelRef | undefined,
-  fallback: OpenCodePromptModelRef | undefined
-): OpenCodePromptModelRef | undefined {
-  if (!fallback) {
-    return undefined;
-  }
-  if (!primary) {
-    return fallback;
-  }
-  return primary.providerID === fallback.providerID && primary.modelID === fallback.modelID ? undefined : fallback;
-}
-
-async function createOpenCodeSessionWithModelFallback(
-  client: OpenCodeHttpClient,
-  input: Parameters<OpenCodeHttpClient["createSession"]>[0],
-  primaryModel: OpenCodePromptModelRef | undefined,
-  fallbackModel: OpenCodePromptModelRef | undefined,
-  onFallback?: (model: OpenCodePromptModelRef, error: unknown) => void
-) {
-  try {
-    return await client.createSession({ ...input, model: toOpenCodeSessionModelRef(primaryModel) });
-  } catch (error) {
-    if (!fallbackModel) {
-      throw error;
-    }
-    onFallback?.(fallbackModel, error);
-    return client.createSession({ ...input, model: toOpenCodeSessionModelRef(fallbackModel) });
-  }
-}
-
-async function promptAsyncWithOpenCodeModelFallback(
+async function promptAsyncWithOpenCodeModel(
   client: OpenCodeHttpClient,
   sessionId: string,
   input: PromptAsyncInput,
-  primaryModel: OpenCodePromptModelRef | undefined,
-  fallbackModel: OpenCodePromptModelRef | undefined,
+  model: OpenCodePromptModelRef | undefined,
   verify: { timeoutMs: number; intervalMs: number }
 ) {
-  try {
-    await client.promptAsync(sessionId, primaryModel ? { ...input, model: primaryModel } : input);
-    await verifyPlanningPromptResult(client, sessionId, verify);
-  } catch (error) {
-    if (!fallbackModel) {
-      throw error;
-    }
-    await client.abort(sessionId).catch(() => false);
-    await client.promptAsync(sessionId, { ...input, model: fallbackModel });
-    await verifyPlanningPromptResult(client, sessionId, verify);
-  }
+  await client.promptAsync(sessionId, model ? { ...input, model } : input);
+  await verifyPlanningPromptResult(client, sessionId, verify);
 }
 
 async function verifyPlanningPromptResult(client: OpenCodeHttpClient, sessionId: string, verify: { timeoutMs: number; intervalMs: number }) {
