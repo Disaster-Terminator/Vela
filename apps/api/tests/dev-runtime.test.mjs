@@ -489,6 +489,7 @@ describe("runtime dev launcher", () => {
     const env = await ensureVelaOpenCodeWorkflowProfile({ VELA_OPENCODE_PROFILE_ROOT: profileRoot }, root);
     const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
 
+    expect(config.model).toBeUndefined();
     expect(config.agent["custom-plan"]).toBeUndefined();
     expect(config.agent["vela-build"]).toBeUndefined();
     expect(config.command["custom-build"]).toBeUndefined();
@@ -517,6 +518,37 @@ describe("runtime dev launcher", () => {
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
     expect(usingSuperpowersSkill).toContain("# 在 Vela 中使用 Superpowers");
     expect(usingSuperpowersSkill).toContain("不要默认加载完整 Superpowers 链路");
+  });
+
+  it("pins the configured Vela OpenCode model into the generated profile default", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-default-model-"));
+    const profileRoot = join(root, ".vela/opencode");
+    const configDir = join(profileRoot, "xdg/config/opencode");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        provider: {
+          "litellm-cloud": {
+            name: "LiteLLM Cloud",
+            models: { "doubao-seed-2.0-lite": { name: "doubao-seed-2.0-lite" } }
+          }
+        }
+      })
+    );
+
+    const env = await ensureVelaOpenCodeWorkflowProfile(
+      {
+        VELA_OPENCODE_PROFILE_ROOT: profileRoot,
+        VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite"
+      },
+      root
+    );
+    const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
+
+    expect(config.model).toBe("litellm-cloud/doubao-seed-2.0-lite");
+    expect(config.provider["litellm-cloud"].models["doubao-seed-2.0-lite"].name).toBe("doubao-seed-2.0-lite");
+    expect(config.agent["vela-pilot"].mode).toBe("primary");
   });
 
   it("parses OpenCode refresh arguments", () => {

@@ -59,6 +59,7 @@ import {
   promptLength,
 } from "./prompt-input/history"
 import { createPromptSubmit, type FollowupDraft } from "./prompt-input/submit"
+import { resolvePromptModelDisplay } from "./prompt-input/model-display"
 import { PromptPopover, type AtOption, type SlashCommand } from "./prompt-input/slash-popover"
 import { PromptContextItems } from "./prompt-input/context-items"
 import { PromptImageAttachments } from "./prompt-input/image-attachments"
@@ -1320,6 +1321,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return "Ask anything, / for commands, @ for context..."
   }
 
+  const displayedModel = createMemo(() =>
+    resolvePromptModelDisplay({
+      sessionModel: info()?.model,
+      currentModel: local.model.current(),
+      models: local.model.list(),
+      fallbackLabel: language.t("dialog.model.select.title"),
+    }),
+  )
+
   const modelControl = () => (
     <Show when={!providersLoading()}>
       <Show
@@ -1344,14 +1354,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 })
               }}
             >
-              <Show when={local.model.current()?.provider?.id}>
+              <Show when={displayedModel().providerID}>
                 <ProviderIcon
-                  id={local.model.current()?.provider?.id ?? ""}
+                  id={displayedModel().providerID ?? ""}
                   class="size-4 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity duration-150"
                   style={{ "will-change": "opacity", transform: "translateZ(0)" }}
                 />
               </Show>
-              <span class="truncate">{local.model.current()?.name ?? language.t("dialog.model.select.title")}</span>
+              <span class="truncate">{displayedModel().name}</span>
               <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
             </Button>
           </TooltipKeybind>
@@ -1376,14 +1386,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             }}
             onClose={restoreFocus}
           >
-            <Show when={local.model.current()?.provider?.id}>
+            <Show when={displayedModel().providerID}>
               <ProviderIcon
-                id={local.model.current()?.provider?.id ?? ""}
+                id={displayedModel().providerID ?? ""}
                 class="size-4 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity duration-150"
                 style={{ "will-change": "opacity", transform: "translateZ(0)" }}
               />
             </Show>
-            <span class="truncate">{local.model.current()?.name ?? language.t("dialog.model.select.title")}</span>
+            <span class="truncate">{displayedModel().name}</span>
             <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
           </ModelSelectorPopover>
         </TooltipKeybind>
@@ -1820,16 +1830,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                     })
                                   }}
                                 >
-                                  <Show when={local.model.current()?.provider?.id}>
+                                  <Show when={displayedModel().providerID}>
                                     <ProviderIcon
-                                      id={local.model.current()?.provider?.id ?? ""}
+                                      id={displayedModel().providerID ?? ""}
                                       class="size-4 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity duration-150"
                                       style={{ "will-change": "opacity", transform: "translateZ(0)" }}
                                     />
                                   </Show>
-                                  <span class="truncate">
-                                    {local.model.current()?.name ?? language.t("dialog.model.select.title")}
-                                  </span>
+                                  <span class="truncate">{displayedModel().name}</span>
                                   <Icon name="chevron-down" size="small" class="shrink-0" />
                                 </Button>
                               </TooltipKeybind>
@@ -1853,16 +1861,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                 }}
                                 onClose={restoreFocus}
                               >
-                                <Show when={local.model.current()?.provider?.id}>
+                                <Show when={displayedModel().providerID}>
                                   <ProviderIcon
-                                    id={local.model.current()?.provider?.id ?? ""}
+                                    id={displayedModel().providerID ?? ""}
                                     class="size-4 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity duration-150"
                                     style={{ "will-change": "opacity", transform: "translateZ(0)" }}
                                   />
                                 </Show>
-                                <span class="truncate">
-                                  {local.model.current()?.name ?? language.t("dialog.model.select.title")}
-                                </span>
+                                <span class="truncate">{displayedModel().name}</span>
                                 <Icon name="chevron-down" size="small" class="shrink-0" />
                               </ModelSelectorPopover>
                             </TooltipKeybind>
