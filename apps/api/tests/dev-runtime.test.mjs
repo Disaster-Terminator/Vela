@@ -10,6 +10,7 @@ import {
   buildOpenCodeAppDevProcess,
   buildOpenCodeAppDevEnv,
   buildRuntimeDevEnv,
+  buildWebDevProcess,
   buildWebDevEnv,
   devRuntimeStatePath,
   ensureVelaOpenCodeWorkflowProfile,
@@ -76,6 +77,7 @@ describe("runtime dev launcher", () => {
         "--opencode-app-port",
         "5175",
         "--opencode-shell-chrome",
+        "--fixed",
         "--stop",
         "--prepare",
         "npm install --ignore-scripts"
@@ -89,6 +91,7 @@ describe("runtime dev launcher", () => {
       opencodeApp: "../opencode",
       opencodeAppPort: "5175",
       opencodeShellChrome: true,
+      fixed: true,
       stop: true,
       prepare: "npm install --ignore-scripts"
     });
@@ -983,17 +986,63 @@ describe("runtime dev launcher", () => {
     });
   });
 
-  it("starts the API through the hot-reload development entrypoint", () => {
+  it("starts the API through hot-reload by default and built start in fixed mode", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-api-process-"));
 
-    expect(buildApiDevProcess(root)).toEqual({
+    expect(buildApiDevProcess({}, root)).toEqual({
       command: "pnpm",
       args: ["--filter", "@vela/api", "dev"],
+      cwd: root
+    });
+    expect(buildApiDevProcess({ fixed: true }, root)).toEqual({
+      command: "pnpm",
+      args: ["--filter", "@vela/api", "start"],
       cwd: root
     });
 
     const apiPackage = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(apiPackage.scripts.dev).toBe("node ../../scripts/api-dev-watch.mjs");
+    expect(apiPackage.scripts.start).toBe("node dist/server.js");
+  });
+
+  it("starts Vela home through Vite preview in fixed mode", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-web-process-"));
+
+    expect(buildWebDevProcess({ webPort: "5199" }, root)).toMatchObject({
+      command: "pnpm",
+      args: ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", "5199", "--strictPort"],
+      cwd: root,
+      port: "5199"
+    });
+    expect(buildWebDevProcess({ fixed: true, webPort: "5199" }, root)).toMatchObject({
+      command: "pnpm",
+      args: ["--filter", "@vela/web", "exec", "vite", "preview", "--host", "127.0.0.1", "--port", "5199", "--strictPort"],
+      cwd: root,
+      port: "5199"
+    });
+  });
+
+  it("starts the vendored OpenCode shell through Vite preview in fixed mode", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-shell-fixed-process-"));
+
+    expect(buildOpenCodeAppDevProcess({ fixed: true, web: true, opencodeAppPort: "5188" }, {}, root)).toMatchObject({
+      kind: "vendored",
+      command: "pnpm",
+      args: [
+        "--filter",
+        "@vela/opencode-shell",
+        "exec",
+        "vite",
+        "preview",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5188",
+        "--strictPort"
+      ],
+      cwd: root,
+      port: "5188"
+    });
   });
 
   it("does not start a vendored shell when an external OpenCode app URL is already managed", () => {

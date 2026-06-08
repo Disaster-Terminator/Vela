@@ -21,6 +21,7 @@ const pinnedOpenCodeVersion = "1.15.11";
  *   opencodeApp?: string;
  *   opencodeAppPort?: string;
  *   opencodeShellChrome?: boolean;
+ *   fixed?: boolean;
  *   db?: string;
  *   prepare?: string;
  *   agent?: string;
@@ -49,6 +50,7 @@ export function parseDevRuntimeArgs(argv) {
     opencodeApp: valueAfter("--opencode-app"),
     opencodeAppPort: valueAfter("--opencode-app-port"),
     opencodeShellChrome: tokens.includes("--opencode-shell-chrome"),
+    fixed: tokens.includes("--fixed"),
     db: valueAfter("--db"),
     prepare: valueAfter("--prepare"),
     agent: valueAfter("--agent")
@@ -583,6 +585,27 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
     };
   }
 
+  if (runtimeArgs.fixed) {
+    return {
+      kind: "vendored",
+      command: "pnpm",
+      args: [
+        "--filter",
+        "@vela/opencode-shell",
+        "exec",
+        "vite",
+        "preview",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        appPort,
+        "--strictPort"
+      ],
+      cwd: root,
+      port: appPort
+    };
+  }
+
   return {
     kind: "vendored",
     command: "pnpm",
@@ -603,10 +626,32 @@ export function buildOpenCodeAppDevProcess(args, env = process.env, root = proje
   };
 }
 
-export function buildApiDevProcess(root = projectRoot) {
+export function buildWebDevProcess(args, root = projectRoot) {
+  const runtimeArgs = args ?? {};
+  const webPort = runtimeArgs.webPort ?? process.env.VELA_WEB_PORT ?? "5173";
   return {
     command: "pnpm",
-    args: ["--filter", "@vela/api", "dev"],
+    args: [
+      "--filter",
+      "@vela/web",
+      "exec",
+      "vite",
+      ...(runtimeArgs.fixed ? ["preview"] : []),
+      "--host",
+      "127.0.0.1",
+      "--port",
+      webPort,
+      "--strictPort"
+    ],
+    cwd: root,
+    port: webPort
+  };
+}
+
+export function buildApiDevProcess(args = {}, root = projectRoot) {
+  return {
+    command: "pnpm",
+    args: ["--filter", "@vela/api", args?.fixed ? "start" : "dev"],
     cwd: root
   };
 }
@@ -1025,13 +1070,14 @@ function resolvePath(value, root) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173] [--opencode-app-port 5174] [--opencode-app /path/to/opencode] [--opencode-shell-chrome]
+  console.log(`Usage: pnpm run dev:runtime -- --repo <path> [--opencode http://127.0.0.1:4096] [--port 8787] [--web] [--web-port 5173] [--opencode-app-port 5174] [--opencode-app /path/to/opencode] [--opencode-shell-chrome] [--fixed]
        pnpm run dev:runtime -- --stop
 
 Examples:
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app
   pnpm run dev:runtime -- --stop
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web
+  pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --fixed
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-shell-chrome
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-app-port 5174
   pnpm run dev:runtime -- --repo ../conduit-realworld-example-app --web --opencode-app ../opencode --opencode-app-port 5174
@@ -1077,7 +1123,7 @@ async function main(argv, env = process.env) {
   if (opencodeServer.child) {
     children.push(opencodeServer.child);
   }
-  const apiProcess = buildApiDevProcess(projectRoot);
+  const apiProcess = buildApiDevProcess(args, projectRoot);
   const apiChild = spawn(apiProcess.command, apiProcess.args, {
     cwd: apiProcess.cwd,
     env: runtimeEnv,
@@ -1091,10 +1137,11 @@ async function main(argv, env = process.env) {
     const webEnv = buildWebDevEnv(args, runtimeEnv);
     const webPort = webEnv.VELA_WEB_PORT ?? "5173";
     await ensureLoopbackPortAvailableForDev(webPort, { label: "Vela home" });
-    console.log(`Starting Vela home on http://127.0.0.1:${webPort}`);
+    console.log(`Starting ${args.fixed ? "fixed " : ""}Vela home on http://127.0.0.1:${webPort}`);
     console.log(`Web API proxy: ${webEnv.VELA_API_PROXY_TARGET}`);
-    const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort, "--strictPort"], {
-      cwd: projectRoot,
+    const webProcess = buildWebDevProcess({ ...args, webPort }, projectRoot);
+    const webChild = spawn(webProcess.command, webProcess.args, {
+      cwd: webProcess.cwd,
       env: webEnv,
       detached: canUseProcessGroups(),
       stdio: "inherit"
@@ -1177,8 +1224,9 @@ async function main(argv, env = process.env) {
     const webEnv = buildWebDevEnv(args, runtimeEnv);
     const webPort = webEnv.VELA_WEB_PORT ?? "5173";
     console.log(`[dev-runtime] web exited unexpectedly — restarting on http://127.0.0.1:${webPort}`);
-    const webChild = spawn("pnpm", ["--filter", "@vela/web", "exec", "vite", "--host", "127.0.0.1", "--port", webPort, "--strictPort"], {
-      cwd: projectRoot,
+    const webProcess = buildWebDevProcess({ ...args, webPort }, projectRoot);
+    const webChild = spawn(webProcess.command, webProcess.args, {
+      cwd: webProcess.cwd,
       env: webEnv,
       detached: canUseProcessGroups(),
       stdio: "inherit"

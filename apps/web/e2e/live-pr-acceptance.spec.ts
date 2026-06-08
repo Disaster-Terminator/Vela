@@ -10,6 +10,7 @@ const webBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const apiBaseUrl = process.env.VELA_API_BASE_URL ?? "http://127.0.0.1:8787";
 const worktreeRoot = process.env.VELA_WORKTREE_ROOT ?? resolve(import.meta.dirname, "../../../.vela/tasks");
 const evidenceDir = process.env.VELA_EVIDENCE_DIR ?? resolve(import.meta.dirname, "../../../.vela/evidence");
+const liveRunStatusPath = process.env.VELA_LIVE_RUN_ROOT ? resolve(process.env.VELA_LIVE_RUN_ROOT, "status.json") : undefined;
 const stageStuckMs = Number.parseInt(process.env.VELA_E2E_STAGE_STUCK_MS ?? "360000", 10);
 const composerIdleMs = Number.parseInt(process.env.VELA_E2E_COMPOSER_IDLE_MS ?? "180000", 10);
 const wizardCloseMs = Number.parseInt(process.env.VELA_E2E_WIZARD_CLOSE_MS ?? "30000", 10);
@@ -20,6 +21,7 @@ const requirement =
 type Snapshot = {
   task?: { id: string; stage: string; title?: string };
   repair?: { reason?: string; message?: string };
+  pr?: { status?: string; url?: string | null };
 };
 
 type Observation = {
@@ -83,6 +85,31 @@ function readTextIfExists(path: string): string | undefined {
     return existsSync(path) ? readFileSync(path, "utf8") : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function patchLiveRunStatus(patch: Record<string, unknown>) {
+  if (!liveRunStatusPath || !existsSync(liveRunStatusPath)) return;
+  try {
+    const current = JSON.parse(readFileSync(liveRunStatusPath, "utf8"));
+    const liveResult = current.liveResult && typeof current.liveResult === "object" ? current.liveResult : {};
+    writeFileSync(
+      liveRunStatusPath,
+      JSON.stringify(
+        {
+          ...current,
+          liveResult: {
+            ...liveResult,
+            ...patch
+          },
+          updatedAt: new Date().toISOString()
+        },
+        null,
+        2
+      ) + "\n"
+    );
+  } catch {
+    // The recorder still persists evidence even if the optional live manifest is unavailable.
   }
 }
 
@@ -153,6 +180,12 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     if (!taskId) throw new Error("Could not extract taskId");
     lastTaskId = taskId;
     rec.push("task_id_captured", { taskId });
+    patchLiveRunStatus({
+      taskId,
+      stage: "submitted",
+      browserUrl: page.url(),
+      evidenceTimelinePath: resolve(evidenceDir, `e2e-${taskId}.json`)
+    });
     console.log(`[E2E] taskId=${taskId}`);
 
     await page.waitForURL((url) => url.origin === new URL(shellBaseUrl).origin, { timeout: 60_000 });
@@ -235,6 +268,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
       const stage = snap.task?.stage ?? "unknown";
       if (stage !== lastStage) {
         rec.push("stage_changed", { from: lastStage, to: stage });
+        patchLiveRunStatus({ taskId, stage, browserUrl: page.url() });
         lastStage = stage;
         lastStageChange = Date.now();
       } else if (Date.now() - lastStageChange > stageStuckMs) {
@@ -327,6 +361,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     // 6. Verify final stage
     let final = await fetchJson<Snapshot>(`${apiBaseUrl}/api/tasks/${taskId}/snapshot`);
     rec.push("task_completed", { stage: final.task?.stage });
+    patchLiveRunStatus({ taskId, stage: final.task?.stage ?? "unknown", prUrl: final.pr?.url ?? null });
     if (final.task?.stage !== "pr_ready" && final.task?.stage !== "pr_created") {
       const worktreeDir = resolve(worktreeRoot, taskId);
       const verificationStatusPath = resolve(worktreeDir, ".vela/verification-status.json");
@@ -351,6 +386,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
         expect(clicked).toBe(true);
         final = await fetchJson<Snapshot>(`${apiBaseUrl}/api/tasks/${taskId}/snapshot`);
         rec.push("pr_created_observed", { stage: final.task?.stage });
+        patchLiveRunStatus({ taskId, stage: final.task?.stage ?? "unknown", prUrl: final.pr?.url ?? null, browserUrl: page.url() });
         expect(final.task?.stage).toBe("pr_created");
         await expect(page.locator('[data-action="view-pr"]')).toBeVisible({ timeout: 30_000 });
       }
@@ -378,6 +414,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     // Capture failure context: URL, last known stage, error message, screenshot
     const message = error instanceof Error ? error.message : String(error);
     rec.push("test_failed", { error: message, url: page.url(), stage: lastStage });
+    patchLiveRunStatus({ taskId: taskId || undefined, stage: lastStage, error: message, browserUrl: page.url() });
     // Health check + process snapshot help diagnose "browser closed" / "service down" failures
     try {
       rec.push("health_at_failure", await checkHealth());

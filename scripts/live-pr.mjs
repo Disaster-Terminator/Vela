@@ -44,7 +44,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
   const shellBaseUrl = `http://127.0.0.1:${ports.shell}`;
   const opencodeServerUrl = `http://127.0.0.1:${ports.opencode}`;
   const sandboxRepoPath = args.repo ? resolve(root, args.repo) : undefined;
-  const playwrightArgs = [mode === "headless" ? "acceptance:live-pr:current:headless" : "acceptance:live-pr:current"];
+  const playwrightArgs = [mode === "headless" ? "acceptance:live-pr:fixed:headless" : "acceptance:live-pr:fixed"];
   const preflightArgs = [
     "--filter",
     "@vela/core",
@@ -58,6 +58,12 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
     "@vela/storage",
     "--filter",
     "@vela/verifier",
+    "--filter",
+    "@vela/api",
+    "--filter",
+    "@vela/web",
+    "--filter",
+    "@vela/opencode-shell",
     "build"
   ];
   const steps = [
@@ -86,6 +92,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
     env: {
       CI: "1",
       VELA_E2E: "1",
+      VELA_FIXED_RUNTIME: "1",
       VELA_API_PORT: ports.api,
       VELA_WEB_PORT: ports.web,
       VELA_OPENCODE_APP_PORT: ports.shell,
@@ -226,10 +233,17 @@ function run(args) {
       stdio: "inherit"
     });
     if (result.status !== 0) {
+      const current = readStatus(status.runId);
+      const liveResult = current.liveResult && typeof current.liveResult === "object" ? current.liveResult : {};
       writeStatus({
-        ...readStatus(status.runId),
+        ...current,
         status: "failed",
         exitCode: result.status ?? 1,
+        liveResult: {
+          ...liveResult,
+          error: `${command} ${commandArgs.join(" ")} failed with exit code ${result.status ?? 1}`,
+          failedStep: { command, args: commandArgs }
+        },
         completedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       });
@@ -352,7 +366,8 @@ function listRuns() {
     .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
 }
 
-function summarizeStatus(value) {
+export function summarizeStatus(value) {
+  const liveResult = value.liveResult ?? {};
   return {
     runId: value.runId,
     status: value.status,
@@ -366,6 +381,21 @@ function summarizeStatus(value) {
       web: value.env.VELA_WEB_BASE_URL,
       api: value.env.VELA_API_BASE_URL,
       shell: value.env.VELA_OPENCODE_SHELL_URL
+    },
+    runtime: {
+      mode: value.env.VELA_FIXED_RUNTIME === "1" ? "fixed" : "dev",
+      database: value.env.VELA_ACTIVE_DATABASE_PATH ?? value.env.VELA_DATABASE_PATH,
+      opencodeProfile: value.env.VELA_OPENCODE_PROFILE_ROOT,
+      effectiveModel: value.opencode?.effectiveModel ?? value.env.VELA_OPENCODE_MODEL ?? null,
+      agent: value.env.VELA_OPENCODE_AGENT ?? null
+    },
+    acceptance: {
+      taskId: liveResult.taskId ?? null,
+      stage: liveResult.stage ?? null,
+      prUrl: liveResult.prUrl ?? null,
+      browserUrl: liveResult.browserUrl ?? null,
+      evidenceTimeline: liveResult.evidenceTimelinePath ?? null,
+      error: liveResult.error ?? null
     },
     paths: {
       repo: value.paths.repoDir,

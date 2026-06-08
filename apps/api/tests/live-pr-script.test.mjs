@@ -8,7 +8,8 @@ import {
   buildLivePrStepEnv,
   copyOpenCodeProfileConfig,
   loadLivePrStartEnv,
-  parseLivePrArgs
+  parseLivePrArgs,
+  summarizeStatus
 } from "../../../scripts/live-pr.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -35,6 +36,7 @@ describe("live PR async runner script", () => {
     expect(config.env).toMatchObject({
       CI: "1",
       VELA_E2E: "1",
+      VELA_FIXED_RUNTIME: "1",
       VELA_API_PORT: "19101",
       VELA_WEB_PORT: "19102",
       VELA_OPENCODE_APP_PORT: "19103",
@@ -65,14 +67,20 @@ describe("live PR async runner script", () => {
       "@vela/storage",
       "--filter",
       "@vela/verifier",
+      "--filter",
+      "@vela/api",
+      "--filter",
+      "@vela/web",
+      "--filter",
+      "@vela/opencode-shell",
       "build"
     ]);
     expect(config.steps).toEqual([
       ["pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]],
       ["pnpm", config.preflightArgs],
-      ["pnpm", ["run", "acceptance:live-pr:current"]]
+      ["pnpm", ["run", "acceptance:live-pr:fixed"]]
     ]);
-    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:current"]);
+    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:fixed"]);
   });
 
   it("supports headless mode for unattended runs", () => {
@@ -85,8 +93,8 @@ describe("live PR async runner script", () => {
     });
 
     expect(config.mode).toBe("headless");
-    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:current:headless"]);
-    expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:current:headless"]]);
+    expect(config.playwrightArgs).toEqual(["acceptance:live-pr:fixed:headless"]);
+    expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:fixed:headless"]]);
   });
 
   it("passes only the explicit OpenCode model override into the async live run status env", () => {
@@ -150,6 +158,54 @@ describe("live PR async runner script", () => {
     expect(env).not.toHaveProperty("FORCE_COLOR");
   });
 
+  it("summarizes runtime and PR acceptance result without requiring raw logs", () => {
+    const summary = summarizeStatus({
+      runId: "live-test",
+      status: "passed",
+      sha: "abc1234",
+      mode: "headed",
+      startedAt: "2026-06-08T12:00:00.000Z",
+      completedAt: "2026-06-08T12:10:00.000Z",
+      exitCode: 0,
+      paths: {
+        repoDir: "/repo/.vela/live-runs/live-test/repo",
+        evidenceDir: "/repo/.vela/live-runs/live-test/evidence",
+        reportDir: "/repo/.vela/live-runs/live-test/playwright-report",
+        logPath: "/repo/.vela/live-runs/live-test/live-pr.log"
+      },
+      env: {
+        VELA_WEB_BASE_URL: "http://127.0.0.1:19102",
+        VELA_API_BASE_URL: "http://127.0.0.1:19101",
+        VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
+        VELA_ACTIVE_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
+        VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela/live-runs/live-test/opencode-profile",
+        VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+        VELA_OPENCODE_AGENT: "vela-pilot",
+        VELA_FIXED_RUNTIME: "1"
+      },
+      liveResult: {
+        taskId: "task-1",
+        stage: "pr_created",
+        prUrl: "https://github.com/owner/repo/pull/1",
+        evidenceTimelinePath: "/repo/.vela/live-runs/live-test/evidence/e2e-task-1.json"
+      }
+    });
+
+    expect(summary.runtime).toMatchObject({
+      mode: "fixed",
+      database: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
+      opencodeProfile: "/repo/.vela/live-runs/live-test/opencode-profile",
+      effectiveModel: "litellm-cloud/openai/deepseek-v4-flash",
+      agent: "vela-pilot"
+    });
+    expect(summary.acceptance).toMatchObject({
+      taskId: "task-1",
+      stage: "pr_created",
+      prUrl: "https://github.com/owner/repo/pull/1",
+      evidenceTimeline: "/repo/.vela/live-runs/live-test/evidence/e2e-task-1.json"
+    });
+  });
+
   it("copies the configured OpenCode provider profile into the isolated live profile", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-live-profile-"));
     const sourceProfileRoot = join(root, ".vela/opencode");
@@ -177,16 +233,22 @@ describe("live PR async runner script", () => {
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("secret-token\n");
   });
 
-  it("exposes current-runtime live scripts with headed as the default", () => {
+  it("exposes isolated pinned live scripts with headed as the default", () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
 
-    expect(pkg.scripts.live).toBe("pnpm run acceptance:live-pr:current");
-    expect(pkg.scripts["live:headless"]).toBe("pnpm run acceptance:live-pr:current:headless");
-    expect(pkg.scripts["live:isolated"]).toBe("node scripts/live-pr.mjs start");
-    expect(pkg.scripts["live:isolated:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts.live).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["live:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts["live:current"]).toBe("pnpm run acceptance:live-pr:current");
+    expect(pkg.scripts["live:current:headless"]).toBe("pnpm run acceptance:live-pr:current:headless");
+    expect(pkg.scripts["live:isolated"]).toBeUndefined();
+    expect(pkg.scripts["live:isolated:headless"]).toBeUndefined();
     expect(pkg.scripts["live:status"]).toBe("node scripts/live-pr.mjs status");
     expect(pkg.scripts["live:stop"]).toBe("node scripts/live-pr.mjs stop");
     expect(pkg.scripts.live).not.toContain("--headless");
+    expect(pkg.scripts["acceptance:live-pr"]).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["acceptance:live-pr:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts["acceptance:live-pr:fixed"]).toContain("VELA_FIXED_RUNTIME=1");
+    expect(pkg.scripts["acceptance:live-pr:fixed:headless"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:async"]).toBeUndefined();
   });
 });
