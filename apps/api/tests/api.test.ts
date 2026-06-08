@@ -16,6 +16,16 @@ function writePrHandoff(worktree: string, content: string) {
   writeFileSync(join(worktree, ".vela", "pr.md"), content);
 }
 
+function writeLegacyNestedPlan(worktree: string, taskId: string, content = "# Legacy plan\n\n<!-- vela:plan-ready -->\n") {
+  mkdirSync(join(worktree, ".vela", "tasks", taskId), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "tasks", taskId, "plan.md"), content);
+}
+
+function writeLegacyNestedPrHandoff(worktree: string, taskId: string, content: string) {
+  mkdirSync(join(worktree, ".vela", "tasks", taskId), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "tasks", taskId, "pr.md"), content);
+}
+
 function writePluginVerificationStatus(worktree: string, taskId: string, verified = true) {
   mkdirSync(join(worktree, ".vela"), { recursive: true });
   writeFileSync(join(worktree, ".vela", "verification-status.json"), JSON.stringify({ verified, taskId, updatedAt: "2026-06-08T00:00:00.000Z" }));
@@ -831,6 +841,25 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("does not promote legacy nested plan artifacts from inside the worktree", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-plan-legacy-nested-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
+    const taskId = created.json().task.id;
+    writeLegacyNestedPlan(worktree, taskId);
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.json()).toMatchObject({ synced: false });
+    expect(snapshot.json().task.stage).not.toBe("plan_ready");
+    expect(snapshot.json().plan).toBeUndefined();
+    await app.close();
+  });
+
   it("does not promote prose as a ready plan without the Vela ready marker", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-plan-unready-"));
     const app = buildApiApp({
@@ -1505,6 +1534,48 @@ describe("Vela OpenCode-native API", () => {
 
     expect(execute.statusCode).toBe(202);
     expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    await app.close();
+  });
+
+  it("does not promote legacy nested PR handoff artifacts from inside the worktree", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-pr-handoff-legacy-nested-"));
+    let taskId = "";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    taskId = created.json().task.id;
+    writePlan(worktree, `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    writeLegacyNestedPrHandoff(
+      worktree,
+      taskId,
+      [
+        "# 修复导航状态同步",
+        "",
+        "## 变更摘要",
+        "- 修复导航状态和任务执行状态的同步。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。"
+      ].join("\n")
+    );
+    writePluginVerificationStatus(worktree, taskId);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(execute.statusCode).toBe(202);
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().pr).toBeNull();
     expect(snapshot.json().controls.canCreatePr).toBe(false);
     await app.close();
   });

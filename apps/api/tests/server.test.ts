@@ -67,6 +67,7 @@ describe("API server environment", () => {
       VELA_REQUIRE_RUNTIME: "1",
       VELA_SANDBOX_REPO_PATH: "/repo/conduit",
       VELA_WORKTREE_ROOT: ".vela/worktrees",
+      VELA_OPENCODE_PROFILE_ROOT: ".vela/opencode",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096"
     });
 
@@ -77,11 +78,17 @@ describe("API server environment", () => {
       opencodeServerConfigured: true,
       runtimeAdapterConfigured: true,
       sandboxRepoPath: "/repo/conduit",
+      taskWorktreeRoot: ".vela/worktrees",
+      taskArtifactRoot: ".vela",
+      opencodeProfileRoot: ".vela/opencode",
       opencodeServerUrl: "http://127.0.0.1:4096",
       missing: []
     });
     expect(renderRuntimeStatusReport(ready)).toContain("Runtime mode: FULL END-TO-END");
     expect(renderRuntimeStatusReport(ready)).toContain("Sandbox repo: /repo/conduit");
+    expect(renderRuntimeStatusReport(ready)).toContain("Task worktree root: .vela/worktrees");
+    expect(renderRuntimeStatusReport(ready)).toContain("Task artifact root: .vela");
+    expect(renderRuntimeStatusReport(ready)).toContain("OpenCode profile root: .vela/opencode");
     expect(renderRuntimeStatusReport(ready)).toContain("OpenCode server: http://127.0.0.1:4096");
 
     const readyWithoutRequireFlag = runtimeStatusFromEnv({

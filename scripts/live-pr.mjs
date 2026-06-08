@@ -96,13 +96,16 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_OPENCODE_SHELL_URL: shellBaseUrl,
       VELA_DATABASE_PATH: resolve(runtimeDir, "vela-api.db"),
       VELA_ACTIVE_DATABASE_PATH: resolve(runtimeDir, "vela-api.db"),
+      VELA_RUNTIME_ROOT: runtimeDir,
       VELA_EVIDENCE_DIR: evidenceDir,
       VELA_PLAYWRIGHT_OUTPUT_DIR: playwrightOutputDir,
       VELA_PLAYWRIGHT_REPORT_DIR: playwrightReportDir,
+      VELA_LIVE_RUN_ROOT: runDir,
       VELA_OPENCODE_PROFILE_ROOT: profileRoot,
       ...pickOpenCodeRuntimeEnv(env),
       ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
-      VELA_WORKTREE_ROOT: resolve(runDir, "tasks")
+      VELA_WORKTREE_ROOT: resolve(runDir, "tasks"),
+      VELA_TASK_ARTIFACT_ROOT: ".vela"
     },
     install: !args.noInstall,
     preflightArgs,

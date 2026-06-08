@@ -33,6 +33,27 @@ be represented by OpenCode's `opencode.json`, represent it there.
 
 ## Effective Local Paths
 
+Vela keeps five path meanings separate:
+
+```txt
+velaRuntimeRoot      Vela API database and control-state files
+taskWorktreeRoot     task repository checkouts used as OpenCode cwd
+taskArtifactRoot     worktree-local .vela directory for agent artifacts
+opencodeProfileRoot  OpenCode XDG config/data/state/cache
+liveRunRoot          isolated headed/headless acceptance evidence
+```
+
+The agent-facing artifact contract is cwd-relative only:
+
+```txt
+.vela/plan.md
+.vela/pr.md
+```
+
+Do not write or read task artifacts from nested `.vela/tasks/<taskId>/...`
+paths inside the worktree. The task id is already expressed by the task binding
+and OpenCode cwd.
+
 `pnpm run dev:runtime` calls `buildVelaOpenCodeProfileEnv()` and redirects
 OpenCode into the Vela-owned profile:
 

@@ -44,10 +44,13 @@ describe("live PR async runner script", () => {
       VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
       VELA_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
       VELA_ACTIVE_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
+      VELA_RUNTIME_ROOT: "/repo/.vela/live-runs/live-test/runtime",
       VELA_EVIDENCE_DIR: "/repo/.vela/live-runs/live-test/evidence",
+      VELA_LIVE_RUN_ROOT: "/repo/.vela/live-runs/live-test",
       VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela/live-runs/live-test/opencode-profile",
       VELA_SANDBOX_REPO_PATH: "/sandbox",
-      VELA_WORKTREE_ROOT: "/repo/.vela/live-runs/live-test/tasks"
+      VELA_WORKTREE_ROOT: "/repo/.vela/live-runs/live-test/tasks",
+      VELA_TASK_ARTIFACT_ROOT: ".vela"
     });
     expect(config.preflightArgs).toEqual([
       "--filter",

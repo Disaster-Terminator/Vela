@@ -70,6 +70,11 @@ export type RuntimeStatusReport = {
   runtimeAdapterConfigured: boolean;
   sandboxRepoPath?: string;
   worktreeRoot?: string;
+  taskWorktreeRoot?: string;
+  taskArtifactRoot?: string;
+  opencodeProfileRoot?: string;
+  velaRuntimeRoot?: string;
+  liveRunRoot?: string;
   opencodeServerUrl?: string;
   runtimeUnavailableReason?: string;
   missing: string[];
@@ -549,6 +554,11 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
   const requireRuntime = options.requireRuntime === true;
   const sandboxRepoPath = env.VELA_SANDBOX_REPO_PATH?.trim();
   const opencodeServerUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
+  const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim();
+  const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || ".vela";
+  const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim();
+  const liveRunRoot = env.VELA_LIVE_RUN_ROOT?.trim();
+  const velaRuntimeRoot = options.databasePath && options.databasePath !== ":memory:" ? dirname(resolvePath(options.databasePath)) : undefined;
   const missing = [
     ...(requireRuntime && !sandboxRepoPath ? ["VELA_SANDBOX_REPO_PATH"] : []),
     ...(requireRuntime && !opencodeServerUrl ? ["VELA_OPENCODE_SERVER_URL"] : [])
@@ -562,7 +572,11 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
     opencodeServerConfigured: Boolean(opencodeServerUrl),
     runtimeAdapterConfigured: Boolean(options.runtimeAdapter || opencodeServerUrl),
     ...(sandboxRepoPath ? { sandboxRepoPath } : {}),
-    ...(env.VELA_WORKTREE_ROOT?.trim() ? { worktreeRoot: env.VELA_WORKTREE_ROOT.trim() } : {}),
+    ...(taskWorktreeRoot ? { worktreeRoot: taskWorktreeRoot, taskWorktreeRoot } : {}),
+    taskArtifactRoot,
+    ...(opencodeProfileRoot ? { opencodeProfileRoot } : {}),
+    ...(velaRuntimeRoot ? { velaRuntimeRoot } : {}),
+    ...(liveRunRoot ? { liveRunRoot } : {}),
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
     missing
   };
@@ -684,7 +698,7 @@ function recoverableWorktreePath(options: BuildApiAppOptions, taskId: string): s
 
 function candidateWorktreeRoots(options: BuildApiAppOptions): string[] {
   const roots = new Set<string>();
-  const configured = options.runtimeStatus?.worktreeRoot?.trim();
+  const configured = options.runtimeStatus?.taskWorktreeRoot?.trim() ?? options.runtimeStatus?.worktreeRoot?.trim();
   if (configured) {
     roots.add(isAbsolute(configured) ? configured : resolvePath(process.cwd(), configured));
     const projectRoot = projectRootFromDatabasePath(options.databasePath);
@@ -718,7 +732,7 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) return { synced: false, task };
   const workspace = buildVelaArtifactWorkspace(task.id);
-  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.plan) ?? readWorkspaceArtifactText(binding.worktree.path, `.vela/tasks/${task.id}/plan.md`);
+  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.plan);
   if (!content?.trim()) return { synced: false, task };
   const ready = content.includes(VELA_PLAN_READY_MARKER);
   if (!ready) return { synced: false, task };
@@ -790,7 +804,7 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) return { synced: false, task };
   const workspace = buildVelaArtifactWorkspace(task.id);
-  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.pr) ?? readWorkspaceArtifactText(binding.worktree.path, `.vela/tasks/${task.id}/pr.md`);
+  const content = readWorkspaceArtifactText(binding.worktree.path, workspace.files.pr);
   if (!content?.trim()) return { synced: false, task };
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const commitSha = currentWorktreeHeadAfterBase(binding, options);

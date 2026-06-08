@@ -330,7 +330,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     if (final.task?.stage !== "pr_ready" && final.task?.stage !== "pr_created") {
       const worktreeDir = resolve(worktreeRoot, taskId);
       const verificationStatusPath = resolve(worktreeDir, ".vela/verification-status.json");
-      const prHandoffPath = resolve(worktreeDir, ".vela/tasks", taskId, "pr.md");
+      const prHandoffPath = resolve(worktreeDir, ".vela/pr.md");
       rec.push("terminal_stage_not_pr_ready", {
         stage: final.task?.stage,
         repair: final.repair,
@@ -360,11 +360,11 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
 
     // 8. Post-mortem transcript analysis
     const worktreeDir = resolve(worktreeRoot, taskId);
-    const planPath = resolve(worktreeDir, ".vela/tasks", taskId, "plan.md");
+    const planPath = resolve(worktreeDir, ".vela/plan.md");
     expect(existsSync(planPath)).toBe(true);
     rec.push("plan_file_exists", { path: planPath });
 
-    const interactionsPath = resolve(worktreeDir, ".vela/tasks", taskId, "interactions.jsonl");
+    const interactionsPath = resolve(worktreeDir, ".vela/interactions.jsonl");
     if (existsSync(interactionsPath)) {
       const text = readFileSync(interactionsPath, "utf8");
       const lines = text.trim().split("\n").filter(Boolean);

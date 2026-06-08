@@ -71,6 +71,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   }
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
   const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
+  const velaRuntimeRoot = resolvePath(env.VELA_RUNTIME_ROOT ?? ".vela/runtime", root);
   const worktreeRoot = runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/tasks";
   const worktreeLayout = env.VELA_WORKTREE_LAYOUT ?? (!runtimeArgs.worktrees && !env.VELA_WORKTREE_ROOT ? "task-root" : undefined);
   const ghConfigDir = githubCliConfigDirForRuntime(env);
@@ -80,10 +81,12 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     ...(ghConfigDir ? { GH_CONFIG_DIR: ghConfigDir } : {}),
     VELA_PROJECT_ROOT: env.VELA_PROJECT_ROOT ?? root,
     VELA_REQUIRE_RUNTIME: "1",
-    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `.vela/runtime/dev-${apiPort}.db`, root),
-    VELA_ACTIVE_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `.vela/runtime/dev-${apiPort}.db`, root),
+    VELA_RUNTIME_ROOT: velaRuntimeRoot,
+    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
+    VELA_ACTIVE_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
     VELA_SANDBOX_REPO_PATH: repoPath,
     VELA_WORKTREE_ROOT: worktreeRoot,
+    VELA_TASK_ARTIFACT_ROOT: env.VELA_TASK_ARTIFACT_ROOT ?? ".vela",
     ...(worktreeLayout ? { VELA_WORKTREE_LAYOUT: worktreeLayout } : {}),
     VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096",
     ...(exposeOpenCodeShell ? { VELA_EXPOSE_OPENCODE_SHELL: "1" } : {}),

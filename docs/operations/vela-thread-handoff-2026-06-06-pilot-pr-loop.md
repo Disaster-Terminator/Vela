@@ -101,7 +101,7 @@ API workflow:
 
 - `apps/api/src/index.ts`
   - `syncArtifacts()` now syncs plan and PR handoff.
-  - `syncPrHandoffArtifact()` reads `.vela/pr.md` relative to the worktree cwd; the old nested `.vela/tasks/<taskId>/pr.md` path is only a compatibility fallback.
+  - `syncPrHandoffArtifact()` reads only `.vela/pr.md` relative to the worktree cwd. The old nested `.vela/tasks/<taskId>/pr.md` path is not a current artifact contract.
   - `promotePrReadyWhenArtifactsComplete()` promotes to `pr_ready` only when:
     - stage is `executing`, `verifying`, or `verified`
     - `change_summary` exists

@@ -128,6 +128,12 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
   const requireRuntime = env.VELA_REQUIRE_RUNTIME === "1";
   const sandboxRepoPath = env.VELA_SANDBOX_REPO_PATH?.trim();
   const opencodeServerUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
+  const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim();
+  const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || ".vela";
+  const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim();
+  const liveRunRoot = env.VELA_LIVE_RUN_ROOT?.trim();
+  const databasePath = databasePathFromEnv(env);
+  const velaRuntimeRoot = databasePath && databasePath !== ":memory:" ? dirname(resolve(databasePath)) : undefined;
   const sandboxRepoConfigured = Boolean(sandboxRepoPath);
   const opencodeServerConfigured = Boolean(opencodeServerUrl);
   const runtimeAdapterConfigured = opencodeServerConfigured;
@@ -144,7 +150,11 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
     opencodeServerConfigured,
     runtimeAdapterConfigured,
     ...(sandboxRepoPath ? { sandboxRepoPath } : {}),
-    ...(env.VELA_WORKTREE_ROOT?.trim() ? { worktreeRoot: env.VELA_WORKTREE_ROOT.trim() } : {}),
+    ...(taskWorktreeRoot ? { worktreeRoot: taskWorktreeRoot, taskWorktreeRoot } : {}),
+    taskArtifactRoot,
+    ...(opencodeProfileRoot ? { opencodeProfileRoot } : {}),
+    ...(velaRuntimeRoot ? { velaRuntimeRoot } : {}),
+    ...(liveRunRoot ? { liveRunRoot } : {}),
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
     missing
   };
@@ -164,7 +174,11 @@ export function renderRuntimeStatusReport(report: RuntimeStatusReport): string {
     `Runtime mode: ${modeLabel}`,
     `Runtime required: ${report.requireRuntime ? "yes" : "no"}`,
     `Sandbox repo: ${report.sandboxRepoPath ?? "(not configured)"}`,
-    `Worktree root: ${report.worktreeRoot ?? "(default)"}`,
+    `Vela runtime root: ${report.velaRuntimeRoot ?? "(default)"}`,
+    `Task worktree root: ${report.taskWorktreeRoot ?? report.worktreeRoot ?? "(default)"}`,
+    `Task artifact root: ${report.taskArtifactRoot ?? ".vela"}`,
+    `OpenCode profile root: ${report.opencodeProfileRoot ?? "(default)"}`,
+    ...(report.liveRunRoot ? [`Live run root: ${report.liveRunRoot}`] : []),
     `OpenCode server: ${report.opencodeServerUrl ?? "(not configured)"}`,
     `Runtime adapter: ${report.runtimeAdapterConfigured ? "configured" : "not configured"}`
   ];

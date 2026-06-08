@@ -173,11 +173,13 @@ describe("runtime dev launcher", () => {
     expect(env).toMatchObject({
       VELA_PROJECT_ROOT: root,
       VELA_REQUIRE_RUNTIME: "1",
+      VELA_RUNTIME_ROOT: join(root, ".vela/runtime"),
       VELA_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_ACTIVE_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_SANDBOX_REPO_PATH: repo,
       VELA_WORKTREE_ROOT: ".vela/tasks",
       VELA_WORKTREE_LAYOUT: "task-root",
+      VELA_TASK_ARTIFACT_ROOT: ".vela",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
       VELA_API_PORT: "8788",
       VELA_API_PUBLIC_URL: "http://127.0.0.1:8788"
