@@ -456,8 +456,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed_before_pr" });
       return reply.code(409).send({ error: "task verification failed", code: "TASK_VERIFICATION_FAILED", task: updated });
     }
-    if (!options.createPr) return reply.code(501).send({ error: "PR provider is not configured", code: "PR_PROVIDER_NOT_CONFIGURED" });
     const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+    const handoffFailure = prHandoffVerificationFailureReason(handoff);
+    if (handoffFailure) {
+      const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "pr_handoff_verification_failed_before_pr", detail: handoffFailure });
+      return reply.code(409).send({ error: "task verification failed", code: "TASK_VERIFICATION_FAILED", task: updated });
+    }
+    if (!options.createPr) return reply.code(501).send({ error: "PR provider is not configured", code: "PR_PROVIDER_NOT_CONFIGURED" });
     const prRequest = {
       ...request.body,
       ...(request.body.title || !handoff ? {} : { title: prHandoffPublicTitle(handoff) }),
@@ -701,7 +707,9 @@ function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppO
   const failedVerification = syncFailedPluginVerificationStatus(storage, latestTask);
   if (failedVerification.synced) return { synced: true, task: failedVerification.task };
   const prSynced = syncPrHandoffArtifact(storage, latestTask, options);
-  const promoted = promotePrReadyWhenArtifactsComplete(storage, prSynced.task, options);
+  const failedHandoffVerification = syncFailedPrHandoffVerificationStatus(storage, prSynced.task);
+  if (failedHandoffVerification.synced) return { synced: true, task: failedHandoffVerification.task };
+  const promoted = promotePrReadyWhenArtifactsComplete(storage, failedHandoffVerification.task, options);
   return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
 }
 
@@ -712,6 +720,16 @@ function syncFailedPluginVerificationStatus(storage: SqliteStorage, task: Task) 
   if (task.stage === "needs_repair") return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
   appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed" });
+  return { synced: true, task: updated };
+}
+
+function syncFailedPrHandoffVerificationStatus(storage: SqliteStorage, task: Task) {
+  const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+  const reason = prHandoffVerificationFailureReason(handoff);
+  if (!reason) return { synced: false, task };
+  if (!["planning", "plan_ready", "executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
+  const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "pr_handoff_verification_failed", detail: reason });
   return { synced: true, task: updated };
 }
 
@@ -781,6 +799,7 @@ function parsePrHandoff(task: Task, content: string, headBranch: string, commitS
 
 function prHandoffHasVerificationEvidence(handoff: PrHandoffArtifact | undefined) {
   if (!handoff) return false;
+  if (prHandoffVerificationFailureReason(handoff)) return false;
   if (handoff.verificationSummary && handoff.verificationSummary !== "未记录验证报告") return true;
   return Boolean(extractPrHandoffVerificationSummary(prHandoffSourceMarkdown(handoff)));
 }
@@ -925,6 +944,16 @@ function normalizePrTitle(value: string): string | undefined {
 }
 
 function extractPrHandoffVerificationSummary(content: string) {
+  const section = extractPrHandoffVerificationSection(content);
+  if (!section) return undefined;
+  const summary = section
+    .map((line) => line.trim())
+    .filter((line) => line && (/`[^`]+`/.test(line) || /(passed?|passing|通过|成功|success|succeeded|✅|✓)/i.test(line)))
+    .join("\n");
+  return summary || undefined;
+}
+
+function extractPrHandoffVerificationSection(content: string) {
   const lines = content.split(/\r?\n/);
   const start = lines.findIndex((line) => /^#+\s*(?:验证|verification)(?:\s+(?:evidence|summary|report|证据|结果|报告))?/i.test(line.trim()));
   if (start < 0) return undefined;
@@ -936,11 +965,17 @@ function extractPrHandoffVerificationSummary(content: string) {
     if (heading && heading.level <= startLevel) break;
     section.push(line);
   }
-  const summary = section
-    .map((line) => line.trim())
-    .filter((line) => line && (/`[^`]+`/.test(line) || /(passed?|passing|通过|成功|success|succeeded|✅|✓)/i.test(line)))
-    .join("\n");
-  return summary || undefined;
+  return section;
+}
+
+function prHandoffVerificationFailureReason(handoff: PrHandoffArtifact | undefined) {
+  if (!handoff) return undefined;
+  const section = extractPrHandoffVerificationSection(prHandoffSourceMarkdown(handoff));
+  const text = (section?.join("\n") || handoff.verificationSummary || "").trim();
+  if (!text) return undefined;
+  const missingRegressionTestPattern =
+    /(?:未(?:新增|添加|修改|写入|编写|补充|创建).{0,12}(?:可回归)?测试(?:文件)?|没有(?:新增|添加|修改|写入|编写|补充|创建).{0,12}(?:可回归)?测试(?:文件)?|未(?:运行|执行|跑).{0,12}(?:测试|test)|没有(?:运行|执行|跑).{0,12}(?:测试|test)|no\s+(?:regression\s+)?tests?\s+(?:added|written|changed|run)|tests?\s+(?:not\s+run|were\s+not\s+run)|without\s+(?:regression\s+)?tests?)/i;
+  return missingRegressionTestPattern.test(text) ? "PR handoff discloses missing regression test evidence" : undefined;
 }
 
 function currentWorktreeHeadAfterBase(binding: TaskRuntimeBinding, options: BuildApiAppOptions): string | undefined {
@@ -1257,6 +1292,8 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const pr = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
   const runtimeBinding = storage.getRuntimeBinding(task.id);
   const failedPluginVerification = runtimeBinding ? hasFailedPluginVerificationStatus(runtimeBinding.worktree.path) : false;
+  const failedPrHandoffVerification = Boolean(prHandoffVerificationFailureReason(prHandoff));
+  const prHandoffReady = task.stage === "pr_ready" && !failedPluginVerification && !failedPrHandoffVerification;
   return {
     task,
     plan,
@@ -1268,7 +1305,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     blockingInteraction: blockingInteraction(storage, task),
     verify: verify ?? null,
     pr: pr
-      ?? (prHandoff
+      ?? (prHandoff && prHandoffReady
         ? {
             status: "ready",
             url: null,
@@ -1282,7 +1319,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
       canAcceptPlan: task.stage === "plan_ready",
       canRun: ["plan_ready", "failed", "needs_repair"].includes(task.stage),
       canAbort: ["planning", "executing", "waiting_permission", "waiting_question"].includes(task.stage),
-      canCreatePr: task.stage === "pr_ready" && !failedPluginVerification
+      canCreatePr: prHandoffReady
     },
     shellTarget: taskShellTarget(storage, options, task)
   };

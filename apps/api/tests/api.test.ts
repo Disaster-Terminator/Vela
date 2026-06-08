@@ -234,6 +234,61 @@ describe("Vela OpenCode-native API", () => {
     expect(sync.json().task.stage).not.toBe("pr_ready");
     expect(snapshot.json().task.stage).not.toBe("pr_ready");
     expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().pr).toBeNull();
+    await app.close();
+  });
+
+  it("demotes manual shell PR handoffs that disclose missing regression tests", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-missing-test-handoff-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, "ses_manual"),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      },
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加草稿状态" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, `# Article 草稿计划\n\n- [x] 实现\n- [x] 验证\n\n<!-- vela:plan-ready -->\n`);
+    writePrHandoff(
+      worktree,
+      [
+        "## Public PR Title",
+        "",
+        "feat: 文章增加 draft/published 状态",
+        "",
+        "## Public PR Body",
+        "",
+        "为 conduit 应用增加完整的草稿/发布体系。",
+        "",
+        "## 验证",
+        "",
+        "语法检查通过。",
+        "",
+        "### 测试",
+        "",
+        "未新增可回归测试文件——项目现有测试均为工具函数测试，与本次改动无关。"
+      ].join("\n")
+    );
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.json()).toMatchObject({ synced: true, task: { stage: "needs_repair" } });
+    expect(snapshot.json().task.stage).toBe("needs_repair");
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().pr).toBeNull();
     await app.close();
   });
 
@@ -291,6 +346,7 @@ describe("Vela OpenCode-native API", () => {
     expect(repairSync.json()).toMatchObject({ synced: true, task: { stage: "needs_repair" } });
     expect(snapshot.json().task.stage).toBe("needs_repair");
     expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().pr).toBeNull();
     await app.close();
   });
 
@@ -354,6 +410,7 @@ describe("Vela OpenCode-native API", () => {
     expect(response.json()).toMatchObject({ code: "TASK_VERIFICATION_FAILED", task: { stage: "needs_repair" } });
     expect(createPrCalls).toEqual([]);
     expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().pr).toBeNull();
     await app.close();
   });
 
