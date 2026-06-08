@@ -473,6 +473,54 @@ test("mock acceptance harness clicks question, permission, and create PR through
   );
 });
 
+test("live harness answers OpenCode Shell native question dock", async ({ page }) => {
+  const observations: string[] = [];
+  await page.setContent(`
+    <main>
+      <div data-component="session-prompt-dock">
+        <section data-component="dock-prompt" data-kind="question">
+          <div data-slot="question-options">
+            <button type="button" data-slot="question-option" data-picked="false" role="radio" aria-checked="false">
+              <span data-slot="option-label">执行计划</span>
+              <span data-slot="option-description">开始按当前计划实施改动。</span>
+            </button>
+            <button type="button" data-slot="question-option" data-picked="false" role="radio" aria-checked="false">
+              <span data-slot="option-label">请求高标准审查</span>
+              <span data-slot="option-description">先让子代理审查。</span>
+            </button>
+          </div>
+          <div data-slot="question-footer-actions">
+            <button type="button">Submit</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script>
+      window.__submitted = false;
+      for (const option of document.querySelectorAll('[data-slot="question-option"]')) {
+        option.addEventListener("click", () => {
+          for (const item of document.querySelectorAll('[data-slot="question-option"]')) {
+            item.setAttribute("aria-checked", "false");
+            item.setAttribute("data-picked", "false");
+          }
+          option.setAttribute("aria-checked", "true");
+          option.setAttribute("data-picked", "true");
+        });
+      }
+      document.querySelector('[data-slot="question-footer-actions"] button').addEventListener("click", () => {
+        window.__submitted = true;
+        document.querySelector('[data-component="session-prompt-dock"]').remove();
+      });
+    </script>
+  `);
+
+  const recorder = { push: (event: string) => observations.push(event) };
+  await expect(answerVisibleQuestionWithFirstOption(page, recorder)).resolves.toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __submitted?: boolean }).__submitted)).toBe(true);
+  await expect(page.locator('[data-slot="question-option"][data-picked="true"]')).toHaveCount(0);
+  expect(observations).toEqual(expect.arrayContaining(["opencode_question_first_option_clicked", "opencode_question_submitted"]));
+});
+
 test("historical task without runtime binding automatically relaunches as a runtime task", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const historicalTaskId = "historical-without-runtime";

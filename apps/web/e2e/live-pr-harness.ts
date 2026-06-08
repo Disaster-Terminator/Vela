@@ -7,6 +7,10 @@ export type LiveAgentRecorder = {
 const noopRecorder: LiveAgentRecorder = { push() {} };
 
 export async function answerVisibleQuestionWithFirstOption(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
+  if (await answerOpenCodeQuestionDockWithFirstOption(page, recorder)) {
+    return true;
+  }
+
   const wizard = page.locator('[data-question-wizard="true"]').first();
   if (!(await wizard.isVisible({ timeout: 1000 }).catch(() => false))) {
     return false;
@@ -43,6 +47,42 @@ export async function answerVisibleQuestionWithFirstOption(page: Page, recorder:
   }
 
   recorder.push("question_wizard_timeout");
+  return false;
+}
+
+async function answerOpenCodeQuestionDockWithFirstOption(page: Page, recorder: LiveAgentRecorder): Promise<boolean> {
+  const dock = page.locator('[data-component="session-prompt-dock"] [data-component="dock-prompt"][data-kind="question"]').first();
+  if (!(await dock.isVisible({ timeout: 1000 }).catch(() => false))) {
+    return false;
+  }
+  recorder.push("opencode_question_dock_detected");
+
+  for (let step = 0; step < 12; step += 1) {
+    const option = dock.locator('[data-slot="question-option"]:not([data-custom="true"])').first();
+    if (!(await option.isVisible({ timeout: 1000 }).catch(() => false))) {
+      recorder.push("opencode_question_option_missing");
+      return false;
+    }
+
+    const label = (await option.locator('[data-slot="option-label"]').first().textContent().catch(() => undefined))?.trim() ?? "";
+    await option.click();
+    recorder.push("opencode_question_first_option_clicked", { label });
+
+    const action = dock.locator('[data-slot="question-footer-actions"] button:not([disabled])').last();
+    if (!(await action.isVisible({ timeout: 1000 }).catch(() => false))) {
+      recorder.push("opencode_question_action_missing");
+      return false;
+    }
+
+    await action.click();
+    if (await dock.isHidden({ timeout: 2_000 }).catch(() => false)) {
+      recorder.push("opencode_question_submitted");
+      return true;
+    }
+    recorder.push("opencode_question_next_clicked");
+  }
+
+  recorder.push("opencode_question_timeout");
   return false;
 }
 
