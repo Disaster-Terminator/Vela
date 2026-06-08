@@ -4,6 +4,7 @@ import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readd
 import { createServer } from "node:net";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadLocalDevEnv } from "./dev-runtime.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const scriptPath = fileURLToPath(import.meta.url);
@@ -111,8 +112,9 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
 }
 
 async function start(args) {
+  const liveEnv = loadLivePrStartEnv(projectRoot, process.env);
   const sha = resolveGitSha(args.sha ?? "HEAD");
-  const repo = args.repo ?? process.env.VELA_SANDBOX_REPO_PATH ?? defaultSandboxRepoPath();
+  const repo = args.repo ?? liveEnv.VELA_SANDBOX_REPO_PATH ?? defaultSandboxRepoPath();
   if (!repo) {
     throw new Error("Missing sandbox repo. Pass --repo <path> or set VELA_SANDBOX_REPO_PATH.");
   }
@@ -125,7 +127,8 @@ async function start(args) {
       web: ports[1],
       shell: ports[2],
       opencode: ports[3]
-    }
+    },
+    env: liveEnv
   });
   mkdirSync(config.paths.runDir, { recursive: true });
   writeStatus({ ...config, status: "preparing" });
@@ -142,7 +145,7 @@ async function start(args) {
   }
   copyOpenCodeProfileConfig({
     projectRoot,
-    sourceProfileRoot: process.env.VELA_OPENCODE_PROFILE_ROOT,
+    sourceProfileRoot: liveEnv.VELA_OPENCODE_PROFILE_ROOT,
     targetProfileRoot: config.paths.profileRoot
   });
 
@@ -151,7 +154,7 @@ async function start(args) {
     cwd: projectRoot,
     detached: true,
     stdio: ["ignore", fd, fd],
-    env: buildLivePrStepEnv(process.env)
+    env: buildLivePrStepEnv(liveEnv)
   });
   child.unref();
   closeSync(fd);
@@ -169,6 +172,10 @@ async function start(args) {
   console.log(`report: ${resolve(config.paths.reportDir, "index.html")}`);
   console.log(`evidence: ${config.paths.evidenceDir}`);
   console.log(`stop: pnpm run live:stop -- ${config.runId}`);
+}
+
+export function loadLivePrStartEnv(root = projectRoot, env = process.env) {
+  return loadLocalDevEnv(root, env);
 }
 
 function pickOpenCodeRuntimeEnv(env) {

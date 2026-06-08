@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildLivePrRunConfig, buildLivePrStepEnv, copyOpenCodeProfileConfig, parseLivePrArgs } from "../../../scripts/live-pr.mjs";
+import {
+  buildLivePrRunConfig,
+  buildLivePrStepEnv,
+  copyOpenCodeProfileConfig,
+  loadLivePrStartEnv,
+  parseLivePrArgs
+} from "../../../scripts/live-pr.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -98,6 +104,33 @@ describe("live PR async runner script", () => {
       VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
       VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
       VELA_OPENCODE_AGENT: "pilot"
+    });
+  });
+
+  it("loads ignored local .env model settings before creating the async live run status env", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-live-env-"));
+    writeFileSync(
+      join(root, ".env"),
+      [
+        "VELA_OPENCODE_MODEL=litellm-cloud/gpt-5.5",
+        "VELA_OPENCODE_FALLBACK_MODEL=volcano/doubao",
+        "VELA_OPENCODE_AGENT=vela-pilot"
+      ].join("\n")
+    );
+    const parsed = parseLivePrArgs(["start", "--sha", "abc1234", "--run-id", "live-test"]);
+
+    const config = buildLivePrRunConfig({
+      projectRoot: root,
+      args: parsed,
+      ports: { api: "19101", web: "19102", shell: "19103", opencode: "19104" },
+      now: "2026-06-08T12:00:00.000Z",
+      env: loadLivePrStartEnv(root, {})
+    });
+
+    expect(config.env).toMatchObject({
+      VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
+      VELA_OPENCODE_AGENT: "vela-pilot"
     });
   });
 
