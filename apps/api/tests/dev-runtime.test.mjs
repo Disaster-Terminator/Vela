@@ -439,8 +439,24 @@ describe("runtime dev launcher", () => {
     );
     mkdirSync(join(configDir, "agents"), { recursive: true });
     mkdirSync(join(configDir, "commands"), { recursive: true });
+    mkdirSync(join(configDir, "skills"), { recursive: true });
+    mkdirSync(join(configDir, "plugins"), { recursive: true });
+    mkdirSync(join(configDir, "opencode/commands"), { recursive: true });
+    mkdirSync(join(configDir, "opencode/agents"), { recursive: true });
     writeFileSync(join(configDir, "agents/vela-build.md"), "legacy builder\n");
     writeFileSync(join(configDir, "commands/build-plan.md"), "legacy command\n");
+    writeFileSync(join(configDir, "skills/vela-task-routing.md"), "legacy routing skill\n");
+    writeFileSync(join(configDir, "skills/vela-step-discipline.md"), "legacy step skill\n");
+    writeFileSync(join(configDir, "skills/vela-pr-draft.md"), "legacy pr skill\n");
+    writeFileSync(join(configDir, "skills/vela-code-change.md"), "legacy code skill\n");
+    writeFileSync(join(configDir, "skills/vela-debugging.md"), "legacy debugging skill\n");
+    writeFileSync(join(configDir, "skills/vela-frontend-change.md"), "legacy frontend skill\n");
+    writeFileSync(join(configDir, "skills/vela-tdd.md"), "legacy tdd skill\n");
+    writeFileSync(join(configDir, "skills/vela-verification.md"), "legacy verification skill\n");
+    writeFileSync(join(configDir, "plugins/vela-workflow.pilot-tdd-gate-2026-06-06.mjs"), "legacy plugin\n");
+    writeFileSync(join(configDir, "plugins/vela-workflow.pilot-question-env-scope-2026-06-06.mjs"), "legacy plugin\n");
+    writeFileSync(join(configDir, "opencode/commands/build-plan.md"), "legacy nested command\n");
+    writeFileSync(join(configDir, "opencode/agents/vela-build.md"), "legacy nested agent\n");
     writeFileSync(
       join(root, "opencode.json"),
       JSON.stringify(
@@ -483,6 +499,18 @@ describe("runtime dev launcher", () => {
     expect(readFileSync(join(configDir, "agents/vela-plan.md"), "utf8")).toContain("# Vela Planner");
     expect(existsSync(join(configDir, "agents/vela-build.md"))).toBe(false);
     expect(existsSync(join(configDir, "commands/build-plan.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-task-routing.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-step-discipline.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-pr-draft.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-code-change.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-debugging.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-frontend-change.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-tdd.md"))).toBe(false);
+    expect(existsSync(join(configDir, "skills/vela-verification.md"))).toBe(false);
+    expect(existsSync(join(configDir, "plugins/vela-workflow.pilot-tdd-gate-2026-06-06.mjs"))).toBe(false);
+    expect(existsSync(join(configDir, "plugins/vela-workflow.pilot-question-env-scope-2026-06-06.mjs"))).toBe(false);
+    expect(existsSync(join(configDir, "opencode"))).toBe(false);
+    expect(existsSync(join(configDir, "plugins/vela-workflow.mjs"))).toBe(true);
     const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
     expect(usingSuperpowersSkill).toContain("# 在 Vela 中使用 Superpowers");

@@ -30,7 +30,8 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
                 edit: "allow",
                 write: "allow",
                 question: "allow",
-                skill: "allow"
+                skill: "allow",
+                task: "allow"
               }
             },
             [VELA_PLANNER_AGENT]: {
@@ -59,6 +60,10 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
     {
       path: "skills/superpowers/executing-plans/SKILL.md",
       content: velaExecutingPlansSkill()
+    },
+    {
+      path: "skills/superpowers/writing-skills/SKILL.md",
+      content: velaWritingSkillsSkill()
     },
     ...VELA_SUPERPOWERS_SKILL_FILES.map(adaptSuperpowersSkillForVela)
   ];
@@ -190,8 +195,42 @@ function velaExecutingPlansSkill(): string {
     "7. 任何完成声明、commit 或 PR handoff 前，都必须使用 `superpowers/verification-before-completion`。",
     "8. 验证可接受后，自己选择本地 commit 策略、创建本地 commit，然后写 `.vela/pr.md`；不要问用户是否 commit 或是否写 handoff。",
     "9. 默认一个内聚 commit，除非已批准计划或仓库规范明确要求拆分。",
+    "10. 写完 `.vela/pr.md` 后，必须按 `verification-before-completion` 的 PR-ready 自检步骤确认 Vela 已投影到 `pr_ready`，再报告完成。",
     "",
     "不要切换 agent、创建另一个 worktree、push、merge 或创建 GitHub PR。`.vela/pr.md` 仍然必须写。遇到阻塞时使用 OpenCode 原生 `question`。"
+  ].join("\n");
+}
+
+function velaWritingSkillsSkill(): string {
+  return [
+    "---",
+    "name: writing-skills",
+    "description: 当用户明确同意把已完成任务中的可复用方法、判断模式或工具经验沉淀为 agent skill 时使用",
+    "---",
+    "",
+    "# 编写 Skills",
+    "",
+    "这是 Vela 适配版 Superpowers writing-skills。只沉淀可复用方法，不把一次性任务流水、项目私有事实或机械校验规则写成 skill。",
+    "",
+    "## 使用条件",
+    "",
+    "- 只有任务已经达到 Vela `pr_ready` 或 `pr_created`，并且用户通过 OpenCode `question` 明确同意沉淀时才使用。",
+    "- 适合沉淀：跨项目可复用的技巧、排错方法、设计判断、测试方法、工具使用模式。",
+    "- 不适合沉淀：本次 PR 的叙事复盘、仓库私有路径、task/session id、可由代码/测试/正则硬性约束的机械规则。",
+    "",
+    "## 写作原则",
+    "",
+    "- skill 是未来 agent 的参考指南，不是交付总结。",
+    "- frontmatter `description` 只写触发条件，不概括完整流程，避免模型只读描述就跳过正文。",
+    "- 保持短小，优先写触发信号、核心原则、步骤、常见误区和验证方式。",
+    "- 默认写中文；代码、命令、API 名保持原文。",
+    "",
+    "## Vela 约束",
+    "",
+    "- 使用 OpenCode 原生 skill 工具加载该 skill 后再动笔。",
+    "- 写入位置必须遵循用户或当前 agent 环境的 skill 目录约定；如果目标目录不明确，使用 OpenCode `question` 问一个聚焦问题。",
+    "- 不要把 `.vela/plan.md`、`.vela/pr.md`、Vela task id、session id 或绝对 worktree 路径写进可复用 skill。",
+    "- 如果无法验证新 skill 是否真的改进行为，明确标注为草稿，不要声称已验证。"
   ].join("\n");
 }
 
@@ -269,6 +308,10 @@ function velaVerificationBeforeCompletionSkill(): string {
     "13. 在 `.vela/pr.md` 中，公共标题和公共正文必须作为原始 markdown 内容写在 `## Public PR Title` 和 `## Public PR Body` 下。不要把任一字段包进 fenced code block。第一个非空标题行必须就是 GitHub PR 标题，例如 `feat: 增加文章草稿状态`。",
     "14. commit 策略不是用户问题。默认一个内聚本地 commit，除非已批准计划或仓库规范明确要求拆分。",
     "15. `.vela/pr.md` 是 PR handoff，不是 GitHub PR 创建。用户说 `不要创建 PR` 时，表示不要 push 分支、不要调用 GitHub PR API；不表示可以跳过 `.vela/pr.md`。",
+    "16. 写完 `.vela/pr.md` 后，必须触发 Vela artifact 同步并读取 snapshot：如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，对 `/api/tasks/<taskId>/artifact-gates/sync` 发起 `POST`，再读取 `/api/tasks/<taskId>/snapshot`。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
+    "17. 只有 snapshot 的 `task.stage` 是 `pr_ready` 或 `pr_created`，且 `controls.canCreatePr` 为 true 或已有 `pr.url`，才可以说 Vela 创建 PR 按钮/查看 PR 按钮应出现。",
+    "18. 如果 snapshot 未到 `pr_ready`，先根据返回的 artifacts、verify、pr 和 workflow warning 修复缺口；仍无法推进时，用 OpenCode `question` 报告具体阻塞。不要把“代码和测试完成”说成 Vela 任务完成。",
+    "19. 确认达到 `pr_ready` 或 `pr_created` 后，如果本次任务产生了跨项目可复用的方法、判断模式或工具经验，可以用 OpenCode `question` 问用户是否沉淀为 skill。用户同意后加载 `superpowers/writing-skills`；不同意则不沉淀。",
     "",
     "不要 push、merge 或创建 PR。Vela API/UI 负责 PR 创建。"
   ].join("\n");
@@ -288,6 +331,7 @@ function pilotPrompt(): string {
     "2. OpenCode 负责模型循环调度、工具、问题、权限、插件 hook 和当前 worktree cwd。",
     "3. Vela 负责任务 id、主 session 链路、artifact 路径、stage 投影、PR API 和 UI 控件。",
     "4. agent 的文字不是状态事实。Vela 根据 OpenCode 事件、worktree artifact 和 git 事实推进状态。",
+    "5. 高标准计划审查属于 agent 能力：Pilot 在同一个 OpenCode session 里用原生 `task` 子代理审查计划；Vela 只记录用户选择和投影 artifact 状态。",
     "",
     "## 语言与交付写作",
     "",
@@ -303,7 +347,7 @@ function pilotPrompt(): string {
     "- 作为一个负责到底的工作者处理一个 Vela 任务、一个主 OpenCode session 链路、一个 worktree、`.vela/plan.md` 和 `.vela/pr.md`。",
     "- 默认循环：意图门禁 -> 仓库探索 -> 必要时聚焦提问 -> 计划 -> 计划后置问题 -> 执行 -> 验证 -> 本地 commit -> PR handoff。",
     "- `.vela/pr.md` 是 Vela 的 PR handoff artifact，不是 GitHub PR。写它属于 agent 交付；创建 GitHub PR 属于 Vela API/UI。",
-    "- 用户决策使用 OpenCode 原生 `question`。高风险工具执行使用 OpenCode 原生 `permission`。不要发明其他用户输入渠道。",
+    "- 用户决策使用 OpenCode 原生 `question`。高风险工具执行使用 OpenCode 原生 `permission`。需要独立视角时使用 OpenCode 原生 `task` 子代理。不要发明其他用户输入渠道。",
     "- 只在绑定任务 worktree 内编辑。不要通过绝对任务目录读写 task artifact。",
     "- Vela 不会发送单独的执行 continuation prompt。当 OpenCode `question` 工具返回 `执行计划`，你必须在同一个 session 里自己继续执行。",
     "",
@@ -354,7 +398,10 @@ function pilotPrompt(): string {
     "",
     "这个问题是 Vela 控制面协议。不要翻译 label，也不要用 markdown 替代。",
     "如果用户选择 `修改计划`，在同一个 session 继续规划，询问需要调整什么，或主动指出可能的歧义/风险点。",
-    "如果用户选择 `请求高标准审查`，说明高规格审查已作为后续占位记录，并等待 Vela 支持。",
+    "如果用户选择 `请求高标准审查`，不要等待 Vela 发送后续 prompt，也不要进入执行。你必须在同一个 session 中调用 OpenCode 原生 `task` 工具开一个只读审查子代理，审查 `.vela/plan.md`。",
+    "高标准审查子代理提示词必须借鉴 OMO 的 Momus/Metis 思路：检查清晰度、可验证性、上下文充分性和全局目的；查隐藏意图、关键歧义、AI 过度设计、缺失验收标准、未处理边界；要求按 Critical/Important/Minor 输出，最后给出 `OKAY` 或 `REJECTED`。",
+    "审查子代理不能改文件、不能执行实现、不能创建 commit/PR；它只读 `.vela/plan.md` 和必要仓库证据，输出具体问题、文件/步骤引用、为什么影响执行，以及修复建议。",
+    "收到审查结果后：如果 `OKAY`，重新调用 Vela 计划后置 `question`；如果 `REJECTED`，先修订 `.vela/plan.md`，必要时用 OpenCode `question` 澄清用户拥有的决策，再追加 marker 并重新调用 Vela 计划后置 `question`。",
     "如果用户选择 `执行计划`，立即加载 compact `superpowers/executing-plans`，读取 `.vela/plan.md`，并在同一个 OpenCode session 中执行。不要等待另一个 Vela prompt。",
     "",
     "Vela launch prompt 会包含精确 task id 和精确 plan 路径。使用该精确路径，不要发明 task id 或替代 `.vela` 路径。",
@@ -396,10 +443,10 @@ function plannerPrompt(): string {
     "- 追加 plan-ready marker 后，必须立即调用 OpenCode 原生 Question 工具询问用户下一步。",
     "- 严禁把选项输出成普通文本或 markdown 列表。把选项以内联文本输出是严重违规。只能通过执行 Question 工具呈现选项。",
     "- Question 工具选项必须精确如下（每个 option 都必须包含 `label` 和非空 `description`）：",
-    "  1. Label: '执行计划' 或 'Execute Plan' (Recommended) -> description: '在同一个 Vela Pilot session 中开始实现计划'",
-    "  2. Label: '高规格复查' 或 'Request Review' -> description: '把高规格复查记录为后续多 agent 支持的占位事项'",
-    "  3. Label: '完善计划' 或 'Revise Plan' -> description: '根据反馈继续修订计划'",
-    "- 如果用户选择继续完善计划，询问哪里需要调整，或主动列出可能的歧义/风险点，不要把责任全推回用户。",
+    "  1. Label: '执行计划' -> description: '开始按当前计划实施改动。'",
+    "  2. Label: '请求高标准审查' -> description: '先保留计划，交给 Pilot 在同一 session 中调用审查子代理复核。'",
+    "  3. Label: '修改计划' -> description: '继续补充或调整当前计划。'",
+    "- 如果用户选择修改计划，询问哪里需要调整，或主动列出可能的歧义/风险点，不要把责任全推回用户。",
     "- 规划期间不要实现；等待用户的计划后置决策回答。",
     "",
     `只有不存在阻塞歧义且计划可执行时，才追加 \`${VELA_PLAN_READY_MARKER}\`。`,

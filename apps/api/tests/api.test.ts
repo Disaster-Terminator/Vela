@@ -870,6 +870,73 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("records native Vela post-plan high-standard review requests without starting execution", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-plan-review-decision-"));
+    const questionReplies: unknown[] = [];
+    const pendingQuestions = [
+      {
+        id: "que_plan_decision",
+        sessionID: "ses_task",
+        questions: [
+          {
+            header: "Vela 下一步",
+            question: "计划已生成，下一步怎么处理？",
+            custom: false,
+            options: [
+              { label: "执行计划", description: "开始按当前计划实施改动。" },
+              { label: "请求高标准审查", description: "先保留计划，交给后续高标准复核流程审查。" },
+              { label: "修改计划", description: "继续补充或调整当前计划。" }
+            ]
+          }
+        ]
+      }
+    ];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      runtimeAdapter: {
+        async listQuestions() {
+          return pendingQuestions;
+        },
+        async respondQuestion(_binding, questionId, answers) {
+          questionReplies.push({ questionId, answers });
+        },
+        async steer() {
+          throw new Error("Vela must not steer review execution");
+        },
+        async abort() {},
+        async respondPermission() {}
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/questions/que_plan_decision/respond`,
+      payload: { answers: [["请求高标准审查"]] }
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ accepted: true, action: "pilot_request_plan_review", task: { stage: "plan_ready" } });
+    expect(snapshot.json().task.stage).toBe("plan_ready");
+    expect(snapshot.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "runtime_event",
+          stage: "plan_ready",
+          payload: expect.objectContaining({ subtype: "plan_review_requested", mode: "pilot_subagent_review" })
+        })
+      ])
+    );
+    expect(questionReplies).toEqual([{ questionId: "que_plan_decision", answers: [["请求高标准审查"]] }]);
+    await app.close();
+  });
+
   it("promotes execution artifacts to a PR-ready handoff", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-pr-handoff-"));
     let taskId = "";

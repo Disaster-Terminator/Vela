@@ -52,6 +52,7 @@ describe("Vela OpenCode profile files", () => {
     expect(paths).toContain("skills/superpowers/using-superpowers/SKILL.md");
     expect(paths).toContain("skills/superpowers/executing-plans/SKILL.md");
     expect(paths).toContain("skills/superpowers/test-driven-development/SKILL.md");
+    expect(paths).toContain("skills/superpowers/writing-skills/SKILL.md");
   });
 
   it("defines Vela Pilot as the default single-worker agent while keeping only the legacy planner profile", () => {
@@ -68,7 +69,8 @@ describe("Vela OpenCode profile files", () => {
         edit: "allow",
         write: "allow",
         question: "allow",
-        skill: "allow"
+        skill: "allow",
+        task: "allow"
       }
     });
     expect(config.agent[VELA_PILOT_AGENT].hidden).toBeUndefined();
@@ -84,6 +86,7 @@ describe("Vela OpenCode profile files", () => {
 
     expect(paths).not.toEqual(expect.arrayContaining(["skills/vela-task-routing.md", "skills/vela-step-discipline.md"]));
     expect(pilot).toContain("OpenCode 负责运行时。Vela 负责投影任务状态");
+    expect(pilot).toContain("高标准计划审查属于 agent 能力");
     expect(pilot).toContain("## Vela 交付方法");
     expect(pilot).toContain("## 意图门禁");
     expect(pilot).toContain("## 提问门禁");
@@ -139,6 +142,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
+    expect(pilot).toContain("OpenCode 原生 `task` 工具开一个只读审查子代理");
+    expect(pilot).toContain("Momus/Metis");
+    expect(pilot).toContain("`OKAY` 或 `REJECTED`");
     expect(pilot).toContain("立即加载 compact `superpowers/executing-plans`");
     expect(pilot).toContain("不要等待另一个 Vela prompt");
     expect(pilot).not.toContain("using the execution continuation prompt");
@@ -227,6 +233,7 @@ describe("Vela OpenCode profile files", () => {
     expect(executingPlans).toContain("先用 `superpowers/systematic-debugging`");
     expect(executingPlans).toContain("任何完成声明、commit 或 PR handoff 前");
     expect(executingPlans).toContain("自己选择本地 commit 策略、创建本地 commit，然后写 `.vela/pr.md`");
+    expect(executingPlans).toContain("确认 Vela 已投影到 `pr_ready`");
     expect(executingPlans).toContain("默认一个内聚 commit");
     expect(executingPlans).toContain("不要切换 agent、创建另一个 worktree、push、merge 或创建 GitHub PR");
     expect(executingPlans).toContain("遇到阻塞时使用 OpenCode 原生 `question`");
@@ -261,8 +268,24 @@ describe("Vela OpenCode profile files", () => {
     expect(verification).toContain("必须列出新增或修改的测试文件");
     expect(verification).toContain("未新增可回归测试文件");
     expect(verification).toContain("`.vela/*` 是 Vela 运行态 artifact");
+    expect(verification).toContain("/api/tasks/<taskId>/artifact-gates/sync");
+    expect(verification).toContain("`controls.canCreatePr` 为 true");
+    expect(verification).toContain("不要把“代码和测试完成”说成 Vela 任务完成");
+    expect(verification).toContain("加载 `superpowers/writing-skills`");
     expect(verification).toContain("静态检查、grep、读源码或注释不是行为验证");
     expect(verification).toContain("报告未验证并解释阻塞");
+  });
+
+  it("vendors a compact writing-skills skill for post-pr-ready context distillation", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const writingSkills = files.find((file) => file.path === "skills/superpowers/writing-skills/SKILL.md")!.content;
+
+    expect(writingSkills).toContain("# 编写 Skills");
+    expect(writingSkills).toContain("只有任务已经达到 Vela `pr_ready` 或 `pr_created`");
+    expect(writingSkills).toContain("用户通过 OpenCode `question` 明确同意");
+    expect(writingSkills).toContain("不是交付总结");
+    expect(writingSkills).toContain("description` 只写触发条件");
+    expect(writingSkills).toContain("不要把 `.vela/plan.md`");
   });
 
   it("discloses commit and PR title type rules only at completion time", () => {
@@ -283,8 +306,10 @@ describe("Vela OpenCode profile files", () => {
     expect(planner).toContain("追加 plan-ready marker 后，必须立即调用 OpenCode 原生 Question 工具");
     expect(planner).toContain("等待用户的计划后置决策回答");
     expect(planner).not.toContain("/build-plan");
-    expect(planner).toContain("Request Review");
-    expect(planner).toContain("Revise Plan");
+    expect(planner).toContain("请求高标准审查");
+    expect(planner).toContain("修改计划");
+    expect(planner).not.toContain("Request Review");
+    expect(planner).not.toContain("Revise Plan");
   });
 
 

@@ -389,6 +389,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
         if (!started) return;
         return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
       }
+      if (decision === "request_review") {
+        appendEvent(storage, task.id, "runtime_event", task.stage, {
+          subtype: "plan_review_requested",
+          questionId: request.params.questionId,
+          mode: "pilot_subagent_review"
+        });
+        return { accepted: true, action: "pilot_request_plan_review", task };
+      }
       return { accepted: true };
     }
   );

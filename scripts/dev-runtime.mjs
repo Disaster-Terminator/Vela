@@ -177,10 +177,30 @@ function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
 }
 
 function removeRetiredVelaProfileFiles(configDir) {
-  for (const relativePath of ["agents/vela-build.md", "commands/build-plan.md"]) {
+  for (const relativePath of [
+    "agents/vela-build.md",
+    "commands/build-plan.md",
+    "skills/vela-task-routing.md",
+    "skills/vela-step-discipline.md",
+    "skills/vela-pr-draft.md",
+    "skills/vela-code-change.md",
+    "skills/vela-debugging.md",
+    "skills/vela-frontend-change.md",
+    "skills/vela-tdd.md",
+    "skills/vela-verification.md",
+    "opencode"
+  ]) {
     const target = resolve(configDir, relativePath);
     if (existsSync(target)) {
-      rmSync(target, { force: true });
+      rmSync(target, { force: true, recursive: true });
+    }
+  }
+  const pluginDir = resolve(configDir, "plugins");
+  if (!existsSync(pluginDir)) return;
+  for (const entry of readdirSync(pluginDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    if (/^vela-workflow\..+\.mjs$/.test(entry.name)) {
+      rmSync(resolve(pluginDir, entry.name), { force: true });
     }
   }
 }
