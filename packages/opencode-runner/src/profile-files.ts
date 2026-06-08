@@ -113,7 +113,7 @@ function velaUsingSuperpowersSkill(): string {
     "",
     "只加载当前 Vela 阶段明确需要的 skill。不要默认加载完整 Superpowers 链路。",
     "",
-    "- 规划阶段使用 `superpowers/writing-plans`；只有真实歧义阻塞计划时才追加 `superpowers/brainstorming`。",
+    "- 规划阶段使用 `superpowers/writing-plans`；新功能、bug 修复、重构或行为变化在写计划前必须追加 `superpowers/brainstorming`。",
     "- 执行阶段使用 `superpowers/executing-plans`；只有当前阶段需要时才追加 TDD、调试或验证 skill。",
     "- Vela 负责任务状态、worktree 绑定、`.vela/plan.md`、`.vela/pr.md` 和 PR 创建。",
     "- OpenCode 负责工具、`question`、`permission` 和当前仓库 worktree cwd。"
@@ -124,26 +124,31 @@ function velaBrainstormingSkill(): string {
   return [
     "---",
     "name: brainstorming",
-    "description: 在 Vela 规划阶段需求或设计选择不清晰时使用",
+    "description: 在 Vela 规划阶段处理新功能、bug 修复、重构、行为变化或需求/设计选择时必须使用",
     "---",
     "",
     "# 需求澄清",
     "",
     "这是 Vela 适配版 Superpowers brainstorming：先理解当前仓库，再上浮会改变实现的关键决策，最后把已确认设计写入 `.vela/plan.md`，不要另写独立 spec。",
     "",
+    "SP hard gate 在 Vela 中仍然有效：新功能、bug 修复、重构或行为变化在写 ready 计划前，必须完成任务阅读、仓库探索、用户拥有未知的澄清和决策来源记录。不要因为任务看起来简单就跳过。",
+    "",
+    "借鉴 OMO 的边界：仓库/系统事实先用 read、search、LSP、测试配置等探索解决；用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值和失败/空状态不是仓库事实，探索不能确认时必须用 OpenCode 原生 `question`。",
+    "",
     "不要把会改变实现的决策藏进假设。如果两个合理选择会产生不同代码、测试、用户可见行为、API/DB 形状、迁移行为、校验方式、权限、成本或验收标准，必须在计划 ready 前提问。",
-    "API 默认值、权限可见性、跳转目的地、必填校验、迁移语义和验收标准都属于产品语义；agent 认为“保守”或“低风险”不等于用户已确认。",
+    "API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；agent 认为“保守”或“低风险”不等于用户已确认。",
     "",
     "## 流程",
     "",
     "1. 提问前先检查相关仓库上下文。",
-    "2. 找出关键决策和可行方案；权衡说明按任务规模控制。",
-    "3. 如果多个已知决策同时阻塞计划，用 OpenCode 原生 `question` 工具一次问一组短而聚焦的问题。",
-    "4. 前一批回答暴露新歧义时，可以继续问下一批。",
-    "5. 不要通过这个 skill 写独立设计文档或 spec。",
-    "6. 规划恢复后，把已解决决策记录进 `.vela/plan.md`。",
+    "2. 写出任务阅读：任务类型、为什么、不是哪些类型、置信度。",
+    "3. 找出关键决策和可行方案；权衡说明按任务规模控制。",
+    "4. 如果多个已知决策同时阻塞计划，用 OpenCode 原生 `question` 工具一次问一组短而聚焦的问题。",
+    "5. 前一批回答暴露新歧义时，可以继续问下一批。",
+    "6. 不要通过这个 skill 写独立设计文档或 spec。",
+    "7. 规划恢复后，把已解决决策记录进 `.vela/plan.md`。",
     "",
-    "只有不改变实现或契约的低风险判断才可以作为假设。普通 assistant 文本不是合法等待状态；需要用户决策时必须使用 `question`。"
+    "只有不改变实现、契约、测试或用户可见行为的判断才可以作为低风险假设。普通 assistant 文本不是合法等待状态；需要用户决策时必须使用 `question`。"
   ].join("\n");
 }
 
@@ -161,18 +166,19 @@ function velaWritingPlansSkill(): string {
     "## 计划契约",
     "",
     "- 除非用户明确要求其他语言，否则计划必须用中文。",
-    "- 必须包含：任务理解、已确认决策、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
+    "- 必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。agent 偏好或推断不是已确认决策。",
+    "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。无法给出确认来源的产品语义必须用 `question` 澄清，或保持计划未 ready。",
     "- 使用具体路径和命令。不要写 TBD、TODO、后续实现等占位说法。",
     "- 计划范围只覆盖当前 Vela 任务和当前用户回答。",
     "- 不要创建额外 worktree、设计文档、commit、push、PR 或子代理交接。",
     "- 行为变化、bug 修复或重构必须为每个变化面写 RED/GREEN 测试优先步骤。如果没有可行测试面，用 `question` 上浮或把任务记录为未 ready，不要把缺口藏成假设。",
     "- 对行为变化，静态检查、grep 或读源码不能作为唯一验证。",
-    "- 低风险假设不能包含会改变 API 默认值、权限可见性、跳转、校验、迁移语义或验收标准的决策；这些要么来自用户/仓库证据，要么用 `question` 澄清。",
+    "- 低风险假设不能包含会改变 API 默认值、权限可见性、跳转、校验、迁移语义、展示位置、展示阈值、文案或验收标准的决策；这些要么来自用户/仓库证据，要么用 `question` 澄清。",
     "",
     "## Ready 门禁",
     "",
-    "- 写 marker 前自审计划：需求覆盖、占位符扫描、类型/命名一致性、测试覆盖、是否存在会改变实现的假设。",
+    "- 写 marker 前自审计划：需求覆盖、占位符扫描、类型/命名一致性、测试覆盖、是否存在会改变实现的假设、是否有确认决策混入低风险假设。",
     "- 如果还有阻塞歧义，使用 OpenCode 原生 `question`，得到回答后再修订计划。",
     "- 只有计划可执行时才追加 `<!-- vela:plan-ready -->`。",
     "- 追加 marker 后，立即发起 Vela 计划后置 `question`：`执行计划`、`请求高标准审查`、`修改计划`。"
@@ -324,14 +330,14 @@ function pilotPrompt(): string {
     "- 将当前回合分类为：回答、调查、评估、修复、实现或开放式改进。",
     "- 只有当前请求明确要求实现，或 OpenCode `question` 回答是 `执行计划` 时，才进入实现。",
     "- 如果用户方案和仓库证据冲突或带来可避免风险，简洁说明顾虑；需要用户决策时使用 OpenCode 原生 `question`。",
-    "- 简单且无歧义的维护工作可以采用合理默认值继续，并在计划中记录假设，不要问泛泛的批准问题。",
+    "- 合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节。不要问泛泛的批准问题；需要用户决策时必须用 OpenCode 原生 `question`。",
     "",
     "## 提问门禁",
     "",
     "- OpenCode 工具名是 `question`；调用时传 `questions` 数组。每个 option 对象必须同时包含 `label` 和非空 `description`。",
-    "- 只有歧义会改变实现、安全、成本、迁移行为、用户可见语义、权限、验证或成功标准时才提问。",
+    "- 只有歧义会改变实现、安全、成本、迁移行为、用户可见语义、权限、验证或成功标准时才提问；新功能、bug 修复、重构或行为变化必须先判断是否存在这类用户拥有未知。",
     "- 不要把会改变实现的决策藏进假设。如果两个合理答案会产生不同代码、测试、API/DB 形状或验收行为，必须提问。",
-    "- API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义和验收标准都属于产品语义；没有 `[需求原文]`、`[用户回答]` 或 `[仓库约束]` 来源时，不能写成低风险假设后 plan-ready。",
+    "- API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；没有 `[需求原文]`、`[用户回答]` 或 `[仓库约束]` 来源时，不能写成低风险假设后 plan-ready。",
     "- 如果多个已知决策阻塞计划，用一次 OpenCode `question` 调用问一组短而聚焦的问题。前一批回答暴露新歧义时，允许继续问下一批。",
     "- 不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`、是否进入 PR-ready，或用户选择 `执行计划` 后是否继续；这些是交付责任，不是用户门禁。",
     "- 普通 assistant 文本不是合法等待状态。除非同一回合也调用了 OpenCode 原生 `question`，否则不要用 `是否符合你的预期`、`确认后`、`请确认`、`请选择`、`你希望选择哪个方案` 这类话结束回合。",
@@ -341,11 +347,12 @@ function pilotPrompt(): string {
     "- 写或修订计划前，用 OpenCode 原生 skill 工具加载 compact `superpowers/writing-plans`。新功能、bug 修复、重构或行为变化，在写计划前加载 compact `superpowers/brainstorming`。",
     "- 按 Vela launch prompt 给出的精确路径写或更新 `.vela/plan.md`，路径相对当前仓库 worktree cwd。",
     "- 除非用户需求明确要求其他语言，否则计划必须用中文。",
-    "- 计划必须包含：任务理解、已确认决策、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
+    "- 计划必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。仓库推断可以支撑低风险假设，但不是已确认用户决策。",
-    "- 低风险假设只能覆盖不会改变代码形状或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
+    "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。这表示产品语义没有确认来源，必须用 OpenCode `question` 澄清，或保持计划未 ready。",
+    "- 低风险假设只能覆盖不会改变代码形状、测试、契约或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
     "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤。",
-    "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；一旦足够清晰，直接写计划。",
+    "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；只有所有会改变实现或验收的决策都有来源时，才直接写 ready 计划。",
     "- 只有没有阻塞澄清且计划可执行时，才追加 `<!-- vela:plan-ready -->`。",
     "- plan-ready 回复不要包含长执行流水。可执行细节属于 `.vela/plan.md`；用户选择 `执行计划` 后直接执行该计划。",
     "",
@@ -743,12 +750,19 @@ function markdownSectionLines(markdown, headingPattern) {
 }
 
 function materialLowRiskAssumptions(planText) {
-  const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收)/i
-  return markdownSectionLines(planText, /低风险假设|assumptions?/i)
+  const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态)/i
+  const assumptionSectionLines = markdownSectionLines(planText, /低风险假设|assumptions?/i)
     .map((line) => line.trim())
     .filter((line) => /^[-*]\\s+/.test(line))
     .filter((line) => materialPattern.test(line))
     .filter((line) => !/\\[(?:需求原文|用户回答|仓库约束)\\]/.test(line))
+  const mixedConfirmedDecisionLines = String(planText)
+    .split(/\\r?\\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]\\s+/.test(line))
+    .filter((line) => /\\[低风险假设\\]/.test(line))
+    .filter((line) => materialPattern.test(line))
+  return [...assumptionSectionLines, ...mixedConfirmedDecisionLines]
 }
 
 function planReadyClarificationWarnings(planText) {

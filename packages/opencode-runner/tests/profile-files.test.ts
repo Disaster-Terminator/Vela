@@ -99,7 +99,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("普通 assistant 文本不是合法等待状态");
     expect(pilot).toContain("问一组短而聚焦的问题");
     expect(pilot).toContain("允许继续问下一批");
-    expect(pilot).toContain("API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义和验收标准");
+    expect(pilot).toContain("API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
     expect(pilot).toContain("不能写成低风险假设后 plan-ready");
     expect(pilot).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
     expect(pilot).toContain("`.vela/plan.md`");
@@ -109,9 +109,14 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("返回 `执行计划`，你必须在同一个 session 里自己继续执行");
     expect(pilot).toContain("不要包含长执行流水");
     expect(pilot).toContain("不要问是否写计划");
+    expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
+    expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
+    expect(pilot).toContain("任务阅读、任务理解、决策来源清单");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
-    expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移或验收");
+    expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
+    expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
+    expect(pilot).toContain("只有所有会改变实现或验收的决策都有来源时");
     expect(pilot).toContain("## 计划后置决策门禁");
     expect(pilot).toContain("superpowers/writing-plans");
     expect(pilot).toContain("superpowers/brainstorming");
@@ -154,10 +159,14 @@ describe("Vela OpenCode profile files", () => {
     const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
 
     expect(brainstorming).toContain("# 需求澄清");
+    expect(brainstorming).toContain("SP hard gate 在 Vela 中仍然有效");
+    expect(brainstorming).toContain("借鉴 OMO 的边界");
+    expect(brainstorming).toContain("用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值");
     expect(brainstorming).toContain("不要把会改变实现的决策藏进假设");
     expect(brainstorming).toContain("不同代码、测试、用户可见行为、API/DB 形状");
-    expect(brainstorming).toContain("API 默认值、权限可见性、跳转目的地、必填校验、迁移语义和验收标准");
+    expect(brainstorming).toContain("API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
     expect(brainstorming).toContain("不等于用户已确认");
+    expect(brainstorming).toContain("写出任务阅读");
     expect(brainstorming).toContain("用 OpenCode 原生 `question` 工具一次问一组短而聚焦的问题");
     expect(brainstorming).toContain("可以继续问下一批");
     expect(brainstorming).toContain("不要通过这个 skill 写独立设计文档或 spec");
@@ -174,12 +183,15 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("# 编写计划");
     expect(writingPlans).toContain("在当前仓库 worktree cwd 下写唯一可执行 Vela 计划");
     expect(writingPlans).toContain("计划必须用中文");
-    expect(writingPlans).toContain("已确认决策、低风险假设");
+    expect(writingPlans).toContain("任务阅读、任务理解、决策来源清单、低风险假设");
+    expect(writingPlans).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
     expect(writingPlans).toContain("RED/GREEN 测试优先步骤");
     expect(writingPlans).toContain("不能作为唯一验证");
     expect(writingPlans).toContain("低风险假设不能包含会改变 API 默认值");
+    expect(writingPlans).toContain("展示位置、展示阈值、文案或验收标准");
     expect(writingPlans).toContain("写 marker 前自审计划");
+    expect(writingPlans).toContain("是否有确认决策混入低风险假设");
     expect(writingPlans).toContain("不要写 TBD、TODO");
     expect(writingPlans).toContain("只有计划可执行时才追加 `<!-- vela:plan-ready -->`");
     expect(writingPlans).not.toContain("REQUIRED SUB-SKILL");
@@ -1110,6 +1122,7 @@ describe("Vela OpenCode profile files", () => {
         "## 已确认决策",
         "",
         "- **[需求原文]** Article 增加 status 枚举。",
+        "- 仅在 updatedAt 与 createdAt 差异超过 60 秒时才展示最后编辑时间。[低风险假设]",
         "",
         "## 低风险假设",
         "",
@@ -1131,5 +1144,6 @@ describe("Vela OpenCode profile files", () => {
     const warningFile = join(worktree, ".vela", "workflow-warnings.json");
     expect(existsSync(warningFile)).toBe(true);
     expect(readFileSync(warningFile, "utf8")).toContain("疑似会改变实现或用户可见语义的低风险假设");
+    expect(readFileSync(warningFile, "utf8")).toContain("最后编辑时间");
   });
 });
