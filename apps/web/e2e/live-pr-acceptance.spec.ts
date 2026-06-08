@@ -137,8 +137,14 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     // 1. Submit task via Vela Web home
     await page.goto(webBaseUrl);
     await expect(page.locator("[data-home-composer]")).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("textbox", { name: "描述任务" }).fill(requirement);
-    await page.getByRole("textbox", { name: "描述任务" }).press("Enter");
+    const requirementInput = page.getByRole("textbox", { name: "描述任务" });
+    await requirementInput.fill(requirement);
+    const submitTask = page.getByRole("button", { name: /开始任务|发送/ }).first();
+    if (await submitTask.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await submitTask.click();
+    } else {
+      await requirementInput.press("Enter");
+    }
     rec.push("task_submitted");
 
     // 2. Get taskId

@@ -486,6 +486,70 @@ describe("API server environment", () => {
     });
   });
 
+  it("passes the configured OpenCode model when creating a pending planning session", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body: typeof init?.body === "string" ? init.body : undefined,
+          directory: request.headers.get("x-opencode-directory")
+        });
+        if (request.url.endsWith("/session") && request.method === "POST") {
+          return new Response(JSON.stringify({ id: "ses_created", title: "全量审查这个作业" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response(null, { status: 204 });
+      })
+    );
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
+    });
+    const binding = {
+      ...runtimeBindingForControl("task-1", "http://127.0.0.1:4097"),
+      runtime: {
+        ...runtimeBindingForControl("task-1", "http://127.0.0.1:4097").runtime,
+        primarySessionRef: { provider: "opencode" as const, rawId: "pending-task-1", serverUrl: "http://127.0.0.1:4097" }
+      }
+    };
+
+    const planned = await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "planning",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    expect(planned?.primarySessionRef?.rawId).toBe("ses_created");
+    const createSession = requests.find((request) => request.url.endsWith("/session"));
+    expect(createSession?.body).toBeTruthy();
+    expect(JSON.parse(createSession?.body ?? "{}")).toMatchObject({
+      title: "全量审查这个作业",
+      agent: "vela-pilot",
+      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      permission: expect.arrayContaining([{ permission: "question", pattern: "*", action: "allow" }])
+    });
+    const prompt = requests.find((request) => request.url.endsWith("/prompt_async"));
+    expect(prompt?.body).toBeTruthy();
+    expect(JSON.parse(prompt?.body ?? "{}")).toMatchObject({
+      agent: "vela-pilot",
+      model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" }
+    });
+  });
+
   it("prepares a manual OpenCode shell session without dispatching a prompt or env model", async () => {
     const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
     vi.stubGlobal(

@@ -174,13 +174,16 @@ describe("live PR async runner script", () => {
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("secret-token\n");
   });
 
-  it("exposes short developer-facing live scripts with headed as the default", () => {
+  it("exposes current-runtime live scripts with headed as the default", () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
 
-    expect(pkg.scripts.live).toBe("node scripts/live-pr.mjs start");
-    expect(pkg.scripts["live:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts.live).toBe("pnpm run acceptance:live-pr:current");
+    expect(pkg.scripts["live:headless"]).toBe("pnpm run acceptance:live-pr:current:headless");
+    expect(pkg.scripts["live:isolated"]).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["live:isolated:headless"]).toBe("node scripts/live-pr.mjs start --headless");
     expect(pkg.scripts["live:status"]).toBe("node scripts/live-pr.mjs status");
     expect(pkg.scripts["live:stop"]).toBe("node scripts/live-pr.mjs stop");
     expect(pkg.scripts.live).not.toContain("--headless");
+    expect(pkg.scripts["acceptance:live-pr:async"]).toBeUndefined();
   });
 });

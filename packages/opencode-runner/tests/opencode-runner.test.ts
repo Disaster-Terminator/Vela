@@ -50,7 +50,12 @@ describe("OpenCode runner adapter", () => {
       fetch
     });
 
-    const session = await client.createSession({ title: "Task root" });
+    const session = await client.createSession({
+      title: "Task root",
+      agent: "vela-pilot",
+      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      permission: buildPilotPermissionRules()
+    });
     await client.promptAsync(session.id, {
       agent: "build",
       model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
@@ -78,6 +83,12 @@ describe("OpenCode runner adapter", () => {
         return headerDirectory === "/tmp/vela-worktree" || requestUrl.searchParams.get("directory") === "/tmp/vela-worktree";
       })
     ).toBe(true);
+    expect(requests[0]?.body).toMatchObject({
+      title: "Task root",
+      agent: "vela-pilot",
+      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      permission: expect.arrayContaining([{ permission: "question", pattern: "*", action: "allow" }])
+    });
     expect(requests[1]?.body).toEqual({
       agent: "build",
       model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
