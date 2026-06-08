@@ -374,7 +374,7 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
       VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
@@ -432,7 +432,7 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
       VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
@@ -459,7 +459,7 @@ describe("API server environment", () => {
       agent?: string;
       parts?: Array<{ text?: string }>;
     };
-    expect(body.model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
+    expect(body.model).toEqual({ providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" });
     expect(body.system).toBeUndefined();
     expect(body.agent).toBe("vela-pilot");
     expect(body.parts?.[0]?.text).toContain("全量审查这个作业");
@@ -511,7 +511,7 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
       VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const binding = {
@@ -539,14 +539,14 @@ describe("API server environment", () => {
     expect(JSON.parse(createSession?.body ?? "{}")).toMatchObject({
       title: "全量审查这个作业",
       agent: "vela-pilot",
-      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
       permission: expect.arrayContaining([{ permission: "question", pattern: "*", action: "allow" }])
     });
     const prompt = requests.find((request) => request.url.endsWith("/prompt_async"));
     expect(prompt?.body).toBeTruthy();
     expect(JSON.parse(prompt?.body ?? "{}")).toMatchObject({
       agent: "vela-pilot",
-      model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" }
+      model: { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" }
     });
   });
 
@@ -572,7 +572,7 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
       VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const baseBinding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
@@ -603,7 +603,7 @@ describe("API server environment", () => {
     expect(JSON.parse(createSession?.body ?? "{}")).toMatchObject({
       title: "全量审查这个作业",
       agent: "vela-pilot",
-      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
       permission: expect.arrayContaining([{ permission: "question", pattern: "*", action: "allow" }])
     });
   });
@@ -633,7 +633,7 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/legacy-fallback-model",
       VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
@@ -680,8 +680,8 @@ describe("API server environment", () => {
     const options = apiOptionsFromEnv({
       VELA_DATABASE_PATH: ":memory:",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
-      VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao-seed-2.0-lite"
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+      VELA_OPENCODE_FALLBACK_MODEL: "volcano/legacy-fallback-model"
     });
     const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
 
@@ -700,7 +700,7 @@ describe("API server environment", () => {
 
     const promptRequests = requests.filter((request) => request.url.includes("/prompt_async"));
     expect(promptRequests).toHaveLength(1);
-    expect(JSON.parse(promptRequests[0]?.body ?? "{}").model).toEqual({ providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" });
+    expect(JSON.parse(promptRequests[0]?.body ?? "{}").model).toEqual({ providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" });
     expect(promptRequests.some((request) => request.body?.includes("volcano"))).toBe(false);
   });
 

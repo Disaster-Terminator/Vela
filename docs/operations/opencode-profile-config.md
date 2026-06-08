@@ -95,9 +95,19 @@ runtime configuration dependency. It may copy provider definitions and key file
 contents from an existing OpenCode profile into Vela's isolated profile, but
 after import the source profile is not read at runtime.
 
-The imported default model is stored in the Vela-owned `opencode.json` `model`
-field. `VELA_OPENCODE_MODEL` is only an explicit runtime override; Vela does not
-own a model fallback chain.
+The effective model is OpenCode's model selection. In Vela's normal runtime,
+leave `VELA_OPENCODE_MODEL` empty and configure the desired model in the
+Vela-owned OpenCode profile's `opencode.json` `model` field. `VELA_OPENCODE_MODEL`
+is only an explicit runtime override; Vela does not own a model fallback chain
+and does not read ARK or DSL model environment variables at runtime.
+
+For local demos, pin the model by updating the ignored profile file:
+
+```json
+{
+  "model": "litellm-cloud/openai/deepseek-v4-flash"
+}
+```
 
 If a key rotates, refresh the Vela profile or update it through the OpenCode
 configuration surface. Do not hardcode source machine paths or source key names

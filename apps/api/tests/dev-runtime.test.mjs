@@ -208,7 +208,7 @@ describe("runtime dev launcher", () => {
       OPENCODE_ENABLE_QUESTION_TOOL: "true"
     });
     expect(JSON.stringify(env)).not.toContain("/home/raystorm/gateway/litellm/.env");
-    expect(JSON.stringify(env)).not.toContain("VOLCANO_ARK_API_KEY");
+    expect(JSON.stringify(env)).not.toContain("UPSTREAM_API_KEY");
   });
 
   it("does not force task-root layout onto an explicit legacy worktree root", () => {
@@ -304,6 +304,41 @@ describe("runtime dev launcher", () => {
     expect(readFileSync(envPath, "utf8")).not.toContain("VELA_OPENCODE_FALLBACK_MODEL=");
     expect(JSON.stringify(config)).not.toContain("ROTATED_SOURCE_KEY");
     expect(JSON.stringify(config)).not.toContain(authorityEnv);
+  });
+
+  it("preserves the source OpenCode config model when syncing a profile without an explicit override", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-source-model-"));
+    const sourceConfigDir = join(root, "source-opencode");
+    const targetProfileRoot = join(root, ".vela/opencode");
+    const authorityEnv = join(root, "authority.env");
+    mkdirSync(sourceConfigDir, { recursive: true });
+    writeFileSync(
+      join(sourceConfigDir, "opencode.json"),
+      JSON.stringify({
+        provider: {
+          metered: {
+            name: "Metered",
+            options: { apiKey: "{file:.metered_key}" },
+            models: { "profile-model": { name: "Profile Model" } }
+          }
+        },
+        model: "metered/profile-model"
+      })
+    );
+    writeFileSync(authorityEnv, "ROTATED_SOURCE_KEY=profile-secret\n");
+
+    const result = syncOpenCodeProfile({
+      root,
+      sourceConfigDir,
+      authorityEnv,
+      authorityEnvKey: "ROTATED_SOURCE_KEY",
+      targetProfileRoot,
+      providers: ["metered"],
+      directProvider: "metered"
+    });
+
+    const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
+    expect(config.model).toBe("metered/profile-model");
   });
 
   it("rejects imported OpenCode key file references that escape the config directory", () => {
@@ -530,7 +565,7 @@ describe("runtime dev launcher", () => {
         provider: {
           "litellm-cloud": {
             name: "LiteLLM Cloud",
-            models: { "doubao-seed-2.0-lite": { name: "doubao-seed-2.0-lite" } }
+            models: { "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" } }
           }
         }
       })
@@ -539,14 +574,14 @@ describe("runtime dev launcher", () => {
     const env = await ensureVelaOpenCodeWorkflowProfile(
       {
         VELA_OPENCODE_PROFILE_ROOT: profileRoot,
-        VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite"
+        VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash"
       },
       root
     );
     const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
 
-    expect(config.model).toBe("litellm-cloud/doubao-seed-2.0-lite");
-    expect(config.provider["litellm-cloud"].models["doubao-seed-2.0-lite"].name).toBe("doubao-seed-2.0-lite");
+    expect(config.model).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(config.provider["litellm-cloud"].models["openai/deepseek-v4-flash"].name).toBe("openai/deepseek-v4-flash");
     expect(config.agent["vela-pilot"].mode).toBe("primary");
   });
 
@@ -950,9 +985,9 @@ describe("runtime dev launcher", () => {
       { port: "8788" },
       {
         PATH: "/usr/bin",
-        ARK_API_KEY: "ark-secret",
+        UPSTREAM_API_KEY: "upstream-secret",
         VELA_GITHUB_TOKEN: "gh-secret",
-        VELA_DSL_MODEL_FALLBACK_API_KEY: "fallback-secret",
+        VELA_PRIVATE_SECRET: "private-secret",
         VELA_WEB_PORT: "5173"
       }
     );
@@ -962,9 +997,9 @@ describe("runtime dev launcher", () => {
       VELA_API_PROXY_TARGET: "http://127.0.0.1:8788",
       VELA_WEB_PORT: "5173"
     });
-    expect(webEnv).not.toHaveProperty("ARK_API_KEY");
+    expect(webEnv).not.toHaveProperty("UPSTREAM_API_KEY");
     expect(webEnv).not.toHaveProperty("VELA_GITHUB_TOKEN");
-    expect(webEnv).not.toHaveProperty("VELA_DSL_MODEL_FALLBACK_API_KEY");
+    expect(webEnv).not.toHaveProperty("VELA_PRIVATE_SECRET");
   });
 
   it("starts a local OpenCode server when the configured loopback endpoint is down", async () => {

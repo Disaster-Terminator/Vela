@@ -406,7 +406,7 @@ describe("SQLite storage", () => {
       id: "model-call-1",
       taskId: task.id,
       provider: "volcengine-ark",
-      model: "doubao-seed-2.0-lite",
+      model: "telemetry-model",
       purpose: "dsl_resolution",
       request: { messages: 2 },
       status: "started",

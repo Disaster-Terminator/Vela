@@ -95,7 +95,7 @@ describe("live PR async runner script", () => {
       now: "2026-06-08T12:00:00.000Z",
       env: {
         VELA_OPENCODE_MODEL: "litellm-cloud/gpt-5.5",
-        VELA_OPENCODE_FALLBACK_MODEL: "volcano/doubao",
+        VELA_OPENCODE_FALLBACK_MODEL: "volcano/legacy-fallback-model",
         VELA_OPENCODE_AGENT: "pilot"
       }
     });
@@ -113,7 +113,7 @@ describe("live PR async runner script", () => {
       join(root, ".env"),
       [
         "VELA_OPENCODE_MODEL=litellm-cloud/gpt-5.5",
-        "VELA_OPENCODE_FALLBACK_MODEL=volcano/doubao",
+        "VELA_OPENCODE_FALLBACK_MODEL=volcano/legacy-fallback-model",
         "VELA_OPENCODE_AGENT=vela-pilot"
       ].join("\n")
     );

@@ -53,12 +53,12 @@ describe("OpenCode runner adapter", () => {
     const session = await client.createSession({
       title: "Task root",
       agent: "vela-pilot",
-      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
       permission: buildPilotPermissionRules()
     });
     await client.promptAsync(session.id, {
       agent: "build",
-      model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
+      model: { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" },
       parts: [{ type: "text", text: "Run" }]
     });
     const status = await client.getSessionStatus();
@@ -86,12 +86,12 @@ describe("OpenCode runner adapter", () => {
     expect(requests[0]?.body).toMatchObject({
       title: "Task root",
       agent: "vela-pilot",
-      model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
       permission: expect.arrayContaining([{ permission: "question", pattern: "*", action: "allow" }])
     });
     expect(requests[1]?.body).toEqual({
       agent: "build",
-      model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
+      model: { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" },
       parts: [{ type: "text", text: "Run" }]
     });
   });

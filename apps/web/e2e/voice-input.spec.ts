@@ -261,7 +261,7 @@ async function setupApiRoutes(page: Page): Promise<RouteCounters> {
 
   page.on("request", (request) => {
     const url = request.url();
-    if (/\/api\/.+(asr|speech|provider|openai|doubao|volc|api[_-]?key)/i.test(url)) {
+    if (/\/api\/.+(asr|speech|provider|openai|volc|api[_-]?key)/i.test(url)) {
       forbiddenRequests.push(url);
     }
   });

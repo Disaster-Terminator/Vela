@@ -349,7 +349,7 @@ describe("prompt submit worktree selection", () => {
       info: () => ({
         id: "session-1",
         agent: "vela-pilot",
-        model: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+        model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
       }),
       imageAttachments: () => [],
       commentCount: () => 0,
@@ -374,7 +374,7 @@ describe("prompt submit worktree selection", () => {
     expect(optimistic[0]).toMatchObject({
       message: {
         agent: "vela-pilot",
-        model: { providerID: "litellm-cloud", modelID: "doubao-seed-2.0-lite" },
+        model: { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" },
       },
     })
   })

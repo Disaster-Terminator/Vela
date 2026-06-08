@@ -65,11 +65,15 @@ export function syncOpenCodeProfile(input) {
   if (providers.length === 0) {
     throw new Error("Missing --providers <provider-id>[,<provider-id>...]");
   }
-  const directProvider = requireString(input.directProvider, "Missing --direct-provider");
-  const defaultModel = requireString(input.defaultModel, "Missing --default-model");
-
   const sourceConfigPath = join(sourceConfigDir, "opencode.json");
   const sourceConfig = readJson(sourceConfigPath);
+  const directProvider = requireString(input.directProvider, "Missing --direct-provider");
+  const defaultModel =
+    input.defaultModel?.trim() ||
+    (typeof sourceConfig.model === "string" && sourceConfig.model.trim().length > 0 ? sourceConfig.model.trim() : "");
+  if (!defaultModel) {
+    throw new Error("Missing --default-model and source OpenCode config has no model field");
+  }
   const targetConfigDir = join(targetProfileRoot, "xdg/config/opencode");
   mkdirSync(targetConfigDir, { recursive: true });
 
@@ -269,9 +273,10 @@ function usage() {
     "    --authority-env-key <source-key-name> \\",
     "    --providers <provider>[,<provider>...] \\",
     "    --direct-provider <provider> \\",
-    "    --default-model <provider/model> \\",
+    "    [--default-model <provider/model>] \\",
     "    [--target-profile-root .vela/opencode] [--env .env] [--host-config-dir <opencode-config-dir>]",
     "",
+    "If --default-model is omitted, the source opencode.json model field is preserved.",
     "This is an explicit import/refresh helper. OpenCode still owns provider/model/key config at runtime.",
     "Run `pnpm run opencode:doctor` to inspect the effective Vela-owned OpenCode profile."
   ].join("\n");

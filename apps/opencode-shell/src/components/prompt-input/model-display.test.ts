@@ -4,18 +4,18 @@ import { resolvePromptModelDisplay } from "./model-display"
 describe("resolvePromptModelDisplay", () => {
   test("prefers the bound session model over the local default", () => {
     const result = resolvePromptModelDisplay({
-      sessionModel: { providerID: "litellm-cloud", id: "doubao-seed-2.0-lite" },
+      sessionModel: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" },
       currentModel: { provider: { id: "opencode" }, id: "big-pickle", name: "Big Pickle" },
       models: [
         { provider: { id: "opencode" }, id: "big-pickle", name: "Big Pickle" },
-        { provider: { id: "litellm-cloud" }, id: "doubao-seed-2.0-lite", name: "doubao-seed-2.0-lite" },
+        { provider: { id: "litellm-cloud" }, id: "openai/deepseek-v4-flash", name: "openai/deepseek-v4-flash" },
       ],
       fallbackLabel: "Select model",
     })
 
     expect(result).toEqual({
       bound: true,
-      name: "doubao-seed-2.0-lite",
+      name: "openai/deepseek-v4-flash",
       providerID: "litellm-cloud",
     })
   })
