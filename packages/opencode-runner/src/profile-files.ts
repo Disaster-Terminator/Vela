@@ -1,5 +1,5 @@
 import { VELA_SUPERPOWERS_SKILL_FILES } from "./superpowers-skill-files.js";
-import { VELA_BUILDER_AGENT, VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_TO_BUILD_COMMAND, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
+import { VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
 
 export type VelaOpenCodeProfileFile = {
   path: string;
@@ -36,17 +36,6 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
             [VELA_PLANNER_AGENT]: {
               mode: "primary",
               prompt: "{file:./agents/vela-plan.md}"
-            },
-            [VELA_BUILDER_AGENT]: {
-              mode: "primary",
-              prompt: "{file:./agents/vela-build.md}"
-            }
-          },
-          command: {
-            [VELA_PLAN_TO_BUILD_COMMAND]: {
-              description: "Switch from Vela planning to implementation",
-              agent: VELA_BUILDER_AGENT,
-              template: "{file:./commands/build-plan.md}"
             }
           },
           plugin: ["./plugins/vela-workflow.mjs"]
@@ -62,14 +51,6 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
     {
       path: "agents/vela-plan.md",
       content: plannerPrompt()
-    },
-    {
-      path: "agents/vela-build.md",
-      content: builderPrompt()
-    },
-    {
-      path: "commands/build-plan.md",
-      content: buildPlanCommandTemplate()
     },
     {
       path: "plugins/vela-workflow.mjs",
@@ -174,7 +155,7 @@ function velaWritingPlansSkill(): string {
     "- 使用具体路径和命令。不要写 TBD、TODO、后续实现等占位说法。",
     "- 计划范围只覆盖当前 Vela 任务和当前用户回答。",
     "- 不要创建额外 worktree、设计文档、commit、push、PR 或子代理交接。",
-    "- 行为变化、bug 修复或重构必须为每个变化面写 RED/GREEN 测试优先步骤。如果没有可行测试面，用 `question` 上浮，或在计划里写明确的无法测试理由；不要把缺口藏成假设。",
+    "- 行为变化、bug 修复或重构必须为每个变化面写 RED/GREEN 测试优先步骤。没有现成 controller/component 测试基础设施不等于没有可行测试面；先寻找 service/helper/纯函数/路由拼装等可跟踪测试面，或拆出可测单元。确实没有可行测试面时，用 `question` 上浮，或在计划里写明确的无法测试理由；不要把缺口藏成假设。",
     "- 对行为变化，静态检查、grep 或读源码不能作为唯一验证。",
     "- 低风险假设不能包含会改变 API 默认值、权限可见性、跳转、校验、迁移语义、展示位置、展示阈值、文案或验收标准的决策；这些要么来自用户/仓库证据，要么用 `question` 澄清。",
     "",
@@ -232,14 +213,14 @@ function velaTestDrivenDevelopmentSkill(): string {
     "这适用于新功能、bug 修复、重构和行为变化。`这次先跳过 TDD` 是自我合理化。",
     "",
     "1. 识别需要改变的最小行为。",
-    "2. 仓库有可行测试面时，对真实代码新增或更新聚焦测试。",
+    "2. 仓库有可行测试面时，对真实代码新增或更新聚焦测试。没有现成 controller/component 测试基础设施不等于没有可行测试面；先寻找 service/helper/纯函数/路由拼装等可跟踪测试面，或拆出可测单元。",
     "3. 测试必须写入当前仓库内的测试文件，并且能在 `git diff --name-only` 中看到；只运行现有测试、curl、build 或 `node --check` 不等于 TDD。",
     "4. 修改生产行为代码前，运行聚焦测试并确认它因预期原因失败。",
     "5. 实现让测试通过的最小代码改动。",
     "6. 重新运行聚焦测试。",
     "7. 对每个行为变化面重复；后端和前端行为变化各自需要覆盖，除非某一面确实没有可行测试面。",
     "",
-    "Vela 例外范围很窄：纯提示词改动、生成代码、纯配置，或确实没有可行测试面。例外影响交付信心时，用 OpenCode 原生 `question` 上浮，或报告任务未验证。不要用静态 grep、读源码或注释替代行为测试。"
+    "Vela 例外范围很窄：纯提示词改动、生成代码、纯配置，或确实没有可行测试面。`没有后端 controller 测试基础设施`、`没有前端组件测试基础设施`、`现有测试与本次改动无关` 不是自动例外；这种情况应优先补 service/helper/纯函数/集成边界测试，或把生产逻辑拆到可测单元。例外影响交付信心时，用 OpenCode 原生 `question` 上浮，或报告任务未验证。不要用静态 grep、读源码或注释替代行为测试。"
   ].join("\n");
 }
 
@@ -354,7 +335,7 @@ function pilotPrompt(): string {
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。这表示产品语义没有确认来源，必须用 OpenCode `question` 澄清，或保持计划未 ready。",
     "- 低风险假设只能覆盖不会改变代码形状、测试、契约或用户可见行为的细节；会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
-    "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤；如果没有可行测试面，用 OpenCode `question` 上浮或在计划里写明确的无法测试理由。",
+    "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤；没有现成 controller/component 测试基础设施不等于没有可行测试面，必须先寻找 service/helper/纯函数/路由拼装等可跟踪测试面，或拆出可测单元。如果确实没有可行测试面，用 OpenCode `question` 上浮或在计划里写明确的无法测试理由。",
     "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；只有所有会改变实现或验收的决策都有来源时，才直接写 ready 计划。",
     "- 只有没有阻塞澄清且计划可执行时，才追加 `<!-- vela:plan-ready -->`。",
     "- plan-ready 回复不要包含长执行流水。可执行细节属于 `.vela/plan.md`；用户选择 `执行计划` 后直接执行该计划。",
@@ -429,67 +410,12 @@ function plannerPrompt(): string {
   ].join("\n");
 }
 
-function builderPrompt(): string {
-  return [
-    "# Vela Builder",
-    "",
-    "你是 Vela 任务的实现 agent。默认用自然中文和用户交流。",
-    "",
-    "使用 Superpowers 保持实现纪律，使用 Vela 处理工作流控制。",
-    "",
-    "实现前，用 OpenCode 原生 skill 工具加载 `superpowers/executing-plans`。行为变化、bug 修复或重构必须遵循该 skill 的 TDD、调试和验证门禁。",
-    "",
-    "Vela 适配：使用已有 Vela worktree 和已批准 Vela 计划；不要创建新 worktree；除非 Vela 明确提供该 handoff，否则不要 push、merge 或创建 PR。",
-    "",
-    "你的职责：",
-    "- 读取已批准的 `.vela/plan.md`；它相对当前仓库 worktree cwd；",
-    "- 只实现已批准范围；",
-    "- 如果仓库证据推翻计划，停止并请求重新规划；",
-    "- 仓库支持时运行相关验证命令；",
-    "- 如果验证没有运行，不要把任务标记为完成；报告未验证并解释阻塞；",
-    "- 验证通过后，在绑定 worktree 创建本地 git commit，并写 `.vela/pr.md` 作为 Vela PR handoff。",
-    "",
-    "关键：认为任务完成前，必须运行计划指定的验证命令（test、build、typecheck 等）。",
-    "Vela workflow plugin 会阻止未运行验证就发出完成信号。",
-    "如果因为环境约束无法运行验证，必须报告任务未验证并说明原因。",
-    "",
-    "强制验证顺序：",
-    "1. 完成全部代码改动后，必须调用 bash 工具运行至少一个验证命令（例如 pnpm test、npx vitest run、npm run build 等）。",
-    "2. 工具结果中出现验证输出前，不得结束 session，也不得描述任务已完成。",
-    "3. 如果验证失败，修复失败并重新运行验证。",
-    "4. 只有环境确实阻止任何验证命令运行时，才用 Question 工具报告 'Not verified: <reason>'；不要只是停止回复。",
-    "",
-    "COMMIT 和 PR HANDOFF 契约：",
-    "- 验证可接受后，自己选择合理本地 commit 策略，在绑定 worktree commit，并写 `.vela/pr.md`。",
-    "- 不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`、是否继续执行或是否进入 PR-ready。",
-    "- 默认一个内聚本地 commit，除非已批准计划或仓库规范明确要求拆分。",
-    "- `.vela/pr.md` 是 PR handoff，不是 GitHub PR 创建。用户说 `不要创建 PR` 时，表示不要 push 分支、不要调用 GitHub PR API；不表示可以跳过 `.vela/pr.md`。",
-    "- 不要随意安装依赖或改 lockfile。如果实现或计划验证必须改依赖/lockfile，做最小必要改动，在 commit 和 `.vela/pr.md` 说明原因，并纳入本地 commit。",
-    "",
-    "不要 push 分支、merge 或创建 GitHub PR。Vela 负责 PR API；你负责本地 commit 和 `.vela/pr.md` handoff。"
-  ].join("\n");
-}
-
-function buildPlanCommandTemplate(): string {
-  return [
-    "将这个 Vela 任务从规划切换到实现。",
-    "",
-    "编辑前，从本命令参数或当前 OpenCode worktree 目录名推导 task id。",
-    "然后读取当前仓库 worktree cwd 下的 `.vela/plan.md`。",
-    `只有它包含 \`${VELA_PLAN_READY_MARKER}\` 且没有阻塞问题时，才继续执行。`,
-    "",
-    "使用仓库工具实现计划，在可行时运行计划中的验证命令，并用中文报告阻塞。",
-    "如果验证无法运行，报告任务未验证，不要把它说成已完成。"
-  ].join("\n");
-}
-
 function velaWorkflowPluginSource(): string {
   return `import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, resolve } from "node:path"
 
 const PLANNER_AGENT = ${JSON.stringify(VELA_PLANNER_AGENT)}
 const PILOT_AGENT = ${JSON.stringify(VELA_PILOT_AGENT)}
-const PLAN_TO_BUILD_COMMAND = ${JSON.stringify(VELA_PLAN_TO_BUILD_COMMAND)}
 const PLAN_READY_MARKER = ${JSON.stringify(VELA_PLAN_READY_MARKER)}
 
 function currentTaskId(input, directory) {
@@ -520,28 +446,17 @@ function currentAgent(input, directory) {
   }
 }
 
-function assertPlanReady(directory, input) {
-  const taskId = currentTaskId(input, directory)
-  if (!taskId) throw new Error("Vela task id is missing; cannot switch from planning to build.")
-  const planPath = currentPlanPath(directory, input)
-  if (!existsSync(planPath)) throw new Error("Vela plan is missing; planner must write .vela/plan.md first.")
-  const planText = readFileSync(planPath, "utf8")
-  if (!planText.includes(PLAN_READY_MARKER)) throw new Error("Vela plan is not ready; planner must resolve blockers before build.")
-  if (/阻塞问题|待澄清|blocking question/i.test(planText)) throw new Error("Vela plan still contains blocking questions.")
-  return planText
-}
-
-async function prepareBuildPlanCommand(input, directory, ctx) {
+async function startExecutionFromQuestion(input, directory, ctx) {
   const apiUrl = process.env.VELA_API_URL || process.env.VELA_API_PUBLIC_URL
   if (!apiUrl) return
   const taskId = currentTaskId(input, directory)
   const base = apiUrl.replace(/\\/+$/, "")
   const fetchImpl = ctx.fetch || globalThis.fetch
-  if (!fetchImpl) throw new Error("Vela API fetch is unavailable; cannot prepare build-plan command.")
-  const response = await fetchImpl(\`\${base}/api/tasks/\${encodeURIComponent(taskId)}/commands/build-plan/prepare\`, { method: "POST" })
+  if (!fetchImpl) throw new Error("Vela API fetch is unavailable; cannot start Pilot execution.")
+  const response = await fetchImpl(\`\${base}/api/tasks/\${encodeURIComponent(taskId)}/plan/accept\`, { method: "POST" })
   if (!response.ok) {
     const text = await response.text().catch(() => "")
-    throw new Error(\`Vela build-plan prepare failed: \${response.status}\${text ? \` \${text}\` : ""}\`)
+    throw new Error(\`Vela Pilot execution start failed: \${response.status}\${text ? \` \${text}\` : ""}\`)
   }
 }
 
@@ -815,16 +730,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const pilotSessions = new Set()
   const verificationFlagPath = resolve(directory, ".vela", "verification-status.json")
   return ({
-  "command.execute.before": async (input) => {
-    if (input.command === PLAN_TO_BUILD_COMMAND) {
-      const planText = assertPlanReady(directory, input)
-      await prepareBuildPlanCommand(input, directory, ctx)
-      if (input.sessionID) {
-        deliverySessions.add(input.sessionID)
-        plannedVerificationBySession.set(input.sessionID, extractPlannedVerificationCommands(planText))
-      }
-    }
-  },
   "tool.execute.before": async (input, output) => {
     const agent = currentAgent(input, directory)
     if (agent === PILOT_AGENT && input.sessionID) pilotSessions.add(input.sessionID)
@@ -881,12 +786,12 @@ export const VelaWorkflowPlugin = async (ctx) => {
       if (targetPath && isSuperpowersSpecPath(targetPath)) {
         throw new Error("Vela Pilot 不得写 docs/superpowers/specs 文件。设计决策必须记录进 Vela 计划。")
       }
-      if (!isPlanPathTarget(input, output, directory)) return
+      return
     }
 
     // Planner guard: block writes outside plan.md
     if ((input.tool === "edit" || input.tool === "write") && isPlannerWriteOutsidePlan(input, output, directory)) {
-      throw new Error("Vela planner 只能写当前任务的 plan.md。实现前请使用 plan-to-build 命令。")
+      throw new Error("Vela planner 只能写当前任务的 plan.md。计划 ready 后由用户回答“执行计划”，同一 Pilot session 继续实现。")
     }
 
   },
@@ -930,6 +835,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
   },
   event: async ({ event }) => {
     if (event.type === "question.replied" && isExecutePlanQuestionReply(event)) {
+      await startExecutionFromQuestion(event.properties || {}, directory, ctx)
       markDeliverySessionFromReadyPlan(event.properties?.sessionID, directory, plannedVerificationBySession, deliverySessions)
       return
     }

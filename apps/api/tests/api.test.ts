@@ -790,29 +790,12 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("executes a ready plan by switching the bound OpenCode session to build", async () => {
-    const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-"));
-    const patchedSessions: unknown[] = [];
-    const commandBodies: unknown[] = [];
+  it("accepts a ready plan by projecting the bound Pilot session into execution", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-pilot-execution-"));
     const app = buildApiApp({
       databasePath: ":memory:",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
-      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      fetch: async (url, init) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
-          patchedSessions.push(JSON.parse(String(init?.body)));
-          return json({ id: "ses_task" });
-        }
-        if (requestUrl.includes("/api/session/ses_task/command")) {
-          commandBodies.push(JSON.parse(String(init?.body)));
-          return new Response(null, { status: 204 });
-        }
-        if (requestUrl.includes("/session") && init?.method === "POST") {
-          throw new Error("execution must not create a separate build session");
-        }
-        throw new Error(`unexpected request ${requestUrl}`);
-      }
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
     const taskId = created.json().task.id;
@@ -820,21 +803,12 @@ describe("Vela OpenCode-native API", () => {
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
-    await waitFor(() => commandBodies.length === 1);
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
     expect(execute.statusCode).toBe(202);
-    expect(patchedSessions[0]).toMatchObject({
-      permission: expect.arrayContaining([
-        { permission: "edit", action: "allow", pattern: "*" },
-        { permission: "write", action: "allow", pattern: "*" },
-        { permission: "bash", action: "allow", pattern: "pnpm *" }
-      ])
-    });
-    const patchedPermission = (patchedSessions[0] as { permission: unknown[] }).permission;
-    expect(patchedPermission).not.toContainEqual({ permission: "edit", action: "deny", pattern: "*" });
-    expect(patchedPermission).not.toContainEqual({ permission: "write", action: "deny", pattern: "*" });
-    expect(patchedPermission).not.toContainEqual({ permission: "bash", action: "deny", pattern: "*" });
-    expect(commandBodies[0]).toMatchObject({ command: "build-plan", arguments: taskId, agent: "vela-build" });
+    expect(execute.json()).toMatchObject({ accepted: true, action: "pilot_execute_plan", task: { stage: "executing" } });
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().runtime.status).toBe("executing");
     await app.close();
   });
 
@@ -906,56 +880,9 @@ describe("Vela OpenCode-native API", () => {
       opencodeAppUrl: "http://127.0.0.1:5174",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      fetch: async (url, init) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
-          return json({ id: "ses_task" });
-        }
-        throw new Error(`unexpected request ${requestUrl}`);
-      },
       gitRun(_cwd, args) {
         if (args.join(" ") === "rev-parse HEAD") return { stdout: "head\n" };
         throw new Error(`unexpected git command ${args.join(" ")}`);
-      },
-      async runTask() {
-        writePrHandoff(
-          worktree,
-          [
-            "# 修复导航状态同步",
-            "",
-            "## 变更摘要",
-            "- 修复导航状态和任务执行状态的同步。",
-            "",
-            "## 验证",
-            "- pnpm test 通过。"
-          ].join("\n")
-        );
-        const changeArtifact: ChangeArtifact = {
-          schemaVersion: "vela.change.v1",
-          baseSha: "base",
-          headSha: "head",
-          filesChanged: [{ path: "frontend/src/App.tsx", changeType: "modify" }],
-          diffSummary: "修复导航状态同步",
-          patch: "diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx",
-          forbiddenFilesTouched: [],
-          riskFlags: [],
-          auditStatus: "passed"
-        };
-        const verifyReport: VerifyReport = {
-          schemaVersion: "vela.verify.v1",
-          commands: [
-            {
-              command: "pnpm test",
-              cwd: worktree,
-              required: true,
-              exitCode: 0,
-              durationMs: 12,
-              status: "passed"
-            }
-          ],
-          status: "passed"
-        };
-        return { logs: ["done"], changeArtifact, verifyReport };
       },
       async createPr(input) {
         createPrCalls.push(input);
@@ -978,10 +905,19 @@ describe("Vela OpenCode-native API", () => {
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
-    await waitFor(async () => {
-      const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
-      return snapshot.json().task.stage === "pr_ready";
-    });
+    writePrHandoff(
+      worktree,
+      [
+        "# 修复导航状态同步",
+        "",
+        "## 变更摘要",
+        "- 修复导航状态和任务执行状态的同步。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。"
+      ].join("\n")
+    );
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const prResponse = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
     const prCreatedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
@@ -1028,56 +964,9 @@ describe("Vela OpenCode-native API", () => {
       databasePath: ":memory:",
       githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      fetch: async (url, init) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
-          return json({ id: "ses_task" });
-        }
-        throw new Error(`unexpected request ${requestUrl}`);
-      },
       gitRun(_cwd, args) {
         if (args.join(" ") === "rev-parse HEAD") return { stdout: "base\n" };
         throw new Error(`unexpected git command ${args.join(" ")}`);
-      },
-      async runTask() {
-        writePrHandoff(
-          worktree,
-          [
-            "# 修复导航状态同步",
-            "",
-            "## 变更摘要",
-            "- 修复导航状态和任务执行状态的同步。",
-            "",
-            "## 验证",
-            "- pnpm test 通过。"
-          ].join("\n")
-        );
-        const changeArtifact: ChangeArtifact = {
-          schemaVersion: "vela.change.v1",
-          baseSha: "base",
-          headSha: "base",
-          filesChanged: [{ path: "frontend/src/App.tsx", changeType: "modify" }],
-          diffSummary: "修复导航状态同步",
-          patch: "diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx",
-          forbiddenFilesTouched: [],
-          riskFlags: [],
-          auditStatus: "passed"
-        };
-        const verifyReport: VerifyReport = {
-          schemaVersion: "vela.verify.v1",
-          commands: [
-            {
-              command: "pnpm test",
-              cwd: worktree,
-              required: true,
-              exitCode: 0,
-              durationMs: 12,
-              status: "passed"
-            }
-          ],
-          status: "passed"
-        };
-        return { logs: ["done"], changeArtifact, verifyReport };
       }
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
@@ -1086,102 +975,24 @@ describe("Vela OpenCode-native API", () => {
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
-    await waitFor(async () => {
-      const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
-      return snapshot.json().task.stage === "verified";
-    });
+    writePrHandoff(
+      worktree,
+      [
+        "# 修复导航状态同步",
+        "",
+        "## 变更摘要",
+        "- 修复导航状态和任务执行状态的同步。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。"
+      ].join("\n")
+    );
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
 
     expect(execute.statusCode).toBe(202);
-    expect(snapshot.json().task.stage).toBe("verified");
+    expect(snapshot.json().task.stage).toBe("executing");
     expect(snapshot.json().controls.canCreatePr).toBe(false);
-    await app.close();
-  });
-
-  it("prepares build-plan command execution without dispatching the command recursively", async () => {
-    const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-prepare-"));
-    const patchedSessions: unknown[] = [];
-    const commandBodies: unknown[] = [];
-    const app = buildApiApp({
-      databasePath: ":memory:",
-      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
-      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      fetch: async (url, init) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
-          patchedSessions.push(JSON.parse(String(init?.body)));
-          return json({ id: "ses_task" });
-        }
-        if (requestUrl.includes("/api/session/ses_task/command")) {
-          commandBodies.push(JSON.parse(String(init?.body)));
-          return new Response(null, { status: 204 });
-        }
-        if (requestUrl.includes("/session") && init?.method === "POST") {
-          throw new Error("prepare must not create a separate build session");
-        }
-        throw new Error(`unexpected request ${requestUrl}`);
-      }
-    });
-    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
-    const taskId = created.json().task.id;
-    writePlan(worktree);
-    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
-
-    const prepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
-
-    expect(prepare.statusCode).toBe(202);
-    expect(patchedSessions).toHaveLength(1);
-    expect(commandBodies).toEqual([]);
-    expect(prepare.json()).toMatchObject({ accepted: true, task: { stage: "executing" } });
-    await app.close();
-  });
-
-  it("repairs an executing build-plan task by reapplying Pilot permissions", async () => {
-    const worktree = mkdtempSync(join(tmpdir(), "vela-build-command-repair-"));
-    const patchedSessions: unknown[] = [];
-    let patchAttempts = 0;
-    const app = buildApiApp({
-      databasePath: ":memory:",
-      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
-      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      fetch: async (url, init) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes("/session/ses_task") && init?.method === "PATCH") {
-          patchAttempts += 1;
-          patchedSessions.push(JSON.parse(String(init?.body)));
-          if (patchAttempts === 1) {
-            return new Response(JSON.stringify({ error: "session patch failed" }), { status: 500, headers: { "content-type": "application/json" } });
-          }
-          return json({ id: "ses_task" });
-        }
-        if (requestUrl.includes("/api/session/ses_task/command")) {
-          return new Response(null, { status: 204 });
-        }
-        if (requestUrl.includes("/session") && init?.method === "POST") {
-          throw new Error("prepare must not create a separate build session");
-        }
-        throw new Error(`unexpected request ${requestUrl}`);
-      }
-    });
-    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
-    const taskId = created.json().task.id;
-    writePlan(worktree);
-    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
-
-    const firstPrepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
-    const secondPrepare = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/commands/build-plan/prepare` });
-
-    expect(firstPrepare.statusCode).toBe(500);
-    expect(secondPrepare.statusCode).toBe(202);
-    expect(patchedSessions).toHaveLength(2);
-    expect(patchedSessions[1]).toMatchObject({
-      permission: expect.arrayContaining([
-        { permission: "edit", action: "allow", pattern: "*" },
-        { permission: "write", action: "allow", pattern: "*" },
-        { permission: "bash", action: "allow", pattern: "pnpm *" }
-      ])
-    });
-    expect(secondPrepare.json()).toMatchObject({ accepted: true, task: { stage: "executing" }, repaired: true });
     await app.close();
   });
 

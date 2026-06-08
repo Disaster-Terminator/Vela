@@ -9,7 +9,7 @@ Latest pushed commit: `b4119b5 Add Pilot PR handoff artifact flow`
 The next thread will likely run on a lower-cost model or a fresh GPT-5.5 Codex context. Do not restart the abstraction debate from scratch. The recent thread converged on this direction:
 
 - `Pilot` is the main MVP path: one agent explores, clarifies, plans, executes, verifies, and prepares PR handoff.
-- Legacy `plan/build` and `/build-plan` remain for now, but they are not the default product direction.
+- Legacy `vela-build` and `/build-plan` were removed from the active Pilot flow; the default direction is one Pilot session plus native OpenCode question replies.
 - Vela should reuse OpenCode control-plane behavior where possible. Avoid adding heavy Vela-owned workflow machinery unless the existing OpenCode/Superpowers path cannot express the requirement.
 - Prompt/profile changes must be stage-aware. Do not inject every future instruction into the initial launch prompt.
 
@@ -179,7 +179,7 @@ Current code still has this split:
 - The Vela three-option question answer path calls `startPilotExecution()` to record execution state only; the same Pilot session continues from the native OpenCode question answer.
 - The `/execute-plan`, `/plan/accept`, and `/run` routes still call `executePlan()`, which goes through `prepareBuildPlanCommand()` / `dispatchBuildPlanCommand()` legacy-ish path.
 
-Do not assume route names reflect the new Pilot abstraction. If changing this, first discuss it with the user because it touches the old plan/build compatibility layer.
+Route names such as `/execute-plan` may remain as compatibility URLs, but they should project the same Pilot session into execution rather than dispatching a build command or switching agents.
 
 ### 4. Real Change/Verify Artifact Ingestion Is Not Fully Productized
 

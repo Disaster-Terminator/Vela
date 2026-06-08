@@ -5,10 +5,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   buildVelaOpenCodeProfileFiles,
-  VELA_BUILDER_AGENT,
   VELA_PILOT_AGENT,
-  VELA_PLANNER_AGENT,
-  VELA_PLAN_TO_BUILD_COMMAND
+  VELA_PLANNER_AGENT
 } from "../src/index.js";
 
 function writePlan(worktree: string, content = "# Plan\n\n<!-- vela:plan-ready -->\n") {
@@ -21,33 +19,47 @@ function writePrHandoff(worktree: string, content = "# PR\n\n## 验证\n- pnpm t
   writeFileSync(join(worktree, ".vela", "pr.md"), content);
 }
 
+async function markDeliveryFromQuestion(hooks: Record<string, (input: unknown) => Promise<unknown>>, sessionID: string) {
+  await hooks["event"]({
+    event: {
+      type: "question.replied",
+      properties: {
+        sessionID,
+        requestID: "que_plan_decision",
+        answers: [["执行计划"]]
+      }
+    }
+  });
+}
+
 describe("Vela OpenCode profile files", () => {
-  it("defines planner, builder, command, vendored Superpowers skills, and plugin files", () => {
+  it("defines Pilot, legacy planner, vendored Superpowers skills, and plugin files without build-plan", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
+    const paths = files.map((file) => file.path);
 
     expect(config.agent[VELA_PLANNER_AGENT].mode).toBe("primary");
-    expect(config.agent[VELA_BUILDER_AGENT].mode).toBe("primary");
     expect(config.agent.plan.hidden).toBe(true);
     expect(config.agent.build.hidden).toBe(true);
     expect(config.agent[VELA_PLANNER_AGENT].hidden).toBeUndefined();
-    expect(config.agent[VELA_BUILDER_AGENT].hidden).toBeUndefined();
-    expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
+    expect(config.agent["vela-build"]).toBeUndefined();
+    expect(config.command).toBeUndefined();
     expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
     expect(JSON.stringify(config)).not.toContain("github.com/obra/superpowers");
-    expect(files.map((file) => file.path)).toContain("agents/vela-plan.md");
-    expect(files.map((file) => file.path)).toContain("commands/build-plan.md");
-    expect(files.map((file) => file.path)).toContain("skills/superpowers/using-superpowers/SKILL.md");
-    expect(files.map((file) => file.path)).toContain("skills/superpowers/executing-plans/SKILL.md");
-    expect(files.map((file) => file.path)).toContain("skills/superpowers/test-driven-development/SKILL.md");
+    expect(paths).toContain("agents/vela-plan.md");
+    expect(paths).not.toContain("agents/vela-build.md");
+    expect(paths).not.toContain("commands/build-plan.md");
+    expect(paths).toContain("skills/superpowers/using-superpowers/SKILL.md");
+    expect(paths).toContain("skills/superpowers/executing-plans/SKILL.md");
+    expect(paths).toContain("skills/superpowers/test-driven-development/SKILL.md");
   });
 
-  it("defines Vela Pilot as the default single-worker agent without removing legacy plan/build", () => {
+  it("defines Vela Pilot as the default single-worker agent while keeping only the legacy planner profile", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
     const agentNames = Object.keys(config.agent);
 
-    expect(agentNames.slice(0, 5)).toEqual(["plan", "build", VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_BUILDER_AGENT]);
+    expect(agentNames.slice(0, 4)).toEqual(["plan", "build", VELA_PILOT_AGENT, VELA_PLANNER_AGENT]);
     expect(config.agent[VELA_PILOT_AGENT]).toMatchObject({
       mode: "primary",
       prompt: "{file:./agents/vela-pilot.md}",
@@ -61,7 +73,7 @@ describe("Vela OpenCode profile files", () => {
     });
     expect(config.agent[VELA_PILOT_AGENT].hidden).toBeUndefined();
     expect(config.agent[VELA_PLANNER_AGENT]).toBeDefined();
-    expect(config.agent[VELA_BUILDER_AGENT]).toBeDefined();
+    expect(config.agent["vela-build"]).toBeUndefined();
     expect(files.map((file) => file.path)).toContain("agents/vela-pilot.md");
   });
 
@@ -117,6 +129,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(pilot).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
+    expect(pilot).toContain("没有现成 controller/component 测试基础设施不等于没有可行测试面");
     expect(pilot).toContain("只有所有会改变实现或验收的决策都有来源时");
     expect(pilot).toContain("## 计划后置决策门禁");
     expect(pilot).toContain("superpowers/writing-plans");
@@ -190,6 +203,7 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
     expect(writingPlans).toContain("RED/GREEN 测试优先步骤");
+    expect(writingPlans).toContain("没有现成 controller/component 测试基础设施不等于没有可行测试面");
     expect(writingPlans).toContain("不能作为唯一验证");
     expect(writingPlans).toContain("低风险假设不能包含会改变 API 默认值");
     expect(writingPlans).toContain("展示位置、展示阈值、文案或验收标准");
@@ -231,6 +245,9 @@ describe("Vela OpenCode profile files", () => {
     expect(tdd).toContain("测试必须写入当前仓库内的测试文件");
     expect(tdd).toContain("能在 `git diff --name-only` 中看到");
     expect(tdd).toContain("后端和前端行为变化各自需要覆盖");
+    expect(tdd).toContain("没有后端 controller 测试基础设施");
+    expect(tdd).toContain("没有前端组件测试基础设施");
+    expect(tdd).toContain("不是自动例外");
     expect(tdd).toContain("不要用静态 grep、读源码或注释替代行为测试");
   });
 
@@ -259,19 +276,6 @@ describe("Vela OpenCode profile files", () => {
     expect(verification).toContain("公共 PR 标题/正文");
   });
 
-  it("requires build-plan runs to report honest verification status", () => {
-    const files = buildVelaOpenCodeProfileFiles();
-    const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
-    const command = files.find((file) => file.path === "commands/build-plan.md")!.content;
-
-    expect(builder).toContain("如果验证没有运行，不要把任务标记为完成");
-    expect(builder).toContain("COMMIT 和 PR HANDOFF 契约");
-    expect(builder).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
-    expect(builder).toContain("`.vela/pr.md` 是 PR handoff，不是 GitHub PR 创建");
-    expect(builder).toContain("如果实现或计划验证必须改依赖/lockfile");
-    expect(command).toContain("如果验证无法运行，报告任务未验证");
-  });
-
   it("requires the planner to ask the user what to do after a ready plan", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
@@ -283,126 +287,6 @@ describe("Vela OpenCode profile files", () => {
     expect(planner).toContain("Revise Plan");
   });
 
-  it("lets the build-plan plugin resolve the task id from the OpenCode session worktree", async () => {
-    const taskId = "task-from-directory";
-    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-plugin-"));
-    const worktree = join(root, taskId);
-    writePlan(worktree);
-
-    const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow.mjs");
-    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
-    const originalTaskId = process.env.VELA_TASK_ID;
-    const originalCurrentTaskId = process.env.VELA_CURRENT_TASK_ID;
-    delete process.env.VELA_TASK_ID;
-    delete process.env.VELA_CURRENT_TASK_ID;
-    try {
-      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
-      const hooks = await plugin.default({ directory: worktree });
-      await expect(hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND })).resolves.toBeUndefined();
-    } finally {
-      if (originalTaskId === undefined) delete process.env.VELA_TASK_ID;
-      else process.env.VELA_TASK_ID = originalTaskId;
-      if (originalCurrentTaskId === undefined) delete process.env.VELA_CURRENT_TASK_ID;
-      else process.env.VELA_CURRENT_TASK_ID = originalCurrentTaskId;
-    }
-  });
-
-  it("resolves the task id from the parent directory in the task-root worktree layout", async () => {
-    const taskId = "task-root-layout";
-    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-plugin-task-root-"));
-    const worktree = join(root, ".vela/tasks", taskId, "worktree");
-    writePlan(worktree);
-
-    const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow-task-root.mjs");
-    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
-    const originalTaskId = process.env.VELA_TASK_ID;
-    const originalCurrentTaskId = process.env.VELA_CURRENT_TASK_ID;
-    delete process.env.VELA_TASK_ID;
-    delete process.env.VELA_CURRENT_TASK_ID;
-    try {
-      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
-      const hooks = await plugin.default({ directory: worktree });
-      await expect(hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND })).resolves.toBeUndefined();
-    } finally {
-      if (originalTaskId === undefined) delete process.env.VELA_TASK_ID;
-      else process.env.VELA_TASK_ID = originalTaskId;
-      if (originalCurrentTaskId === undefined) delete process.env.VELA_CURRENT_TASK_ID;
-      else process.env.VELA_CURRENT_TASK_ID = originalCurrentTaskId;
-    }
-  });
-
-  it("marks the current Pilot session as delivery before native build-plan command execution", async () => {
-    const taskId = "task-from-directory";
-    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-prepare-plugin-"));
-    const worktree = join(root, taskId);
-    writePlan(worktree);
-
-    const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow-prepare.mjs");
-    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
-    const originalApiUrl = process.env.VELA_API_URL;
-    const calls: Array<{ input: string; method?: string }> = [];
-    process.env.VELA_API_URL = "http://vela.test/";
-    try {
-      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
-      const hooks = await plugin.default({
-        directory: worktree,
-        fetch: async (input: string, init?: { method?: string }) => {
-          calls.push({ input: String(input), method: init?.method });
-          return new Response(JSON.stringify({ accepted: true }), {
-            status: 202,
-            headers: { "content-type": "application/json" }
-          });
-        }
-      });
-      await expect(hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND })).resolves.toBeUndefined();
-    } finally {
-      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
-      else process.env.VELA_API_URL = originalApiUrl;
-    }
-
-    expect(calls).toEqual([{ input: "http://vela.test/api/tasks/task-from-directory/commands/build-plan/prepare", method: "POST" }]);
-  });
-
-  it("stops applying planner write guards after the build-plan command switches the session", async () => {
-    const taskId = "task-from-directory";
-    const sessionID = "ses_build";
-    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-"));
-    const worktree = join(root, taskId);
-    writePlan(worktree);
-
-    const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow-tool-guard.mjs");
-    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
-    const originalApiUrl = process.env.VELA_API_URL;
-    process.env.VELA_API_URL = "http://vela.test/";
-    try {
-      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
-      const hooks = await plugin.default({
-        directory: worktree,
-        fetch: async () =>
-          new Response(JSON.stringify({ accepted: true }), {
-            status: 202,
-            headers: { "content-type": "application/json" }
-          })
-      });
-
-      await expect(
-        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_plan" }, { args: { filePath: "src/app.ts" } })
-      ).rejects.toThrow("Vela planner 只能写当前任务的 plan.md");
-
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
-
-      await expect(
-        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } })
-      ).resolves.toBeUndefined();
-    } finally {
-      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
-      else process.env.VELA_API_URL = originalApiUrl;
-    }
-  });
 
   it("treats native OpenCode execute-plan question replies as the delivery transition", async () => {
     const taskId = "task-native-question-execute";
@@ -450,7 +334,7 @@ describe("Vela OpenCode profile files", () => {
     await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
   });
 
-  it("does not apply planner or mandatory-question guards to Vela Pilot source edits", async () => {
+  it("allows Vela Pilot worktree edits without phase-based write isolation", async () => {
     const taskId = "task-pilot";
     const sessionID = "ses_pilot";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tool-guard-"));
@@ -566,7 +450,7 @@ describe("Vela OpenCode profile files", () => {
   it("keeps delivery tool guards open after plugin reload by reading the Vela snapshot", async () => {
     const taskId = "task-from-directory";
     const sessionID = "ses_build_reloaded";
-    const root = mkdtempSync(join(tmpdir(), "vela-build-plan-tool-guard-reload-"));
+    const root = mkdtempSync(join(tmpdir(), "vela-pilot-delivery-tool-guard-reload-"));
     const worktree = join(root, taskId);
     writePlan(worktree);
 
@@ -600,14 +484,6 @@ describe("Vela OpenCode profile files", () => {
     expect(calls).toEqual(["http://vela.test/api/tasks/task-from-directory/snapshot"]);
   });
 
-  it("does not expose the unusable literal <taskId> path in the build-plan command template", () => {
-    const files = buildVelaOpenCodeProfileFiles();
-    const command = files.find((file) => file.path === "commands/build-plan.md")!.content;
-
-    expect(command).not.toContain("<taskId>");
-    expect(command).toContain("当前 OpenCode worktree");
-  });
-
   it("uses Superpowers planning discipline instead of mandatory performative questions", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const planner = files.find((file) => file.path === "agents/vela-plan.md")!.content;
@@ -620,14 +496,13 @@ describe("Vela OpenCode profile files", () => {
     expect(planner).not.toContain("workflow plugin will BLOCK");
   });
 
-  it("enforces honest verification in builder prompt and plugin", () => {
+  it("enforces honest verification in Pilot prompt and plugin", () => {
     const files = buildVelaOpenCodeProfileFiles();
-    const builder = files.find((file) => file.path === "agents/vela-build.md")!.content;
+    const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
     const plugin = files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content;
 
-    expect(builder).toContain("必须运行计划指定的验证命令");
-    expect(builder).toContain("Vela workflow plugin 会阻止未运行验证就发出完成信号");
-    expect(builder).toContain("强制验证顺序");
+    expect(pilot).toContain("立即加载 compact `superpowers/executing-plans`");
+    expect(pilot).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
 
     expect(plugin).toContain("isVerificationCommand");
     expect(plugin).toContain("isCompletionCommand");
@@ -660,7 +535,7 @@ describe("Vela OpenCode profile files", () => {
       });
 
       // Mark the same Pilot session as delivery.
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
 
       // Simulate file edits
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
@@ -702,7 +577,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.after"](
@@ -741,7 +616,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.after"](
@@ -784,7 +659,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
 
       await expect(
         hooks["tool.execute.before"](
@@ -848,9 +723,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await expect(
-        hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] })
-      ).resolves.toBeUndefined();
+      await expect(markDeliveryFromQuestion(hooks, sessionID)).resolves.toBeUndefined();
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -892,7 +765,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
       await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_build_verify", command: "pnpm build" }, { args: {} });
       await hooks["tool.execute.after"](
@@ -954,7 +827,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
       await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "npm test" }, { args: {} });
       await hooks["tool.execute.after"](
@@ -1019,7 +892,7 @@ describe("Vela OpenCode profile files", () => {
           })
       });
 
-      await hooks["command.execute.before"]({ command: VELA_PLAN_TO_BUILD_COMMAND, sessionID, arguments: "" }, { parts: [] });
+      await markDeliveryFromQuestion(hooks, sessionID);
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } });
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test", command: "pnpm test" }, { args: {} });

@@ -417,6 +417,18 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(configDir, "opencode.json"),
       JSON.stringify({
+        agent: {
+          "vela-build": {
+            mode: "primary",
+            prompt: "{file:./agents/vela-build.md}"
+          }
+        },
+        command: {
+          "build-plan": {
+            agent: "vela-build",
+            template: "{file:./commands/build-plan.md}"
+          }
+        },
         plugin: [
           "./plugins/vela-workflow.mjs",
           "./plugins/vela-workflow.pilot-question-env-scope-gate-2026-06-06.mjs",
@@ -425,6 +437,10 @@ describe("runtime dev launcher", () => {
         ]
       })
     );
+    mkdirSync(join(configDir, "agents"), { recursive: true });
+    mkdirSync(join(configDir, "commands"), { recursive: true });
+    writeFileSync(join(configDir, "agents/vela-build.md"), "legacy builder\n");
+    writeFileSync(join(configDir, "commands/build-plan.md"), "legacy command\n");
     writeFileSync(
       join(root, "opencode.json"),
       JSON.stringify(
@@ -456,15 +472,17 @@ describe("runtime dev launcher", () => {
     const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
 
     expect(config.agent["custom-plan"]).toBeUndefined();
+    expect(config.agent["vela-build"]).toBeUndefined();
     expect(config.command["custom-build"]).toBeUndefined();
     expect(config.agent["vela-plan"].prompt).toBe("{file:./agents/vela-plan.md}");
-    expect(config.command["build-plan"].template).toBe("{file:./commands/build-plan.md}");
+    expect(config.command?.["build-plan"]).toBeUndefined();
     expect(config.plugin).toEqual([
       "./plugins/custom-audit.mjs",
       "./plugins/vela-workflow.mjs"
     ]);
     expect(readFileSync(join(configDir, "agents/vela-plan.md"), "utf8")).toContain("# Vela Planner");
-    expect(readFileSync(join(configDir, "commands/build-plan.md"), "utf8")).toContain("将这个 Vela 任务从规划切换到实现");
+    expect(existsSync(join(configDir, "agents/vela-build.md"))).toBe(false);
+    expect(existsSync(join(configDir, "commands/build-plan.md"))).toBe(false);
     const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
     expect(usingSuperpowersSkill).toContain("# 在 Vela 中使用 Superpowers");

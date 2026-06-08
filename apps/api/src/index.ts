@@ -17,14 +17,9 @@ import type {
 import { isInternalRuntimeMessage, prHandoffPublicBody, prHandoffPublicTitle, prHandoffSourceMarkdown, runtimeTimelineFromEvents } from "@vela/core";
 import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
 import {
-  buildPilotPermissionRules,
   buildVelaArtifactWorkspace,
-  createOpenCodeHttpClient,
-  parseOpenCodeModelRef,
   translateOpenCodeEvent,
-  VELA_BUILDER_AGENT,
   VELA_PLAN_READY_MARKER,
-  VELA_PLAN_TO_BUILD_COMMAND,
   type OpenCodeGlobalEvent,
   type OpenCodePermissionRequest,
   type OpenCodeQuestionRequest,
@@ -96,19 +91,12 @@ export type CreatePrInput = {
   request: CreatePrRequest;
 };
 
-export type RunTaskResult = {
-  logs?: string[];
-  changeArtifact?: ChangeArtifact;
-  verifyReport?: VerifyReport;
-};
-
 export type BuildApiAppOptions = {
   databasePath: string;
   verifyRun?: CommandRunner;
   clarificationGate?: boolean;
   requireRuntime?: boolean;
   bindRuntime?: (input: { task: Task; requirement: string; now: string }) => TaskRuntimeBinding | undefined;
-  runTask?: (input: { task: Task; binding: TaskRuntimeBinding }) => Promise<RunTaskResult>;
   createPr?: (input: CreatePrInput) => Promise<PrArtifact>;
   githubEnv?: Record<string, string | undefined>;
   gitRun?: GitRunner;
@@ -340,15 +328,9 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     });
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/commands/build-plan/prepare", async (request, reply) =>
-    prepareBuildPlanCommand(storage, options, request.params.id, reply).then((prepared) => {
-      if (!prepared) return;
-      return reply.code(202).send({ accepted: true, task: prepared.task, executionRunId: prepared.executionRunId, repaired: prepared.repaired });
-    })
-  );
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/execute-plan", async (request, reply) => executePlan(storage, options, request.params.id, reply));
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => executePlan(storage, options, request.params.id, reply));
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => executePlan(storage, options, request.params.id, reply));
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/execute-plan", async (request, reply) => acceptPilotPlanExecution(storage, options, request.params.id, reply));
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/plan/accept", async (request, reply) => acceptPilotPlanExecution(storage, options, request.params.id, reply));
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/run", async (request, reply) => acceptPilotPlanExecution(storage, options, request.params.id, reply));
 
   app.post<{ Params: { id: string }; Body: OpenCodeGlobalEvent }>("/api/tasks/:id/runtime-events", async (request, reply) => {
     const task = storage.getTask(request.params.id);
@@ -1069,128 +1051,10 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
   return { task: updatedTask, binding: activeBinding, executionRunId: run };
 }
 
-async function prepareBuildPlanCommand(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
-  let task = storage.getTask(taskId);
-  if (!task) {
-    taskNotFound(reply);
-    return undefined;
-  }
-  const synced = syncArtifacts(storage, task, options);
-  task = synced.task;
-  if (!["plan_ready", "executing", "failed", "needs_repair"].includes(task.stage)) {
-    reply.code(409).send({ error: "task does not have a ready plan" });
-    return undefined;
-  }
-  const binding = storage.getRuntimeBinding(task.id);
-  if (!binding) {
-    reply.code(409).send({ error: "task has no runtime binding" });
-    return undefined;
-  }
-  const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
-  if (!serverUrl) throw new Error("OpenCode server URL is not configured");
-  const client = createOpenCodeHttpClient({ baseUrl: serverUrl, worktreePath: binding.worktree.path, fetch: options.fetch });
-
-  if (task.stage === "executing") {
-    await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildPilotPermissionRules());
-    const currentExecutionRunId =
-      binding.runtime.currentExecutionRunId ??
-      storage
-        .listExecutionRuns(task.id)
-        .filter((run) => run.status === "running")
-        .at(-1)?.id;
-    const repairedBinding = storage.updateRuntimeBinding(task.id, {
-      runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId },
-      updatedAt: new Date().toISOString()
-    });
-    appendEvent(storage, task.id, "runtime_event", "executing", {
-      subtype: "runtime.permission.repaired",
-      sessionId: binding.runtime.primarySessionRef.rawId
-    });
-    return { task, binding: repairedBinding, executionRunId: currentExecutionRunId, repaired: true };
-  }
-
-  const updated = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
-  appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "build_plan_command_started" });
-  const run = storage.createExecutionRun({
-    id: randomUUID(),
-    taskId: task.id,
-    worktreeId: binding.worktree.id,
-    opencodeSessionId: binding.runtime.primarySessionRef.rawId,
-    status: "running",
-    startedAt: new Date().toISOString()
-  });
-  storage.saveArtifact({
-    taskId: task.id,
-    kind: "execution_run",
-    payload: { schemaVersion: "vela.execution_run.v1", taskId: task.id, executionRunId: run.id, status: "running" }
-  });
-
-  await client.updateSessionPermission(binding.runtime.primarySessionRef.rawId, buildPilotPermissionRules());
-  const activeBinding = storage.updateRuntimeBinding(task.id, {
-    runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run.id },
-    updatedAt: new Date().toISOString()
-  });
-  storage.updateExecutionRun(run.id, { opencodeSessionId: activeBinding.runtime.primarySessionRef.rawId });
-  return { task: updated, binding: activeBinding, executionRunId: run.id };
-}
-
-async function executePlan(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
-  const prepared = await prepareBuildPlanCommand(storage, options, taskId, reply);
-  if (!prepared) return;
-  if (!prepared.executionRunId) {
-    return reply.code(202).send({ accepted: true, task: prepared.task, repaired: prepared.repaired, idempotent: true });
-  }
-  void dispatchBuildPlanCommand(storage, options, prepared.task, prepared.binding, prepared.executionRunId);
-  return reply.code(202).send({ accepted: true, task: prepared.task, executionRunId: prepared.executionRunId });
-}
-
-async function dispatchBuildPlanCommand(
-  storage: SqliteStorage,
-  options: BuildApiAppOptions,
-  task: Task,
-  binding: TaskRuntimeBinding,
-  executionRunId: string
-): Promise<void> {
-  try {
-    if (options.runTask) {
-      const result = await options.runTask({ task, binding });
-      if (result.changeArtifact) {
-        const saved = storage.saveArtifact({ taskId: task.id, kind: "change_summary", payload: result.changeArtifact });
-        appendEvent(storage, task.id, "artifact_recorded", task.stage, { artifactId: saved.record.id, kind: "change_summary" });
-      }
-      if (result.verifyReport) {
-        const saved = storage.saveArtifact({ taskId: task.id, kind: "verify_report", payload: result.verifyReport });
-        appendEvent(storage, task.id, "verification_completed", result.verifyReport.status === "passed" ? "verified" : "needs_repair", {
-          status: result.verifyReport.status,
-          artifactId: saved.record.id
-        });
-        if (result.verifyReport.status === "passed") storage.updateTaskStage(task.id, "verified", new Date().toISOString());
-        else storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
-      }
-      storage.updateExecutionRun(executionRunId, { status: "completed", completedAt: new Date().toISOString(), result: result.logs ? { logs: result.logs } : undefined });
-      syncArtifacts(storage, storage.getTask(task.id) ?? task, options);
-      return;
-    }
-    const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
-    if (!serverUrl) throw new Error("OpenCode server URL is not configured");
-    const client = createOpenCodeHttpClient({ baseUrl: serverUrl, worktreePath: binding.worktree.path, fetch: options.fetch });
-    const configuredModel = parseOpenCodeModelRef(options.githubEnv?.VELA_OPENCODE_MODEL);
-    await client.command(binding.runtime.primarySessionRef.rawId, {
-      command: VELA_PLAN_TO_BUILD_COMMAND,
-      arguments: task.id,
-      agent: VELA_BUILDER_AGENT,
-      model: configuredModel
-    });
-    appendEvent(storage, task.id, "runtime_event", "executing", {
-      subtype: "runtime.command.dispatched",
-      command: VELA_PLAN_TO_BUILD_COMMAND,
-      sessionId: binding.runtime.primarySessionRef.rawId
-    });
-  } catch (error) {
-    storage.updateExecutionRun(executionRunId, { status: "failed", completedAt: new Date().toISOString(), result: { error: formatUnknownError(error) } });
-    const failed = storage.updateTaskStage(task.id, "failed", new Date().toISOString());
-    appendEvent(storage, task.id, "error", failed.stage, { code: "execution_dispatch_failed", message: formatUnknownError(error) });
-  }
+async function acceptPilotPlanExecution(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
+  const started = await startPilotExecution(storage, options, taskId, reply);
+  if (!started) return;
+  return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
 }
 
 function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event: VelaOpenCodeEvent) {

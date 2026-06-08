@@ -132,20 +132,14 @@ export function buildTaskReport(input) {
       if (diagnostics.sessionCreatedAgent) {
         lines.push(`session created agent: ${diagnostics.sessionCreatedAgent}`);
       }
-      if (diagnostics.buildPlanCommandAgents.length > 0) {
-        lines.push(`build-plan command agent: ${diagnostics.buildPlanCommandAgents.join(", ")}`);
-      }
       lines.push(`agent switch events: ${diagnostics.agentSwitchEvents}`);
-      if (diagnostics.llmAgentsAfterCommand.length > 0) {
-        lines.push(`LLM agents after command: ${diagnostics.llmAgentsAfterCommand.join(", ")}`);
+      if (diagnostics.llmAgents.length > 0) {
+        lines.push(`LLM agents: ${diagnostics.llmAgents.join(", ")}`);
       }
       if (diagnostics.globalDeniedTools.length > 0) {
         lines.push(`session global denied tools: ${diagnostics.globalDeniedTools.join(", ")}`);
       }
-      if (diagnostics.globalDeniedToolsAfterCommand.length > 0) {
-        lines.push(`post-build-plan denied tools: ${diagnostics.globalDeniedToolsAfterCommand.join(", ")}`);
-      }
-      lines.push(`planning contract in build request: ${diagnostics.planningContractInBuildRequest ? "yes" : "no"}`);
+      lines.push(`planning contract leaked into non-planner request: ${diagnostics.planningContractInNonPlannerRequest ? "yes" : "no"}`);
       for (const issue of diagnostics.mixedState) {
         lines.push(`mixed state: ${issue}`);
       }
@@ -711,15 +705,12 @@ function isVerificationPermissionLine(line) {
 function createAgentStageDiagnostics() {
   return {
     sessionCreatedAgent: undefined,
-    buildPlanCommandAgents: [],
     agentSwitchEvents: 0,
-    llmAgentsAfterCommand: [],
+    llmAgents: [],
     globalDeniedTools: [],
-    globalDeniedToolsAfterCommand: [],
-    planningContractInBuildRequest: false,
+    planningContractInNonPlannerRequest: false,
     providerRetryErrors: [],
-    mixedState: [],
-    seenBuildPlanCommand: false
+    mixedState: []
   };
 }
 
@@ -729,30 +720,20 @@ function updateAgentStageDiagnostics(diagnostics, line) {
     diagnostics.sessionCreatedAgent = sessionAgent;
   }
 
-  if (line.includes("command=build-plan")) {
-    diagnostics.seenBuildPlanCommand = true;
-    addUnique(diagnostics.buildPlanCommandAgents, extractField(line, "agent"));
-  }
-
   if (line.includes("session.next.agent.switched")) {
     diagnostics.agentSwitchEvents += 1;
   }
 
   if (line.includes("service=llm")) {
     const agent = extractField(line, "agent");
-    if (diagnostics.seenBuildPlanCommand) {
-      addUnique(diagnostics.llmAgentsAfterCommand, agent);
-    }
-    if (agent === "vela-build" && includesPlanningContract(line)) {
-      diagnostics.planningContractInBuildRequest = true;
+    addUnique(diagnostics.llmAgents, agent);
+    if (agent && agent !== "vela-plan" && includesPlanningContract(line)) {
+      diagnostics.planningContractInNonPlannerRequest = true;
     }
   }
 
   for (const tool of line.matchAll(/"permission":"([^"]+)","pattern":"\*","action":"deny"/g)) {
     addUnique(diagnostics.globalDeniedTools, tool[1]);
-    if (diagnostics.seenBuildPlanCommand) {
-      addUnique(diagnostics.globalDeniedToolsAfterCommand, tool[1]);
-    }
   }
 
   if (line.includes("AI_APICallError") || line.includes("isRetryable")) {
@@ -764,33 +745,21 @@ function updateAgentStageDiagnostics(diagnostics, line) {
 }
 
 function finalizeAgentStageDiagnostics(diagnostics) {
-  const buildAgents = new Set(diagnostics.llmAgentsAfterCommand);
-  if (buildAgents.has("vela-build") && diagnostics.planningContractInBuildRequest) {
-    diagnostics.mixedState.push("build agent inherited planning contract");
+  if (diagnostics.planningContractInNonPlannerRequest) {
+    diagnostics.mixedState.push("planning contract leaked into non-planner request");
   }
-  if (buildAgents.has("vela-build") && diagnostics.globalDeniedToolsAfterCommand.some((tool) => tool === "edit" || tool === "write")) {
-    diagnostics.mixedState.push("build agent still has plan-stage tool denies");
-  }
-  if (buildAgents.has("vela-build") && diagnostics.globalDeniedToolsAfterCommand.includes("bash")) {
-    diagnostics.mixedState.push("delivery bash command denied by allowlist");
+  if (diagnostics.globalDeniedTools.some((tool) => tool === "edit" || tool === "write" || tool === "bash")) {
+    diagnostics.mixedState.push("Pilot session still has broad tool denies");
   }
   diagnostics.globalDeniedTools.sort();
-  diagnostics.globalDeniedToolsAfterCommand.sort();
 }
 
 function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWriteDenials, planWritePermissions, verificationCommandDenials }) {
   const findings = [];
-  const llmAgentsAfterCommand = agentStageDiagnostics.llmAgentsAfterCommand;
-  if (agentStageDiagnostics.buildPlanCommandAgents.length > 0) {
-    findings.push(`build-plan command agent: ${agentStageDiagnostics.buildPlanCommandAgents.join(", ")}`);
-  }
-  if (llmAgentsAfterCommand.includes("vela-build")) {
-    findings.push("build-plan reached vela-build");
-  }
   if (planWriteDenials.length > 0) {
     findings.push("plan write permission denied");
   }
-  if (!planExists && planWritePermissions.length === 0 && !llmAgentsAfterCommand.includes("vela-build")) {
+  if (!planExists && planWritePermissions.length === 0) {
     findings.push("plan missing and no plan write attempt observed");
   }
   if (verificationCommandDenials.length > 0) {
@@ -805,10 +774,8 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
   return {
     findings,
     stageSwitch: {
-      buildPlanCommandSeen: agentStageDiagnostics.buildPlanCommandAgents.length > 0,
-      buildPlanCommandAgents: agentStageDiagnostics.buildPlanCommandAgents,
-      llmAgentsAfterCommand,
-      reachedVelaBuild: llmAgentsAfterCommand.includes("vela-build")
+      agentSwitchEvents: agentStageDiagnostics.agentSwitchEvents,
+      llmAgents: agentStageDiagnostics.llmAgents
     },
     permissions: {
       planWriteDenied: planWriteDenials.length,
@@ -820,13 +787,11 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
 function hasAgentStageDiagnostics(diagnostics) {
   if (!diagnostics) return false;
   return Boolean(
-    diagnostics.sessionCreatedAgent ||
-      diagnostics.buildPlanCommandAgents.length > 0 ||
+      diagnostics.sessionCreatedAgent ||
       diagnostics.agentSwitchEvents > 0 ||
-      diagnostics.llmAgentsAfterCommand.length > 0 ||
+      diagnostics.llmAgents.length > 0 ||
       diagnostics.globalDeniedTools.length > 0 ||
-      diagnostics.globalDeniedToolsAfterCommand.length > 0 ||
-      diagnostics.planningContractInBuildRequest ||
+      diagnostics.planningContractInNonPlannerRequest ||
       diagnostics.providerRetryErrors.length > 0
   );
 }

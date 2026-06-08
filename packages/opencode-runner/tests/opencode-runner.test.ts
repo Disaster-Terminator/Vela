@@ -6,16 +6,12 @@ import {
   buildStagePermissionRules,
   createOpenCodeHttpClient,
   createTaskScopedOpenCodeServer,
-  evaluatePlanToBuildGate,
   isPendingOpenCodeSessionRef,
   openCodePermissionProfiles,
   resolveOpenCodeExecutionSession,
   subscribeOpenCodeEvents,
   translateOpenCodeEvent,
-  VELA_BUILDER_AGENT,
   VELA_PLANNER_AGENT,
-  VELA_PLAN_READY_MARKER,
-  VELA_PLAN_TO_BUILD_COMMAND,
   buildVelaOpenCodeProfileFiles
 } from "../src/index.js";
 
@@ -231,9 +227,9 @@ describe("OpenCode runner adapter", () => {
     });
 
     await client.command("ses_bound", {
-      command: VELA_PLAN_TO_BUILD_COMMAND,
-      arguments: "task-1",
-      agent: VELA_BUILDER_AGENT,
+      command: "explain",
+      arguments: "src/app.ts",
+      agent: "agent",
       model: { providerID: "litellm-cloud", modelID: "gpt-5.1" }
     });
 
@@ -242,9 +238,9 @@ describe("OpenCode runner adapter", () => {
         method: "POST",
         url: "http://127.0.0.1:4096/api/session/ses_bound/command?directory=%2Ftmp%2Fvela-worktree",
         body: {
-          command: VELA_PLAN_TO_BUILD_COMMAND,
-          arguments: "task-1",
-          agent: VELA_BUILDER_AGENT,
+          command: "explain",
+          arguments: "src/app.ts",
+          agent: "agent",
           model: "litellm-cloud/gpt-5.1",
           parts: []
         }
@@ -796,49 +792,28 @@ describe("OpenCode runner adapter", () => {
     expect(buildStagePermissionRules("execution")).toEqual(buildPilotPermissionRules());
   });
 
-  it("defines the Vela OpenCode profile as agents, command, plugin, and vendored skills", () => {
+  it("defines the Vela OpenCode profile as Pilot, legacy planner, plugin, and vendored skills", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
+    const paths = files.map((file) => file.path);
 
     expect(config.agent.plan.hidden).toBe(true);
     expect(config.agent.build.hidden).toBe(true);
     expect(config.agent[VELA_PLANNER_AGENT].mode).toBe("primary");
-    expect(config.agent[VELA_BUILDER_AGENT].mode).toBe("primary");
     expect(config.agent[VELA_PLANNER_AGENT].hidden).toBeUndefined();
-    expect(config.agent[VELA_BUILDER_AGENT].hidden).toBeUndefined();
-    expect(config.command[VELA_PLAN_TO_BUILD_COMMAND].agent).toBe(VELA_BUILDER_AGENT);
+    expect(config.agent["vela-build"]).toBeUndefined();
+    expect(config.command).toBeUndefined();
     expect(config.plugin).toEqual(["./plugins/vela-workflow.mjs"]);
-    expect(files.map((file) => file.path)).toEqual(
+    expect(paths).toEqual(
       expect.arrayContaining([
         "agents/vela-plan.md",
-        "agents/vela-build.md",
-        "commands/build-plan.md",
         "plugins/vela-workflow.mjs",
         "skills/superpowers/using-superpowers/SKILL.md",
         "skills/superpowers/verification-before-completion/SKILL.md"
       ])
     );
+    expect(paths).not.toEqual(expect.arrayContaining(["agents/vela-build.md", "commands/build-plan.md"]));
     expect(files.find((file) => file.path === "agents/vela-plan.md")?.content).toContain("只编写和维护一个计划文件");
-  });
-
-  it("gates plan-to-build on the current ready plan", () => {
-    expect(evaluatePlanToBuildGate({ command: VELA_PLAN_TO_BUILD_COMMAND })).toEqual({ ok: false, reason: "missing_task_id" });
-    expect(
-      evaluatePlanToBuildGate({
-        command: VELA_PLAN_TO_BUILD_COMMAND,
-        taskId: "task-1",
-        planPath: ".vela/tasks/task-2/plan.md",
-        planText: VELA_PLAN_READY_MARKER
-      })
-    ).toEqual({ ok: false, reason: "wrong_plan_path" });
-    expect(
-      evaluatePlanToBuildGate({
-        command: VELA_PLAN_TO_BUILD_COMMAND,
-        taskId: "task-1",
-        planPath: ".vela/plan.md",
-        planText: `# Plan\n\n${VELA_PLAN_READY_MARKER}`
-      })
-    ).toEqual({ ok: true });
   });
 
   it("builds a safe task-scoped artifact workspace path", () => {

@@ -199,8 +199,7 @@ describe("track-task operator helper", () => {
       join(logRoot, "trace.log"),
       [
         `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`,
-        `INFO service=session.prompt session.id=${sessionId} command=build-plan agent=vela-build command`,
-        `INFO service=llm session.id=${sessionId} agent=vela-build mode=primary stream`,
+        `INFO service=llm session.id=${sessionId} agent=vela-pilot mode=primary stream`,
         `INFO service=permission permission=write pattern=.vela/tasks/${taskId}/plan.md action={"permission":"write","pattern":"*","action":"deny"} evaluated ${longPayload}`,
         `INFO service=permission permission=bash pattern=pnpm test action={"permission":"bash","pattern":"pnpm test","action":"deny"} evaluated ${longPayload}`,
         ...Array.from({ length: 40 }, (_, index) => `INFO service=permission permission=edit pattern=src/${index}.ts action={"permission":"edit","pattern":"*","action":"deny"} evaluated ${longPayload}`)
@@ -217,11 +216,10 @@ describe("track-task operator helper", () => {
     expect(evidence.permissionDenials.length).toBeLessThanOrEqual(24);
     expect(evidence.relevantEvents.length).toBeLessThanOrEqual(24);
     expect(report).toContain("diagnostic findings:");
-    expect(report).toContain("build-plan reached vela-build");
     expect(report).toContain("plan write permission denied");
     expect(report).toContain("verification command denied");
     expect(report).toContain("verification permission denials: 1");
-    expect(report).toContain("post-build-plan denied tools:");
+    expect(report).toContain("session global denied tools:");
     expect(report).not.toContain(longPayload);
   });
 
@@ -235,8 +233,7 @@ describe("track-task operator helper", () => {
       join(logRoot, "trace.log"),
       [
         `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`,
-        `INFO service=session.prompt session.id=${sessionId} command=build-plan agent=vela-build command`,
-        `INFO service=llm session.id=${sessionId} agent=vela-build mode=primary stream`,
+        `INFO service=llm session.id=${sessionId} agent=vela-pilot mode=primary stream`,
         `INFO service=permission permission=bash pattern=node -c backend/models/Article.js action={"permission":"bash","pattern":"*","action":"deny"} evaluated`
       ].join("\n")
     );
@@ -245,7 +242,7 @@ describe("track-task operator helper", () => {
 
     expect(evidence.verificationCommandDenials).toHaveLength(1);
     expect(evidence.diagnostics.findings).toContain("verification command denied");
-    expect(evidence.diagnostics.findings).toContain("delivery bash command denied by allowlist");
+    expect(evidence.diagnostics.findings).toContain("Pilot session still has broad tool denies");
   });
 
   it("keeps same-log trace diagnostics scoped to the requested session", () => {
@@ -260,8 +257,7 @@ describe("track-task operator helper", () => {
       join(logRoot, "trace.log"),
       [
         `INFO service=session id=${otherSessionId} directory=${join(root, ".vela/worktrees", otherTaskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"}] created`,
-        `INFO service=session.prompt session.id=${otherSessionId} command=build-plan agent=vela-build command`,
-        `INFO service=llm session.id=${otherSessionId} agent=vela-build mode=primary stream`,
+        `INFO service=llm session.id=${otherSessionId} agent=vela-pilot mode=primary stream`,
         `INFO service=permission permission=bash pattern=pnpm test action={"permission":"bash","pattern":"pnpm test","action":"deny"} evaluated`,
         `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan permission=[{"permission":"write","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"}] created`,
         `INFO service=permission permission=write pattern=.vela/tasks/${taskId}/plan.md action={"permission":"write","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"} evaluated`
@@ -270,13 +266,12 @@ describe("track-task operator helper", () => {
 
     const evidence = collectLocalTraceEvidence({ taskId, sessionId, projectRoot: root });
 
-    expect(evidence.agentStageDiagnostics.buildPlanCommandAgents).toEqual([]);
-    expect(evidence.agentStageDiagnostics.llmAgentsAfterCommand).toEqual([]);
+    expect(evidence.agentStageDiagnostics.llmAgents).toEqual([]);
     expect(evidence.verificationCommandDenials).toHaveLength(0);
     expect(evidence.planWritePermissions).toHaveLength(1);
   });
 
-  it("summarizes plan-to-build mixed state without requiring raw log scans", () => {
+  it("summarizes profile leakage and broad denies without requiring raw log scans", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-stage-mismatch-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
@@ -288,10 +283,9 @@ describe("track-task operator helper", () => {
       join(logRoot, "trace.log"),
       [
         `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"},{"permission":"write","pattern":"*","action":"deny"},{"permission":"bash","pattern":"*","action":"deny"}] created`,
-        `INFO service=session.prompt session.id=${sessionId} command=build-plan agent=vela-plan command`,
         "INFO service=bus type=session.next.agent.switched publishing",
-        `ERROR service=llm session.id=${sessionId} agent=vela-build error={"error":{"name":"AI_APICallError","requestBodyValues":{"messages":[{"role":"system","content":"# Vela Builder"},{"role":"user","content":"Vela planning contract:\\nRules:\\n- Stay in planning mode."}]},"statusCode":502,"responseBody":"{\\"error\\":\\"litellm_cloud_proxy_error\\"}","isRetryable":true}} stream error`,
-        `INFO service=llm session.id=${sessionId} agent=vela-build mode=primary stream`
+        `ERROR service=llm session.id=${sessionId} agent=vela-pilot error={"error":{"name":"AI_APICallError","requestBodyValues":{"messages":[{"role":"system","content":"# Vela Pilot"},{"role":"user","content":"Vela planning contract:\\nRules:\\n- Stay in planning mode."}]},"statusCode":502,"responseBody":"{\\"error\\":\\"litellm_cloud_proxy_error\\"}","isRetryable":true}} stream error`,
+        `INFO service=llm session.id=${sessionId} agent=vela-pilot mode=primary stream`
       ].join("\n")
     );
     writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
@@ -305,13 +299,12 @@ describe("track-task operator helper", () => {
 
     expect(report).toContain("agent stage diagnostics:");
     expect(report).toContain("session created agent: vela-plan");
-    expect(report).toContain("build-plan command agent: vela-plan");
     expect(report).toContain("agent switch events: 1");
-    expect(report).toContain("LLM agents after command: vela-build");
+    expect(report).toContain("LLM agents: vela-pilot");
     expect(report).toContain("session global denied tools: bash, edit, write");
-    expect(report).toContain("planning contract in build request: yes");
-    expect(report).toContain("mixed state: build agent inherited planning contract");
-    expect(report).not.toContain("mixed state: build agent still has plan-stage tool denies");
+    expect(report).toContain("planning contract leaked into non-planner request: yes");
+    expect(report).toContain("mixed state: planning contract leaked into non-planner request");
+    expect(report).toContain("mixed state: Pilot session still has broad tool denies");
     expect(report).toContain("provider retry errors: 1");
     expect(report).toContain("litellm_cloud_proxy_error");
   });

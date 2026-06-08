@@ -98,7 +98,7 @@ test.slow();
 
 test.skip(!process.env.VELA_E2E, "set VELA_E2E=1 to run. Requires pnpm dev.");
 
-test("legacy plan/build E2E agent cycle with state machine", async ({ page }) => {
+test("Pilot E2E agent cycle with state projection", async ({ page }) => {
   const rec = new Recorder();
   rec.push("test_started", { requirement });
   lastRecorder = rec;
@@ -196,45 +196,10 @@ test("legacy plan/build E2E agent cycle with state machine", async ({ page }) =>
       return false;
     }
 
-    // 4. Send /build-plan through the OpenCode Shell composer.
-    // The composer is a contenteditable <div data-component="prompt-input" role="textbox">,
-    // NOT a <textarea>. Use role="textbox" with the placeholder name to find it reliably.
-    async function sendBuildPlanInShell(): Promise<boolean> {
-      if (!(await isPageAlive())) return false;
-
-      const editor = page.locator('[data-component="prompt-input"][role="textbox"]').last();
-      const editorVisible = await editor.isVisible({ timeout: 3000 }).catch(() => false);
-      if (!editorVisible) {
-        rec.push("build_plan_no_composer");
-        return false;
-      }
-
-      await editor.click();
-      await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
-      await page.keyboard.press("Backspace");
-      await page.keyboard.type("/build-plan");
-      rec.push("typed_slash_command", { command: "/build-plan" });
-
-      const buildPlanCommand = page.locator('[data-slash-id="custom.build-plan"]').first();
-      const commandVisible = await buildPlanCommand.isVisible({ timeout: 5000 }).catch(() => false);
-      if (!commandVisible) {
-        const composerText = await editor.textContent().catch(() => "");
-        rec.push("build_plan_command_not_loaded", { composerText });
-        return false;
-      }
-      rec.push("build_plan_command_available");
-
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(250);
-      await page.keyboard.press("Enter");
-      rec.push("slash_command_submitted_via_composer");
-      return true;
-    }
-
-    // 4b. The main loop calls handleQuestionWizard() + sendBuildPlanInShell().
+    // 4b. The main loop answers the native Vela post-plan question.
 
     // 5. State machine: poll stage and react appropriately
-    let buildPlanSent = false;
+    let planQuestionAnswered = false;
     let planReadySince: number | undefined;
     let lastStageChange = Date.now();
     let lastVisibleActivity = Date.now(); // timestamp of last agent message change
@@ -335,28 +300,21 @@ test("legacy plan/build E2E agent cycle with state machine", async ({ page }) =>
       if (terminal.has(stage)) throw new Error(`Terminal: ${stage}`);
       if (done.has(stage)) break;
 
-      // 5c. Plan is ready — handle post-plan question, then send /build-plan directly.
-      //     No intermediate wait loops (regression source). If it doesn't work now,
-      //     the next loop iteration will retry after 2s.
+      // 5c. Plan is ready — answer the native post-plan question. Vela observes
+      //     the question reply and projects the same Pilot session into execution.
       if (stage === "plan_ready" || stage === "waiting_user") {
         if (planReadySince === undefined) {
           planReadySince = Date.now();
           rec.push("plan_ready_observed");
         }
 
-        if (!buildPlanSent) {
-          // Handle any visible question wizard (post-plan confirmation)
-          await handleQuestionWizard();
-
-          // Try to send the slash command directly
-          const sent = await sendBuildPlanInShell();
-          if (sent) {
-            buildPlanSent = true;
-            rec.push("build_plan_sent");
+        if (!planQuestionAnswered) {
+          planQuestionAnswered = await handleQuestionWizard();
+          if (planQuestionAnswered) {
+            rec.push("plan_question_answered");
             continue;
           }
 
-          // Failed to send — fail-fast if stuck too long
           if (Date.now() - planReadySince > composerIdleMs) {
             const waitedMs = Date.now() - planReadySince;
             let lastMessage = "";
@@ -368,9 +326,9 @@ test("legacy plan/build E2E agent cycle with state machine", async ({ page }) =>
             }
             rec.push("composer_stuck", { waitedMs, lastMessage });
             throw new Error(
-              `Could not send /build-plan ${composerIdleMs / 1000}s after plan_ready. ` +
+              `Could not answer Vela plan question ${composerIdleMs / 1000}s after plan_ready. ` +
               `Last visible message: "${lastMessage}". ` +
-              `Send returned false (composer not ready). ` +
+              `Question wizard did not complete. ` +
               `Inspect .vela/opencode/xdg/data/opencode/log/ for runtime logs.`
             );
           }

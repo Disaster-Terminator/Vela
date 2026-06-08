@@ -130,10 +130,8 @@ export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoo
     OPENCODE_DISABLE_PROJECT_CONFIG: env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "true",
     OPENCODE_ENABLE_QUESTION_TOOL: env.OPENCODE_ENABLE_QUESTION_TOOL ?? "true",
     // The vela-workflow plugin (see packages/opencode-runner/src/profile-files.ts)
-    // calls Vela API on command.execute.before to swap session permissions when
-    // the user runs the /build-plan slash command. Without these vars the plugin
-    // silently no-ops, the build session inherits the planner's deny permissions,
-    // and every edit/write/bash from the build agent gets rejected.
+    // calls Vela API when the native post-plan question is answered with
+    // "执行计划", so Vela can project the same Pilot session into execution.
     VELA_API_URL: env.VELA_API_URL ?? env.VELA_API_PUBLIC_URL,
     VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? env.VELA_API_URL
   };
@@ -149,6 +147,7 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
   const files =
     deps.profileFiles ??
     (await import("../packages/opencode-runner/dist/index.js")).buildVelaOpenCodeProfileFiles();
+  removeRetiredVelaProfileFiles(profileEnv.OPENCODE_CONFIG_DIR);
   for (const file of files) {
     const target = resolve(profileEnv.OPENCODE_CONFIG_DIR, file.path);
     mkdirSync(dirname(target), { recursive: true });
@@ -165,14 +164,25 @@ function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
     ? existing.plugin.filter((item) => typeof item === "string" && !isVelaManagedPluginPath(item))
     : [];
   const workflowPlugins = Array.isArray(workflow.plugin) ? workflow.plugin.filter((item) => typeof item === "string") : [];
+  const existingAgents = filterObjectEntries(isPlainObject(existing.agent) ? existing.agent : {}, ([key]) => !isVelaManagedAgentName(key));
+  const existingCommands = filterObjectEntries(isPlainObject(existing.command) ? existing.command : {}, ([key]) => !isVelaManagedCommandName(key));
   return `${JSON.stringify({
     ...existing,
     ...workflow,
     provider: existing.provider,
-    agent: { ...(isPlainObject(existing.agent) ? existing.agent : {}), ...(isPlainObject(workflow.agent) ? workflow.agent : {}) },
-    command: { ...(isPlainObject(existing.command) ? existing.command : {}), ...(isPlainObject(workflow.command) ? workflow.command : {}) },
+    agent: { ...existingAgents, ...(isPlainObject(workflow.agent) ? workflow.agent : {}) },
+    command: { ...existingCommands, ...(isPlainObject(workflow.command) ? workflow.command : {}) },
     plugin: uniqueWorkflowStrings([...existingPlugins, ...workflowPlugins])
   }, null, 2)}\n`;
+}
+
+function removeRetiredVelaProfileFiles(configDir) {
+  for (const relativePath of ["agents/vela-build.md", "commands/build-plan.md"]) {
+    const target = resolve(configDir, relativePath);
+    if (existsSync(target)) {
+      rmSync(target, { force: true });
+    }
+  }
 }
 
 function isVelaManagedPluginPath(value) {
@@ -184,6 +194,18 @@ function isVelaManagedPluginPath(value) {
     basename.startsWith("vela-workflow.") ||
     normalized.startsWith("superpowers@git+https://github.com/obra/superpowers.git")
   );
+}
+
+function isVelaManagedAgentName(value) {
+  return value === "plan" || value === "build" || value === "vela-pilot" || value === "vela-plan" || value === "vela-build";
+}
+
+function isVelaManagedCommandName(value) {
+  return value === "build-plan";
+}
+
+function filterObjectEntries(value, predicate) {
+  return Object.fromEntries(Object.entries(value).filter(predicate));
 }
 
 function parseJsonObject(content) {
