@@ -105,7 +105,12 @@ The effective model is OpenCode's model selection. In Vela's normal runtime,
 leave `VELA_OPENCODE_MODEL` empty and configure the desired model in the
 Vela-owned OpenCode profile's `opencode.json` `model` field. `VELA_OPENCODE_MODEL`
 is only an explicit runtime override; Vela does not own a model fallback chain
-and does not read ARK or DSL model environment variables at runtime.
+and does not read ARK or DSL model environment variables at runtime. Runtime
+overrides are not written back into `opencode.json`.
+
+The 5174 Vela task shell treats browser model selection as a user override only
+after the current task shell explicitly changes it. Historical workspace
+selection stored in browser local state is not a Vela task default.
 
 For local demos, pin the model by updating the ignored profile file:
 

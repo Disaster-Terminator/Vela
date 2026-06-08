@@ -154,14 +154,14 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
     mkdirSync(dirname(target), { recursive: true });
     const content =
       file.path === "opencode.json"
-        ? mergeOpenCodeWorkflowConfig(existsSync(target) ? readFileSync(target, "utf8") : "{}", file.content, profileEnv.VELA_OPENCODE_MODEL)
+        ? mergeOpenCodeWorkflowConfig(existsSync(target) ? readFileSync(target, "utf8") : "{}", file.content)
         : file.content;
     writeFileSync(target, content, "utf8");
   }
   return profileEnv;
 }
 
-function mergeOpenCodeWorkflowConfig(existingContent, workflowContent, defaultModel) {
+function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {
   const existing = parseJsonObject(existingContent);
   const workflow = parseJsonObject(workflowContent);
   const existingPlugins = Array.isArray(existing.plugin)
@@ -173,7 +173,6 @@ function mergeOpenCodeWorkflowConfig(existingContent, workflowContent, defaultMo
   return `${JSON.stringify({
     ...existing,
     ...workflow,
-    ...(typeof defaultModel === "string" && defaultModel.trim().length > 0 ? { model: defaultModel.trim() } : {}),
     provider: existing.provider,
     agent: { ...existingAgents, ...(isPlainObject(workflow.agent) ? workflow.agent : {}) },
     command: { ...existingCommands, ...(isPlainObject(workflow.command) ? workflow.command : {}) },

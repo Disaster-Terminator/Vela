@@ -262,6 +262,7 @@ describe("runtime dev launcher", () => {
       join(sourceConfigDir, "opencode.json"),
       JSON.stringify({
         $schema: "https://opencode.ai/config.json",
+        model: "metered/fast-model",
         provider: {
           metered: {
             name: "Metered",
@@ -383,6 +384,7 @@ describe("runtime dev launcher", () => {
       join(configDir, "opencode.json"),
       JSON.stringify({
         $schema: "https://opencode.ai/config.json",
+        model: "metered/fast-model",
         provider: {
           metered: {
             name: "Metered",
@@ -410,10 +412,19 @@ describe("runtime dev launcher", () => {
     );
     writeFileSync(join(configDir, ".metered_key"), "metered-secret\n");
 
-    const report = inspectOpenCodeProfile({ root });
+    const report = inspectOpenCodeProfile({
+      root,
+      env: {
+        VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+        VELA_OPENCODE_FALLBACK_MODEL: "volcano/legacy-fallback-model"
+      }
+    });
     const rendered = formatOpenCodeProfileInspection(report);
 
     expect(report.configDir).toBe(configDir);
+    expect(report.configModel).toBe("metered/fast-model");
+    expect(report.envModelOverride).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(report.deprecatedFallbackModel).toBe("volcano/legacy-fallback-model");
     expect(report.providers).toEqual([
       expect.objectContaining({
         id: "metered",
@@ -435,6 +446,10 @@ describe("runtime dev launcher", () => {
       })
     ]);
     expect(rendered).toContain("provider metered");
+    expect(rendered).toContain("configModel: metered/fast-model");
+    expect(rendered).toContain("envModelOverride: litellm-cloud/openai/deepseek-v4-flash");
+    expect(rendered).toContain("deprecatedFallbackModel: volcano/legacy-fallback-model (ignored)");
+    expect(rendered).toContain("browserModelSelection: legacy entries without modelSource=user are ignored as model overrides");
     expect(rendered).toContain(`rootConfigPath: ${join(root, "opencode.json")}`);
     expect(rendered).toContain("rootConfigExists: no");
     expect(rendered).toContain("sha256=");
@@ -554,7 +569,7 @@ describe("runtime dev launcher", () => {
     expect(usingSuperpowersSkill).toContain("不要默认加载完整 Superpowers 链路");
   });
 
-  it("pins the configured Vela OpenCode model into the generated profile default", async () => {
+  it("preserves the OpenCode profile model when an explicit runtime model override is configured", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-default-model-"));
     const profileRoot = join(root, ".vela/opencode");
     const configDir = join(profileRoot, "xdg/config/opencode");
@@ -562,10 +577,14 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(configDir, "opencode.json"),
       JSON.stringify({
+        model: "litellm-cloud/profile-default",
         provider: {
           "litellm-cloud": {
             name: "LiteLLM Cloud",
-            models: { "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" } }
+            models: {
+              "profile-default": { name: "profile-default" },
+              "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" }
+            }
           }
         }
       })
@@ -580,7 +599,7 @@ describe("runtime dev launcher", () => {
     );
     const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
 
-    expect(config.model).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(config.model).toBe("litellm-cloud/profile-default");
     expect(config.provider["litellm-cloud"].models["openai/deepseek-v4-flash"].name).toBe("openai/deepseek-v4-flash");
     expect(config.agent["vela-pilot"].mode).toBe("primary");
   });

@@ -6,8 +6,9 @@ import { createStore } from "solid-js/store"
 import { useModels } from "@/context/models"
 import { useProviders } from "@/hooks/use-providers"
 import { Persist, persisted } from "@/utils/persist"
+import { resolveVelaShell } from "@/utils/vela-launch"
 import { isVelaInternalAgent, preferredVelaAgent } from "@/vela/vela-api"
-import { cloneLocalState, migrateModelSelectionState, type LocalSavedState, type LocalState, type ModelKey } from "./local-state"
+import { cloneLocalState, explicitLocalModel, migrateModelSelectionState, workspaceModelSelectionScope, type LocalSavedState, type LocalState, type ModelKey } from "./local-state"
 import { cycleModelVariant, getConfiguredAgentVariant, resolveModelVariant } from "./model-variant"
 import { useSDK } from "./sdk"
 import { useSync } from "./sync"
@@ -33,6 +34,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       sync.data.agent.filter((item) => item.mode !== "subagent" && !item.hidden && !isVelaInternalAgent(item.name)),
     )
     const connected = createMemo(() => new Set(providers.connected().map((item) => item.id)))
+    const activeVelaShell = createMemo(() =>
+      resolveVelaShell({
+        params: new URLSearchParams(typeof location === "undefined" ? "" : location.search),
+      }).active,
+    )
 
     const [saved, setSaved] = persisted(
       {
@@ -91,7 +97,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
     const scope = createMemo<State | undefined>(() => {
       const session = id()
-      if (!session) return store.draft ?? saved.workspace
+      if (!session) return workspaceModelSelectionScope({ draft: store.draft, workspace: saved.workspace, activeVelaShell: activeVelaShell() })
       return saved.session[session] ?? handoff.get(handoffKey(sdk.directory, session))
     })
 
@@ -155,6 +161,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         }
 
         batch(() => {
+          const prev = scope()
           setStore("current", item.name)
           setStore("last", {
             type: "agent",
@@ -162,10 +169,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             model: item.model,
             variant: item.variant ?? null,
           })
-          const prev = scope()
           const next = {
             agent: item.name,
             model: item.model ?? prev?.model,
+            modelSource: item.model ? undefined : prev?.modelSource,
             variant: item.variant ?? prev?.variant,
           } satisfies State
           const session = id()
@@ -195,7 +202,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
     const current = () => {
       const item = firstModel(
-        () => scope()?.model,
+        () => explicitLocalModel(scope()),
         () => agent.current()?.model,
         fallback,
       )
@@ -216,10 +223,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const selected = () => scope()?.variant
 
     const snapshot = () => {
-      const model = current()
+      const explicitModel = explicitLocalModel(scope())
       return {
         agent: agent.current()?.name,
-        model: model ? { providerID: model.provider.id, modelID: model.id } : undefined,
+        model: explicitModel ? { ...explicitModel } : undefined,
+        modelSource: explicitModel ? "user" : undefined,
         variant: selected(),
       } satisfies State
     }
@@ -247,7 +255,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       recent,
       list: models.list,
       selected() {
-        return scope()?.model
+        return explicitLocalModel(scope())
       },
       cycle(direction: 1 | -1) {
         const items = recent()
@@ -273,12 +281,13 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             model: item ?? null,
             variant: selected(),
           })
-          write({ model: item })
+          write({ model: item, modelSource: item ? "user" : undefined })
           setSaved(
             "workspace",
             cloneLocalState({
               ...(saved.workspace ?? { agent: agent.current()?.name }),
               model: item,
+              modelSource: item ? "user" : undefined,
               variant: selected(),
             }),
           )

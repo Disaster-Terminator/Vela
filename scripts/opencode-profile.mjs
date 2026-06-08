@@ -31,6 +31,8 @@ export function inspectOpenCodeProfile(input = {}) {
   const configPath = join(configDir, "opencode.json");
   const rootConfigPath = join(root, "opencode.json");
   const rootConfigExists = existsSync(rootConfigPath);
+  const envModelOverride = nonEmptyString(env.VELA_OPENCODE_MODEL);
+  const deprecatedFallbackModel = nonEmptyString(env.VELA_OPENCODE_FALLBACK_MODEL);
 
   if (!existsSync(configPath)) {
     return {
@@ -41,6 +43,9 @@ export function inspectOpenCodeProfile(input = {}) {
       configPath,
       exists: false,
       configModel: undefined,
+      envModelOverride,
+      deprecatedFallbackModel,
+      browserModelSelectionRisk: browserModelSelectionRisk(),
       providers: []
     };
   }
@@ -61,6 +66,9 @@ export function inspectOpenCodeProfile(input = {}) {
     configPath,
     exists: true,
     configModel: typeof config.model === "string" ? config.model : undefined,
+    envModelOverride,
+    deprecatedFallbackModel,
+    browserModelSelectionRisk: browserModelSelectionRisk(),
     agents,
     commands,
     plugins,
@@ -80,7 +88,10 @@ export function formatOpenCodeProfileInspection(report) {
     `configDir: ${report.configDir}`,
     `configPath: ${report.configPath}`,
     `configExists: ${report.exists ? "yes" : "no"}`,
-    `configModel: ${report.configModel ?? "(not configured)"}`
+    `configModel: ${report.configModel ?? "(not configured)"}`,
+    `envModelOverride: ${report.envModelOverride ?? "(not set)"}`,
+    `deprecatedFallbackModel: ${report.deprecatedFallbackModel ? `${report.deprecatedFallbackModel} (ignored)` : "(not set)"}`,
+    `browserModelSelection: ${report.browserModelSelectionRisk}`
   ];
   if (!report.exists) {
     return lines.join("\n");
@@ -107,6 +118,14 @@ export function formatOpenCodeProfileInspection(report) {
     }
   }
   return lines.join("\n");
+}
+
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function browserModelSelectionRisk() {
+  return "legacy entries without modelSource=user are ignored as model overrides";
 }
 
 /**

@@ -1,8 +1,10 @@
 export type ModelKey = { providerID: string; modelID: string; variant?: string }
+export type LocalModelSource = "user"
 
 export type LocalState = {
   agent?: string
   model?: ModelKey
+  modelSource?: LocalModelSource
   variant?: string | null
 }
 
@@ -18,7 +20,23 @@ export const cloneLocalState = (value: LocalState | undefined) => {
   return {
     ...value,
     model: value.model ? { ...value.model } : undefined,
+    modelSource: value.modelSource,
   } satisfies LocalState
+}
+
+export const explicitLocalModel = (value: LocalState | undefined) => {
+  if (value?.modelSource !== "user") return
+  return value.model
+}
+
+export const workspaceModelSelectionScope = (input: {
+  draft?: LocalState
+  workspace?: LocalState
+  activeVelaShell: boolean
+}): LocalState | undefined => {
+  if (input.draft) return input.draft
+  if (input.activeVelaShell) return undefined
+  return input.workspace
 }
 
 export const migrateModelSelectionState = (value: unknown): LocalSavedState => {
