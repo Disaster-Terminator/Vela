@@ -51,7 +51,7 @@ This plan does not redo:
 - Modify: `packages/opencode-runner/src/index.ts`
 - Modify: `packages/opencode-runner/tests/opencode-runner.test.ts`
 
-- [ ] **Step 1: Add failing runner/API tests for `question.asked` + exact decision matching**
+- [x] **Step 1: Add failing runner/API tests for `question.asked` + exact decision matching**
 
   Add tests proving:
 
@@ -73,7 +73,7 @@ This plan does not redo:
 
   Expected before implementation: FAIL on missing question ask bridge or missing exact match.
 
-- [ ] **Step 2: Bridge current task `question.asked` from 5174**
+- [x] **Step 2: Bridge current task `question.asked` from 5174**
 
   In `apps/opencode-shell/src/pages/layout.tsx`, extend the current Vela shell event bridge:
 
@@ -86,7 +86,7 @@ This plan does not redo:
 
   Do not bridge permissions in this task.
 
-- [ ] **Step 3: Store and match native questions in API**
+- [x] **Step 3: Store and match native questions in API**
 
   In `apps/api/src/index.ts`:
 
@@ -103,7 +103,7 @@ This plan does not redo:
 
   Expected: PASS for exact question matching.
 
-- [ ] **Step 4: Sync artifacts before acting on `执行计划`**
+- [x] **Step 4: Sync artifacts before acting on `执行计划`**
 
   In `/api/tasks/:id/runtime-events`, when a matched Vela post-plan decision reply arrives:
 
@@ -116,7 +116,7 @@ This plan does not redo:
   - marker written but not yet synced: `planning -> plan_ready -> executing`;
   - marker absent: no execution.
 
-- [ ] **Step 5: Surface ignored post-plan decisions**
+- [x] **Step 5: Surface ignored post-plan decisions**
 
   If matched post-plan answer is `执行计划` but synced task is not `plan_ready`, append:
 
@@ -142,7 +142,7 @@ This plan does not redo:
 - Modify: `apps/web/tests/run-console.test.tsx`
 - Modify: `apps/opencode-shell/src/components/session/session-header.tsx` if PR button state needs the same message
 
-- [ ] **Step 1: Add failing API test for plugin verification failure detail**
+- [x] **Step 1: Add failing API test for plugin verification failure detail**
 
   Use a fixture equivalent to trace `197812...`:
 
@@ -157,7 +157,7 @@ This plan does not redo:
   - `controls.canCreatePr === false`;
   - snapshot includes a user-facing repair reason.
 
-- [ ] **Step 2: Expose repair reason in task snapshot**
+- [x] **Step 2: Expose repair reason in task snapshot**
 
   Extend snapshot shape minimally:
 
@@ -173,7 +173,7 @@ This plan does not redo:
   - reason: `plugin_verification_failed`
   - message: `代码改动后没有重新运行验证，已阻止进入 PR-ready。`
 
-- [ ] **Step 3: Render repair reason in 5173 task page**
+- [x] **Step 3: Render repair reason in 5173 task page**
 
   In `apps/web/src/runConsole.tsx`, when `model.task.stage === "needs_repair"` and repair exists:
 

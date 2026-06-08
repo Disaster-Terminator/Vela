@@ -1204,12 +1204,24 @@ function RunningDeliveryThread({
   return (
     <section className="running-delivery-thread" data-runtime-live-log="true" aria-label="运行记录">
       <TranscriptMessages model={model} endpoints={endpoints} onAction={onAction} />
+      <RepairNotice model={model} />
       <EvidenceSummary model={model} />
       {showPlanCard ? (
         <DeliveryPlanCard plan={model.plan} model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} />
       ) : null}
       <InlinePlanControls model={model} endpoints={endpoints} onAction={onAction} onRequestPlanRevision={onRequestPlanRevision} suppressPlanActions={showPlanCard} />
     </section>
+  );
+}
+
+function RepairNotice({ model }: { model: TaskPageViewModel }) {
+  if (model.task.stage !== "needs_repair" || !model.repair?.message) {
+    return null;
+  }
+  return (
+    <div className="task-repair-notice" role="status" data-task-repair-reason={model.repair.reason}>
+      {model.repair.message}
+    </div>
   );
 }
 

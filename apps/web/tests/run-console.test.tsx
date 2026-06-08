@@ -750,6 +750,25 @@ describe("Vela React run console", () => {
     expect(viewHtml).not.toContain("View PR");
   });
 
+  it("renders repair reasons without exposing PR creation", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "needs_repair",
+          controls: { canCreatePr: false },
+          repair: {
+            reason: "plugin_verification_failed",
+            message: "代码改动后没有重新运行验证，已阻止进入 PR-ready。"
+          },
+          pr: { status: "not_ready", url: null }
+        })}
+      />
+    );
+
+    expect(html).toContain("代码改动后没有重新运行验证，已阻止进入 PR-ready。");
+    expect(html).not.toContain("创建 PR");
+  });
+
   it("renders OpenCode event surfaces through reusable AI event cards", () => {
     const model = taskModel({
       stage: "executing",
@@ -1210,6 +1229,7 @@ function taskModel(input: {
   transcript?: TaskPageViewModel["transcript"];
   pr?: TaskPageViewModel["pr"];
   plan?: TaskPageViewModel["plan"];
+  repair?: { reason: string; message: string };
 }): TaskPageViewModel {
   return {
     task: {
@@ -1245,6 +1265,7 @@ function taskModel(input: {
       ...input.controls
     },
     runtimeNotice: input.runtimeNotice,
+    repair: input.repair,
     pr: input.pr ?? { status: "ready", url: null },
     sidePanel: {
       open: true,

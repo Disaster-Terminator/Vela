@@ -2270,3 +2270,14 @@ textarea {
   font-size: 12px;
   line-height: 1.35;
 }
+
+.task-repair-notice {
+  width: min(860px, 100%);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 10px;
+  background: rgba(113, 63, 18, 0.18);
+  color: #fde68a;
+  padding: 9px 11px;
+  font-size: 13px;
+  line-height: 1.4;
+}

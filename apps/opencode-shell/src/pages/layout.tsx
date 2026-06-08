@@ -418,7 +418,7 @@ export default function Layout(props: ParentProps) {
 
       const unsub = serverSDK.event.listen((e) => {
         const eventType = e.details?.type
-        if (eventType === "question.replied") {
+        if (eventType === "question.asked" || eventType === "question.replied") {
           const shell = velaShell()
           if (shell.active && shell.velaApiUrl && shell.velaTaskId && pathKey(e.name) === pathKey(currentDir())) {
             void postVelaRuntimeEvent(shell.velaApiUrl, shell.velaTaskId, {

@@ -206,6 +206,10 @@ export type TaskPageViewModel = {
     canCreatePr: boolean;
   };
   runtimeNotice?: string;
+  repair?: {
+    reason: string;
+    message: string;
+  };
   pr: {
     status: string;
     url: string | null;
@@ -249,6 +253,7 @@ export type TaskSnapshotDto = {
   logs?: {
     lines: string[];
   };
+  repair?: TaskPageViewModel["repair"];
   runtimeTimeline?: RuntimeTimelineItem[];
   controls?: TaskPageViewModel["controls"] & {
     canRun?: boolean;
@@ -372,6 +377,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
     },
     runtimeNotice: runtimeNoticeForSnapshot(snapshot),
+    repair: snapshot.repair,
     pr: snapshot.pr ?? {
       status: snapshot.task.stage === "pr_ready" ? "ready" : "not_ready",
       url: null

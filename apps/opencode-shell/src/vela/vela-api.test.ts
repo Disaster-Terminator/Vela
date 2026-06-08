@@ -183,6 +183,40 @@ describe("Vela artifact gate API", () => {
     ])
   })
 
+  it("posts native OpenCode question asked events without reshaping them", async () => {
+    const calls: string[] = []
+    const event = {
+      directory: "/tmp/worktree",
+      payload: {
+        type: "question.asked",
+        properties: {
+          id: "que_1",
+          sessionID: "ses_1",
+          questions: [
+            {
+              header: "Vela 下一步",
+              question: "计划已生成，下一步怎么处理？",
+              options: [{ label: "执行计划", description: "开始按当前计划实施改动。" }],
+            },
+          ],
+        },
+      },
+    }
+
+    const accepted = await postVelaRuntimeEvent("http://vela.test/", "task-1", event, async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(JSON.stringify({ accepted: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    })
+
+    expect(accepted).toBe(true)
+    expect(calls).toEqual([
+      `POST http://vela.test/api/tasks/task-1/runtime-events ${JSON.stringify(event)}`,
+    ])
+  })
+
   it("derives the titlebar PR action from the Vela task snapshot", () => {
     expect(velaPrActionState(undefined)).toEqual({ kind: "none" })
     expect(velaPrActionState({ task: { stage: "executing" }, controls: { canCreatePr: false }, pr: null })).toEqual({

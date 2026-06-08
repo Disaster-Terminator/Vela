@@ -15,7 +15,7 @@ import type {
   VerifyReport
 } from "@vela/core";
 import { isInternalRuntimeMessage, prHandoffPublicBody, prHandoffPublicTitle, prHandoffSourceMarkdown, runtimeTimelineFromEvents } from "@vela/core";
-import { createSqliteStorage, type SqliteStorage } from "@vela/storage";
+import { createSqliteStorage, type QuestionRequestRecord, type SqliteStorage } from "@vela/storage";
 import {
   buildVelaArtifactWorkspace,
   translateOpenCodeEvent,
@@ -341,20 +341,34 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (validation) return reply.code(409).send({ error: validation });
     const translated = translateOpenCodeEvent(request.body);
     const result = appendTranslatedOpenCodeEvent(storage, task, translated);
-    if (translated.type === "question_replied" && task.stage === "plan_ready") {
-      const decision = velaPlanDecisionFromAnswers(translated.answers);
+    if (translated.type === "question_replied") {
+      const matchedQuestion = matchedStoredQuestionRequest(storage, task.id, translated.questionId);
+      const decision = velaPlanDecisionAnswer(matchedQuestion, translated.answers);
       if (decision === "execute_plan") {
+        const synced = syncArtifacts(storage, task, options);
+        const syncedTask = synced.task;
+        if (syncedTask.stage !== "plan_ready" && syncedTask.stage !== "executing") {
+          appendEvent(storage, task.id, "runtime_event", syncedTask.stage, {
+            subtype: "plan_decision_ignored",
+            reason: "plan_not_ready",
+            questionId: translated.questionId
+          });
+          const repairedTask = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+          appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "post_plan_decision_before_plan_ready" });
+          return reply.code(202).send({ accepted: true, action: "pilot_plan_decision_ignored", task: repairedTask });
+        }
         const started = await startPilotExecution(storage, options, task.id, reply);
         if (!started) return;
         return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
       }
       if (decision === "request_review") {
-        appendEvent(storage, task.id, "runtime_event", task.stage, {
+        const synced = syncArtifacts(storage, task, options);
+        appendEvent(storage, task.id, "runtime_event", synced.task.stage, {
           subtype: "plan_review_requested",
           questionId: translated.questionId,
           mode: "pilot_subagent_review"
         });
-        return reply.code(202).send({ accepted: true, action: "pilot_request_plan_review", task });
+        return reply.code(202).send({ accepted: true, action: "pilot_request_plan_review", task: synced.task });
       }
       if (decision === "revise_plan") {
         appendEvent(storage, task.id, "runtime_event", task.stage, {
@@ -828,6 +842,30 @@ function hasFailedPluginVerificationStatus(worktreePath: string) {
   }
 }
 
+function pluginVerificationRepair(worktreePath: string) {
+  if (!hasFailedPluginVerificationStatus(worktreePath)) return undefined;
+  return {
+    reason: "plugin_verification_failed",
+    message: "代码改动后没有重新运行验证，已阻止进入 PR-ready。"
+  };
+}
+
+function taskRepair(events: TaskEvent[], runtimeBinding: TaskRuntimeBinding | undefined) {
+  const pluginRepair = runtimeBinding ? pluginVerificationRepair(runtimeBinding.worktree.path) : undefined;
+  if (pluginRepair) return pluginRepair;
+
+  const latestRepairReason = [...events]
+    .reverse()
+    .find((event) => event.type === "stage_transitioned" && event.stage === "needs_repair" && typeof event.payload.reason === "string")?.payload.reason;
+  if (latestRepairReason === "post_plan_decision_before_plan_ready") {
+    return {
+      reason: latestRepairReason,
+      message: "已收到“执行计划”，但计划文件还没有 ready marker，已阻止进入执行。"
+    };
+  }
+  return undefined;
+}
+
 function hasPassedPluginVerificationStatus(worktreePath: string) {
   const statusPath = join(worktreePath, ".vela", "verification-status.json");
   if (!existsSync(statusPath)) return false;
@@ -1040,6 +1078,43 @@ function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, a
   return velaPlanDecisionFromAnswers(answers);
 }
 
+function matchedStoredQuestionRequest(storage: SqliteStorage, taskId: string, backendQuestionId: string): OpenCodeQuestionRequest | undefined {
+  const record = [...storage.listQuestionRequests(taskId)]
+    .reverse()
+    .find((question) => question.backendQuestionId === backendQuestionId && question.status === "pending");
+  return record ? storedQuestionRequest(record) : undefined;
+}
+
+function storedQuestionRequest(record: QuestionRequestRecord): OpenCodeQuestionRequest | undefined {
+  const questions = Array.isArray(record.payload.questions) ? record.payload.questions.map(storedQuestionInfo).filter((item): item is OpenCodeQuestionRequest["questions"][number] => Boolean(item)) : [];
+  if (questions.length === 0) return undefined;
+  return {
+    id: record.backendQuestionId ?? record.id,
+    sessionID: "",
+    questions
+  };
+}
+
+function storedQuestionInfo(value: unknown): OpenCodeQuestionRequest["questions"][number] | undefined {
+  if (!isJsonRecord(value)) return undefined;
+  return {
+    header: typeof value.header === "string" ? value.header : "",
+    question: typeof value.question === "string" ? value.question : "",
+    options: Array.isArray(value.options)
+      ? value.options.filter(isJsonRecord).map((option) => ({
+          label: typeof option.label === "string" ? option.label : "",
+          description: typeof option.description === "string" ? option.description : ""
+        }))
+      : [],
+    multiple: typeof value.multiple === "boolean" ? value.multiple : undefined,
+    custom: typeof value.custom === "boolean" ? value.custom : undefined
+  };
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function velaPlanDecisionFromAnswers(answers: string[][]) {
   if (answers[0]?.includes("执行计划")) return "execute_plan";
   if (answers[0]?.includes("请求高标准审查")) return "request_review";
@@ -1210,6 +1285,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const pr = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
   const runtimeBinding = storage.getRuntimeBinding(task.id);
   const failedPluginVerification = runtimeBinding ? hasFailedPluginVerificationStatus(runtimeBinding.worktree.path) : false;
+  const repair = taskRepair(events, runtimeBinding);
   const failedPrHandoffVerification = Boolean(prHandoffVerificationFailureReason(prHandoff));
   const hasVerificationEvidence = verify?.status === "passed" || (runtimeBinding ? hasPassedPluginVerificationStatus(runtimeBinding.worktree.path) : false);
   const prHandoffReady = task.stage === "pr_ready" && hasVerificationEvidence && !failedPluginVerification && !failedPrHandoffVerification;
@@ -1221,6 +1297,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     events,
     timeline: runtimeTimelineFromEvents(events),
     logs: { lines: publicLogLines(events) },
+    repair,
     blockingInteraction: blockingInteraction(storage, task),
     verify: verify ?? null,
     pr: pr
