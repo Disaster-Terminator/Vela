@@ -144,6 +144,23 @@ export type TaskBlockingInteractionViewModel =
       permission: TaskPermissionViewModel;
     };
 
+export type PrReadyGateReason =
+  | "missing_pr_handoff"
+  | "missing_commit"
+  | "verification_missing"
+  | "verification_failed"
+  | "commit_mismatch"
+  | "pending_question"
+  | "pending_permission"
+  | "api_binding_error";
+
+export type PrReadyGateViewModel = {
+  ready: boolean;
+  reasons: PrReadyGateReason[];
+  commitSha?: string;
+  handoffCommitSha?: string;
+};
+
 export type TaskPlanViewModel = {
   goal: string;
   files: string[];
@@ -210,6 +227,7 @@ export type TaskPageViewModel = {
     reason: string;
     message: string;
   };
+  prReadyGate?: PrReadyGateViewModel;
   pr: {
     status: string;
     url: string | null;
@@ -258,6 +276,7 @@ export type TaskSnapshotDto = {
   controls?: TaskPageViewModel["controls"] & {
     canRun?: boolean;
   };
+  prReadyGate?: PrReadyGateViewModel;
   pr?: TaskPageViewModel["pr"];
   runtime: null | {
     status: string;
@@ -378,6 +397,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     },
     runtimeNotice: runtimeNoticeForSnapshot(snapshot),
     repair: snapshot.repair,
+    prReadyGate: snapshot.prReadyGate,
     pr: snapshot.pr ?? {
       status: snapshot.task.stage === "pr_ready" ? "ready" : "not_ready",
       url: null
@@ -414,6 +434,23 @@ function runtimeNoticeForSnapshot(snapshot: TaskSnapshotDto): string | undefined
     return undefined;
   }
   return "这个历史任务缺少运行时绑定，需要用同一需求创建新的 runtime 任务。";
+}
+
+const prReadyGateReasonLabels: Record<PrReadyGateReason, string> = {
+  missing_pr_handoff: "缺少 .vela/pr.md",
+  missing_commit: "缺少本地提交",
+  verification_missing: "缺少验证通过证据",
+  verification_failed: "验证失败",
+  commit_mismatch: "PR handoff 与当前提交不一致",
+  pending_question: "仍有待回答问题",
+  pending_permission: "仍有待处理权限",
+  api_binding_error: "任务运行时绑定异常"
+};
+
+export function prReadyGateNotice(gate: PrReadyGateViewModel): string {
+  if (gate.ready) return "PR 已就绪";
+  const labels = gate.reasons.map((reason) => prReadyGateReasonLabels[reason] ?? reason);
+  return `PR 未就绪：${labels.join("、")}`;
 }
 
 export function applyTaskEventToSnapshot(snapshot: TaskSnapshotDto, event: TaskStreamEventDto): TaskSnapshotDto {
@@ -660,6 +697,8 @@ export function renderTaskView(model: TaskPageViewModel): string {
           ? `<a data-pr-link href="${escapeHtml(model.pr.url)}">查看 PR</a>`
           : model.controls.canCreatePr
             ? `<button data-action="create-pr" data-api-endpoint="${endpoints.createPr}">创建 PR</button>`
+            : model.prReadyGate && !model.prReadyGate.ready
+              ? `<span data-pr-ready-gate>${escapeHtml(prReadyGateNotice(model.prReadyGate))}</span>`
             : ""
       }
     </header>

@@ -291,6 +291,35 @@ describe("Codex-like Vela web shell", () => {
     expect(model.runtimeNotice).toContain("缺少运行时绑定");
   });
 
+  it("projects PR-ready gate reasons from task snapshots", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add word count",
+        stage: "executing",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      controls: { canAcceptPlan: false, canRun: false, canStop: true, canVerify: false, canRetry: false, canCreatePr: false },
+      prReadyGate: {
+        ready: false,
+        reasons: ["missing_pr_handoff", "verification_missing"]
+      },
+      runtime: {
+        status: "executing",
+        worktree: { branch: "vela/task-1" },
+        controls: { canSteer: true, canStop: true, canCreatePr: false }
+      }
+    });
+
+    expect(model.prReadyGate).toEqual({
+      ready: false,
+      reasons: ["missing_pr_handoff", "verification_missing"]
+    });
+  });
+
   it("does not render internal DSL fallback diagnostics as task transcript messages", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {

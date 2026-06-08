@@ -228,6 +228,14 @@ describe("Vela artifact gate API", () => {
     })
     expect(
       velaPrActionState({
+        task: { stage: "executing" },
+        controls: { canCreatePr: false },
+        prReadyGate: { ready: false, reasons: ["missing_pr_handoff", "verification_missing"] },
+        pr: null,
+      }),
+    ).toEqual({ kind: "none", label: "PR 未就绪：缺少 .vela/pr.md、缺少验证通过证据" })
+    expect(
+      velaPrActionState({
         task: { stage: "pr_ready" },
         controls: { canCreatePr: true },
         pr: { status: "ready", url: null, title: "实现 PR 闭环" },

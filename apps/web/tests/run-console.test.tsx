@@ -750,6 +750,26 @@ describe("Vela React run console", () => {
     expect(viewHtml).not.toContain("View PR");
   });
 
+  it("renders PR-ready gate reasons when PR creation is blocked", () => {
+    const html = renderToStaticMarkup(
+      <TaskPage
+        model={taskModel({
+          stage: "executing",
+          controls: { canCreatePr: false },
+          pr: { status: "not_ready", url: null },
+          prReadyGate: {
+            ready: false,
+            reasons: ["missing_pr_handoff", "verification_missing"]
+          }
+        })}
+      />
+    );
+
+    expect(html).toContain("data-pr-ready-gate");
+    expect(html).toContain("PR 未就绪：缺少 .vela/pr.md、缺少验证通过证据");
+    expect(html).not.toContain("创建 PR");
+  });
+
   it("renders repair reasons without exposing PR creation", () => {
     const html = renderToStaticMarkup(
       <TaskPage
@@ -1230,6 +1250,7 @@ function taskModel(input: {
   pr?: TaskPageViewModel["pr"];
   plan?: TaskPageViewModel["plan"];
   repair?: { reason: string; message: string };
+  prReadyGate?: TaskPageViewModel["prReadyGate"];
 }): TaskPageViewModel {
   return {
     task: {
@@ -1266,6 +1287,7 @@ function taskModel(input: {
     },
     runtimeNotice: input.runtimeNotice,
     repair: input.repair,
+    prReadyGate: input.prReadyGate,
     pr: input.pr ?? { status: "ready", url: null },
     sidePanel: {
       open: true,

@@ -47,6 +47,7 @@ export type VelaTaskSnapshot = {
   controls?: {
     canCreatePr?: boolean
   }
+  prReadyGate?: VelaPrReadyGate
   pr?: {
     status?: string
     url?: string | null
@@ -54,8 +55,25 @@ export type VelaTaskSnapshot = {
   } | null
 }
 
+export type VelaPrReadyGateReason =
+  | "missing_pr_handoff"
+  | "missing_commit"
+  | "verification_missing"
+  | "verification_failed"
+  | "commit_mismatch"
+  | "pending_question"
+  | "pending_permission"
+  | "api_binding_error"
+
+export type VelaPrReadyGate = {
+  ready: boolean
+  reasons: VelaPrReadyGateReason[]
+  commitSha?: string
+  handoffCommitSha?: string
+}
+
 export type VelaPrAction =
-  | { kind: "none" }
+  | { kind: "none"; label?: string }
   | { kind: "create"; label: "创建 PR" }
   | { kind: "view"; label: "查看 PR"; url: string }
 
@@ -161,7 +179,24 @@ export function velaPrActionState(snapshot: VelaTaskSnapshot | undefined): VelaP
   const url = snapshot?.pr?.url
   if (url) return { kind: "view", label: "查看 PR", url }
   if (snapshot?.controls?.canCreatePr) return { kind: "create", label: "创建 PR" }
-  return { kind: "none" }
+  const notice = snapshot?.prReadyGate && !snapshot.prReadyGate.ready ? velaPrReadyGateNotice(snapshot.prReadyGate) : undefined
+  return notice ? { kind: "none", label: notice } : { kind: "none" }
+}
+
+const prReadyGateReasonLabels: Record<VelaPrReadyGateReason, string> = {
+  missing_pr_handoff: "缺少 .vela/pr.md",
+  missing_commit: "缺少本地提交",
+  verification_missing: "缺少验证通过证据",
+  verification_failed: "验证失败",
+  commit_mismatch: "PR handoff 与当前提交不一致",
+  pending_question: "仍有待回答问题",
+  pending_permission: "仍有待处理权限",
+  api_binding_error: "任务运行时绑定异常",
+}
+
+export function velaPrReadyGateNotice(gate: VelaPrReadyGate): string {
+  if (gate.ready) return "PR 已就绪"
+  return `PR 未就绪：${gate.reasons.map((reason) => prReadyGateReasonLabels[reason] ?? reason).join("、")}`
 }
 
 export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {

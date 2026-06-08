@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -1538,6 +1538,76 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("reports concrete PR-ready gate reasons in task snapshots", async () => {
+    const unbound = buildApiApp({ databasePath: ":memory:" });
+    const unboundCreated = await unbound.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const unboundSnapshot = await unbound.inject({ method: "GET", url: `/api/tasks/${unboundCreated.json().task.id}/snapshot` });
+
+    expect(unboundSnapshot.json().prReadyGate).toMatchObject({
+      ready: false,
+      reasons: ["api_binding_error", "missing_pr_handoff", "verification_missing"]
+    });
+    await unbound.close();
+
+    const worktree = mkdtempSync(join(tmpdir(), "vela-pr-ready-gate-"));
+    let head = "base";
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: `${head}\n` };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree, `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+
+    const noHandoff = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(noHandoff.json().prReadyGate).toMatchObject({
+      ready: false,
+      reasons: ["missing_pr_handoff", "missing_commit", "verification_missing"]
+    });
+
+    writePrHandoff(
+      worktree,
+      [
+        "# 修复导航状态同步",
+        "",
+        "## 变更摘要",
+        "- 修复导航状态和任务执行状态的同步。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。"
+      ].join("\n")
+    );
+    head = "head-1";
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const missingVerification = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(missingVerification.json().prReadyGate.reasons).toContain("verification_missing");
+
+    writePluginVerificationStatus(worktree, taskId, false);
+    const failedVerification = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(failedVerification.json().prReadyGate.reasons).toContain("verification_failed");
+
+    writePluginVerificationStatus(worktree, taskId, true);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    rmSync(join(worktree, ".vela", "pr.md"));
+    head = "head-2";
+    const commitMismatch = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(commitMismatch.json().prReadyGate.reasons).toContain("commit_mismatch");
+
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/runtime-events`, payload: postPlanQuestionAskedEvent(worktree) });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/runtime-events`, payload: permissionAskedEvent(worktree) });
+    const pendingInteraction = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    expect(pendingInteraction.json().prReadyGate.reasons).toEqual(expect.arrayContaining(["pending_question", "pending_permission"]));
+
+    await app.close();
+  });
+
   it("does not promote legacy nested PR handoff artifacts from inside the worktree", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-pr-handoff-legacy-nested-"));
     let taskId = "";
@@ -1881,6 +1951,23 @@ function questionRepliedEvent(worktree: string, answers: string[][]) {
         requestID: "que_plan_decision",
         sessionID: "ses_task",
         answers
+      }
+    }
+  };
+}
+
+function permissionAskedEvent(worktree: string) {
+  return {
+    directory: worktree,
+    payload: {
+      type: "permission.asked",
+      properties: {
+        id: "perm_push",
+        sessionID: "ses_task",
+        permission: "bash",
+        patterns: ["git push"],
+        always: [],
+        metadata: { command: "git push" }
       }
     }
   };

@@ -80,6 +80,23 @@ export type RuntimeStatusReport = {
   missing: string[];
 };
 
+type PrReadyGateReason =
+  | "missing_pr_handoff"
+  | "missing_commit"
+  | "verification_missing"
+  | "verification_failed"
+  | "commit_mismatch"
+  | "pending_question"
+  | "pending_permission"
+  | "api_binding_error";
+
+type PrReadyGate = {
+  ready: boolean;
+  reasons: PrReadyGateReason[];
+  commitSha?: string;
+  handoffCommitSha?: string;
+};
+
 export type CreatePrRequest = {
   title?: string;
   body?: string;
@@ -1385,7 +1402,15 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
   const repair = taskRepair(task, events, runtimeBinding);
   const failedPrHandoffVerification = Boolean(prHandoffVerificationFailureReason(prHandoff));
   const hasVerificationEvidence = verify?.status === "passed" || (runtimeBinding ? hasPassedPluginVerificationStatus(runtimeBinding.worktree.path) : false);
-  const prHandoffReady = task.stage === "pr_ready" && hasVerificationEvidence && !failedPluginVerification && !failedPrHandoffVerification;
+  const prReadyGate = prReadyGateForTask(storage, task, options, {
+    binding: runtimeBinding,
+    prHandoff,
+    verify,
+    failedPluginVerification,
+    failedPrHandoffVerification,
+    hasVerificationEvidence
+  });
+  const prHandoffReady = task.stage === "pr_ready" && prReadyGate.ready;
   return {
     task,
     plan,
@@ -1397,6 +1422,7 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     repair,
     blockingInteraction: blockingInteraction(storage, task),
     verify: verify ?? null,
+    prReadyGate,
     pr: pr
       ?? (prHandoff && prHandoffReady
         ? {
@@ -1415,6 +1441,44 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
       canCreatePr: prHandoffReady
     },
     shellTarget: taskShellTarget(storage, options, task)
+  };
+}
+
+function prReadyGateForTask(
+  storage: SqliteStorage,
+  task: Task,
+  options: BuildApiAppOptions,
+  input: {
+    binding: TaskRuntimeBinding | undefined;
+    prHandoff: PrHandoffArtifact | undefined;
+    verify: VerifyReport | undefined;
+    failedPluginVerification: boolean;
+    failedPrHandoffVerification: boolean;
+    hasVerificationEvidence: boolean;
+  }
+): PrReadyGate {
+  const reasons: PrReadyGateReason[] = [];
+  const pendingQuestion = storage.listQuestionRequests(task.id).some((item) => item.status === "pending");
+  const pendingPermission = storage.listPermissionRequests(task.id).some((item) => item.status === "pending");
+  const commitSha = input.binding ? currentWorktreeHeadAfterBase(input.binding, options) : undefined;
+
+  if (!input.binding) reasons.push("api_binding_error");
+  if (!input.prHandoff) reasons.push("missing_pr_handoff");
+  if (input.binding && !commitSha) reasons.push("missing_commit");
+  if (input.failedPluginVerification || input.failedPrHandoffVerification || input.verify?.status === "failed") {
+    reasons.push("verification_failed");
+  } else if (!input.hasVerificationEvidence) {
+    reasons.push("verification_missing");
+  }
+  if (input.prHandoff && commitSha && input.prHandoff.commitSha !== commitSha) reasons.push("commit_mismatch");
+  if (pendingQuestion) reasons.push("pending_question");
+  if (pendingPermission) reasons.push("pending_permission");
+
+  return {
+    ready: reasons.length === 0,
+    reasons,
+    ...(commitSha ? { commitSha } : {}),
+    ...(input.prHandoff?.commitSha ? { handoffCommitSha: input.prHandoff.commitSha } : {})
   };
 }
 

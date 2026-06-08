@@ -179,6 +179,10 @@ export function SessionHeader() {
     const action = velaPrAction()
     return action.kind === "none" ? undefined : action
   })
+  const velaPrReadyNotice = createMemo(() => {
+    const action = velaPrAction()
+    return action.kind === "none" ? action.label : undefined
+  })
   const viewVelaPrAction = createMemo(() => {
     const action = velaPrAction()
     return action.kind === "view" ? action : undefined
@@ -528,6 +532,15 @@ export function SessionHeader() {
                       )}
                     </Show>
                   </Tooltip>
+                  )}
+                </Show>
+                <Show when={velaPrReadyNotice()}>
+                  {(notice) => (
+                    <Tooltip value={notice()} placement="bottom">
+                      <span class="text-11-regular text-text-weaker max-w-56 truncate" data-vela-pr-ready-gate>
+                        {notice()}
+                      </span>
+                    </Tooltip>
                   )}
                 </Show>
                 <Show when={status()}>

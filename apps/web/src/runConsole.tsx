@@ -40,7 +40,7 @@ import type { RuntimeStatusResponse, TaskListItemDto } from "./apiClient.js";
 import { useBrowserVoiceInput, voiceDisplayText, type ComposerSelection, type VoiceInsertion, type VoiceStatus } from "./browserVoiceInput.js";
 import { cn } from "./lib/utils.js";
 import { parseDiffStats } from "./lib/utils.js";
-import { velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
+import { prReadyGateNotice, velaApiEndpointsForTask, type TaskPageViewModel } from "./index.js";
 import { runtimeOperationsFromTimeline } from "./runtimeTimelineView.js";
 import { taskStageLabel } from "./stageLabels.js";
 import { browserThemeStorage, readRememberedThemeMode, rememberThemeMode, resolveThemeMode, type ThemeMode } from "./themePreference.js";
@@ -1578,6 +1578,10 @@ function TaskTopbar({
           {creatingPr ? <LoaderCircle aria-hidden="true" size={16} /> : <GitPullRequest aria-hidden="true" size={16} />}
           {creatingPr ? "创建中" : "创建 PR"}
         </Button>
+      ) : model.prReadyGate && !model.prReadyGate.ready ? (
+        <span className="topbar-pr-ready-gate" data-pr-ready-gate>
+          {prReadyGateNotice(model.prReadyGate)}
+        </span>
       ) : null}
       </div>
     </header>
