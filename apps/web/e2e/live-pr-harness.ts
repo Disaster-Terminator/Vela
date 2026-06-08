@@ -1,0 +1,70 @@
+import type { Page } from "@playwright/test";
+
+export type LiveAgentRecorder = {
+  push(event: string, data?: Record<string, unknown>): void;
+};
+
+const noopRecorder: LiveAgentRecorder = { push() {} };
+
+export async function answerVisibleQuestionWithFirstOption(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
+  const wizard = page.locator('[data-question-wizard="true"]').first();
+  if (!(await wizard.isVisible({ timeout: 1000 }).catch(() => false))) {
+    return false;
+  }
+  recorder.push("question_wizard_detected");
+
+  for (let step = 0; step < 12; step += 1) {
+    const confirmation = wizard.locator('[data-question-confirmation="true"]').first();
+    if (await confirmation.isVisible({ timeout: 500 }).catch(() => false)) {
+      await wizard.locator('[data-action="answer-question"]').first().click();
+      recorder.push("question_answer_clicked");
+      await wizard.waitFor({ state: "hidden", timeout: 30_000 }).catch(() => undefined);
+      return !(await wizard.isVisible({ timeout: 500 }).catch(() => false));
+    }
+
+    const option = wizard.locator("[data-question-option]").first();
+    if (!(await option.isVisible({ timeout: 1000 }).catch(() => false))) {
+      recorder.push("question_option_missing");
+      return false;
+    }
+    const label = await option.getAttribute("data-question-option");
+    await option.click();
+    recorder.push("question_first_option_clicked", { label: label ?? "" });
+
+    if (await confirmation.isVisible({ timeout: 500 }).catch(() => false)) {
+      continue;
+    }
+
+    const next = wizard.locator('[data-action="next-question"]').first();
+    if (await next.isVisible({ timeout: 500 }).catch(() => false)) {
+      await next.click();
+      recorder.push("question_next_clicked");
+    }
+  }
+
+  recorder.push("question_wizard_timeout");
+  return false;
+}
+
+export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
+  const permission = page.locator('[data-task-input-blocked="permission"], [data-ai-event-card="permission"]').first();
+  if (!(await permission.isVisible({ timeout: 1000 }).catch(() => false))) {
+    return false;
+  }
+  await permission.locator('[data-action="allow-permission-once"]').first().click();
+  recorder.push("permission_allow_once_clicked");
+  await permission.waitFor({ state: "hidden", timeout: 30_000 }).catch(() => undefined);
+  return true;
+}
+
+export async function createPrFromVisibleButton(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
+  const button = page.locator('[data-action="create-pr"]').first();
+  if (!(await button.isVisible({ timeout: 1000 }).catch(() => false))) {
+    return false;
+  }
+  await button.click();
+  recorder.push("create_pr_clicked");
+  await page.locator('[data-action="view-pr"]').first().waitFor({ state: "visible", timeout: 120_000 });
+  recorder.push("view_pr_visible");
+  return true;
+}

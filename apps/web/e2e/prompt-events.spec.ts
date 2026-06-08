@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { answerVisibleQuestionWithFirstOption, approveVisiblePermissionOnce, createPrFromVisibleButton } from "./live-pr-harness";
 
 const appBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const taskId = "prompt-events-fixture";
@@ -329,6 +330,147 @@ test("create PR shows pending feedback and updates to the created PR state", asy
   releaseCreatePr?.();
   await expect(page.getByRole("link", { name: /查看 PR/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /#42/ })).toBeVisible();
+});
+
+test("auto acceptance harness clicks question, permission, and create PR through public UI", async ({ page }) => {
+  const now = "2026-05-24T00:00:00.000Z";
+  const autoTaskId = "auto-acceptance-fixture";
+  let state: "question" | "permission" | "pr_ready" | "pr_created" = "question";
+  const questionReplies: unknown[] = [];
+  const permissionReplies: unknown[] = [];
+  const prRequests: unknown[] = [];
+  const observations: string[] = [];
+
+  await page.addInitScript(() => {
+    class EmptyEventSource {
+      constructor(public url: string) {}
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+
+    Object.defineProperty(window, "EventSource", {
+      configurable: true,
+      writable: true,
+      value: EmptyEventSource
+    });
+  });
+
+  await page.route(`**/api/tasks/${autoTaskId}/snapshot`, async (route) => {
+    const question =
+      state === "question"
+        ? {
+            kind: "question",
+            source: "opencode_runtime",
+            question: {
+              answerMode: "runtime_question",
+              questionId: "que-auto-1",
+              questions: [
+                {
+                  header: "下一步",
+                  question: "计划已生成，下一步怎么处理？",
+                  options: [
+                    { label: "执行计划", description: "开始按当前计划实施改动。" },
+                    { label: "请求高标准审查", description: "先让子代理审查。" }
+                  ],
+                  multiple: false,
+                  custom: false
+                }
+              ]
+            }
+          }
+        : null;
+    const permission =
+      state === "permission"
+        ? {
+            id: "perm-auto-1",
+            title: "bash",
+            command: "pnpm test",
+            risk: "verification",
+            patterns: ["pnpm test"]
+          }
+        : null;
+
+    await route.fulfill({
+      json: {
+        task: {
+          id: autoTaskId,
+          title: "Auto acceptance fixture",
+          stage: state === "pr_created" ? "pr_created" : "pr_ready",
+          createdAt: now,
+          updatedAt: now
+        },
+        artifacts: [],
+        events: [],
+        transcript: [],
+        permissions: permission ? [permission] : [],
+        blockingInteraction: question ?? (permission ? { kind: "permission", source: "opencode_runtime", permission } : null),
+        controls: {
+          canAcceptPlan: false,
+          canRun: false,
+          canStop: false,
+          canVerify: false,
+          canRetry: false,
+          canCreatePr: state === "pr_ready"
+        },
+        pr: {
+          status: state === "pr_created" ? "created" : state === "pr_ready" ? "ready" : "not_ready",
+          url: state === "pr_created" ? "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/77" : null
+        },
+        diff: { files: ["frontend/src/routes/Article/Article.jsx"], unifiedDiff: "+status", source: "change_artifact" },
+        logs: { lines: ["stage projected"] },
+        runtime: {
+          status: state === "pr_created" ? "completed" : "executing",
+          worktree: { branch: "vela/auto-acceptance-fixture" },
+          controls: { canSteer: true, canStop: false, canCreatePr: state === "pr_ready" }
+        }
+      }
+    });
+  });
+
+  await page.route(`**/api/tasks/${autoTaskId}/stream?live=1`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": auto acceptance fixture\n\n" });
+  });
+  await page.route(`**/api/tasks/${autoTaskId}/questions/que-auto-1/respond`, async (route) => {
+    questionReplies.push(await route.request().postDataJSON());
+    state = "permission";
+    await route.fulfill({ status: 202, json: { accepted: true } });
+  });
+  await page.route(`**/api/tasks/${autoTaskId}/permissions/perm-auto-1/respond`, async (route) => {
+    permissionReplies.push(await route.request().postDataJSON());
+    state = "pr_ready";
+    await route.fulfill({ status: 202, json: { accepted: true } });
+  });
+  await page.route(`**/api/tasks/${autoTaskId}/pr`, async (route) => {
+    prRequests.push(await route.request().postDataJSON());
+    state = "pr_created";
+    await route.fulfill({
+      json: {
+        task: { id: autoTaskId, title: "Auto acceptance fixture", stage: "pr_created", createdAt: now, updatedAt: now },
+        pr: { status: "created", url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/77" }
+      }
+    });
+  });
+
+  const recorder = { push: (event: string) => observations.push(event) };
+  await page.goto(`${appBaseUrl}/tasks/${autoTaskId}`);
+
+  await expect(page.locator('[data-task-input-blocked="question"]')).toBeVisible();
+  await expect(answerVisibleQuestionWithFirstOption(page, recorder)).resolves.toBe(true);
+  await expect.poll(() => questionReplies).toEqual([{ questionId: "que-auto-1", answers: [["执行计划"]] }]);
+
+  await expect(page.locator('[data-task-input-blocked="permission"]')).toBeVisible();
+  await expect(approveVisiblePermissionOnce(page, recorder)).resolves.toBe(true);
+  await expect.poll(() => permissionReplies).toEqual([{ permissionId: "perm-auto-1", reply: "once" }]);
+
+  await expect(page.locator('[data-action="create-pr"]')).toBeVisible();
+  await expect(createPrFromVisibleButton(page, recorder)).resolves.toBe(true);
+  await expect.poll(() => prRequests.length).toBe(1);
+  await expect(page.locator('[data-action="view-pr"]')).toBeVisible();
+  await expect(page.locator('[data-action="create-pr"]')).toHaveCount(0);
+  expect(observations).toEqual(
+    expect.arrayContaining(["question_first_option_clicked", "question_answer_clicked", "permission_allow_once_clicked", "create_pr_clicked", "view_pr_visible"])
+  );
 });
 
 test("historical task without runtime binding automatically relaunches as a runtime task", async ({ page }) => {

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { execSync } from "node:child_process";
+import { answerVisibleQuestionWithFirstOption, approveVisiblePermissionOnce, createPrFromVisibleButton } from "./live-pr-harness";
 
 const shellBaseUrl = process.env.VELA_OPENCODE_SHELL_URL ?? "http://127.0.0.1:5174";
 
@@ -98,7 +99,7 @@ test.slow();
 
 test.skip(!process.env.VELA_E2E, "set VELA_E2E=1 to run. Requires pnpm dev.");
 
-test("Pilot E2E agent cycle with state projection", async ({ page }) => {
+test("Live PR acceptance creates a PR through visible Vela controls", async ({ page }) => {
   const rec = new Recorder();
   rec.push("test_started", { requirement });
   lastRecorder = rec;
@@ -137,63 +138,15 @@ test("Pilot E2E agent cycle with state projection", async ({ page }) => {
     rec.push("task_id_captured", { taskId });
     console.log(`[E2E] taskId=${taskId}`);
 
-    // 3. Question wizard in OpenCode Shell
-    // Multi-tab wizard: walk through each tab, click first option, click Next/Submit.
-    // Returns true only after the wizard actually closes (i.e., the reply was processed).
-    // Returns false if the wizard is stuck — caller should fail-fast.
+    // 3. Question/permission automation in OpenCode Shell or Vela Web.
     async function handleQuestionWizard(): Promise<boolean> {
       if (!(await isPageAlive())) return false;
-      const hasQ = await page.locator('[data-slot="question-option"]').first().isVisible({ timeout: 2000 }).catch(() => false);
-      if (!hasQ) return false;
-      rec.push("question_wizard_detected");
+      return answerVisibleQuestionWithFirstOption(page, rec);
+    }
 
-      const overallDeadline = Date.now() + 20_000;
-      while (Date.now() < overallDeadline) {
-        // Pick the first option in the current tab
-        const opt = page.locator('[data-slot="question-option"]').first();
-        const optVisible = await opt.isVisible({ timeout: 1000 }).catch(() => false);
-        if (!optVisible) {
-          // Wizard disappeared between checks
-          rec.push("question_dismissed");
-          return true;
-        }
-        await opt.click();
-        rec.push("question_option_clicked");
-
-        // The wizard uses ONE button that is "Next" on intermediate tabs and
-        // "Submit" on the last tab (aria-keyshortcuts="Meta+Enter Control+Enter").
-        // We cannot tell which it is from aria alone, so we click it and then
-        // observe what happens: if the wizard closes within 5s it was Submit;
-        // if it stays open it was Next and we must loop back to pick the next tab.
-        const actionBtn = page.locator('button[aria-keyshortcuts*="Enter"]').last();
-        const actionVisible = await actionBtn.isVisible({ timeout: 2000 }).catch(() => false);
-        if (!actionVisible) {
-          rec.push("question_no_action_button");
-          return false;
-        }
-        await actionBtn.click();
-        rec.push("question_action_clicked");
-
-        // Brief pause then check if wizard closed (Submit) or still open (Next).
-        try {
-          await page.waitForTimeout(3000);
-        } catch (sleepError) {
-          await isPageAlive();
-          return false;
-        }
-        const stillThere = await page.locator('[data-slot="question-option"]').first().isVisible({ timeout: 500 }).catch(() => false);
-        if (!stillThere) {
-          rec.push("question_wizard_closed");
-          return true;
-        }
-
-        // Wizard still open → action was Next, not Submit. Loop to pick next tab's option.
-        rec.push("question_next_tab");
-        continue;
-      }
-
-      rec.push("question_wizard_overall_timeout");
-      return false;
+    async function handlePermissionRequest(): Promise<boolean> {
+      if (!(await isPageAlive())) return false;
+      return approveVisiblePermissionOnce(page, rec);
     }
 
     // 4b. The main loop answers the native Vela post-plan question.
@@ -214,6 +167,7 @@ test("Pilot E2E agent cycle with state projection", async ({ page }) => {
       // This must run on EVERY iteration, regardless of stage — clarifying questions
       // arrive while the agent is still in the "planning" stage.
       await handleQuestionWizard();
+      await handlePermissionRequest();
 
       // 5b. Periodic health check (every 30s) — pin down WHEN the API went down
       if (Date.now() - lastHealthCheck > 30_000) {
@@ -346,15 +300,23 @@ test("Pilot E2E agent cycle with state projection", async ({ page }) => {
     }
 
     // 6. Verify final stage
-    const final = await fetchJson<Snapshot>(`${apiBaseUrl}/api/tasks/${taskId}/snapshot`);
+    let final = await fetchJson<Snapshot>(`${apiBaseUrl}/api/tasks/${taskId}/snapshot`);
     rec.push("task_completed", { stage: final.task?.stage });
     expect(final.task?.stage).toMatch(/^pr_/);
 
-    // 7. Navigate to Vela Web delivery report (skip if page died mid-loop)
+    // 7. Navigate to Vela Web delivery report and create the PR from the visible button.
     if (await isPageAlive()) {
       await page.goto(`${webBaseUrl}/tasks/${taskId}`);
       await expect(page.locator("[data-delivery-report]")).toBeVisible({ timeout: 15_000 });
       rec.push("delivery_report_visible");
+      if (final.task?.stage === "pr_ready") {
+        const clicked = await createPrFromVisibleButton(page, rec);
+        expect(clicked).toBe(true);
+        final = await fetchJson<Snapshot>(`${apiBaseUrl}/api/tasks/${taskId}/snapshot`);
+        rec.push("pr_created_observed", { stage: final.task?.stage });
+        expect(final.task?.stage).toBe("pr_created");
+        await expect(page.locator('[data-action="view-pr"]')).toBeVisible({ timeout: 30_000 });
+      }
     } else {
       rec.push("delivery_report_skipped", { reason: "page lost" });
     }

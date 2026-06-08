@@ -799,7 +799,7 @@ describe("Vela React run console", () => {
     expect(html).toContain('data-ai-event-card="tool"');
     expect(html).toContain('data-task-input-blocked="question"');
     expect(html).toContain('data-question-id="public-question-1"');
-    expect(html).toContain('data-api-endpoint="/api/tasks/task-1/questions"');
+    expect(html).toContain('data-api-endpoint="/api/tasks/task-1/questions/public-question-1/respond"');
     expect(html).toContain('role="checkbox"');
     expect(html).toContain("手动输入答案");
     expect(html).toContain('data-tool-status="completed"');
@@ -993,6 +993,7 @@ describe("Vela React run console", () => {
 
     expect(html).toContain('data-task-input-blocked="permission"');
     expect(html).toContain('data-action="allow-permission-once"');
+    expect(html).toContain('data-api-endpoint="/api/tasks/task-1/permissions/perm-1/respond"');
     expect(html).toContain('data-action="open-permission-always"');
     expect(html).toContain('data-action="open-permission-reject"');
     expect(html).not.toContain('name="permission-reject-message"');

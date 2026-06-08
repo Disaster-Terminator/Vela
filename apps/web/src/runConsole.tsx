@@ -1619,8 +1619,8 @@ function PermissionCards({
         <PermissionRequestCard
           key={permission.id}
           permission={permission}
-          endpoint={endpoints.permissions}
-          onResolve={(body) => onAction?.(`permission-${body.reply}`, endpoints.permissions, body)}
+          endpoint={`${endpoints.permissions}/${encodeURIComponent(permission.id)}/respond`}
+          onResolve={(body) => onAction?.(`permission-${body.reply}`, `${endpoints.permissions}/${encodeURIComponent(permission.id)}/respond`, body)}
         />
       ))}
     </section>
@@ -1645,7 +1645,8 @@ function TaskComposer({
   const activePermission = model.blockingInteraction?.kind === "permission" ? model.blockingInteraction.permission : model.permissions[0];
 
   if (activeQuestion) {
-    const endpoint = activeQuestion.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;
+    const endpoint =
+      activeQuestion.answerMode === "clarification" ? endpoints.clarifications : `${endpoints.questions}/${encodeURIComponent(activeQuestion.questionId)}/respond`;
     return (
       <section className="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="question">
         <QuestionRequestCard
@@ -1659,12 +1660,13 @@ function TaskComposer({
   }
 
   if (activePermission) {
+    const endpoint = `${endpoints.permissions}/${encodeURIComponent(activePermission.id)}/respond`;
     return (
       <section className="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="permission">
         <PermissionRequestCard
           permission={activePermission}
-          endpoint={endpoints.permissions}
-          onResolve={(body: PermissionReplyBody) => onAction?.(`permission-${body.reply}`, endpoints.permissions, body)}
+          endpoint={endpoint}
+          onResolve={(body: PermissionReplyBody) => onAction?.(`permission-${body.reply}`, endpoint, body)}
         />
       </section>
     );

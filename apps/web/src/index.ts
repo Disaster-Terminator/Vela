@@ -818,7 +818,9 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
     <section class="permissions" aria-label="权限请求">
       ${model.permissions
         .map(
-          (permission) => `
+          (permission) => {
+            const endpoint = `${endpoints.permissions}/${encodeURIComponent(permission.id)}/respond`;
+            return `
             <article data-ai-event-card="permission" data-permission-id="${escapeHtml(permission.id)}">
               <h2>确认操作权限</h2>
               <p>${escapeHtml(permission.risk || permission.title)}</p>
@@ -826,11 +828,12 @@ function renderPermissionCards(model: TaskPageViewModel, endpoints: VelaApiEndpo
               ${(permission.patterns ?? []).length > 0 ? `<ul>${(permission.patterns ?? []).map((pattern) => `<li><code>${escapeHtml(pattern)}</code></li>`).join("")}</ul>` : ""}
               ${(permission.always ?? []).length > 0 ? `<div class="permission-always"><p>始终允许会放行这些模式：</p><ul>${(permission.always ?? []).map((pattern) => `<li><code>${escapeHtml(pattern)}</code></li>`).join("")}</ul></div>` : ""}
               <textarea name="permission-reject-message" placeholder="拒绝时可补充原因"></textarea>
-              <button data-action="allow-permission-once" data-api-endpoint="${endpoints.permissions}" data-permission-reply="once">允许一次</button>
-              <button data-action="allow-permission-always" data-api-endpoint="${endpoints.permissions}" data-permission-reply="always">始终允许</button>
-              <button data-action="reject-permission" data-api-endpoint="${endpoints.permissions}" data-permission-reply="reject">拒绝</button>
+              <button data-action="allow-permission-once" data-api-endpoint="${escapeHtml(endpoint)}" data-permission-reply="once">允许一次</button>
+              <button data-action="allow-permission-always" data-api-endpoint="${escapeHtml(endpoint)}" data-permission-reply="always">始终允许</button>
+              <button data-action="reject-permission" data-api-endpoint="${escapeHtml(endpoint)}" data-permission-reply="reject">拒绝</button>
             </article>
-          `
+          `;
+          }
         )
         .join("")}
     </section>
@@ -855,7 +858,7 @@ function renderComposerSurface(
   if (activeQuestion) {
     return `
       <section class="task-input task-input-blocked" data-vela-api="task-input" data-task-input-blocked="question">
-        ${renderQuestionRequest(activeQuestion, questionEndpoint(activeQuestion, endpoints))}
+        ${renderQuestionRequest(activeQuestion, questionEndpoint(activeQuestion, endpoints), questionRejectEndpoint(activeQuestion, endpoints))}
       </section>
     `;
   }
@@ -1056,7 +1059,7 @@ function questionArray(value: unknown): NonNullable<TaskPageViewModel["transcrip
     }));
 }
 
-function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string): string {
+function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoint: string, rejectEndpoint?: string): string {
   const item = question.questions[0];
   const progress = question.questions
     .map(
@@ -1103,14 +1106,18 @@ function renderQuestionRequest(question: NonNullable<TaskPageViewModel["transcri
             </section>
       <div class="question-actions">
         <button type="button" data-action="next-question">${question.questions.length > 1 ? "下一题" : "查看确认"}</button>
-        ${question.answerMode === "clarification" ? "" : `<button type="button" data-action="reject-question" data-api-endpoint="${escapeHtml(endpoint)}/${escapeHtml(question.questionId)}/reject">取消</button>`}
+        ${question.answerMode === "clarification" || !rejectEndpoint ? "" : `<button type="button" data-action="reject-question" data-api-endpoint="${escapeHtml(rejectEndpoint)}">取消</button>`}
       </div>
     </form>
   `;
 }
 
 function questionEndpoint(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoints: VelaApiEndpoints): string {
-  return question.answerMode === "clarification" ? endpoints.clarifications : endpoints.questions;
+  return question.answerMode === "clarification" ? endpoints.clarifications : `${endpoints.questions}/${encodeURIComponent(question.questionId)}/respond`;
+}
+
+function questionRejectEndpoint(question: NonNullable<TaskPageViewModel["transcript"][number]["question"]>, endpoints: VelaApiEndpoints): string | undefined {
+  return question.answerMode === "clarification" ? undefined : `${endpoints.questions}/${encodeURIComponent(question.questionId)}/reject`;
 }
 
 function renderToolEvent(tool: NonNullable<TaskPageViewModel["transcript"][number]["tool"]>): string {

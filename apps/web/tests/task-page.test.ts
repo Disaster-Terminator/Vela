@@ -819,7 +819,7 @@ describe("Codex-like Vela web shell", () => {
     });
     expect(html).toContain("data-question-id=\"que_1\"");
     expect(html).toContain("data-ai-event-card=\"question\"");
-    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions/que_1/respond\"");
     expect(html).toContain("data-question-option=\"Article\"");
     expect(html).toContain("data-action=\"reject-question\"");
     expect(html).not.toContain("<fieldset");
@@ -907,7 +907,7 @@ describe("Codex-like Vela web shell", () => {
     expect(model.blockingInteraction).toMatchObject({ kind: "question" });
     expect(html).toContain("data-task-input-blocked=\"question\"");
     expect(html).toContain("data-question-id=\"que-public-1\"");
-    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/questions/que-public-1/respond\"");
   });
 
   it("renders native OpenCode permission actions instead of a binary allow-deny prompt", () => {
@@ -939,6 +939,7 @@ describe("Codex-like Vela web shell", () => {
     expect(html).toContain("data-action=\"allow-permission-once\"");
     expect(html).toContain("data-action=\"allow-permission-always\"");
     expect(html).toContain("data-action=\"reject-permission\"");
+    expect(html).toContain("data-api-endpoint=\"/api/tasks/task-1/permissions/perm-public-1/respond\"");
     expect(html).toContain("git push *");
     expect(html).toContain("name=\"permission-reject-message\"");
     expect(html).not.toContain(">Allow<");

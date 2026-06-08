@@ -26,9 +26,9 @@
     "opencode:doctor": "node scripts/opencode-profile.mjs",
     "opencode:refresh": "node scripts/opencode-refresh.mjs",
     "e2e:browser": "pnpm --filter @vela/web exec playwright test --config=playwright.e2e.config.ts",
-    "e2e:live-agent": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts --headed",
-    "e2e:live-agent:headless": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts",
-    "e2e:live-agent:debug": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-agent.config.ts --debug",
+    "acceptance:live-pr": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-pr.config.ts --headed",
+    "acceptance:live-pr:headless": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-pr.config.ts",
+    "acceptance:live-pr:debug": "VELA_E2E=1 pnpm --filter @vela/web exec playwright test --config=playwright.live-pr.config.ts --debug",
     "tasks:clear": "node scripts/clear-vela-tasks.mjs",
     "dev": "node scripts/dev-runtime.mjs --web"
   },
