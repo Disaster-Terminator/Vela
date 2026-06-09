@@ -50,6 +50,8 @@ describe("Vela OpenCode profile files", () => {
     expect(paths).not.toContain("agents/vela-build.md");
     expect(paths).not.toContain("commands/build-plan.md");
     expect(paths).toContain("skills/superpowers/using-superpowers/SKILL.md");
+    expect(paths).toContain("skills/superpowers/brainstorming/SKILL.md");
+    expect(paths).toContain("skills/superpowers/writing-plans/SKILL.md");
     expect(paths).toContain("skills/superpowers/executing-plans/SKILL.md");
     expect(paths).toContain("skills/superpowers/test-driven-development/SKILL.md");
     expect(paths).toContain("skills/superpowers/writing-skills/SKILL.md");
@@ -142,6 +144,11 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
     expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
+    const planContract = pilot.slice(pilot.indexOf("## 计划契约"), pilot.indexOf("## 计划后置决策门禁"));
+    expect(planContract).toContain("必须先用 OpenCode 原生 skill 工具加载 compact `superpowers/brainstorming`");
+    expect(planContract).toContain("确认没有阻塞澄清后，才加载 compact `superpowers/writing-plans`");
+    expect(planContract.indexOf("superpowers/brainstorming")).toBeLessThan(planContract.indexOf("superpowers/writing-plans"));
+    expect(planContract).not.toContain("加载 compact `superpowers/writing-plans`。新功能");
     expect(pilot).toContain("任务阅读、任务理解、澄清审计、决策来源清单");
     expect(pilot).toContain("澄清审计必须说明");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
@@ -194,6 +201,19 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("验收行为");
     expect(pilot).not.toContain("schemaVersion");
     expect(pilot).not.toContain("verifyCommands");
+  });
+
+  it("vendors Superpowers routing with brainstorming before planning for behavior work", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const usingSuperpowers = files.find((file) => file.path === "skills/superpowers/using-superpowers/SKILL.md")!.content;
+
+    expect(usingSuperpowers).toContain("规划阶段不要先写计划再补澄清");
+    expect(usingSuperpowers).toContain("必须先使用 `superpowers/brainstorming`");
+    expect(usingSuperpowers).toContain("再使用 `superpowers/writing-plans`");
+    expect(usingSuperpowers.indexOf("superpowers/brainstorming")).toBeLessThan(
+      usingSuperpowers.indexOf("superpowers/writing-plans")
+    );
+    expect(usingSuperpowers).not.toContain("必须追加 `superpowers/brainstorming`");
   });
 
   it("vendors a compact brainstorming skill with Vela question-tool gates", () => {
@@ -554,6 +574,13 @@ describe("Vela OpenCode profile files", () => {
 
     expect(planner).toContain("superpowers/writing-plans");
     expect(planner).toContain("superpowers/brainstorming");
+    const planningInstruction = planner.slice(planner.indexOf("规划前先判断任务类型"), planner.indexOf("Vela 适配"));
+    expect(planningInstruction).toContain("先用 OpenCode 原生 skill 工具加载 `superpowers/brainstorming`");
+    expect(planningInstruction).toContain("再加载 `superpowers/writing-plans`");
+    expect(planningInstruction.indexOf("superpowers/brainstorming")).toBeLessThan(
+      planningInstruction.indexOf("superpowers/writing-plans")
+    );
+    expect(planner).not.toContain("也加载 `superpowers/brainstorming`");
     expect(planner).toContain("OpenCode 工具名是 `question`；调用时传 `questions` 数组");
     expect(planner).toContain("不要把问题写成 markdown 再自己回答");
     expect(planner).not.toContain("at least ONCE");
