@@ -530,14 +530,14 @@ test("live harness submits the prefilled Vela OpenCode composer", async ({ page 
   const observations: string[] = [];
   await page.setContent(`
     <main>
-      <form data-component="session-composer">
+      <form>
         <div data-component="prompt-input" role="textbox" contenteditable="true">vela: Article 增加 status 枚举</div>
         <button type="submit" data-action="prompt-submit">发送</button>
       </form>
     </main>
     <script>
       window.__submitted = false;
-      document.querySelector('[data-component="session-composer"]').addEventListener("submit", (event) => {
+      document.querySelector("form").addEventListener("submit", (event) => {
         event.preventDefault();
         window.__submitted = true;
       });

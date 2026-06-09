@@ -111,12 +111,9 @@ function isVelaPlanDecision(labels: string[]): boolean {
 
 export async function submitPrefilledOpenCodePrompt(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
   const composer = page.locator('[data-component="session-composer"], [data-component="session-new-composer"]').first();
-  if (!(await composer.isVisible({ timeout: 10_000 }).catch(() => false))) {
-    recorder.push("opencode_prefilled_prompt_composer_missing");
-    return false;
-  }
+  const scope = (await composer.isVisible({ timeout: 2_000 }).catch(() => false)) ? composer : page.locator("body");
 
-  const editor = composer.locator('[data-component="prompt-input"][contenteditable="true"]').first();
+  const editor = scope.locator('[data-component="prompt-input"][contenteditable="true"]').first();
   if (!(await editor.isVisible({ timeout: 10_000 }).catch(() => false))) {
     recorder.push("opencode_prefilled_prompt_editor_missing");
     return false;
@@ -133,7 +130,7 @@ export async function submitPrefilledOpenCodePrompt(page: Page, recorder: LiveAg
     return false;
   }
 
-  const send = composer.locator('[data-action="prompt-submit"]').first();
+  const send = scope.locator('[data-action="prompt-submit"]').last();
   if (!(await send.isVisible({ timeout: 10_000 }).catch(() => false))) {
     recorder.push("opencode_prefilled_prompt_send_missing");
     return false;
