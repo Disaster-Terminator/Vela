@@ -114,6 +114,16 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("普通 assistant 文本不是合法等待状态");
     expect(pilot).toContain("问一组短而聚焦的问题");
     expect(pilot).toContain("允许继续问下一批");
+    expect(pilot).toContain("提问必须面向 PM");
+    expect(pilot).toContain("产品语义、用户可见行为、验收标准");
+    expect(pilot).toContain("不要问 PM 选择后端路由名");
+    expect(pilot).toContain("数据库/表/字段/迁移形状");
+    expect(pilot).toContain("controller/model/service 组织或测试实现方式");
+    expect(pilot).toContain("这些是 agent 拥有的工程决策");
+    expect(pilot).toContain("写入 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据");
+    expect(pilot).toContain("把它翻译成产品问题再问");
+    expect(pilot).toContain("用户是否需要在评论响应中看到自己的点赞状态");
+    expect(pilot).toContain("而不是问“后端响应要不要加布尔字段”");
     expect(pilot).toContain("API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
     expect(pilot).toContain("不能写成低风险假设后 plan-ready");
     expect(pilot).toContain("复杂 L2 需求或产品语义");
@@ -139,7 +149,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("计划 ready 前逐条做来源审计");
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(pilot).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
-    expect(pilot).toContain("会改变 API/DB、权限、路由跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
+    expect(pilot).toContain("纯内部代码形状、测试组织、DB/路由实现由 agent 根据仓库约束决定");
+    expect(pilot).toContain("会改变公开契约、权限、用户可见跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收");
     expect(pilot).toContain("没有现成 controller/component 测试基础设施不等于没有可行测试面");
     expect(pilot).toContain("只有所有会改变实现或验收的决策都有来源时");
     expect(pilot).toContain("## 计划后置决策门禁");
@@ -193,8 +204,14 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("借鉴 OMO 的边界");
     expect(brainstorming).toContain("用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值");
     expect(brainstorming).toContain("`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束");
-    expect(brainstorming).toContain("不要把会改变实现的决策藏进假设");
-    expect(brainstorming).toContain("不同代码、测试、用户可见行为、API/DB 形状");
+    expect(brainstorming).toContain("提问必须面向 PM");
+    expect(brainstorming).toContain("不要问 PM 选择后端路由名");
+    expect(brainstorming).toContain("数据库/表/字段/迁移形状");
+    expect(brainstorming).toContain("controller/model/service 组织或测试实现方式");
+    expect(brainstorming).toContain("这些是 agent 拥有的工程决策");
+    expect(brainstorming).toContain("写入 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据");
+    expect(brainstorming).toContain("把它翻译成产品问题再问");
+    expect(brainstorming).toContain("不要把会改变产品语义的决策藏进假设");
     expect(brainstorming).toContain("API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
     expect(brainstorming).toContain("不等于用户已确认");
     expect(brainstorming).toContain("写出任务阅读");
@@ -223,8 +240,10 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("RED/GREEN 测试优先步骤");
     expect(writingPlans).toContain("没有现成 controller/component 测试基础设施不等于没有可行测试面");
     expect(writingPlans).toContain("不能作为唯一验证");
-    expect(writingPlans).toContain("低风险假设不能包含会改变 API 默认值");
+    expect(writingPlans).toContain("低风险假设不能包含会改变公开 API 默认值");
     expect(writingPlans).toContain("展示位置、展示阈值、文案或验收标准");
+    expect(writingPlans).toContain("纯内部路由、DB、框架和测试组织由 agent 从仓库约束决定");
+    expect(writingPlans).toContain("记录为技术假设");
     expect(writingPlans).toContain("写 marker 前自审计划");
     expect(writingPlans).toContain("是否有确认决策混入低风险假设");
     expect(writingPlans).toContain("不要写 TBD、TODO");
@@ -289,6 +308,9 @@ describe("Vela OpenCode profile files", () => {
     expect(verification).toContain("加载 `superpowers/writing-skills`");
     expect(verification).toContain("静态检查、grep、读源码或注释不是行为验证");
     expect(verification).toContain("报告未验证并解释阻塞");
+    expect(verification).toContain("`.vela/pr.md` 的验证证据只能来自本次交付 session 真实运行过且通过的命令或表面 QA");
+    expect(verification).toContain("没有运行就写 `Not verified: <原因>`");
+    expect(verification).toContain("不得把计划中的命令或希望通过的命令写成已通过");
   });
 
   it("vendors a compact writing-skills skill for post-pr-ready context distillation", () => {
@@ -726,15 +748,15 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("marks delivery verification passed immediately after PR handoff is written", async () => {
-    const taskId = "task-for-immediate-pr-ready-verification";
-    const sessionID = "ses_immediate_pr_ready_verification";
-    const root = mkdtempSync(join(tmpdir(), "vela-workflow-immediate-pr-ready-"));
+  it("does not mark delivery verification passed before the final session completion event", async () => {
+    const taskId = "task-for-final-pr-ready-verification";
+    const sessionID = "ses_final_pr_ready_verification";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-final-pr-ready-"));
     const worktree = join(root, taskId);
     writePlan(worktree, "# Plan\n\nVerification:\n- `pnpm test`\n\n<!-- vela:plan-ready -->");
 
     const files = buildVelaOpenCodeProfileFiles();
-    const pluginFile = join(root, "vela-workflow-immediate-pr-ready.mjs");
+    const pluginFile = join(root, "vela-workflow-final-pr-ready.mjs");
     writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
 
     const originalApiUrl = process.env.VELA_API_URL;
@@ -765,6 +787,9 @@ describe("Vela OpenCode profile files", () => {
       await hooks["tool.execute.after"]({ tool: "write", sessionID, callID: "call_pr_handoff" }, { args: { filePath: ".vela/pr.md" } });
 
       const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(existsSync(flagPath)).toBe(false);
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
       expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
         verified: true,
         taskId,
