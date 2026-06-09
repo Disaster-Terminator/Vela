@@ -58,8 +58,11 @@ export function parseSyncArgs(argv) {
 export function syncOpenCodeProfile(input) {
   const root = input.root ?? projectRoot;
   const sourceConfigDir = requirePath(input.sourceConfigDir, "Missing --source-config-dir", root);
-  const authorityEnv = requirePath(input.authorityEnv, "Missing --authority-env", root);
-  const authorityEnvKey = requireString(input.authorityEnvKey, "Missing --authority-env-key");
+  const authorityEnv = input.authorityEnv ? resolvePath(input.authorityEnv, root) : undefined;
+  const authorityEnvKey = input.authorityEnvKey?.trim();
+  if (authorityEnv && !authorityEnvKey) {
+    throw new Error("Missing --authority-env-key");
+  }
   const targetProfileRoot = resolvePath(input.targetProfileRoot ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, root);
   const envPath = resolvePath(input.envPath ?? ".env", root);
   const providers = input.providers?.filter(Boolean) ?? [];
@@ -96,7 +99,8 @@ export function syncOpenCodeProfile(input) {
       continue;
     }
     const targetKeyPath = resolveSecretFileInConfigDir(targetConfigDir, keyFile);
-    if (providerID === directProvider) {
+    const sourceKeyPath = resolveSecretFileInConfigDir(sourceConfigDir, keyFile);
+    if (providerID === directProvider && authorityEnv) {
       const authorityValue = readEnvFile(authorityEnv)[authorityEnvKey];
       if (!authorityValue) {
         throw new Error(`Missing ${authorityEnvKey} in authority env file`);
@@ -108,10 +112,15 @@ export function syncOpenCodeProfile(input) {
       continue;
     }
 
-    const sourceKeyPath = resolveSecretFileInConfigDir(sourceConfigDir, keyFile);
     if (existsSync(sourceKeyPath)) {
       mkdirSync(dirname(targetKeyPath), { recursive: true });
       copyFileSync(sourceKeyPath, targetKeyPath);
+      if (providerID === directProvider && input.hostConfigDir) {
+        const hostKeyPath = resolveSecretFileInConfigDir(resolvePath(input.hostConfigDir, root), keyFile);
+        mkdirSync(dirname(hostKeyPath), { recursive: true });
+        copyFileSync(sourceKeyPath, hostKeyPath);
+        chmodSync(hostKeyPath, 0o600);
+      }
     }
   }
 
@@ -294,14 +303,15 @@ function usage() {
     "Usage:",
     "  node scripts/sync-opencode-profile.mjs \\",
     "    --source-config-dir <opencode-config-dir> \\",
-    "    --authority-env <env-file> \\",
-    "    --authority-env-key <source-key-name> \\",
     "    --providers <provider>[,<provider>...] \\",
     "    --direct-provider <provider> \\",
+    "    [--authority-env <env-file> --authority-env-key <source-key-name>] \\",
     "    [--default-model <provider/model>] \\",
     `    [--target-profile-root ${DEFAULT_VELA_OPENCODE_PROFILE_ROOT}] [--env .env] [--host-config-dir <opencode-config-dir>]`,
     "",
     "If --default-model is omitted, the source opencode.json model field is preserved.",
+    "If --authority-env is omitted, provider key files are copied from the source OpenCode config directory.",
+    "If --authority-env is provided, it explicitly overrides the direct provider key.",
     "This is an explicit import/refresh helper. OpenCode still owns provider/model/key config at runtime.",
     "Run `pnpm run opencode:doctor` to inspect the effective Vela-owned OpenCode profile."
   ].join("\n");

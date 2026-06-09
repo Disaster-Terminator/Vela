@@ -346,6 +346,43 @@ describe("runtime dev launcher", () => {
     expect(config.model).toBe("metered/profile-model");
   });
 
+  it("copies the direct provider key from the source OpenCode profile when no authority env is provided", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-source-key-"));
+    const sourceConfigDir = join(root, "source-opencode");
+    const targetProfileRoot = join(root, ".opencode/vela");
+    const hostConfigDir = join(root, "host-opencode");
+    mkdirSync(sourceConfigDir, { recursive: true });
+    mkdirSync(hostConfigDir, { recursive: true });
+    writeFileSync(
+      join(sourceConfigDir, "opencode.json"),
+      JSON.stringify({
+        model: "litellm-cloud/openai/deepseek-v4-flash",
+        provider: {
+          "litellm-cloud": {
+            name: "LiteLLM Cloud",
+            options: { apiKey: "{file:.litellm_api_key}" },
+            models: { "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" } }
+          }
+        }
+      })
+    );
+    writeFileSync(join(sourceConfigDir, ".litellm_api_key"), "source-profile-secret\n");
+
+    const result = syncOpenCodeProfile({
+      root,
+      sourceConfigDir,
+      targetProfileRoot,
+      hostConfigDir,
+      providers: ["litellm-cloud"],
+      directProvider: "litellm-cloud"
+    });
+
+    const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
+    expect(config.model).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("source-profile-secret\n");
+    expect(readFileSync(join(hostConfigDir, ".litellm_api_key"), "utf8")).toBe("source-profile-secret\n");
+  });
+
   it("adds an explicit imported default model to the provider model map", () => {
     const config = buildProfileConfig(
       {
