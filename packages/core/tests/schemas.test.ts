@@ -40,7 +40,7 @@ describe("P0 core schemas", () => {
     expect(DEFAULT_VELA_LIVE_RUN_ROOT).toBe(".vela-live-runs");
     expect(buildVelaArtifactWorkspace("task-1")).toEqual({
       root: ".vela",
-      files: { plan: ".vela/plan.md", pr: ".vela/pr.md" }
+      files: { plan: ".vela/plan.md", pr: ".vela/pr.md", skillProposal: ".vela/skill-proposal.md" }
     });
   });
 

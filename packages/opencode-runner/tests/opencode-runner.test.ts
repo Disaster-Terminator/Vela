@@ -865,7 +865,8 @@ describe("OpenCode runner adapter", () => {
       root: ".vela",
       files: {
         plan: ".vela/plan.md",
-        pr: ".vela/pr.md"
+        pr: ".vela/pr.md",
+        skillProposal: ".vela/skill-proposal.md"
       }
     });
     expect(buildVelaArtifactWorkspace("../bad task")).toMatchObject({ root: ".vela" });

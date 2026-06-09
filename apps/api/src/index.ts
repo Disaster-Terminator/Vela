@@ -1519,7 +1519,7 @@ function artifactWorkspaceForTask(storage: SqliteStorage, task: Task) {
     root: workspace.root,
     files: Object.entries(workspace.files).map(([key, path]) => ({
       key,
-      label: key === "plan" ? "计划" : key === "pr" ? "PR 草稿" : key,
+      label: key === "plan" ? "计划" : key === "pr" ? "PR 草稿" : key === "skillProposal" ? "Skill 草稿" : key,
       path,
       content: binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : ""
     }))

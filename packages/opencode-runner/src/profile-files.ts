@@ -717,6 +717,7 @@ function isVelaRuntimeArtifactPath(targetPath, directory, input) {
   const artifactPaths = [
     currentPlanPath(directory, input),
     currentPrHandoffPath(directory),
+    resolve(directory, ".vela", "skill-proposal.md"),
     resolve(directory, ".vela", "verification-status.json"),
     resolve(directory, ".vela", "workflow-warnings.json")
   ].map((path) => path.replace(/\\\\/g, "/"))

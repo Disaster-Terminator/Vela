@@ -31,6 +31,7 @@ export type VelaArtifactWorkspace = {
   files: {
     plan: string;
     pr: string;
+    skillProposal: string;
   };
 };
 
@@ -40,7 +41,8 @@ export function buildVelaArtifactWorkspace(_taskId: string, artifactRoot = DEFAU
     root,
     files: {
       plan: `${root}/plan.md`,
-      pr: `${root}/pr.md`
+      pr: `${root}/pr.md`,
+      skillProposal: `${root}/skill-proposal.md`
     }
   };
 }

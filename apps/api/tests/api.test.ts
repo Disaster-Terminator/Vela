@@ -61,6 +61,34 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("exposes the post-delivery skill proposal in the Vela artifact workspace", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-artifact-workspace-skill-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "沉淀可复用测试策略" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePrHandoff(worktree, "# PR\n\n## 验证\n- pnpm test 通过。");
+    writeSkillProposal(worktree, "# 测试策略\n\n优先写可跟踪的回归测试。");
+
+    const workspace = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-workspace` });
+
+    expect(workspace.statusCode).toBe(200);
+    expect(workspace.json().files).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: "skillProposal",
+          label: "Skill 草稿",
+          path: ".vela/skill-proposal.md",
+          content: expect.stringContaining("# 测试策略")
+        })
+      ])
+    );
+    await app.close();
+  });
+
   it("prepares an OpenCode shell task with a manual-send requirement prompt", async () => {
     const calls: string[] = [];
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-"));

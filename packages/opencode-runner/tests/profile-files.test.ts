@@ -929,6 +929,59 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("does not mark verification stale when post-delivery skill proposal changes", async () => {
+    const taskId = "task-for-skill-proposal-runtime-artifact";
+    const sessionID = "ses_skill_proposal_runtime_artifact";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-skill-proposal-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree, "# Plan\n\nVerification:\n- `pnpm test`\n\n<!-- vela:plan-ready -->");
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-skill-proposal.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "pr_ready" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await markDeliveryFromQuestion(hooks, sessionID);
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
+      writePrHandoff(worktree);
+      await hooks["tool.execute.after"]({ tool: "write", sessionID, callID: "call_pr_handoff" }, { args: { filePath: ".vela/pr.md" } });
+      await hooks["tool.execute.after"](
+        { tool: "write", sessionID, callID: "call_skill_proposal" },
+        { args: { filePath: ".vela/skill-proposal.md" } }
+      );
+
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+        verified: true,
+        taskId,
+        reason: "Delivery verification passed."
+      });
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
   it("marks delivery verification passed when delivery evidence is complete", async () => {
     const taskId = "task-for-passed-verification-check";
     const sessionID = "ses_passed_verification_check";
