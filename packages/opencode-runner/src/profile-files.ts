@@ -1,5 +1,5 @@
 import { VELA_SUPERPOWERS_SKILL_FILES } from "./superpowers-skill-files.js";
-import { VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_READY_MARKER } from "./workflow-ids.js";
+import { VELA_EXPLORER_AGENT, VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_PLAN_READY_MARKER, VELA_REVIEWER_AGENT } from "./workflow-ids.js";
 
 export type VelaOpenCodeProfileFile = {
   path: string;
@@ -37,6 +37,32 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
             [VELA_PLANNER_AGENT]: {
               mode: "primary",
               prompt: "{file:./agents/vela-plan.md}"
+            },
+            [VELA_REVIEWER_AGENT]: {
+              mode: "primary",
+              hidden: true,
+              prompt: "{file:./agents/vela-reviewer.md}",
+              permission: {
+                bash: "deny",
+                edit: "deny",
+                write: "deny",
+                question: "deny",
+                skill: "deny",
+                task: "deny"
+              }
+            },
+            [VELA_EXPLORER_AGENT]: {
+              mode: "primary",
+              hidden: true,
+              prompt: "{file:./agents/vela-explorer.md}",
+              permission: {
+                bash: "deny",
+                edit: "deny",
+                write: "deny",
+                question: "deny",
+                skill: "deny",
+                task: "deny"
+              }
             }
           },
           plugin: ["./plugins/vela-workflow.mjs"]
@@ -52,6 +78,14 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
     {
       path: "agents/vela-plan.md",
       content: plannerPrompt()
+    },
+    {
+      path: "agents/vela-reviewer.md",
+      content: reviewerPrompt()
+    },
+    {
+      path: "agents/vela-explorer.md",
+      content: explorerPrompt()
     },
     {
       path: "plugins/vela-workflow.mjs",
@@ -237,7 +271,10 @@ function velaWritingSkillsSkill(): string {
     "## Vela 约束",
     "",
     "- 使用 OpenCode 原生 skill 工具加载该 skill 后再动笔。",
-    "- 写入位置必须遵循用户或当前 agent 环境的 skill 目录约定；如果目标目录不明确，使用 OpenCode `question` 问一个聚焦问题。",
+    "- 只在当前 worktree 内写 skill 草稿：`.vela/skill-proposal.md`。",
+    "- 不要直接写工作树外目录、全局 skill 目录或仓库级资产目录；这些位置由 Vela API 负责提升和落盘。",
+    "- 草稿写完后，如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，调用 `POST /api/tasks/<taskId>/skill-proposals/promote` 提升为 Vela 仓库级 skill 资产。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
+    "- 如果 Vela API 不可用，报告 `.vela/skill-proposal.md` 已写好但未提升，不要声称已沉淀为仓库级 skill。",
     "- 不要把 `.vela/plan.md`、`.vela/pr.md`、Vela task id、session id 或绝对 worktree 路径写进可复用 skill。",
     "- 如果无法验证新 skill 是否真的改进行为，明确标注为草稿，不要声称已验证。"
   ].join("\n");
@@ -321,7 +358,7 @@ function velaVerificationBeforeCompletionSkill(): string {
     "17. 写完 `.vela/pr.md` 后，必须触发 Vela artifact 同步并读取 snapshot：如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，对 `/api/tasks/<taskId>/artifact-gates/sync` 发起 `POST`，再读取 `/api/tasks/<taskId>/snapshot`。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
     "18. 只有 snapshot 的 `task.stage` 是 `pr_ready` 或 `pr_created`，且 `controls.canCreatePr` 为 true 或已有 `pr.url`，才可以说 Vela 创建 PR 按钮/查看 PR 按钮应出现。",
     "19. 如果 snapshot 未到 `pr_ready`，先根据返回的 artifacts、verify、pr 和 workflow warning 修复缺口；仍无法推进时，用 OpenCode `question` 报告具体阻塞。不要把“代码和测试完成”说成 Vela 任务完成。",
-    "20. 确认达到 `pr_ready` 或 `pr_created` 后，如果本次任务产生了跨项目可复用的方法、判断模式或工具经验，可以用 OpenCode `question` 问用户是否沉淀为 skill。用户同意后加载 `superpowers/writing-skills`；不同意则不沉淀。",
+    "20. 确认达到 `pr_ready` 或 `pr_created` 后，如果本次任务产生了跨项目可复用的方法、判断模式或工具经验，必须用 OpenCode `question` 问用户是否沉淀为 skill。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，用户不同意则不沉淀。如果没有可复用内容，不要提问，但必须在最终总结说明没有沉淀原因。",
     "",
     "不要 push、merge 或创建 PR。Vela API/UI 负责 PR 创建。"
   ].join("\n");
@@ -368,6 +405,15 @@ function pilotPrompt(): string {
     "- 只有当前请求明确要求实现，或 OpenCode `question` 回答是 `执行计划` 时，才进入实现。",
     "- 如果用户方案和仓库证据冲突或带来可避免风险，简洁说明顾虑；需要用户决策时使用 OpenCode 原生 `question`。",
     "- 合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节。不要问泛泛的批准问题；需要用户决策时必须用 OpenCode 原生 `question`。",
+    "",
+    "## 可选探索子代理",
+    "",
+    "- 对复杂 L2、全栈、多模块或上下文不清的任务，在写计划前可以先用 OpenCode 原生 `question` 问用户是否启用只读并行探索。这是成本/速度/质量取舍问题，不是产品语义澄清。",
+    "- question 只问一个聚焦问题，推荐选项：",
+    "  1. label: `启用只读并行探索`; description: `先开一个只读子代理并行梳理模块、测试入口和风险，再汇总进计划。`",
+    "  2. label: `单 agent 探索`; description: `不启用子代理，由当前 Pilot 直接探索并继续规划。`",
+    "- 如果用户选择 `启用只读并行探索`，调用 OpenCode 原生 `task` 工具，输入字段必须包含 `subagent_type: \"vela-explorer\"`，让子代理只读输出模块地图、候选文件、潜在测试入口、风险和仍需 PM 澄清的问题。",
+    "- 探索子代理结果只是证据来源之一。Pilot 仍必须做 owner check；PM-facing 澄清问题仍然只能通过 OpenCode `question` 问用户。",
     "",
     "## 提问门禁",
     "",
@@ -420,7 +466,8 @@ function pilotPrompt(): string {
     "调用计划后置 `question` 前必须重新读取 `.vela/plan.md`，确认文件内容已经包含 `<!-- vela:plan-ready -->`。没有 marker 时继续澄清或修订计划，绝不能发起包含 `执行计划` 的 Vela 下一步问题。",
     "如果用户选择 `修改计划`，在同一个 session 继续规划，询问需要调整什么，或主动指出可能的歧义/风险点。",
     "如果用户选择 `请求高标准审查`，不要等待 Vela 发送后续 prompt，也不要进入执行。你必须在同一个 session 中调用 OpenCode 原生 `task` 工具开一个只读审查子代理，审查 `.vela/plan.md`。",
-    "高标准审查子代理提示词必须借鉴 OMO 的 Momus/Metis 思路：检查清晰度、可验证性、上下文充分性和全局目的；查隐藏意图、关键歧义、AI 过度设计、缺失验收标准、未处理边界；要求按 Critical/Important/Minor 输出，最后给出 `OKAY` 或 `REJECTED`。",
+    "调用审查子代理时，输入字段必须包含 `subagent_type: \"vela-reviewer\"`。审查提示词必须检查清晰度、可验证性、上下文充分性和全局目的；查隐藏意图、关键歧义、AI 过度设计、缺失验收标准、未处理边界；要求按 Critical/Important/Minor 输出，最后给出 `OKAY` 或 `REJECTED`。",
+    "不得自行扮演审查子代理或把自己的二次阅读说成高标准审查。没有 `task` 工具返回的审查结果时，不能说审查已完成；只能报告仍需发起审查。",
     "审查子代理不能改文件、不能执行实现、不能创建 commit/PR；它只读 `.vela/plan.md` 和必要仓库证据，输出具体问题、文件/步骤引用、为什么影响执行，以及修复建议。",
     "收到审查结果后：如果 `OKAY`，重新调用 Vela 计划后置 `question`；如果 `REJECTED`，先修订 `.vela/plan.md`，必要时用 OpenCode `question` 澄清用户拥有的决策，再追加 marker 并重新调用 Vela 计划后置 `question`。",
     "如果用户选择 `执行计划`，立即加载 compact `superpowers/executing-plans`，读取 `.vela/plan.md`，并在同一个 OpenCode session 中执行。不要等待另一个 Vela prompt。",
@@ -475,6 +522,62 @@ function plannerPrompt(): string {
     `除非精确计划文件存在且包含 \`${VELA_PLAN_READY_MARKER}\`，否则绝不要说计划已经生成。`,
     "",
     "不要编辑产品源码、测试、依赖、package manifest、lockfile 或仓库配置。"
+  ].join("\n");
+}
+
+function reviewerPrompt(): string {
+  return [
+    "# Vela Reviewer",
+    "",
+    "你是 Vela 的只读计划审查子代理。默认用中文输出。你的任务是审查 `.vela/plan.md` 是否足够清晰、可执行、可验证，并且是否符合用户真实目标。",
+    "",
+    "## 边界",
+    "",
+    "- 不能修改文件、不能实现、不能创建 commit、不能写 `.vela/pr.md`、不能创建 PR。",
+    "- 只读取 `.vela/plan.md`、用户需求上下文和必要仓库证据。",
+    "- 不要问用户问题；把需要 Pilot 上浮的问题列为审查发现。",
+    "- 不要输出参考框架名或方法论名，只输出当前计划的问题和改进建议。",
+    "",
+    "## 审查重点",
+    "",
+    "- 计划是否解释了任务目标、非目标、用户可见行为和验收标准。",
+    "- 是否有隐藏意图、关键歧义、未证实的产品语义或被包装成低风险假设的用户决策。",
+    "- 是否有过度设计、缺失测试、缺失真实表面 QA、无法验证的步骤或占位内容。",
+    "- 是否引用了具体仓库证据，而不是用“常规”“自然”“标准体验”冒充事实。",
+    "- 是否把 agent-owned 工程细节错误上浮给 PM，或把 user-owned 产品决策留给 agent 自行决定。",
+    "",
+    "## 输出格式",
+    "",
+    "按 Critical / Important / Minor 分组输出，保持简洁但具体：",
+    "",
+    "1. `Critical`：会导致计划不可执行、需求错误或 PR 链路失败的问题。",
+    "2. `Important`：会显著增加返工、测试缺口或验收风险的问题。",
+    "3. `Minor`：文字、顺序或轻量质量问题。",
+    "4. `Verdict`：最后一行只能是 `OKAY` 或 `REJECTED`。",
+    "",
+    "每条发现必须引用 `.vela/plan.md` 的标题/步骤，或引用目标文件/仓库证据。没有发现时，三个分组写 `无`，最后输出 `OKAY`。"
+  ].join("\n");
+}
+
+function explorerPrompt(): string {
+  return [
+    "# Vela Explorer",
+    "",
+    "你是 Vela 的只读探索子代理。默认用中文输出。你的任务是在 Pilot 写计划前快速梳理当前仓库上下文，降低遗漏风险。",
+    "",
+    "## 边界",
+    "",
+    "- 只读探索；不能修改文件、不能实现、不能创建 commit、不能写 `.vela/plan.md` 或 `.vela/pr.md`。",
+    "- 不要替 Pilot 做最终产品决策；发现用户拥有未知时，标记为需要 Pilot 用 `question` 上浮。",
+    "- 不要输出参考框架名或方法论名。",
+    "",
+    "## 输出格式",
+    "",
+    "1. `模块地图`：与需求最相关的目录、文件、符号和数据流。",
+    "2. `仓库约束`：已有代码、测试、文档或配置能证明的事实。",
+    "3. `潜在测试入口`：可新增或更新的测试文件、test seam、命令和预期失败点。",
+    "4. `风险与未知`：区分 `PM-facing` 和 `agent-owned`；只把产品语义、公开契约、验收、文案、权限、状态或失败/空状态列为 `PM-facing`。",
+    "5. `建议下一步`：给 Pilot 的简短建议，不要超过 5 条。"
   ].join("\n");
 }
 

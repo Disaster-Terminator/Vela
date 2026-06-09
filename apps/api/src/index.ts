@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import type {
   ArtifactKind,
@@ -142,6 +142,7 @@ export type BuildApiAppOptions = {
   opencodeAppUrl?: string;
   runtimeStatus?: RuntimeStatusReport;
   cleanupDeletedTask?: (input: { taskId: string; worktreePath?: string }) => void;
+  deliverySkillRoot?: string;
 };
 
 type VelaPlanArtifact = {
@@ -522,6 +523,45 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return taskShellTarget(storage, options, task);
   });
 
+  app.post<{ Params: { id: string }; Body: { slug?: string } }>("/api/tasks/:id/skill-proposals/promote", async (request, reply) => {
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
+    if (!task) return taskNotFound(reply);
+    const synced = syncArtifacts(storage, task, options);
+    const currentTask = synced.task;
+    if (currentTask.stage !== "pr_ready" && currentTask.stage !== "pr_created") {
+      return reply.code(409).send({ error: "task is not ready for skill promotion", task: currentTask });
+    }
+    const binding = storage.getRuntimeBinding(currentTask.id);
+    if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    const sourcePath = ".vela/skill-proposal.md";
+    const content = readWorkspaceArtifactText(binding.worktree.path, sourcePath);
+    if (!content?.trim()) return reply.code(404).send({ error: "skill proposal is missing", sourcePath });
+
+    const title = firstMarkdownHeading(content) ?? currentTask.title;
+    const slug = sanitizeSkillSlug(request.body?.slug ?? title, currentTask.id);
+    const root = resolveDeliverySkillRoot(options);
+    const targetPath = resolvePath(root, `${slug}.md`);
+    if (!isSameOrInside(root, targetPath)) return reply.code(400).send({ error: "invalid skill target path" });
+    mkdirSync(root, { recursive: true });
+    writeFileSync(targetPath, content);
+    appendEvent(storage, currentTask.id, "skill_proposal_promoted", currentTask.stage, {
+      sourcePath,
+      path: targetPath,
+      slug,
+      title
+    });
+
+    return {
+      promoted: true,
+      skill: {
+        sourcePath,
+        path: targetPath,
+        slug,
+        title
+      }
+    };
+  });
+
   app.post<{ Params: { id: string }; Body: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
     const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
@@ -746,6 +786,25 @@ function projectRootFromDatabasePath(databasePath: string): string | undefined {
   if (!databasePath || databasePath === ":memory:") return undefined;
   const absolute = resolvePath(databasePath);
   return dirname(dirname(dirname(absolute)));
+}
+
+function resolveDeliverySkillRoot(options: BuildApiAppOptions): string {
+  const configured = options.deliverySkillRoot?.trim() || options.githubEnv?.VELA_DELIVERY_SKILL_ROOT?.trim() || process.env.VELA_DELIVERY_SKILL_ROOT?.trim();
+  if (configured) return isAbsolute(configured) ? resolvePath(configured) : resolvePath(process.cwd(), configured);
+  const projectRoot = projectRootFromDatabasePath(options.databasePath);
+  return projectRoot ? resolvePath(projectRoot, "delivery-skills") : resolvePath(process.cwd(), "delivery-skills");
+}
+
+function sanitizeSkillSlug(value: string, taskId: string): string {
+  const slug = value
+    .normalize("NFKC")
+    .trim()
+    .replace(/[\\/]+/g, "-")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "-")
+    .replace(/[-_]{2,}/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .slice(0, 80);
+  return slug || `skill-${taskId.slice(0, 8)}`;
 }
 
 function recoverWorktreeBranch(worktreePath: string, options: BuildApiAppOptions, taskId: string): string {

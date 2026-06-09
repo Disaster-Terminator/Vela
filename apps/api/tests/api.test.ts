@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,11 @@ function writePlan(worktree: string, content = "# Build plan\n\nDo the work.\n\n
 function writePrHandoff(worktree: string, content: string) {
   mkdirSync(join(worktree, ".vela"), { recursive: true });
   writeFileSync(join(worktree, ".vela", "pr.md"), content);
+}
+
+function writeSkillProposal(worktree: string, content: string) {
+  mkdirSync(join(worktree, ".vela"), { recursive: true });
+  writeFileSync(join(worktree, ".vela", "skill-proposal.md"), content);
 }
 
 function writeLegacyNestedPlan(worktree: string, taskId: string, content = "# Legacy plan\n\n<!-- vela:plan-ready -->\n") {
@@ -1819,6 +1824,91 @@ describe("Vela OpenCode-native API", () => {
       noTestWaiver: true
     });
     await waived.app.close();
+  });
+
+  it("promotes a worktree-local skill proposal only after PR-ready", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-skill-proposal-"));
+    const worktree = join(root, "worktree");
+    const skillRoot = join(root, "delivery-skills");
+    mkdirSync(worktree);
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      deliverySkillRoot: skillRoot,
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun: gitRunWithChangedFiles()
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "修复导航状态" } });
+    const taskId = created.json().task.id;
+    writeSkillProposal(
+      worktree,
+      [
+        "---",
+        "name: navigation-state-repair",
+        "description: 修复任务状态与导航状态不一致时使用",
+        "---",
+        "",
+        "# 导航状态修复",
+        "",
+        "先定位可观测状态来源，再补回归测试。"
+      ].join("\n")
+    );
+
+    const beforeReady = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/skill-proposals/promote`,
+      payload: { slug: "../../outside" }
+    });
+
+    writePlan(worktree);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    writePrHandoff(
+      worktree,
+      [
+        "# 修复导航状态同步",
+        "",
+        "## 变更摘要",
+        "- 修复导航状态和任务执行状态的同步。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。"
+      ].join("\n")
+    );
+    writePluginVerificationStatus(worktree, taskId);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const ready = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const promoted = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/skill-proposals/promote`,
+      payload: { slug: "../../outside" }
+    });
+    const body = promoted.json();
+
+    expect(beforeReady.statusCode).toBe(409);
+    expect(ready.json().task.stage).toBe("pr_ready");
+    expect(promoted.statusCode).toBe(200);
+    expect(body).toMatchObject({
+      promoted: true,
+      skill: {
+        sourcePath: ".vela/skill-proposal.md",
+        slug: "outside"
+      }
+    });
+    expect(body.skill.path).toBe(join(skillRoot, "outside.md"));
+    expect(existsSync(join(skillRoot, "outside.md"))).toBe(true);
+    expect(readFileSync(join(skillRoot, "outside.md"), "utf8")).toContain("# 导航状态修复");
+    expect(existsSync(join(root, "outside.md"))).toBe(false);
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+    expect(events.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "skill_proposal_promoted",
+          payload: expect.objectContaining({ path: join(skillRoot, "outside.md") })
+        })
+      ])
+    );
+    await app.close();
   });
 
   it("reports concrete PR-ready gate reasons in task snapshots", async () => {

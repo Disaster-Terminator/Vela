@@ -143,6 +143,7 @@ export const TaskEventSchema = z.object({
     "runtime_event",
     "verification_completed",
     "pr_created",
+    "skill_proposal_promoted",
     "error"
   ]),
   stage: TaskStageSchema,

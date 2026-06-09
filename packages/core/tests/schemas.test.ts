@@ -186,6 +186,17 @@ describe("P0 core schemas", () => {
         payload: { artifactKind: "plan", artifactId: "artifact-plan" }
       }).type
     ).toBe("artifact_recorded");
+
+    expect(
+      TaskEventSchema.parse({
+        id: "event-skill",
+        taskId: "task-1",
+        type: "skill_proposal_promoted",
+        stage: "pr_ready",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        payload: { sourcePath: ".vela/skill-proposal.md", path: "/repo/delivery-skills/example.md" }
+      }).type
+    ).toBe("skill_proposal_promoted");
   });
 
   it("projects runtime events into a product timeline instead of raw log text", () => {

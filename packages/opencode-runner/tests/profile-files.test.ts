@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 import {
   buildVelaOpenCodeProfileFiles,
   VELA_PILOT_AGENT,
+  VELA_REVIEWER_AGENT,
+  VELA_EXPLORER_AGENT,
   VELA_PLANNER_AGENT
 } from "../src/index.js";
 
@@ -62,7 +64,7 @@ describe("Vela OpenCode profile files", () => {
     const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
     const agentNames = Object.keys(config.agent);
 
-    expect(agentNames.slice(0, 4)).toEqual(["plan", "build", VELA_PILOT_AGENT, VELA_PLANNER_AGENT]);
+    expect(agentNames.slice(0, 6)).toEqual(["plan", "build", VELA_PILOT_AGENT, VELA_PLANNER_AGENT, VELA_REVIEWER_AGENT, VELA_EXPLORER_AGENT]);
     expect(config.agent[VELA_PILOT_AGENT]).toMatchObject({
       mode: "primary",
       prompt: "{file:./agents/vela-pilot.md}",
@@ -77,8 +79,56 @@ describe("Vela OpenCode profile files", () => {
     });
     expect(config.agent[VELA_PILOT_AGENT].hidden).toBeUndefined();
     expect(config.agent[VELA_PLANNER_AGENT]).toBeDefined();
+    expect(config.agent[VELA_REVIEWER_AGENT]).toBeDefined();
+    expect(config.agent[VELA_EXPLORER_AGENT]).toBeDefined();
     expect(config.agent["vela-build"]).toBeUndefined();
     expect(files.map((file) => file.path)).toContain("agents/vela-pilot.md");
+  });
+
+  it("defines dedicated hidden OpenCode subagent profiles for review and exploration", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const config = JSON.parse(files.find((file) => file.path === "opencode.json")!.content);
+    const paths = files.map((file) => file.path);
+    const reviewer = files.find((file) => file.path === "agents/vela-reviewer.md")!.content;
+    const explorer = files.find((file) => file.path === "agents/vela-explorer.md")!.content;
+
+    expect(config.agent[VELA_REVIEWER_AGENT]).toMatchObject({
+      mode: "primary",
+      hidden: true,
+      prompt: "{file:./agents/vela-reviewer.md}",
+      permission: {
+        bash: "deny",
+        edit: "deny",
+        write: "deny",
+        question: "deny",
+        skill: "deny",
+        task: "deny"
+      }
+    });
+    expect(config.agent[VELA_EXPLORER_AGENT]).toMatchObject({
+      mode: "primary",
+      hidden: true,
+      prompt: "{file:./agents/vela-explorer.md}",
+      permission: {
+        bash: "deny",
+        edit: "deny",
+        write: "deny",
+        question: "deny",
+        skill: "deny",
+        task: "deny"
+      }
+    });
+    expect(paths).toContain("agents/vela-reviewer.md");
+    expect(paths).toContain("agents/vela-explorer.md");
+    expect(reviewer).toContain("只读计划审查");
+    expect(reviewer).toContain("Critical / Important / Minor");
+    expect(reviewer).toContain("OKAY");
+    expect(reviewer).toContain("REJECTED");
+    expect(reviewer).toContain("不能修改文件");
+    expect(explorer).toContain("只读探索");
+    expect(explorer).toContain("模块地图");
+    expect(explorer).toContain("潜在测试入口");
+    expect(`${reviewer}\n${explorer}`).not.toMatch(/Momus|Metis|Motis|OMO/i);
   });
 
   it("defines the default Pilot around the Vela Delivery Method instead of a runtime Superpowers chain", () => {
@@ -175,8 +225,14 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `修改计划`");
     expect(pilot).toContain("调用计划后置 `question` 前必须重新读取 `.vela/plan.md`");
     expect(pilot).toContain("没有 marker 时继续澄清或修订计划");
+    expect(pilot).toContain("## 可选探索子代理");
+    expect(pilot).toContain("label: `启用只读并行探索`");
+    expect(pilot).toContain('subagent_type: "vela-explorer"');
     expect(pilot).toContain("OpenCode 原生 `task` 工具开一个只读审查子代理");
-    expect(pilot).toContain("Momus/Metis");
+    expect(pilot).toContain('subagent_type: "vela-reviewer"');
+    expect(pilot).toContain("不得自行扮演审查子代理");
+    expect(pilot).toContain("没有 `task` 工具返回的审查结果");
+    expect(pilot).not.toMatch(/Momus|Metis|Motis|OMO/i);
     expect(pilot).toContain("`OKAY` 或 `REJECTED`");
     expect(pilot).toContain("立即加载 compact `superpowers/executing-plans`");
     expect(pilot).toContain("不要等待另一个 Vela prompt");
@@ -335,6 +391,8 @@ describe("Vela OpenCode profile files", () => {
     expect(verification).toContain("/api/tasks/<taskId>/artifact-gates/sync");
     expect(verification).toContain("`controls.canCreatePr` 为 true");
     expect(verification).toContain("不要把“代码和测试完成”说成 Vela 任务完成");
+    expect(verification).toContain("必须用 OpenCode `question` 问用户是否沉淀为 skill");
+    expect(verification).toContain("不阻塞 PR-ready 或 PR 创建");
     expect(verification).toContain("加载 `superpowers/writing-skills`");
     expect(verification).toContain("静态检查、grep、读源码或注释不是行为验证");
     expect(verification).toContain("报告未验证并解释阻塞");
@@ -352,6 +410,9 @@ describe("Vela OpenCode profile files", () => {
     expect(writingSkills).toContain("用户通过 OpenCode `question` 明确同意");
     expect(writingSkills).toContain("不是交付总结");
     expect(writingSkills).toContain("description` 只写触发条件");
+    expect(writingSkills).toContain("`.vela/skill-proposal.md`");
+    expect(writingSkills).toContain("/api/tasks/<taskId>/skill-proposals/promote");
+    expect(writingSkills).toContain("不要直接写工作树外目录");
     expect(writingSkills).toContain("不要把 `.vela/plan.md`");
   });
 
