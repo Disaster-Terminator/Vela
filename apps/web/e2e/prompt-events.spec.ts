@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { answerVisibleQuestionWithFirstOption, approveVisiblePermissionOnce, createPrFromVisibleButton } from "./live-pr-harness";
+import {
+  answerVisibleQuestionWithFirstOption,
+  approveVisiblePermissionOnce,
+  createPrFromVisibleButton,
+  submitPrefilledOpenCodePrompt
+} from "./live-pr-harness";
 
 const appBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const taskId = "prompt-events-fixture";
@@ -519,6 +524,30 @@ test("live harness answers OpenCode Shell native question dock", async ({ page }
   await expect.poll(() => page.evaluate(() => (window as unknown as { __submitted?: boolean }).__submitted)).toBe(true);
   await expect(page.locator('[data-slot="question-option"][data-picked="true"]')).toHaveCount(0);
   expect(observations).toEqual(expect.arrayContaining(["opencode_question_first_option_clicked", "opencode_question_submitted"]));
+});
+
+test("live harness submits the prefilled Vela OpenCode composer", async ({ page }) => {
+  const observations: string[] = [];
+  await page.setContent(`
+    <main>
+      <form data-component="session-composer">
+        <div data-component="prompt-input" role="textbox" contenteditable="true">vela: Article 增加 status 枚举</div>
+        <button type="submit" data-action="prompt-submit">发送</button>
+      </form>
+    </main>
+    <script>
+      window.__submitted = false;
+      document.querySelector('[data-component="session-composer"]').addEventListener("submit", (event) => {
+        event.preventDefault();
+        window.__submitted = true;
+      });
+    </script>
+  `);
+
+  const recorder = { push: (event: string) => observations.push(event) };
+  await expect(submitPrefilledOpenCodePrompt(page, recorder)).resolves.toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __submitted?: boolean }).__submitted)).toBe(true);
+  expect(observations).toEqual(expect.arrayContaining(["opencode_prefilled_prompt_submitted"]));
 });
 
 test("live harness defers Vela plan decision questions until plan-ready mode", async ({ page }) => {

@@ -2,7 +2,12 @@ import { expect, test } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { execSync } from "node:child_process";
-import { answerVisibleQuestionWithFirstOption, approveVisiblePermissionOnce, createPrFromVisibleButton } from "./live-pr-harness";
+import {
+  answerVisibleQuestionWithFirstOption,
+  approveVisiblePermissionOnce,
+  createPrFromVisibleButton,
+  submitPrefilledOpenCodePrompt
+} from "./live-pr-harness";
 
 const shellBaseUrl = process.env.VELA_OPENCODE_SHELL_URL ?? "http://127.0.0.1:5174";
 
@@ -259,6 +264,8 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     await expect(page.getByText("产物").first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('button[aria-label="Go back"], button[aria-label="Go forward"], button[aria-label="后退"], button[aria-label="前进"]')).toHaveCount(0);
     rec.push("opencode_shell_chrome_verified", { taskId, url: page.url() });
+    const promptSubmitted = await submitPrefilledOpenCodePrompt(page, rec);
+    expect(promptSubmitted).toBe(true);
 
     // 3. Question/permission automation in OpenCode Shell or Vela Web.
     async function handleQuestionWizard(mode: "clarifying" | "plan-ready" = "plan-ready"): Promise<boolean> {

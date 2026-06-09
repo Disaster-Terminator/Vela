@@ -109,6 +109,45 @@ function isVelaPlanDecision(labels: string[]): boolean {
   return normalized.includes("执行计划") && normalized.includes("请求高标准审查") && normalized.includes("修改计划");
 }
 
+export async function submitPrefilledOpenCodePrompt(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
+  const composer = page.locator('[data-component="session-composer"], [data-component="session-new-composer"]').first();
+  if (!(await composer.isVisible({ timeout: 10_000 }).catch(() => false))) {
+    recorder.push("opencode_prefilled_prompt_composer_missing");
+    return false;
+  }
+
+  const editor = composer.locator('[data-component="prompt-input"][contenteditable="true"]').first();
+  if (!(await editor.isVisible({ timeout: 10_000 }).catch(() => false))) {
+    recorder.push("opencode_prefilled_prompt_editor_missing");
+    return false;
+  }
+
+  const text = ((await editor.textContent().catch(() => "")) ?? "").trim();
+  if (!text) {
+    recorder.push("opencode_prefilled_prompt_empty");
+    return false;
+  }
+
+  if (!text.startsWith("vela:")) {
+    recorder.push("opencode_prefilled_prompt_unexpected", { preview: text.slice(0, 120) });
+    return false;
+  }
+
+  const send = composer.locator('[data-action="prompt-submit"]').first();
+  if (!(await send.isVisible({ timeout: 10_000 }).catch(() => false))) {
+    recorder.push("opencode_prefilled_prompt_send_missing");
+    return false;
+  }
+  if (await send.isDisabled().catch(() => true)) {
+    recorder.push("opencode_prefilled_prompt_send_disabled", { preview: text.slice(0, 120) });
+    return false;
+  }
+
+  await send.click();
+  recorder.push("opencode_prefilled_prompt_submitted", { preview: text.slice(0, 120) });
+  return true;
+}
+
 export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
   const permission = page.locator('[data-task-input-blocked="permission"], [data-ai-event-card="permission"]').first();
   if (!(await permission.isVisible({ timeout: 1000 }).catch(() => false))) {
