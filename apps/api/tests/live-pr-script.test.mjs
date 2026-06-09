@@ -9,7 +9,8 @@ import {
   copyOpenCodeProfileConfig,
   loadLivePrStartEnv,
   parseLivePrArgs,
-  summarizeStatus
+  summarizeStatus,
+  validateLiveOpenCodeProfileModel
 } from "../../../scripts/live-pr.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -247,6 +248,57 @@ describe("live PR async runner script", () => {
     expect(copied).toBe(true);
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/opencode.json"), "utf8")).toContain("litellm-cloud");
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("secret-token\n");
+  });
+
+  it("validates the pinned OpenCode profile model before starting live acceptance", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-live-model-pin-"));
+    const profileRoot = join(root, "opencode-profile");
+    const configDir = join(profileRoot, "xdg/config/opencode");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        model: "litellm-cloud/openai/deepseek-v4-flash",
+        provider: {
+          "litellm-cloud": {
+            models: {
+              "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" }
+            }
+          }
+        }
+      })
+    );
+
+    expect(validateLiveOpenCodeProfileModel({ profileRoot, env: {} })).toEqual({
+      model: "litellm-cloud/openai/deepseek-v4-flash",
+      source: "profile"
+    });
+  });
+
+  it("fails fast when the explicit live model override is not in the isolated profile", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-live-model-missing-"));
+    const profileRoot = join(root, "opencode-profile");
+    const configDir = join(profileRoot, "xdg/config/opencode");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        provider: {
+          "litellm-cloud": {
+            models: {
+              deep: { name: "deep" }
+            }
+          }
+        }
+      })
+    );
+
+    expect(() =>
+      validateLiveOpenCodeProfileModel({
+        profileRoot,
+        env: { VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash" }
+      })
+    ).toThrow(/模型未写入 provider model map/);
   });
 
   it("exposes isolated pinned live scripts with headed as the default", () => {

@@ -163,6 +163,28 @@ async function start(args) {
     sourceProfileRoot: liveEnv.VELA_OPENCODE_PROFILE_ROOT,
     targetProfileRoot: config.paths.profileRoot
   });
+  try {
+    const modelPin = validateLiveOpenCodeProfileModel({
+      profileRoot: config.paths.profileRoot,
+      env: config.env
+    });
+    config.opencode = {
+      ...(config.opencode ?? {}),
+      effectiveModel: modelPin.model,
+      modelSource: modelPin.source
+    };
+    writeStatus({ ...readStatus(config.runId), opencode: config.opencode, updatedAt: new Date().toISOString() });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    writeStatus({
+      ...readStatus(config.runId),
+      status: "failed",
+      liveResult: { error: message },
+      completedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    throw error;
+  }
 
   const fd = openSync(config.paths.logPath, "a");
   const child = spawn(process.execPath, [scriptPath, "run", "--run-id", config.runId], {
@@ -216,6 +238,52 @@ export function copyOpenCodeProfileConfig({ projectRoot: root = projectRoot, sou
   mkdirSync(targetConfigDir, { recursive: true });
   cpSync(sourceConfigDir, targetConfigDir, { recursive: true, force: true, errorOnExist: false });
   return true;
+}
+
+export function validateLiveOpenCodeProfileModel({ profileRoot, env = process.env }) {
+  const configPath = resolve(profileRoot, "xdg/config/opencode/opencode.json");
+  if (!existsSync(configPath)) {
+    throw new Error(`live OpenCode profile 缺少配置文件: ${configPath}`);
+  }
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  const envModel = nonEmptyString(env.VELA_OPENCODE_MODEL);
+  const profileModel = nonEmptyString(config.model);
+  const model = envModel ?? profileModel;
+  if (!model) {
+    throw new Error("live OpenCode 模型未固定：请在 .opencode/vela/xdg/config/opencode/opencode.json 设置 model，或显式设置 VELA_OPENCODE_MODEL。");
+  }
+  const ref = parseOpenCodeModelRef(model);
+  const provider = isRecord(config.provider) ? config.provider[ref.providerID] : undefined;
+  if (!isRecord(provider)) {
+    throw new Error(`live OpenCode 模型 provider 未导入隔离 profile: ${ref.providerID}`);
+  }
+  const models = isRecord(provider.models) ? provider.models : {};
+  if (!isRecord(models[ref.modelID])) {
+    throw new Error(`live OpenCode 模型未写入 provider model map: ${ref.providerID}/${ref.modelID}`);
+  }
+  return {
+    model,
+    source: envModel ? "env" : "profile"
+  };
+}
+
+function parseOpenCodeModelRef(value) {
+  const slash = value.indexOf("/");
+  if (slash <= 0 || slash >= value.length - 1) {
+    throw new Error(`Invalid OpenCode model reference: ${value}`);
+  }
+  return {
+    providerID: value.slice(0, slash),
+    modelID: value.slice(slash + 1)
+  };
+}
+
+function isRecord(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function run(args) {

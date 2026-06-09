@@ -140,8 +140,9 @@ export function buildProfileConfig(sourceConfig, providers, defaultModel) {
     if (!isRecord(value)) {
       throw new Error(`Provider not found in source OpenCode config: ${providerID}`);
     }
-    provider[providerID] = value;
+    provider[providerID] = cloneJsonObject(value);
   }
+  ensureDefaultModelExists(provider, defaultModel);
   const workflowConfig = JSON.parse(buildVelaOpenCodeProfileFiles().find((file) => file.path === "opencode.json").content);
   return {
     ...(typeof sourceConfig.$schema === "string" ? { $schema: sourceConfig.$schema } : {}),
@@ -151,6 +152,29 @@ export function buildProfileConfig(sourceConfig, providers, defaultModel) {
     command: workflowConfig.command,
     plugin: workflowConfig.plugin
   };
+}
+
+function cloneJsonObject(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function ensureDefaultModelExists(provider, defaultModel) {
+  const slash = defaultModel.indexOf("/");
+  if (slash <= 0 || slash >= defaultModel.length - 1) {
+    throw new Error(`Invalid OpenCode default model: ${defaultModel}`);
+  }
+  const providerID = defaultModel.slice(0, slash);
+  const modelID = defaultModel.slice(slash + 1);
+  const selectedProvider = provider[providerID];
+  if (!isRecord(selectedProvider)) {
+    throw new Error(`Default model provider was not imported: ${providerID}`);
+  }
+  if (!isRecord(selectedProvider.models)) {
+    selectedProvider.models = {};
+  }
+  if (!isRecord(selectedProvider.models[modelID])) {
+    selectedProvider.models[modelID] = { name: modelID };
+  }
 }
 
 /**

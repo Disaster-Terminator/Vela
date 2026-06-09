@@ -39,7 +39,7 @@ import {
   refreshOpenCodeDev,
   resolveOpenCodeRefreshPlan
 } from "../../../scripts/opencode-refresh.mjs";
-import { syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
+import { buildProfileConfig, syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
 
 const compatibleOpenCodeDataSchema = async () => ({
   dbPath: "/tmp/opencode.db",
@@ -344,6 +344,30 @@ describe("runtime dev launcher", () => {
 
     const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
     expect(config.model).toBe("metered/profile-model");
+  });
+
+  it("adds an explicit imported default model to the provider model map", () => {
+    const config = buildProfileConfig(
+      {
+        provider: {
+          "litellm-cloud": {
+            name: "LiteLLM Cloud",
+            options: { apiKey: "{file:.litellm_api_key}", baseURL: "http://localhost:4010/v1" },
+            models: {
+              deep: { name: "deep" }
+            }
+          }
+        }
+      },
+      ["litellm-cloud"],
+      "litellm-cloud/openai/deepseek-v4-flash"
+    );
+
+    expect(config.model).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(config.provider["litellm-cloud"].models.deep.name).toBe("deep");
+    expect(config.provider["litellm-cloud"].models["openai/deepseek-v4-flash"]).toEqual({
+      name: "openai/deepseek-v4-flash"
+    });
   });
 
   it("rejects imported OpenCode key file references that escape the config directory", () => {
