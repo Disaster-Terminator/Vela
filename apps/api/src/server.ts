@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
@@ -252,7 +252,7 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
     return undefined;
   }
   const configuredServerUrl = serverUrl;
-  const configuredModel = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL);
+  const configuredModel = openCodeModelFromEnv(env);
   const promptVerify = {
     timeoutMs: parseNonNegativeInt(env.VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS, 420_000),
     intervalMs: parseNonNegativeInt(env.VELA_OPENCODE_PROMPT_VERIFY_INTERVAL_MS, 2_000)
@@ -318,6 +318,35 @@ export function runtimeAdapterFromEnv(env: ApiServerEnv): BuildApiAppOptions["ru
       await clientFor(binding).rejectQuestion(binding.runtime.primarySessionRef.rawId, questionId);
     }
   };
+}
+
+function openCodeModelFromEnv(env: ApiServerEnv): OpenCodePromptModelRef | undefined {
+  const explicitOverride = parseOpenCodeModelRef(env.VELA_OPENCODE_MODEL);
+  if (explicitOverride) {
+    return explicitOverride;
+  }
+
+  return openCodeProfileModelFromEnv(env);
+}
+
+function openCodeProfileModelFromEnv(env: ApiServerEnv): OpenCodePromptModelRef | undefined {
+  const profileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim() || DEFAULT_VELA_OPENCODE_PROFILE_ROOT;
+  const configPath = resolve(profileRoot, "xdg/config/opencode/opencode.json");
+  let rawConfig: string;
+  try {
+    rawConfig = readFileSync(configPath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+
+  const parsed = JSON.parse(rawConfig) as unknown;
+  if (!parsed || typeof parsed !== "object" || !("model" in parsed) || typeof parsed.model !== "string") {
+    return undefined;
+  }
+  return parseOpenCodeModelRef(parsed.model);
 }
 
 function writeVelaAgentMode(worktreePath: string, mode: { agent: string; taskId: string }) {

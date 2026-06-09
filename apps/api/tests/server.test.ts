@@ -574,6 +574,124 @@ describe("API server environment", () => {
     });
   });
 
+  it("uses the OpenCode profile model when no explicit env override is configured", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body: typeof init?.body === "string" ? init.body : undefined,
+          directory: request.headers.get("x-opencode-directory")
+        });
+        if (request.url.endsWith("/session") && request.method === "POST") {
+          return new Response(JSON.stringify({ id: "ses_created", title: "全量审查这个作业" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response(null, { status: 204 });
+      })
+    );
+    const profileRoot = createOpenCodeProfile({ model: "litellm-cloud/openai/deepseek-v4-flash" });
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_PROFILE_ROOT: profileRoot,
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
+    });
+    const baseBinding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+    const binding = {
+      ...baseBinding,
+      runtime: {
+        ...baseBinding.runtime,
+        primarySessionRef: { provider: "opencode" as const, rawId: "pending-task-1", serverUrl: "http://127.0.0.1:4097" }
+      }
+    };
+
+    await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "planning",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    const createSession = requests.find((request) => request.url.endsWith("/session"));
+    expect(createSession?.body).toBeTruthy();
+    expect(JSON.parse(createSession?.body ?? "{}")).toMatchObject({
+      model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" }
+    });
+    const prompt = requests.find((request) => request.url.endsWith("/prompt_async"));
+    expect(prompt?.body).toBeTruthy();
+    expect(JSON.parse(prompt?.body ?? "{}")).toMatchObject({
+      model: { providerID: "litellm-cloud", modelID: "openai/deepseek-v4-flash" }
+    });
+  });
+
+  it("lets explicit VELA_OPENCODE_MODEL override the OpenCode profile model", async () => {
+    const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        requests.push({
+          url: request.url,
+          method: request.method,
+          body: typeof init?.body === "string" ? init.body : undefined,
+          directory: request.headers.get("x-opencode-directory")
+        });
+        if (request.url.endsWith("/session") && request.method === "POST") {
+          return new Response(JSON.stringify({ id: "ses_created", title: "全量审查这个作业" }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response(null, { status: 204 });
+      })
+    );
+    const profileRoot = createOpenCodeProfile({ model: "litellm-cloud/profile-default" });
+
+    const options = apiOptionsFromEnv({
+      VELA_DATABASE_PATH: ":memory:",
+      VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4097",
+      VELA_OPENCODE_PROFILE_ROOT: profileRoot,
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+      VELA_OPENCODE_PROMPT_VERIFY_TIMEOUT_MS: "0"
+    });
+    const baseBinding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+    const binding = {
+      ...baseBinding,
+      runtime: {
+        ...baseBinding.runtime,
+        primarySessionRef: { provider: "opencode" as const, rawId: "pending-task-1", serverUrl: "http://127.0.0.1:4097" }
+      }
+    };
+
+    await options.runtimeAdapter?.startPlanning?.(binding, {
+      task: {
+        id: "task-1",
+        title: "全量审查这个作业",
+        stage: "planning",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      requirement: "全量审查这个作业"
+    });
+
+    const createSession = requests.find((request) => request.url.endsWith("/session"));
+    expect(JSON.parse(createSession?.body ?? "{}")).toMatchObject({
+      model: { providerID: "litellm-cloud", id: "openai/deepseek-v4-flash" }
+    });
+    expect(createSession?.body).not.toContain("profile-default");
+  });
+
   it("prepares a manual OpenCode shell session without dispatching a prompt but pins the env model", async () => {
     const requests: Array<{ url: string; method: string; body?: string; directory?: string | null }> = [];
     vi.stubGlobal(
@@ -804,4 +922,26 @@ function createGitFixture() {
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function createOpenCodeProfile(input: { model: string }) {
+  const root = mkdtempSync(join(tmpdir(), "vela-api-opencode-profile-"));
+  const configDir = join(root, "xdg/config/opencode");
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(
+    join(configDir, "opencode.json"),
+    JSON.stringify({
+      $schema: "https://opencode.ai/config.json",
+      model: input.model,
+      provider: {
+        "litellm-cloud": {
+          models: {
+            "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" },
+            "profile-default": { name: "profile-default" }
+          }
+        }
+      }
+    })
+  );
+  return root;
 }
