@@ -56,7 +56,7 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("prepares an OpenCode shell task with a launch prompt for shell-side submission", async () => {
+  it("prepares an OpenCode shell task without auto-submitting the requirement prompt", async () => {
     const calls: string[] = [];
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-"));
     const app = buildApiApp({
@@ -84,7 +84,7 @@ describe("Vela OpenCode-native API", () => {
     expect(created.statusCode).toBe(202);
     expect(created.json().task.stage).toBe("planning");
     expect(calls).toEqual(["planning:manual:Article 增加 status 枚举"]);
-    expect(href.searchParams.get("prompt")).toBe("vela: Article 增加 status 枚举");
+    expect(href.searchParams.get("prompt")).toBeNull();
     expect(shellTarget.json()).toMatchObject({ mode: "opencode_app", sessionBound: true });
     await app.close();
   });

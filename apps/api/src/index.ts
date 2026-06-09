@@ -1631,25 +1631,17 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
   const hasOpenCodeSession = Boolean(binding && isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId));
   const sessionBound = hasOpenCodeSession && task.stage !== "pr_created";
   const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "";
-  const prompt =
-    options.exposeOpenCodeShell === true && task.stage === "planning" && !latestArtifactPayload<VelaPlanArtifact>(storage, task.id, "plan")
-      ? initialOpenCodePrompt(storage, task)
-      : undefined;
   return {
     schemaVersion: "vela.task_shell_target.v1",
     taskId: task.id,
     mode: options.exposeOpenCodeShell ? "opencode_app" : "vela_shell",
     href:
       base && binding && hasOpenCodeSession
-        ? opencodeAppHref(base, binding, task, options, sessionBound, prompt)
+        ? opencodeAppHref(base, binding, task, options, sessionBound)
         : `/tasks/${encodeURIComponent(task.id)}`,
     runtimeStatus,
     sessionBound
   };
-}
-
-function initialOpenCodePrompt(storage: SqliteStorage, task: Task): string {
-  return `vela: ${requirementForTask(storage, task).trim()}`;
 }
 
 function requirementForTask(storage: SqliteStorage, task: Task): string {
@@ -1657,18 +1649,18 @@ function requirementForTask(storage: SqliteStorage, task: Task): string {
   return typeof event?.payload.requirement === "string" ? event.payload.requirement : task.title;
 }
 
-function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions, prompt?: string): string {
+function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions): string {
   const url = new URL(
     `${base64UrlEncode(binding.worktree.path)}/session/${encodeURIComponent(binding.runtime.primarySessionRef.rawId)}`,
     `${base}/`
   );
-  setOpenCodeAppLaunchParams(url, binding, task, options, prompt);
+  setOpenCodeAppLaunchParams(url, binding, task, options);
   return url.toString();
 }
 
-function opencodeAppWorktreeHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions, prompt?: string): string {
+function opencodeAppWorktreeHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions): string {
   const url = new URL(`${base64UrlEncode(binding.worktree.path)}/session`, `${base}/`);
-  setOpenCodeAppLaunchParams(url, binding, task, options, prompt);
+  setOpenCodeAppLaunchParams(url, binding, task, options);
   return url.toString();
 }
 
@@ -1677,23 +1669,20 @@ function opencodeAppHref(
   binding: TaskRuntimeBinding,
   task: Task,
   options: BuildApiAppOptions,
-  sessionBound: boolean,
-  prompt?: string
+  sessionBound: boolean
 ): string {
-  return sessionBound ? opencodeAppSessionHref(base, binding, task, options, prompt) : opencodeAppWorktreeHref(base, binding, task, options, prompt);
+  return sessionBound ? opencodeAppSessionHref(base, binding, task, options) : opencodeAppWorktreeHref(base, binding, task, options);
 }
 
 function setOpenCodeAppLaunchParams(
   url: URL,
   binding: TaskRuntimeBinding,
   task: Task,
-  options: BuildApiAppOptions,
-  prompt?: string
+  options: BuildApiAppOptions
 ): void {
   const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
   if (serverUrl) url.searchParams.set("server_url", serverUrl);
   url.searchParams.set("vela_task_id", task.id);
-  if (prompt?.trim()) url.searchParams.set("prompt", prompt.trim());
   const apiUrl = options.githubEnv?.VELA_API_PUBLIC_URL || options.githubEnv?.VELA_API_URL;
   if (apiUrl) url.searchParams.set("vela_api_url", apiUrl);
   const homeUrl = velaHomeUrlFromOptions(options);
