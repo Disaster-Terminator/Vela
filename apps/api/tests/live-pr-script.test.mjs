@@ -328,11 +328,13 @@ describe("live PR async runner script", () => {
     ).toThrow(/模型未写入 provider model map/);
   });
 
-  it("exposes isolated pinned live scripts with headed as the default", () => {
+  it("keeps live as the foreground headed gate and exposes pinned live explicitly", () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
 
-    expect(pkg.scripts.live).toBe("node scripts/live-pr.mjs start");
-    expect(pkg.scripts["live:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts.live).toBe("pnpm run acceptance:live-pr:fixed");
+    expect(pkg.scripts["live:headless"]).toBe("pnpm run acceptance:live-pr:fixed:headless");
+    expect(pkg.scripts["live:pinned"]).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["live:pinned:headless"]).toBe("node scripts/live-pr.mjs start --headless");
     expect(pkg.scripts["live:current"]).toBe("pnpm run acceptance:live-pr:current");
     expect(pkg.scripts["live:current:headless"]).toBe("pnpm run acceptance:live-pr:current:headless");
     expect(pkg.scripts["live:isolated"]).toBeUndefined();
@@ -340,8 +342,10 @@ describe("live PR async runner script", () => {
     expect(pkg.scripts["live:status"]).toBe("node scripts/live-pr.mjs status");
     expect(pkg.scripts["live:stop"]).toBe("node scripts/live-pr.mjs stop");
     expect(pkg.scripts.live).not.toContain("--headless");
-    expect(pkg.scripts["acceptance:live-pr"]).toBe("node scripts/live-pr.mjs start");
-    expect(pkg.scripts["acceptance:live-pr:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts["acceptance:live-pr"]).toBe("pnpm run acceptance:live-pr:fixed");
+    expect(pkg.scripts["acceptance:live-pr:headless"]).toBe("pnpm run acceptance:live-pr:fixed:headless");
+    expect(pkg.scripts["acceptance:live-pr:pinned"]).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["acceptance:live-pr:pinned:headless"]).toBe("node scripts/live-pr.mjs start --headless");
     expect(pkg.scripts["acceptance:live-pr:fixed"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:fixed:headless"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:async"]).toBeUndefined();

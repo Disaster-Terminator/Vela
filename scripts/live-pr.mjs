@@ -217,7 +217,7 @@ async function start(args) {
   console.log(`mode: ${config.mode}`);
   console.log(
     config.mode === "headed"
-      ? "frontend: headed browser opens when Playwright reaches the acceptance phase"
+      ? "frontend: detached headed Playwright runner; use live:status browserUrl for observation"
       : "frontend: headless acceptance run"
   );
   console.log(`status: pnpm run live:status -- ${config.runId}`);
