@@ -484,6 +484,8 @@ describe("API server environment", () => {
     expect(body.parts?.[0]?.text).toContain("如果不需要提问，必须创建或更新 `.vela/plan.md`");
     expect(body.parts?.[0]?.text).toContain("不要只在 assistant 回复中输出计划");
     expect(body.parts?.[0]?.text).toContain("不要问是否写计划");
+    expect(body.parts?.[0]?.text).toContain("调用计划后置 `question` 前必须确认 `.vela/plan.md` 已包含 `<!-- vela:plan-ready -->`");
+    expect(body.parts?.[0]?.text).toContain("会改变 API/DB、权限、默认值、展示或验收的假设不能作为 plan-ready");
     expect(body.parts?.[0]?.text).toContain("不要编辑产品源码、测试、依赖、package manifest、lockfile 或仓库配置");
     expect(body.parts?.[0]?.text).not.toContain("Run the Vela Pilot loop");
     expect(body.parts?.[0]?.text).not.toContain("plan, clarify, edit, test, verify");

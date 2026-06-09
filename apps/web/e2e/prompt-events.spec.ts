@@ -521,6 +521,53 @@ test("live harness answers OpenCode Shell native question dock", async ({ page }
   expect(observations).toEqual(expect.arrayContaining(["opencode_question_first_option_clicked", "opencode_question_submitted"]));
 });
 
+test("live harness defers Vela plan decision questions until plan-ready mode", async ({ page }) => {
+  const observations: string[] = [];
+  await page.setContent(`
+    <main>
+      <div data-component="session-prompt-dock">
+        <section data-component="dock-prompt" data-kind="question">
+          <div data-slot="question-options">
+            <button type="button" data-slot="question-option" data-picked="false" role="radio" aria-checked="false">
+              <span data-slot="option-label">执行计划</span>
+              <span data-slot="option-description">开始按当前计划实施改动。</span>
+            </button>
+            <button type="button" data-slot="question-option" data-picked="false" role="radio" aria-checked="false">
+              <span data-slot="option-label">请求高标准审查</span>
+              <span data-slot="option-description">先让子代理审查。</span>
+            </button>
+            <button type="button" data-slot="question-option" data-picked="false" role="radio" aria-checked="false">
+              <span data-slot="option-label">修改计划</span>
+              <span data-slot="option-description">继续补充或调整当前计划。</span>
+            </button>
+          </div>
+          <div data-slot="question-footer-actions">
+            <button type="button">Submit</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script>
+      window.__submitted = false;
+      for (const option of document.querySelectorAll('[data-slot="question-option"]')) {
+        option.addEventListener("click", () => {
+          option.setAttribute("data-picked", "true");
+        });
+      }
+      document.querySelector('[data-slot="question-footer-actions"] button').addEventListener("click", () => {
+        window.__submitted = true;
+        document.querySelector('[data-component="session-prompt-dock"]').remove();
+      });
+    </script>
+  `);
+
+  const recorder = { push: (event: string) => observations.push(event) };
+  await expect(answerVisibleQuestionWithFirstOption(page, recorder, "clarifying")).resolves.toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __submitted?: boolean }).__submitted)).toBe(false);
+  await expect(page.locator('[data-slot="question-option"][data-picked="true"]')).toHaveCount(0);
+  expect(observations).toEqual(expect.arrayContaining(["opencode_question_dock_detected", "vela_plan_question_deferred"]));
+});
+
 test("historical task without runtime binding automatically relaunches as a runtime task", async ({ page }) => {
   const now = "2026-05-24T00:00:00.000Z";
   const historicalTaskId = "historical-without-runtime";

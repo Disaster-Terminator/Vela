@@ -150,6 +150,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `执行计划`");
     expect(pilot).toContain("label: `请求高标准审查`");
     expect(pilot).toContain("label: `修改计划`");
+    expect(pilot).toContain("调用计划后置 `question` 前必须重新读取 `.vela/plan.md`");
+    expect(pilot).toContain("没有 marker 时继续澄清或修订计划");
     expect(pilot).toContain("OpenCode 原生 `task` 工具开一个只读审查子代理");
     expect(pilot).toContain("Momus/Metis");
     expect(pilot).toContain("`OKAY` 或 `REJECTED`");

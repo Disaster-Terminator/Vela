@@ -404,6 +404,7 @@ function pilotPrompt(): string {
     "  3. label: `修改计划`; description: `继续补充或调整当前计划。`",
     "",
     "这个问题是 Vela 控制面协议。不要翻译 label，也不要用 markdown 替代。",
+    "调用计划后置 `question` 前必须重新读取 `.vela/plan.md`，确认文件内容已经包含 `<!-- vela:plan-ready -->`。没有 marker 时继续澄清或修订计划，绝不能发起包含 `执行计划` 的 Vela 下一步问题。",
     "如果用户选择 `修改计划`，在同一个 session 继续规划，询问需要调整什么，或主动指出可能的歧义/风险点。",
     "如果用户选择 `请求高标准审查`，不要等待 Vela 发送后续 prompt，也不要进入执行。你必须在同一个 session 中调用 OpenCode 原生 `task` 工具开一个只读审查子代理，审查 `.vela/plan.md`。",
     "高标准审查子代理提示词必须借鉴 OMO 的 Momus/Metis 思路：检查清晰度、可验证性、上下文充分性和全局目的；查隐藏意图、关键歧义、AI 过度设计、缺失验收标准、未处理边界；要求按 Critical/Important/Minor 输出，最后给出 `OKAY` 或 `REJECTED`。",

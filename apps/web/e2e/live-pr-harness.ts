@@ -4,10 +4,16 @@ export type LiveAgentRecorder = {
   push(event: string, data?: Record<string, unknown>): void;
 };
 
+export type QuestionAnswerMode = "clarifying" | "plan-ready";
+
 const noopRecorder: LiveAgentRecorder = { push() {} };
 
-export async function answerVisibleQuestionWithFirstOption(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
-  if (await answerOpenCodeQuestionDockWithFirstOption(page, recorder)) {
+export async function answerVisibleQuestionWithFirstOption(
+  page: Page,
+  recorder: LiveAgentRecorder = noopRecorder,
+  mode: QuestionAnswerMode = "plan-ready"
+): Promise<boolean> {
+  if (await answerOpenCodeQuestionDockWithFirstOption(page, recorder, mode)) {
     return true;
   }
 
@@ -16,6 +22,13 @@ export async function answerVisibleQuestionWithFirstOption(page: Page, recorder:
     return false;
   }
   recorder.push("question_wizard_detected");
+  const labels = await wizard
+    .locator("[data-question-option]")
+    .evaluateAll((options) => options.map((option) => option.getAttribute("data-question-option") ?? option.textContent ?? ""));
+  if (mode === "clarifying" && isVelaPlanDecision(labels)) {
+    recorder.push("vela_plan_question_deferred", { surface: "wizard" });
+    return false;
+  }
 
   for (let step = 0; step < 12; step += 1) {
     const confirmation = wizard.locator('[data-question-confirmation="true"]').first();
@@ -50,12 +63,17 @@ export async function answerVisibleQuestionWithFirstOption(page: Page, recorder:
   return false;
 }
 
-async function answerOpenCodeQuestionDockWithFirstOption(page: Page, recorder: LiveAgentRecorder): Promise<boolean> {
+async function answerOpenCodeQuestionDockWithFirstOption(page: Page, recorder: LiveAgentRecorder, mode: QuestionAnswerMode): Promise<boolean> {
   const dock = page.locator('[data-component="session-prompt-dock"] [data-component="dock-prompt"][data-kind="question"]').first();
   if (!(await dock.isVisible({ timeout: 1000 }).catch(() => false))) {
     return false;
   }
   recorder.push("opencode_question_dock_detected");
+  const labels = await dock.locator('[data-slot="question-option"]:not([data-custom="true"]) [data-slot="option-label"]').allTextContents();
+  if (mode === "clarifying" && isVelaPlanDecision(labels)) {
+    recorder.push("vela_plan_question_deferred", { surface: "opencode-dock" });
+    return false;
+  }
 
   for (let step = 0; step < 12; step += 1) {
     const option = dock.locator('[data-slot="question-option"]:not([data-custom="true"])').first();
@@ -84,6 +102,11 @@ async function answerOpenCodeQuestionDockWithFirstOption(page: Page, recorder: L
 
   recorder.push("opencode_question_timeout");
   return false;
+}
+
+function isVelaPlanDecision(labels: string[]): boolean {
+  const normalized = labels.map((label) => label.trim()).filter(Boolean);
+  return normalized.includes("执行计划") && normalized.includes("请求高标准审查") && normalized.includes("修改计划");
 }
 
 export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {

@@ -197,9 +197,9 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     rec.push("opencode_shell_chrome_verified", { taskId, url: page.url() });
 
     // 3. Question/permission automation in OpenCode Shell or Vela Web.
-    async function handleQuestionWizard(): Promise<boolean> {
+    async function handleQuestionWizard(mode: "clarifying" | "plan-ready" = "plan-ready"): Promise<boolean> {
       if (!(await isPageAlive())) return false;
-      return answerVisibleQuestionWithFirstOption(page, rec);
+      return answerVisibleQuestionWithFirstOption(page, rec, mode);
     }
 
     async function handlePermissionRequest(): Promise<boolean> {
@@ -221,10 +221,9 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     const done = new Set(["pr_ready", "pr_created"]);
 
     while (Date.now() - rec.start < 840_000) {
-      // 5a. Handle any visible question wizard (clarifying during planning, OR post-plan).
-      // This must run on EVERY iteration, regardless of stage — clarifying questions
-      // arrive while the agent is still in the "planning" stage.
-      await handleQuestionWizard();
+      // 5a. Handle visible clarifying questions on every iteration. Vela plan
+      // decision questions are answered only after the API has projected plan_ready.
+      await handleQuestionWizard("clarifying");
       await handlePermissionRequest();
 
       // 5b. Periodic health check (every 30s) — pin down WHEN the API went down
@@ -322,7 +321,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
         }
 
         if (!planQuestionAnswered) {
-          planQuestionAnswered = await handleQuestionWizard();
+          planQuestionAnswered = await handleQuestionWizard("plan-ready");
           if (planQuestionAnswered) {
             rec.push("plan_question_answered");
             continue;
