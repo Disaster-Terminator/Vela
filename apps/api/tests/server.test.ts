@@ -66,8 +66,8 @@ describe("API server environment", () => {
       VELA_DATABASE_PATH: ":memory:",
       VELA_REQUIRE_RUNTIME: "1",
       VELA_SANDBOX_REPO_PATH: "/repo/conduit",
-      VELA_WORKTREE_ROOT: ".vela/worktrees",
-      VELA_OPENCODE_PROFILE_ROOT: ".vela/opencode",
+      VELA_WORKTREE_ROOT: ".custom-worktrees",
+      VELA_OPENCODE_PROFILE_ROOT: ".opencode/vela",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096"
     });
 
@@ -78,17 +78,17 @@ describe("API server environment", () => {
       opencodeServerConfigured: true,
       runtimeAdapterConfigured: true,
       sandboxRepoPath: "/repo/conduit",
-      taskWorktreeRoot: ".vela/worktrees",
+      taskWorktreeRoot: ".custom-worktrees",
       taskArtifactRoot: ".vela",
-      opencodeProfileRoot: ".vela/opencode",
+      opencodeProfileRoot: ".opencode/vela",
       opencodeServerUrl: "http://127.0.0.1:4096",
       missing: []
     });
     expect(renderRuntimeStatusReport(ready)).toContain("Runtime mode: FULL END-TO-END");
     expect(renderRuntimeStatusReport(ready)).toContain("Sandbox repo: /repo/conduit");
-    expect(renderRuntimeStatusReport(ready)).toContain("Task worktree root: .vela/worktrees");
+    expect(renderRuntimeStatusReport(ready)).toContain("Task worktree root: .custom-worktrees");
     expect(renderRuntimeStatusReport(ready)).toContain("Task artifact root: .vela");
-    expect(renderRuntimeStatusReport(ready)).toContain("OpenCode profile root: .vela/opencode");
+    expect(renderRuntimeStatusReport(ready)).toContain("OpenCode profile root: .opencode/vela");
     expect(renderRuntimeStatusReport(ready)).toContain("OpenCode server: http://127.0.0.1:4096");
 
     const readyWithoutRequireFlag = runtimeStatusFromEnv({
@@ -102,7 +102,9 @@ describe("API server environment", () => {
       requireRuntime: false,
       sandboxRepoConfigured: true,
       opencodeServerConfigured: true,
-      runtimeAdapterConfigured: true
+      runtimeAdapterConfigured: true,
+      taskWorktreeRoot: ".vela-worktrees",
+      opencodeProfileRoot: ".opencode/vela"
     });
   });
 
@@ -172,7 +174,7 @@ describe("API server environment", () => {
     });
 
     expect(binding?.runtime.status).toBe("ready");
-    expect(binding?.worktree.path).toContain(`.vela/tasks/${taskId}/worktree`);
+    expect(binding?.worktree.path).toContain(`.vela-worktrees/${taskId}`);
     expect(binding?.worktree.branch).toBe(`vela/${taskId}`);
   });
 

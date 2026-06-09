@@ -609,7 +609,7 @@ describe("Vela React run console", () => {
               }
             ],
             logLines: [
-              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test completed",
+              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && pnpm test completed",
               "2026-05-26 waiting_permission permission_requested bash rm -rf dist",
               "2026-05-26 failed error execution_failed"
             ]
@@ -633,7 +633,7 @@ describe("Vela React run console", () => {
     expect(html).toContain("失败");
     expect(html).not.toContain(">failed<");
     expect(html).not.toContain("message.part.updated");
-    expect(html).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+    expect(html).not.toContain("/home/raystorm/projects/Vela/.vela-worktrees/task-1");
     expect(html).not.toContain('data-log-group=');
     expect(html).not.toContain("Decisions");
     expect(html).not.toContain("Lifecycle");
@@ -683,8 +683,8 @@ describe("Vela React run console", () => {
               "2026-05-26T13:38:56.437Z executing message.part.updated You are executing a Vela PM-to-PR task in the configured git worktree. Apply only the accepted delivery plan.",
               "2026-05-26T13:39:36.044Z executing message.part.updated Running frontend build command for verification.",
               "2026-05-26T13:39:43.008Z executing message.part.updated Installing frontend dependencies first then running the build:",
-              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
-              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && rtk npm run build -w frontend",
+              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && npm run build -w frontend",
+              "2026-05-26 executing message.part.updated bash cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && rtk npm run build -w frontend",
               "2026-05-26T13:39:52.955Z executing message.part.updated Frontend build passed, the task is completed.",
               "2026-05-26 verifying verification_completed"
             ]
@@ -701,7 +701,7 @@ describe("Vela React run console", () => {
     expect(testingHtml).not.toContain("Running frontend build command");
     expect(testingHtml).not.toContain("Installing frontend dependencies");
     expect(testingHtml).not.toContain("Frontend build passed");
-    expect(html).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+    expect(html).not.toContain("/home/raystorm/projects/Vela/.vela-worktrees/task-1");
   });
 
   it("summarizes completed runtime output from the accepted requirement and diff when no assistant final text exists", () => {

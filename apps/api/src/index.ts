@@ -14,7 +14,16 @@ import type {
   TaskShellTarget,
   VerifyReport
 } from "@vela/core";
-import { isInternalRuntimeMessage, prHandoffPublicBody, prHandoffPublicTitle, prHandoffSourceMarkdown, runtimeTimelineFromEvents } from "@vela/core";
+import {
+  DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+  DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+  DEFAULT_VELA_TASK_WORKTREE_ROOT,
+  isInternalRuntimeMessage,
+  prHandoffPublicBody,
+  prHandoffPublicTitle,
+  prHandoffSourceMarkdown,
+  runtimeTimelineFromEvents
+} from "@vela/core";
 import { createSqliteStorage, type QuestionRequestRecord, type SqliteStorage } from "@vela/storage";
 import {
   buildVelaArtifactWorkspace,
@@ -574,9 +583,9 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
   const requireRuntime = options.requireRuntime === true;
   const sandboxRepoPath = env.VELA_SANDBOX_REPO_PATH?.trim();
   const opencodeServerUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
-  const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim();
-  const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || ".vela";
-  const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim();
+  const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim() || DEFAULT_VELA_TASK_WORKTREE_ROOT;
+  const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || DEFAULT_VELA_TASK_ARTIFACT_ROOT;
+  const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim() || DEFAULT_VELA_OPENCODE_PROFILE_ROOT;
   const liveRunRoot = env.VELA_LIVE_RUN_ROOT?.trim();
   const velaRuntimeRoot = options.databasePath && options.databasePath !== ":memory:" ? dirname(resolvePath(options.databasePath)) : undefined;
   const missing = [
@@ -592,9 +601,10 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
     opencodeServerConfigured: Boolean(opencodeServerUrl),
     runtimeAdapterConfigured: Boolean(options.runtimeAdapter || opencodeServerUrl),
     ...(sandboxRepoPath ? { sandboxRepoPath } : {}),
-    ...(taskWorktreeRoot ? { worktreeRoot: taskWorktreeRoot, taskWorktreeRoot } : {}),
+    worktreeRoot: taskWorktreeRoot,
+    taskWorktreeRoot,
     taskArtifactRoot,
-    ...(opencodeProfileRoot ? { opencodeProfileRoot } : {}),
+    opencodeProfileRoot,
     ...(velaRuntimeRoot ? { velaRuntimeRoot } : {}),
     ...(liveRunRoot ? { liveRunRoot } : {}),
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
@@ -707,7 +717,7 @@ function getTaskOrRecoverFromWorktree(storage: SqliteStorage, options: BuildApiA
 
 function recoverableWorktreePath(options: BuildApiAppOptions, taskId: string): string | undefined {
   for (const root of candidateWorktreeRoots(options)) {
-    for (const candidate of [resolvePath(root, taskId, "worktree"), resolvePath(root, taskId)]) {
+    for (const candidate of [resolvePath(root, taskId), resolvePath(root, taskId, "worktree")]) {
       if (existsSync(candidate) && (existsSync(resolvePath(candidate, ".vela", "pr.md")) || existsSync(resolvePath(candidate, ".vela", "plan.md")))) {
         return candidate;
       }
@@ -725,7 +735,10 @@ function candidateWorktreeRoots(options: BuildApiAppOptions): string[] {
     if (projectRoot) roots.add(resolvePath(projectRoot, configured));
   }
   const projectRoot = projectRootFromDatabasePath(options.databasePath);
-  if (projectRoot) roots.add(resolvePath(projectRoot, ".vela", "tasks"));
+  if (projectRoot) {
+    roots.add(resolvePath(projectRoot, DEFAULT_VELA_TASK_WORKTREE_ROOT));
+    roots.add(resolvePath(projectRoot, ".vela", "tasks"));
+  }
   return Array.from(roots);
 }
 

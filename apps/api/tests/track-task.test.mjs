@@ -161,8 +161,8 @@ describe("track-task operator helper", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-inspect-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
-    const worktreeRoot = join(root, ".vela/worktrees");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
+    const worktreeRoot = join(root, ".vela-worktrees");
     const planDir = join(worktreeRoot, taskId, ".vela");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
@@ -192,13 +192,13 @@ describe("track-task operator helper", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-bounded-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
     mkdirSync(logRoot, { recursive: true });
     const longPayload = "x".repeat(900);
     writeFileSync(
       join(logRoot, "trace.log"),
       [
-        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`,
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan`,
         `INFO service=llm session.id=${sessionId} agent=vela-pilot mode=primary stream`,
         `INFO service=permission permission=write pattern=.vela/tasks/${taskId}/plan.md action={"permission":"write","pattern":"*","action":"deny"} evaluated ${longPayload}`,
         `INFO service=permission permission=bash pattern=pnpm test action={"permission":"bash","pattern":"pnpm test","action":"deny"} evaluated ${longPayload}`,
@@ -227,12 +227,12 @@ describe("track-task operator helper", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-node-check-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
     mkdirSync(logRoot, { recursive: true });
     writeFileSync(
       join(logRoot, "trace.log"),
       [
-        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`,
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan`,
         `INFO service=llm session.id=${sessionId} agent=vela-pilot mode=primary stream`,
         `INFO service=permission permission=bash pattern=node -c backend/models/Article.js action={"permission":"bash","pattern":"*","action":"deny"} evaluated`
       ].join("\n")
@@ -251,15 +251,15 @@ describe("track-task operator helper", () => {
     const sessionId = "ses_target";
     const otherTaskId = "task-2";
     const otherSessionId = "ses_other";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
     mkdirSync(logRoot, { recursive: true });
     writeFileSync(
       join(logRoot, "trace.log"),
       [
-        `INFO service=session id=${otherSessionId} directory=${join(root, ".vela/worktrees", otherTaskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"}] created`,
+        `INFO service=session id=${otherSessionId} directory=${join(root, ".vela-worktrees", otherTaskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"}] created`,
         `INFO service=llm session.id=${otherSessionId} agent=vela-pilot mode=primary stream`,
         `INFO service=permission permission=bash pattern=pnpm test action={"permission":"bash","pattern":"pnpm test","action":"deny"} evaluated`,
-        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan permission=[{"permission":"write","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"}] created`,
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan permission=[{"permission":"write","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"}] created`,
         `INFO service=permission permission=write pattern=.vela/tasks/${taskId}/plan.md action={"permission":"write","pattern":".vela/tasks/${taskId}/plan.md","action":"allow"} evaluated`
       ].join("\n")
     );
@@ -275,14 +275,14 @@ describe("track-task operator helper", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-stage-mismatch-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
-    const planDir = join(root, ".vela/worktrees", taskId, ".vela");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
+    const planDir = join(root, ".vela-worktrees", taskId, ".vela");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
     writeFileSync(
       join(logRoot, "trace.log"),
       [
-        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"},{"permission":"write","pattern":"*","action":"deny"},{"permission":"bash","pattern":"*","action":"deny"}] created`,
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan permission=[{"permission":"edit","pattern":"*","action":"deny"},{"permission":"write","pattern":"*","action":"deny"},{"permission":"bash","pattern":"*","action":"deny"}] created`,
         "INFO service=bus type=session.next.agent.switched publishing",
         `ERROR service=llm session.id=${sessionId} agent=vela-pilot error={"error":{"name":"AI_APICallError","requestBodyValues":{"messages":[{"role":"system","content":"# Vela Pilot"},{"role":"user","content":"Vela planning contract:\\nRules:\\n- Stay in planning mode."}]},"statusCode":502,"responseBody":"{\\"error\\":\\"litellm_cloud_proxy_error\\"}","isRetryable":true}} stream error`,
         `INFO service=llm session.id=${sessionId} agent=vela-pilot mode=primary stream`
@@ -313,12 +313,12 @@ describe("track-task operator helper", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-missing-plan-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
     mkdirSync(logRoot, { recursive: true });
     writeFileSync(
       join(logRoot, "trace.log"),
       [
-        `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan permission=[{"permission":"write","pattern":"*","action":"deny"}] created`,
+        `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan permission=[{"permission":"write","pattern":"*","action":"deny"}] created`,
         `INFO service=llm session.id=${sessionId} agent=vela-plan mode=primary stream`,
         `INFO service=permission permission=read pattern=README.md action={"permission":"read","pattern":"*","action":"allow"} evaluated`
       ].join("\n")
@@ -338,7 +338,7 @@ describe("track-task operator helper", () => {
 
   it("collects compact OpenCode session evidence without dumping the full transcript", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-opencode-session-evidence-"));
-    const dbDir = join(root, ".vela/opencode/xdg/data/opencode");
+    const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
     mkdirSync(dbDir, { recursive: true });
     const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
     const dbPath = join(dbDir, "opencode.db");
@@ -388,7 +388,7 @@ describe("track-task operator helper", () => {
 
   it("collects skill and first action timeline from OpenCode session evidence", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-opencode-session-timeline-"));
-    const dbDir = join(root, ".vela/opencode/xdg/data/opencode");
+    const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
     mkdirSync(dbDir, { recursive: true });
     const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
     const dbPath = join(dbDir, "opencode.db");
@@ -497,11 +497,11 @@ describe("track-task operator helper", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-trace-api-missing-"));
     const taskId = "task-1";
     const sessionId = "ses_1";
-    const logRoot = join(root, ".vela/opencode/xdg/data/opencode/log");
-    const planDir = join(root, ".vela/worktrees", taskId, ".vela");
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
+    const planDir = join(root, ".vela-worktrees", taskId, ".vela");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
-    writeFileSync(join(logRoot, "trace.log"), `INFO service=session id=${sessionId} directory=${join(root, ".vela/worktrees", taskId)} agent=vela-plan`);
+    writeFileSync(join(logRoot, "trace.log"), `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan`);
     writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
 
     const inspection = await loadTraceInspection({

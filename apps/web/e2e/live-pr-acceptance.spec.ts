@@ -8,8 +8,8 @@ const shellBaseUrl = process.env.VELA_OPENCODE_SHELL_URL ?? "http://127.0.0.1:51
 
 const webBaseUrl = process.env.VELA_WEB_BASE_URL ?? "http://127.0.0.1:5173";
 const apiBaseUrl = process.env.VELA_API_BASE_URL ?? "http://127.0.0.1:8787";
-const worktreeRoot = process.env.VELA_WORKTREE_ROOT ?? resolve(import.meta.dirname, "../../../.vela/tasks");
-const evidenceDir = process.env.VELA_EVIDENCE_DIR ?? resolve(import.meta.dirname, "../../../.vela/evidence");
+const worktreeRoot = process.env.VELA_WORKTREE_ROOT ?? resolve(import.meta.dirname, "../../../.vela-worktrees");
+const evidenceDir = process.env.VELA_EVIDENCE_DIR ?? resolve(import.meta.dirname, "../../../.vela-live-runs/current/evidence");
 const liveRunStatusPath = process.env.VELA_LIVE_RUN_ROOT ? resolve(process.env.VELA_LIVE_RUN_ROOT, "status.json") : undefined;
 const stageStuckMs = Number.parseInt(process.env.VELA_E2E_STAGE_STUCK_MS ?? "360000", 10);
 const composerIdleMs = Number.parseInt(process.env.VELA_E2E_COMPOSER_IDLE_MS ?? "180000", 10);
@@ -323,7 +323,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
           throw new Error(
             `Vela API at ${apiBaseUrl} unreachable for ${apiConsecutiveFailures} consecutive polls. ` +
             `dev-runtime may have killed all processes when the API child exited. ` +
-            `Inspect dev-runtime logs and .vela/opencode/xdg/data/opencode/log/ for the root cause.`
+            `Inspect dev-runtime logs and .opencode/vela/xdg/data/opencode/log/ for the root cause.`
           );
         }
         await page.waitForTimeout(2000);
@@ -388,7 +388,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
           throw new Error(
             `Stage ${stage} unchanged AND no new agent messages for >${stageStuckMs / 1000}s. ` +
             `Last visible message: "${lastMessageText.slice(0, 200)}". ` +
-            `Inspect .vela/opencode/xdg/data/opencode/log/ for runtime logs.`
+            `Inspect .opencode/vela/xdg/data/opencode/log/ for runtime logs.`
           );
         }
       }
@@ -425,7 +425,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
               `Could not answer Vela plan question ${composerIdleMs / 1000}s after plan_ready. ` +
               `Last visible message: "${lastMessage}". ` +
               `Question wizard did not complete. ` +
-              `Inspect .vela/opencode/xdg/data/opencode/log/ for runtime logs.`
+              `Inspect .opencode/vela/xdg/data/opencode/log/ for runtime logs.`
             );
           }
         }

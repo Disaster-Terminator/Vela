@@ -73,16 +73,16 @@ describe("Vela artifact gate API", () => {
     expect(
       artifactWorkspaceEntries({
         artifactWorkspace: {
-          root: ".vela/tasks/task-1",
+          root: ".vela",
           files: {
-            plan: ".vela/tasks/task-1/plan.md",
-            pr: ".vela/tasks/task-1/pr.md",
+            plan: ".vela/plan.md",
+            pr: ".vela/pr.md",
           },
         },
       }),
     ).toEqual([
-      { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md" },
-      { key: "pr", label: "PR 草稿", path: ".vela/tasks/task-1/pr.md" },
+      { key: "plan", label: "计划", path: ".vela/plan.md" },
+      { key: "pr", label: "PR 草稿", path: ".vela/pr.md" },
     ])
   })
 
@@ -98,9 +98,9 @@ describe("Vela artifact gate API", () => {
           schemaVersion: "vela.artifact_workspace.v1",
           taskId: "task-1",
           sessionContinuity: "same_primary_session",
-          root: ".vela/tasks/task-1",
+          root: ".vela",
           files: [
-            { key: "plan", label: "计划", path: ".vela/tasks/task-1/plan.md", content: "# 交付计划\n" },
+            { key: "plan", label: "计划", path: ".vela/plan.md", content: "# 交付计划\n" },
           ],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -111,7 +111,7 @@ describe("Vela artifact gate API", () => {
       "POST http://vela.test/api/tasks/task-1/artifact-gates/sync",
       "GET http://vela.test/api/tasks/task-1/artifact-workspace",
     ])
-    expect(result?.files.map((file) => `${file.label}:${file.path}`)).toEqual(["计划:.vela/tasks/task-1/plan.md"])
+    expect(result?.files.map((file) => `${file.label}:${file.path}`)).toEqual(["计划:.vela/plan.md"])
     expect(JSON.stringify(result)).not.toContain("provider")
   })
 

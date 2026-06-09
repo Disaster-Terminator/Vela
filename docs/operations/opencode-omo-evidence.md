@@ -23,11 +23,14 @@ permissions, questions, and plugins to constrain the task workflow.
 - OMO's planner pattern is read-only except for plan markdown files.
 - OMO uses hooks to enforce planner-only file writes instead of trusting prompt
   text.
-- OMO uses a slash-command handoff from plan to execution.
+- OMO uses a slash-command handoff from plan to execution; Vela does not copy
+  that handoff because the current product flow keeps one OpenCode primary
+  session and lets Vela observe the post-plan question reply.
 
 ## Vela Translation
 
-- Vela planner agent can research, ask OpenCode questions, and write only
-  `.vela/tasks/<taskId>/plan.md`.
-- Vela builder agent runs only through a plan-to-build slash command.
+- Vela agent can research, ask OpenCode questions, and write only worktree-local
+  `.vela/plan.md` and `.vela/pr.md`.
+- Vela execution continues in the same primary OpenCode session after the user
+  answers the post-plan question.
 - Vela verifier and PR handoff remain outside the agent's authority.

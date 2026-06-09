@@ -1,3 +1,5 @@
+import { buildVelaArtifactWorkspace as buildCoreVelaArtifactWorkspace, type VelaArtifactWorkspace } from "@vela/core";
+
 export type PromptAsyncInput = {
   model?: OpenCodePromptModelRef;
   agent?: string;
@@ -38,21 +40,6 @@ export function toOpenCodeSessionModelRef(model: OpenCodePromptModelRef | undefi
 
 export type PromptDelivery = "deferred" | "immediate";
 
-export type VelaArtifactWorkspace = {
-  root: string;
-  files: {
-    plan: string;
-    pr: string;
-  };
-};
+export type { VelaArtifactWorkspace };
 
-export function buildVelaArtifactWorkspace(_taskId: string): VelaArtifactWorkspace {
-  const root = ".vela";
-  return {
-    root,
-    files: {
-      plan: ".vela/plan.md",
-      pr: ".vela/pr.md"
-    }
-  };
-}
+export const buildVelaArtifactWorkspace = buildCoreVelaArtifactWorkspace;

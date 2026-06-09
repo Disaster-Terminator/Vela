@@ -116,7 +116,7 @@ describe("SQLite storage", () => {
       taskId: articleTask.id,
       worktree: {
         id: "worktree-1",
-        path: ".vela/worktrees/task-1",
+        path: ".vela-worktrees/task-1",
         branch: "feature/article-search",
         baseSha: "base"
       },
@@ -194,7 +194,7 @@ describe("SQLite storage", () => {
       taskId: task.id,
       worktree: {
         id: "worktree-1",
-        path: ".vela/worktrees/task-1",
+        path: ".vela-worktrees/task-1",
         branch: "vela/task-1",
         baseSha: "base"
       },
@@ -220,7 +220,7 @@ describe("SQLite storage", () => {
     const second = store.createRuntimeBinding({
       ...first,
       id: "runtime-2",
-      worktree: { ...first.worktree, id: "worktree-2", path: ".vela/worktrees/other" },
+      worktree: { ...first.worktree, id: "worktree-2", path: ".vela-worktrees/other" },
       runtime: {
         ...first.runtime,
         primarySessionRef: { provider: "opencode", rawId: "ses_other", serverUrl: "http://127.0.0.1:4097" }
@@ -241,7 +241,7 @@ describe("SQLite storage", () => {
       taskId: task.id,
       worktree: {
         id: "worktree-1",
-        path: ".vela/worktrees/task-1",
+        path: ".vela-worktrees/task-1",
         branch: "vela/task-1",
         baseSha: "base"
       },
@@ -288,7 +288,7 @@ describe("SQLite storage", () => {
       taskId: task.id,
       worktree: {
         id: "worktree-1",
-        path: ".vela/worktrees/task-1",
+        path: ".vela-worktrees/task-1",
         branch: "vela/task-1",
         baseSha: "base"
       },
@@ -381,7 +381,7 @@ describe("SQLite storage", () => {
       taskId: task.id,
       repoId: null,
       branch: "vela/task-1",
-      path: ".vela/worktrees/task-1",
+      path: ".vela-worktrees/task-1",
       baseSha: "base",
       status: "active",
       createdAt: "2026-05-21T00:00:00.000Z",
@@ -506,7 +506,7 @@ function makePlan(fieldName: string) {
   return {
     schemaVersion: "vela.plan.v1",
     taskId: "task-1",
-    path: ".vela/tasks/task-1/plan.md",
+    path: ".vela/plan.md",
     ready: true,
     goal: fieldName,
     blockers: [],

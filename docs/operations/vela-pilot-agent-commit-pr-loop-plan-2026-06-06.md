@@ -208,7 +208,7 @@ Remove or soften:
 
 Files:
 
-- Inspect: `.vela/opencode/xdg/config/opencode/plugins/vela-workflow.pilot-question-env-scope-gate-2026-06-06.mjs`
+- Inspect: `.opencode/vela/xdg/config/opencode/plugins/vela-workflow.pilot-question-env-scope-gate-2026-06-06.mjs`
 - Inspect: `scripts/dev-runtime.mjs`
 - Inspect: `scripts/opencode-refresh.mjs`
 - Inspect: `packages/opencode-runner/src/profile-files.ts`
@@ -221,7 +221,7 @@ Steps:
 2. If it is untracked/generated outside source, decide whether to fold it into
    tracked `packages/opencode-runner` generation or remove it from
    `opencode.json`.
-3. Do not patch only the generated `.vela/opencode` file as the durable fix.
+3. Do not patch only the generated `.opencode/vela` file as the durable fix.
 
 Verification:
 

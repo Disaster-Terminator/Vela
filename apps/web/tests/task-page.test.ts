@@ -1269,9 +1269,9 @@ describe("Codex-like Vela web shell", () => {
         subtype: "runtime.tool.completed",
         opencodeEventType: "session.next.tool.success",
         tool: "bash",
-        title: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test",
-        command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && pnpm test",
-        filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/apps/web/src/runConsole.tsx",
+        title: "cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && pnpm test",
+        command: "cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && pnpm test",
+        filePath: "/home/raystorm/projects/Vela/.vela-worktrees/task-1/apps/web/src/runConsole.tsx",
         status: "completed"
       }
     );
@@ -1290,7 +1290,7 @@ describe("Codex-like Vela web shell", () => {
       }
     });
     expect(JSON.stringify(model.transcript[0])).toContain("pnpm test");
-    expect(JSON.stringify(model.transcript[0])).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+    expect(JSON.stringify(model.transcript[0])).not.toContain("/home/raystorm/projects/Vela/.vela-worktrees/task-1");
   });
 
   it("keeps the review panel closed during running review stages", () => {

@@ -152,8 +152,8 @@ describe("PR handoff", () => {
   it("keeps Vela OpenCode XDG isolation out of gh CLI host authentication", () => {
     const env = githubCliEnvForHostAuth({
       HOME: "/home/raystorm",
-      XDG_CONFIG_HOME: "/repo/.vela/opencode/xdg/config",
-      OPENCODE_CONFIG_DIR: "/repo/.vela/opencode/xdg/config/opencode",
+      XDG_CONFIG_HOME: "/repo/.opencode/vela/xdg/config",
+      OPENCODE_CONFIG_DIR: "/repo/.opencode/vela/xdg/config/opencode",
       GH_TOKEN: undefined
     });
 

@@ -123,8 +123,8 @@ describe("resolveVelaLaunch", () => {
     expect(shell.showOpenCodeChrome).toBe(false)
   })
 
-  it("infers Vela shell context from a bare task worktree session URL", () => {
-    const worktree = "/home/raystorm/projects/Vela/.vela/tasks/547cfcdc-bfd6-4e47-85db-7b03997b4d9b/worktree"
+  it("infers Vela shell context from a bare flat task worktree session URL", () => {
+    const worktree = "/home/raystorm/projects/Vela/.vela-worktrees/547cfcdc-bfd6-4e47-85db-7b03997b4d9b"
     const slug = Buffer.from(worktree, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")
     setLocationPath(`/${slug}/session/ses_123`)
 
@@ -135,6 +135,17 @@ describe("resolveVelaLaunch", () => {
     expect(shell.velaApiUrl).toBe("http://127.0.0.1:8787")
     expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
     expect(shell.showOpenCodeChrome).toBe(false)
+  })
+
+  it("keeps legacy nested task worktree session URLs recoverable", () => {
+    const worktree = "/home/raystorm/projects/Vela/.vela/tasks/547cfcdc-bfd6-4e47-85db-7b03997b4d9b/worktree"
+    const slug = Buffer.from(worktree, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")
+    setLocationPath(`/${slug}/session/ses_123`)
+
+    const shell = resolveVelaShell({ params: new URLSearchParams() })
+
+    expect(shell.active).toBe(true)
+    expect(shell.velaTaskId).toBe("547cfcdc-bfd6-4e47-85db-7b03997b4d9b")
   })
 
   it("consumes a Vela launch prompt once per task and session", () => {

@@ -10,121 +10,57 @@ The core orchestration model is:
 
 ```txt
 Vela task
-  -> task worktree
+  -> dedicated task worktree used as OpenCode cwd
   -> Vela-owned OpenCode profile
-  -> one bound OpenCode session starts in planning mode
-  -> planner agent researches, asks questions, and writes one plan file
-  -> user invokes a plan-to-build slash command
-  -> builder agent executes the approved plan in the same task context
-  -> Vela verifier independently checks the result
-  -> PR handoff
+  -> one bound OpenCode primary session
+  -> agent plans, asks OpenCode-native questions, and writes .vela/plan.md
+  -> Vela observes the post-plan question reply and stage transitions
+  -> same agent/session executes, verifies, commits, and writes .vela/pr.md
+  -> Vela API creates the PR from the agent-authored handoff
 ```
 
 Vela should use OpenCode-native extension surfaces wherever possible:
 
 - `opencode.json` agent configuration;
-- OpenCode command configuration and slash-command execution;
 - OpenCode permissions, including `question`;
 - OpenCode plugin hooks such as `chat.message`, `command.execute.before`, and
   `tool.execute.before`;
-- thin custom tools only when they expose a real Vela control-plane capability.
+- OpenCode-native model/profile/session behavior.
 
-Vela must not rebuild a heavy planner/executor runtime outside OpenCode.
+Vela must not rebuild a heavy planner/executor runtime outside OpenCode. Vela's
+own state machine is the product control plane: task stage, artifacts,
+verification, and PR creation.
 
 ## Why The Reset Is Needed
 
-The current implementation simulates planning and execution by using OpenCode's
-native `build` agent for both phases, sending Vela-built prompt packets from the
-API, and patching session permissions when execution begins.
+Earlier designs overfit a planner/build-agent split and a plan-to-build slash
+command. That created the wrong abstraction for Vela: OpenCode only exposes
+coarse agent/profile-level permissions, so switching agents to simulate
+fine-grained phase permissions made the workflow harder to reason about.
 
-That shape is too implicit. The UI, API, event history, and permission updates
-can disagree about whether the task is still planning, blocked on questions, or
-ready to execute. It also encouraged product controls such as "revise plan" or
-"continue editing plan" that duplicate work OpenCode should already do through
-questions, steering, commands, and permissions.
+The current reset keeps one OpenCode primary session and makes phase boundaries
+explicit in Vela's observable state:
 
-The reset makes phase boundaries explicit in OpenCode instead of recreating them
-in Vela.
+- `planning`: agent gathers context, asks product-level questions, and writes a
+  plan.
+- `waiting_question`: OpenCode-native question/permission needs user input.
+- `plan_ready`: `.vela/plan.md` is ready and the agent has asked the
+  post-plan decision question.
+- `executing`: the same session implements the approved plan.
+- `verifying` / `verified`: Vela plugin/verifier observes tracked test evidence.
+- `pr_ready`: `.vela/pr.md` exists, the worktree has a commit, and verification
+  passed or is explicitly waived.
+- `pr_created`: Vela API has created the GitHub PR.
 
-## Agents
-
-Vela should define two OpenCode agents. Final product names are intentionally
-not fixed in this document; the names can change without changing the
-architecture.
-
-### Planner Agent
-
-The planner is Prometheus-like:
-
-- understand the user's actual requirement;
-- inspect the real repository with read/search/LSP tools;
-- ask OpenCode-native questions when an ambiguity affects implementation;
-- discuss tradeoffs with the user in Chinese;
-- write and maintain exactly one user-facing plan file;
-- never modify product source, tests, dependencies, or repository config.
-
-Planner permissions:
-
-- allow `read`, `glob`, `grep`, `list`, `lsp`;
-- allow `question`;
-- allow `edit`/`write` only for the current task plan path;
-- deny product file edits, shell execution, nested agent task tools, and todo
-  tools.
-
-The task plan path is:
+The task artifact paths are always cwd-relative:
 
 ```txt
-.vela/tasks/<taskId>/plan.md
+.vela/plan.md
+.vela/pr.md
 ```
 
-This is the only P0 workflow artifact. Vela should not create peer
-`context.md`, `questions.md`, `notepad.md`, or `evidence.md` product artifacts.
-Questions belong to OpenCode's question mechanism; context and evidence belong
-inside the single living plan and the verifier/audit stream.
-
-### Builder Agent
-
-The builder executes only after the user invokes the plan-to-build slash command.
-
-Builder responsibilities:
-
-- read the accepted plan;
-- implement only the approved scope;
-- stop and ask/re-plan if repository evidence invalidates the plan;
-- run relevant verification commands where possible;
-- leave a real worktree diff for Vela to inspect;
-- communicate progress and blockers in Chinese.
-
-Builder permissions:
-
-- allow product edits in the task worktree;
-- allow safe verification/build commands;
-- ask or deny for risky shell operations such as dependency install, destructive
-  commands, or pushing;
-- keep Vela-owned verifier and PR handoff outside the agent's authority.
-
-## Slash Command Boundary
-
-The phase transition should be a custom OpenCode slash command, not a Vela-only
-floating dock state transition.
-
-The command is conceptually "plan to build". Its final name can be changed later;
-it should not have to copy OMO's `/start-work` name.
-
-Command behavior:
-
-1. The user invokes the command from the OpenCode shell, or a Vela UI shortcut
-   sends the same command.
-2. A Vela/OpenCode plugin intercepts command execution before the model runs.
-3. The plugin verifies that the current task has a planner-written
-   `.vela/tasks/<taskId>/plan.md`.
-4. The plugin rejects the transition if the plan is missing, outside the current
-   task, still contains blocking questions, or has no ready marker.
-5. If accepted, the command runs with the builder agent and execution
-   permissions.
-
-The UI may expose a button later, but the button must only be a shortcut for the
-same command. It must not maintain a separate "plan revision" state machine.
+Do not create nested `.vela/tasks/<taskId>/...` artifacts inside the worktree.
+The task id is already represented by the Vela task binding and OpenCode cwd.
 
 ## Plan Contract
 
@@ -181,7 +117,8 @@ P0 UI should stay thin:
 - surface OpenCode questions and permissions;
 - show the single plan path and readiness;
 - show verifier and diff state;
-- provide an optional shortcut for the plan-to-build command.
+- provide Vela-owned task controls such as Create PR / View PR once
+  `pr_ready` or `pr_created` is observed.
 
 Remove or deprecate product controls that imply Vela owns a separate planning
 runtime, especially plan revision buttons and stale plan-decision docks.
@@ -217,21 +154,22 @@ The reset is only valid when a live task can prove the full path:
 requirement
   -> planner session starts
   -> planner asks question if needed
-  -> planner writes .vela/tasks/<taskId>/plan.md
-  -> plan-to-build command is blocked when the plan is not ready
-  -> plan-to-build command switches to builder when the plan is ready
-  -> builder produces a real diff
+  -> agent writes .vela/plan.md
+  -> post-plan OpenCode question is answered by the user
+  -> same session executes and produces a real diff
+  -> agent writes tracked test evidence and .vela/pr.md
   -> Vela verifier runs independently
+  -> Vela marks pr_ready and the UI creates a PR through the API
 ```
 
 Regression names should describe product failures directly:
 
 - `planning_agent_cannot_edit_product_files`;
 - `planner_question_blocks_plan_ready`;
-- `plan_to_build_rejects_missing_plan`;
-- `plan_to_build_switches_agent_and_permissions`;
-- `builder_execution_produces_diff_before_verifier`;
-- `ui_button_is_only_command_shortcut`.
+- `post_plan_question_blocks_execution_until_answered`;
+- `execution_produces_diff_before_verifier`;
+- `pr_ready_requires_commit_pr_handoff_and_verification`;
+- `ui_button_creates_pr_only_after_pr_ready`.
 
 ## Non-Goals
 

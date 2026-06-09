@@ -303,7 +303,7 @@ Conduit repo:
 Branching:
   base branch: main 或 demo-base，初始化时固定。
   task branch: vela/task-{taskId}-{slug}。
-  worktree root: VELA_WORKTREE_ROOT；未配置时默认 ./.vela/worktrees，相对 Vela API 进程 cwd 解析。
+  worktree root: VELA_WORKTREE_ROOT；未配置时默认 ./.vela-worktrees，相对 Vela API 进程 cwd 解析。
   worktree path: {VELA_WORKTREE_ROOT}/{safeTaskId}。
   VELA_SANDBOX_REPO_PATH 与 VELA_WORKTREE_ROOT 不能相等，也不能互相包含。
   OpenCode directory、diff、verify、PR 均只能使用 runtime binding 中登记的 task worktree path。
@@ -1476,7 +1476,7 @@ Article 加 coverImage 字段
 
 ```txt
 VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
-VELA_WORKTREE_ROOT= # optional; defaults to ./.vela/worktrees
+VELA_WORKTREE_ROOT= # optional; defaults to ./.vela-worktrees
 origin/upstream 以目标仓库 git remote 为准
 ```
 

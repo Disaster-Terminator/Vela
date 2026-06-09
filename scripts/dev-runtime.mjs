@@ -4,6 +4,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync,
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+  DEFAULT_VELA_RUNTIME_ROOT,
+  DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+  DEFAULT_VELA_TASK_WORKTREE_ROOT
+} from "./vela-paths.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const pinnedOpenCodeVersion = "1.15.11";
@@ -73,9 +79,9 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   }
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
   const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
-  const velaRuntimeRoot = resolvePath(env.VELA_RUNTIME_ROOT ?? ".vela/runtime", root);
-  const worktreeRoot = runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? ".vela/tasks";
-  const worktreeLayout = env.VELA_WORKTREE_LAYOUT ?? (!runtimeArgs.worktrees && !env.VELA_WORKTREE_ROOT ? "task-root" : undefined);
+  const velaRuntimeRoot = resolvePath(env.VELA_RUNTIME_ROOT ?? DEFAULT_VELA_RUNTIME_ROOT, root);
+  const worktreeRoot = runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? DEFAULT_VELA_TASK_WORKTREE_ROOT;
+  const worktreeLayout = env.VELA_WORKTREE_LAYOUT;
   const ghConfigDir = githubCliConfigDirForRuntime(env);
 
   return buildVelaOpenCodeProfileEnv({
@@ -88,7 +94,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     VELA_ACTIVE_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
     VELA_SANDBOX_REPO_PATH: repoPath,
     VELA_WORKTREE_ROOT: worktreeRoot,
-    VELA_TASK_ARTIFACT_ROOT: env.VELA_TASK_ARTIFACT_ROOT ?? ".vela",
+    VELA_TASK_ARTIFACT_ROOT: env.VELA_TASK_ARTIFACT_ROOT ?? DEFAULT_VELA_TASK_ARTIFACT_ROOT,
     ...(worktreeLayout ? { VELA_WORKTREE_LAYOUT: worktreeLayout } : {}),
     VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096",
     ...(exposeOpenCodeShell ? { VELA_EXPOSE_OPENCODE_SHELL: "1" } : {}),
@@ -122,7 +128,7 @@ function githubCliConfigDirForRuntime(env) {
  * @param {string} [root]
  */
 export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoot) {
-  const profileRoot = resolvePath(env.VELA_OPENCODE_PROFILE_ROOT ?? ".vela/opencode", root);
+  const profileRoot = resolvePath(env.VELA_OPENCODE_PROFILE_ROOT ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, root);
   const xdgRoot = resolve(profileRoot, "xdg");
   const xdgConfigHome = resolve(xdgRoot, "config");
   return {
@@ -960,10 +966,12 @@ function tcpListenerInodes(path, port) {
 export function isLikelyVelaDevProcess(pid, root = projectRoot) {
   try {
     const environ = readFileSync(`/proc/${pid}/environ`, "utf8");
+    const profileRoot = resolve(root, DEFAULT_VELA_OPENCODE_PROFILE_ROOT);
+    const opencodeConfigDir = resolve(profileRoot, "xdg/config/opencode");
     if (
       environ.includes(`VELA_PROJECT_ROOT=${root}\0`) ||
-      environ.includes(`VELA_OPENCODE_PROFILE_ROOT=${resolve(root, ".vela/opencode")}\0`) ||
-      environ.includes(`OPENCODE_CONFIG_DIR=${resolve(root, ".vela/opencode/xdg/config/opencode")}\0`)
+      environ.includes(`VELA_OPENCODE_PROFILE_ROOT=${profileRoot}\0`) ||
+      environ.includes(`OPENCODE_CONFIG_DIR=${opencodeConfigDir}\0`)
     ) {
       return true;
     }

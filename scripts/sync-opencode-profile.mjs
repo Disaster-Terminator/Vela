@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildVelaOpenCodeProfileFiles } from "../packages/opencode-runner/dist/index.js";
+import { DEFAULT_VELA_OPENCODE_PROFILE_ROOT } from "./vela-paths.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -59,7 +60,7 @@ export function syncOpenCodeProfile(input) {
   const sourceConfigDir = requirePath(input.sourceConfigDir, "Missing --source-config-dir", root);
   const authorityEnv = requirePath(input.authorityEnv, "Missing --authority-env", root);
   const authorityEnvKey = requireString(input.authorityEnvKey, "Missing --authority-env-key");
-  const targetProfileRoot = resolvePath(input.targetProfileRoot ?? ".vela/opencode", root);
+  const targetProfileRoot = resolvePath(input.targetProfileRoot ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, root);
   const envPath = resolvePath(input.envPath ?? ".env", root);
   const providers = input.providers?.filter(Boolean) ?? [];
   if (providers.length === 0) {
@@ -274,7 +275,7 @@ function usage() {
     "    --providers <provider>[,<provider>...] \\",
     "    --direct-provider <provider> \\",
     "    [--default-model <provider/model>] \\",
-    "    [--target-profile-root .vela/opencode] [--env .env] [--host-config-dir <opencode-config-dir>]",
+    `    [--target-profile-root ${DEFAULT_VELA_OPENCODE_PROFILE_ROOT}] [--env .env] [--host-config-dir <opencode-config-dir>]`,
     "",
     "If --default-model is omitted, the source opencode.json model field is preserved.",
     "This is an explicit import/refresh helper. OpenCode still owns provider/model/key config at runtime.",

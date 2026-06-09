@@ -3,7 +3,15 @@ import { dirname, resolve } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { prHandoffPublicBody, prHandoffPublicTitle, type TaskRuntimeBinding } from "@vela/core";
+import {
+  DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+  DEFAULT_VELA_RUNTIME_ROOT,
+  DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+  DEFAULT_VELA_TASK_WORKTREE_ROOT,
+  prHandoffPublicBody,
+  prHandoffPublicTitle,
+  type TaskRuntimeBinding
+} from "@vela/core";
 import {
   buildPilotPermissionRules,
   buildVelaArtifactWorkspace,
@@ -26,7 +34,7 @@ export type StartApiServerInput = {
   env?: ApiServerEnv;
 };
 
-const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", ".vela/runtime/vela.db");
+const defaultDatabasePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", DEFAULT_VELA_RUNTIME_ROOT, "vela.db");
 
 export function apiOptionsFromEnv(env: ApiServerEnv = process.env): BuildApiAppOptions {
   const databasePath = databasePathFromEnv(env);
@@ -128,9 +136,9 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
   const requireRuntime = env.VELA_REQUIRE_RUNTIME === "1";
   const sandboxRepoPath = env.VELA_SANDBOX_REPO_PATH?.trim();
   const opencodeServerUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
-  const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim();
-  const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || ".vela";
-  const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim();
+  const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim() || DEFAULT_VELA_TASK_WORKTREE_ROOT;
+  const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || DEFAULT_VELA_TASK_ARTIFACT_ROOT;
+  const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim() || DEFAULT_VELA_OPENCODE_PROFILE_ROOT;
   const liveRunRoot = env.VELA_LIVE_RUN_ROOT?.trim();
   const databasePath = databasePathFromEnv(env);
   const velaRuntimeRoot = databasePath && databasePath !== ":memory:" ? dirname(resolve(databasePath)) : undefined;
@@ -150,9 +158,10 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
     opencodeServerConfigured,
     runtimeAdapterConfigured,
     ...(sandboxRepoPath ? { sandboxRepoPath } : {}),
-    ...(taskWorktreeRoot ? { worktreeRoot: taskWorktreeRoot, taskWorktreeRoot } : {}),
+    worktreeRoot: taskWorktreeRoot,
+    taskWorktreeRoot,
     taskArtifactRoot,
-    ...(opencodeProfileRoot ? { opencodeProfileRoot } : {}),
+    opencodeProfileRoot,
     ...(velaRuntimeRoot ? { velaRuntimeRoot } : {}),
     ...(liveRunRoot ? { liveRunRoot } : {}),
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),

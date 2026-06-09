@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildVelaOpenCodeProfileEnv, devRuntimeStatePath, ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
+import { DEFAULT_VELA_TASK_WORKTREE_ROOT } from "./vela-paths.mjs";
 import {
   formatOpenCodeDataSchemaInspection,
   formatOpenCodeProfileInspection,
@@ -147,7 +148,7 @@ export function resolveOpenCodeRefreshPlan(input) {
   const env = input.env ?? process.env;
   const args = { directories: [], ...(input.args ?? {}) };
   const state = readDevRuntimeState(root);
-  const worktreeRoot = resolvePath(args.worktreeRoot ?? env.VELA_WORKTREE_ROOT ?? ".vela/tasks", root);
+  const worktreeRoot = resolvePath(args.worktreeRoot ?? env.VELA_WORKTREE_ROOT ?? DEFAULT_VELA_TASK_WORKTREE_ROOT, root);
   const directories =
     args.directories.length > 0
       ? args.directories.map((directory) => resolvePath(directory, root))

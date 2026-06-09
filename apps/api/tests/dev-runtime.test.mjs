@@ -180,8 +180,7 @@ describe("runtime dev launcher", () => {
       VELA_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_ACTIVE_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_SANDBOX_REPO_PATH: repo,
-      VELA_WORKTREE_ROOT: ".vela/tasks",
-      VELA_WORKTREE_LAYOUT: "task-root",
+      VELA_WORKTREE_ROOT: ".vela-worktrees",
       VELA_TASK_ARTIFACT_ROOT: ".vela",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
       VELA_API_PORT: "8788",
@@ -203,12 +202,12 @@ describe("runtime dev launcher", () => {
     );
 
     expect(env).toMatchObject({
-      VELA_OPENCODE_PROFILE_ROOT: join(root, ".vela/opencode"),
-      XDG_CONFIG_HOME: join(root, ".vela/opencode/xdg/config"),
-      XDG_DATA_HOME: join(root, ".vela/opencode/xdg/data"),
-      XDG_STATE_HOME: join(root, ".vela/opencode/xdg/state"),
-      XDG_CACHE_HOME: join(root, ".vela/opencode/xdg/cache"),
-      OPENCODE_CONFIG_DIR: join(root, ".vela/opencode/xdg/config/opencode"),
+      VELA_OPENCODE_PROFILE_ROOT: join(root, ".opencode/vela"),
+      XDG_CONFIG_HOME: join(root, ".opencode/vela/xdg/config"),
+      XDG_DATA_HOME: join(root, ".opencode/vela/xdg/data"),
+      XDG_STATE_HOME: join(root, ".opencode/vela/xdg/state"),
+      XDG_CACHE_HOME: join(root, ".opencode/vela/xdg/cache"),
+      OPENCODE_CONFIG_DIR: join(root, ".opencode/vela/xdg/config/opencode"),
       OPENCODE_DISABLE_PROJECT_CONFIG: "true",
       OPENCODE_ENABLE_QUESTION_TOOL: "true"
     });
@@ -216,7 +215,7 @@ describe("runtime dev launcher", () => {
     expect(JSON.stringify(env)).not.toContain("UPSTREAM_API_KEY");
   });
 
-  it("does not force task-root layout onto an explicit legacy worktree root", () => {
+  it("does not force task-root layout onto an explicit worktree root", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-legacy-worktrees-"));
     const repo = join(root, "conduit");
     mkdirSync(repo);
@@ -224,14 +223,14 @@ describe("runtime dev launcher", () => {
     const env = buildRuntimeDevEnv(
       {
         repo,
-        worktrees: ".vela/worktrees"
+        worktrees: ".custom-worktrees"
       },
       {},
       root
     );
 
     expect(env).toMatchObject({
-      VELA_WORKTREE_ROOT: ".vela/worktrees"
+      VELA_WORKTREE_ROOT: ".custom-worktrees"
     });
     expect(env.VELA_WORKTREE_LAYOUT).toBeUndefined();
   });
@@ -259,7 +258,7 @@ describe("runtime dev launcher", () => {
   it("bootstraps a Vela-owned OpenCode profile without persisting source secret names", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-"));
     const sourceConfigDir = join(root, "source-opencode");
-    const targetProfileRoot = join(root, ".vela/opencode");
+    const targetProfileRoot = join(root, ".opencode/vela");
     const authorityEnv = join(root, "authority.env");
     const envPath = join(root, ".env");
     mkdirSync(sourceConfigDir, { recursive: true });
@@ -305,7 +304,7 @@ describe("runtime dev launcher", () => {
     expect(config.model).toBe("metered/fast-model");
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.metered_key"), "utf8")).toBe("metered-secret\n");
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.direct_key"), "utf8")).toBe("direct-secret\n");
-    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_PROFILE_ROOT=.vela/opencode");
+    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_PROFILE_ROOT=.opencode/vela");
     expect(readFileSync(envPath, "utf8")).not.toContain("VELA_OPENCODE_MODEL=");
     expect(readFileSync(envPath, "utf8")).not.toContain("VELA_OPENCODE_FALLBACK_MODEL=");
     expect(JSON.stringify(config)).not.toContain("ROTATED_SOURCE_KEY");
@@ -315,7 +314,7 @@ describe("runtime dev launcher", () => {
   it("preserves the source OpenCode config model when syncing a profile without an explicit override", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-source-model-"));
     const sourceConfigDir = join(root, "source-opencode");
-    const targetProfileRoot = join(root, ".vela/opencode");
+    const targetProfileRoot = join(root, ".opencode/vela");
     const authorityEnv = join(root, "authority.env");
     mkdirSync(sourceConfigDir, { recursive: true });
     writeFileSync(
@@ -350,7 +349,7 @@ describe("runtime dev launcher", () => {
   it("rejects imported OpenCode key file references that escape the config directory", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-sync-escape-"));
     const sourceConfigDir = join(root, "source-opencode");
-    const targetProfileRoot = join(root, ".vela/opencode");
+    const targetProfileRoot = join(root, ".opencode/vela");
     const authorityEnv = join(root, "authority.env");
     mkdirSync(sourceConfigDir, { recursive: true });
     writeFileSync(
@@ -383,7 +382,7 @@ describe("runtime dev launcher", () => {
 
   it("inspects an OpenCode profile without exposing secret contents", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-doctor-"));
-    const configDir = join(root, ".vela/opencode/xdg/config/opencode");
+    const configDir = join(root, ".opencode/vela/xdg/config/opencode");
     mkdirSync(configDir, { recursive: true });
     writeFileSync(
       join(configDir, "opencode.json"),
@@ -464,7 +463,7 @@ describe("runtime dev launcher", () => {
 
   it("keeps root OpenCode project config out of the Vela-managed profile", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-root-opencode-"));
-    const profileRoot = join(root, ".vela/opencode");
+    const profileRoot = join(root, ".opencode/vela");
     const configDir = join(profileRoot, "xdg/config/opencode");
     mkdirSync(join(root, "opencode/agents"), { recursive: true });
     mkdirSync(join(root, "opencode/commands"), { recursive: true });
@@ -576,7 +575,7 @@ describe("runtime dev launcher", () => {
 
   it("preserves the OpenCode profile model when an explicit runtime model override is configured", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-default-model-"));
-    const profileRoot = join(root, ".vela/opencode");
+    const profileRoot = join(root, ".opencode/vela");
     const configDir = join(profileRoot, "xdg/config/opencode");
     mkdirSync(configDir, { recursive: true });
     writeFileSync(
@@ -617,7 +616,7 @@ describe("runtime dev launcher", () => {
         "--server-url",
         "http://127.0.0.1:4097",
         "--directory",
-        ".vela/worktrees/a",
+        ".custom-worktrees/a",
         "--worktree",
         "/tmp/vela-b",
         "--skip-dispose",
@@ -630,7 +629,7 @@ describe("runtime dev launcher", () => {
       skipDispose: true,
       profileRoot: ".vela/custom-opencode",
       serverUrl: "http://127.0.0.1:4097",
-      directories: [".vela/worktrees/a", "/tmp/vela-b"]
+      directories: [".custom-worktrees/a", "/tmp/vela-b"]
     });
   });
 
@@ -640,10 +639,10 @@ describe("runtime dev launcher", () => {
     });
   });
 
-  it("resolves OpenCode refresh targets from recorded dev runtime state and worktrees", () => {
+  it("resolves OpenCode refresh targets from recorded dev runtime state and flat worktrees", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-opencode-refresh-plan-"));
-    mkdirSync(join(root, ".vela/tasks/task-a/worktree"), { recursive: true });
-    mkdirSync(join(root, ".vela/tasks/task-b/worktree"), { recursive: true });
+    mkdirSync(join(root, ".vela-worktrees/task-a"), { recursive: true });
+    mkdirSync(join(root, ".vela-worktrees/task-b"), { recursive: true });
     mkdirSync(join(root, ".vela/runtime"), { recursive: true });
     writeFileSync(
       devRuntimeStatePath(root),
@@ -654,14 +653,14 @@ describe("runtime dev launcher", () => {
 
     expect(resolveOpenCodeRefreshPlan({ root, env: {}, args: { directories: [] } })).toEqual({
       serverUrl: "http://127.0.0.1:4098",
-      worktreeRoot: join(root, ".vela/tasks"),
-      directories: [join(root, ".vela/tasks/task-a/worktree"), join(root, ".vela/tasks/task-b/worktree")]
+      worktreeRoot: join(root, ".vela-worktrees"),
+      directories: [join(root, ".vela-worktrees/task-a"), join(root, ".vela-worktrees/task-b")]
     });
   });
 
   it("refreshes the OpenCode profile and disposes discovered worktree instances", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-opencode-refresh-"));
-    mkdirSync(join(root, ".vela/tasks/task-a/worktree"), { recursive: true });
+    mkdirSync(join(root, ".vela-worktrees/task-a"), { recursive: true });
     mkdirSync(join(root, ".vela/runtime"), { recursive: true });
     writeFileSync(
       devRuntimeStatePath(root),
@@ -683,9 +682,9 @@ describe("runtime dev launcher", () => {
           return {
             rootConfigPath: join(root, "opencode.json"),
             rootConfigExists: false,
-            profileRoot: join(root, ".vela/opencode"),
-            configDir: join(root, ".vela/opencode/xdg/config/opencode"),
-            configPath: join(root, ".vela/opencode/xdg/config/opencode/opencode.json"),
+            profileRoot: join(root, ".opencode/vela"),
+            configDir: join(root, ".opencode/vela/xdg/config/opencode"),
+            configPath: join(root, ".opencode/vela/xdg/config/opencode/opencode.json"),
             exists: false,
             providers: []
           };
@@ -700,9 +699,9 @@ describe("runtime dev launcher", () => {
     expect(calls).toEqual([
       ["ensure", undefined, root],
       ["inspect", root],
-      ["fetch", buildOpenCodeDisposeUrl("http://127.0.0.1:4099", join(root, ".vela/tasks/task-a/worktree")), "POST"]
+      ["fetch", buildOpenCodeDisposeUrl("http://127.0.0.1:4099", join(root, ".vela-worktrees/task-a")), "POST"]
     ]);
-    expect(result.dispose.results).toEqual([{ directory: join(root, ".vela/tasks/task-a/worktree"), ok: true, status: 200 }]);
+    expect(result.dispose.results).toEqual([{ directory: join(root, ".vela-worktrees/task-a"), ok: true, status: 200 }]);
   });
 
   it("flags Vela-managed OpenCode data created by an incompatible session_message schema", () => {
@@ -740,7 +739,7 @@ describe("runtime dev launcher", () => {
 
   it("repairs an incompatible OpenCode data schema by backing up local database files", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-opencode-schema-repair-"));
-    const dataDir = join(root, ".vela/opencode/xdg/data/opencode");
+    const dataDir = join(root, ".opencode/vela/xdg/data/opencode");
     mkdirSync(dataDir, { recursive: true });
     const dbPath = join(dataDir, "opencode.db");
     writeFileSync(dbPath, "db");
@@ -1132,7 +1131,7 @@ describe("runtime dev launcher", () => {
           cwd: "/repo",
           detached: process.platform !== "win32",
           env: expect.objectContaining({
-            OPENCODE_CONFIG_DIR: expect.stringContaining(".vela/opencode/xdg/config/opencode"),
+            OPENCODE_CONFIG_DIR: expect.stringContaining(".opencode/vela/xdg/config/opencode"),
             OPENCODE_DISABLE_PROJECT_CONFIG: "true",
             OPENCODE_ENABLE_QUESTION_TOOL: "true"
           })

@@ -4,6 +4,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+  DEFAULT_VELA_TASK_WORKTREE_ROOT
+} from "../../../scripts/vela-paths.mjs";
 
 const defaultHost = "127.0.0.1";
 const defaultPort = "8787";
@@ -220,8 +224,8 @@ export function parseTraceArg(value) {
 
 export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = defaultProjectRoot, logRoot, worktreeRoot } = {}) {
   const root = resolve(projectRoot);
-  const resolvedLogRoot = resolve(root, logRoot ?? ".vela/opencode/xdg/data/opencode/log");
-  const resolvedWorktreeRoot = resolve(root, worktreeRoot ?? ".vela/tasks");
+  const resolvedLogRoot = resolve(root, logRoot ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, "xdg/data/opencode/log");
+  const resolvedWorktreeRoot = resolve(root, worktreeRoot ?? DEFAULT_VELA_TASK_WORKTREE_ROOT);
   const planPath = taskId ? selectPlanPath(root, resolvedWorktreeRoot, taskId) : "";
   const planText = planPath && existsSync(planPath) ? readFileSync(planPath, "utf8") : "";
   const matchedLogs = [];
@@ -322,7 +326,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
   if (!sessionId) {
     return undefined;
   }
-  const resolvedDbPath = resolve(projectRoot, dbPath ?? ".vela/opencode/xdg/data/opencode/opencode.db");
+  const resolvedDbPath = resolve(projectRoot, dbPath ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, "xdg/data/opencode/opencode.db");
   if (!existsSync(resolvedDbPath)) {
     return { dbPath: resolvedDbPath, error: "opencode db missing", toolCounts: {} };
   }
@@ -391,12 +395,13 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
 
 function selectPlanPath(root, resolvedWorktreeRoot, taskId) {
   const candidates = [
-    join(resolvedWorktreeRoot, taskId, "worktree", ".vela", "plan.md"),
     join(resolvedWorktreeRoot, taskId, ".vela", "plan.md"),
-    join(root, ".vela/worktrees", taskId, ".vela", "plan.md"),
+    join(resolvedWorktreeRoot, taskId, "worktree", ".vela", "plan.md"),
+    join(root, ".vela-worktrees", taskId, ".vela", "plan.md"),
+    join(root, ".vela", "tasks", taskId, "worktree", ".vela", "plan.md"),
     join(resolvedWorktreeRoot, taskId, "worktree", ".vela/tasks", taskId, "plan.md"),
     join(resolvedWorktreeRoot, taskId, ".vela/tasks", taskId, "plan.md"),
-    join(root, ".vela/worktrees", taskId, ".vela/tasks", taskId, "plan.md")
+    join(root, ".vela", "tasks", taskId, "worktree", ".vela/tasks", taskId, "plan.md")
   ];
   return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0];
 }

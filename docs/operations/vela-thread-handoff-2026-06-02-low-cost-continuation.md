@@ -93,7 +93,7 @@ The current custom artifact page is probably the wrong abstraction.
 
 Preferred direction for future review:
 
-- Treat the plan as a real workspace file, likely under `.vela/tasks/<taskId>/plan.md`.
+- Treat the plan as a real workspace file under the task worktree's `.vela/plan.md`.
 - Make the persistent plan tab essentially an auto-opened, pinned file preview.
 - Reuse OpenCode's right-side workbench/file preview/comment capability instead
   of building a separate Vela artifact renderer.

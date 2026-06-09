@@ -27,12 +27,12 @@ describe("live PR async runner script", () => {
     expect(config.runId).toBe("live-test");
     expect(config.sha).toBe("abc1234");
     expect(config.mode).toBe("headed");
-    expect(config.paths.runDir).toBe("/repo/.vela/live-runs/live-test");
-    expect(config.paths.repoDir).toBe("/repo/.vela/live-runs/live-test/repo");
-    expect(config.paths.evidenceDir).toBe("/repo/.vela/live-runs/live-test/evidence");
-    expect(config.paths.reportDir).toBe("/repo/.vela/live-runs/live-test/playwright-report");
-    expect(config.paths.runtimeDir).toBe("/repo/.vela/live-runs/live-test/runtime");
-    expect(config.paths.profileRoot).toBe("/repo/.vela/live-runs/live-test/opencode-profile");
+    expect(config.paths.runDir).toBe("/repo/.vela-live-runs/live-test");
+    expect(config.paths.repoDir).toBe("/repo/.vela-live-runs/live-test/repo");
+    expect(config.paths.evidenceDir).toBe("/repo/.vela-live-runs/live-test/evidence");
+    expect(config.paths.reportDir).toBe("/repo/.vela-live-runs/live-test/playwright-report");
+    expect(config.paths.runtimeDir).toBe("/repo/.vela-live-runs/live-test/runtime");
+    expect(config.paths.profileRoot).toBe("/repo/.vela-live-runs/live-test/opencode-profile");
     expect(config.env).toMatchObject({
       CI: "1",
       VELA_E2E: "1",
@@ -44,14 +44,14 @@ describe("live PR async runner script", () => {
       VELA_WEB_BASE_URL: "http://127.0.0.1:19102",
       VELA_API_BASE_URL: "http://127.0.0.1:19101",
       VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
-      VELA_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
-      VELA_ACTIVE_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
-      VELA_RUNTIME_ROOT: "/repo/.vela/live-runs/live-test/runtime",
-      VELA_EVIDENCE_DIR: "/repo/.vela/live-runs/live-test/evidence",
-      VELA_LIVE_RUN_ROOT: "/repo/.vela/live-runs/live-test",
-      VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela/live-runs/live-test/opencode-profile",
+      VELA_DATABASE_PATH: "/repo/.vela-live-runs/live-test/runtime/vela-api.db",
+      VELA_ACTIVE_DATABASE_PATH: "/repo/.vela-live-runs/live-test/runtime/vela-api.db",
+      VELA_RUNTIME_ROOT: "/repo/.vela-live-runs/live-test/runtime",
+      VELA_EVIDENCE_DIR: "/repo/.vela-live-runs/live-test/evidence",
+      VELA_LIVE_RUN_ROOT: "/repo/.vela-live-runs/live-test",
+      VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela-live-runs/live-test/opencode-profile",
       VELA_SANDBOX_REPO_PATH: "/sandbox",
-      VELA_WORKTREE_ROOT: "/repo/.vela/live-runs/live-test/tasks",
+      VELA_WORKTREE_ROOT: "/repo/.vela-live-runs/live-test/worktrees",
       VELA_TASK_ARTIFACT_ROOT: ".vela"
     });
     expect(config.preflightArgs).toEqual([
@@ -168,17 +168,17 @@ describe("live PR async runner script", () => {
       completedAt: "2026-06-08T12:10:00.000Z",
       exitCode: 0,
       paths: {
-        repoDir: "/repo/.vela/live-runs/live-test/repo",
-        evidenceDir: "/repo/.vela/live-runs/live-test/evidence",
-        reportDir: "/repo/.vela/live-runs/live-test/playwright-report",
-        logPath: "/repo/.vela/live-runs/live-test/live-pr.log"
+        repoDir: "/repo/.vela-live-runs/live-test/repo",
+        evidenceDir: "/repo/.vela-live-runs/live-test/evidence",
+        reportDir: "/repo/.vela-live-runs/live-test/playwright-report",
+        logPath: "/repo/.vela-live-runs/live-test/live-pr.log"
       },
       env: {
         VELA_WEB_BASE_URL: "http://127.0.0.1:19102",
         VELA_API_BASE_URL: "http://127.0.0.1:19101",
         VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
-        VELA_ACTIVE_DATABASE_PATH: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
-        VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela/live-runs/live-test/opencode-profile",
+        VELA_ACTIVE_DATABASE_PATH: "/repo/.vela-live-runs/live-test/runtime/vela-api.db",
+        VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela-live-runs/live-test/opencode-profile",
         VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
         VELA_OPENCODE_AGENT: "vela-pilot",
         VELA_FIXED_RUNTIME: "1"
@@ -195,14 +195,14 @@ describe("live PR async runner script", () => {
           tokens: { input: 100, output: 20, reasoning: 5 },
           active: true
         },
-        evidenceTimelinePath: "/repo/.vela/live-runs/live-test/evidence/e2e-task-1.json"
+        evidenceTimelinePath: "/repo/.vela-live-runs/live-test/evidence/e2e-task-1.json"
       }
     });
 
     expect(summary.runtime).toMatchObject({
       mode: "fixed",
-      database: "/repo/.vela/live-runs/live-test/runtime/vela-api.db",
-      opencodeProfile: "/repo/.vela/live-runs/live-test/opencode-profile",
+      database: "/repo/.vela-live-runs/live-test/runtime/vela-api.db",
+      opencodeProfile: "/repo/.vela-live-runs/live-test/opencode-profile",
       effectiveModel: "litellm-cloud/openai/deepseek-v4-flash",
       agent: "vela-pilot"
     });
@@ -218,14 +218,14 @@ describe("live PR async runner script", () => {
         tokens: { input: 100, output: 20, reasoning: 5 },
         active: true
       },
-      evidenceTimeline: "/repo/.vela/live-runs/live-test/evidence/e2e-task-1.json"
+      evidenceTimeline: "/repo/.vela-live-runs/live-test/evidence/e2e-task-1.json"
     });
   });
 
   it("copies the configured OpenCode provider profile into the isolated live profile", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-live-profile-"));
-    const sourceProfileRoot = join(root, ".vela/opencode");
-    const targetProfileRoot = join(root, ".vela/live-runs/live-test/opencode-profile");
+    const sourceProfileRoot = join(root, ".opencode/vela");
+    const targetProfileRoot = join(root, ".vela-live-runs/live-test/opencode-profile");
     const sourceConfigDir = join(sourceProfileRoot, "xdg/config/opencode");
     mkdirSync(sourceConfigDir, { recursive: true });
     writeFileSync(

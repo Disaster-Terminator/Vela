@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { DEFAULT_VELA_TASK_WORKTREE_ROOT } from "@vela/core";
 
 export const repoRunnerPackageName = "@vela/repo-runner";
 
@@ -91,8 +92,8 @@ export function createRepoRunner(options: RepoRunnerOptions): RepoRunner {
 
 export function createRepoRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): RepoRunner {
   const baseRepoPath = env.VELA_SANDBOX_REPO_PATH ?? env.VELA_BASE_REPO_PATH;
-  const configuredWorktreeRoot = env.VELA_WORKTREE_ROOT || ".vela/tasks";
-  const worktreeLayout = env.VELA_WORKTREE_LAYOUT === "task-root" || !env.VELA_WORKTREE_ROOT ? "task-root" : "flat";
+  const configuredWorktreeRoot = env.VELA_WORKTREE_ROOT || DEFAULT_VELA_TASK_WORKTREE_ROOT;
+  const worktreeLayout = env.VELA_WORKTREE_LAYOUT === "task-root" ? "task-root" : "flat";
 
   if (!baseRepoPath) {
     throw new Error("VELA_SANDBOX_REPO_PATH is required");

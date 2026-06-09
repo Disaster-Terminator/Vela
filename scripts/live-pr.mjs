@@ -5,6 +5,11 @@ import { createServer } from "node:net";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadLocalDevEnv } from "./dev-runtime.mjs";
+import {
+  DEFAULT_VELA_LIVE_RUN_ROOT,
+  DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+  DEFAULT_VELA_TASK_ARTIFACT_ROOT
+} from "./vela-paths.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const scriptPath = fileURLToPath(import.meta.url);
@@ -31,7 +36,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
   const sha = args.sha ?? "HEAD";
   const shortSha = sha.slice(0, 12).replace(/[^a-zA-Z0-9._-]/g, "");
   const runId = args.runId ?? `live-pr-${now.replace(/[-:.TZ]/g, "").slice(0, 14)}-${shortSha || "head"}`;
-  const runDir = resolve(root, ".vela/live-runs", runId);
+  const runDir = resolve(root, DEFAULT_VELA_LIVE_RUN_ROOT, runId);
   const repoDir = resolve(runDir, "repo");
   const runtimeDir = resolve(runDir, "runtime");
   const profileRoot = resolve(runDir, "opencode-profile");
@@ -111,8 +116,8 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_OPENCODE_PROFILE_ROOT: profileRoot,
       ...pickOpenCodeRuntimeEnv(env),
       ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
-      VELA_WORKTREE_ROOT: resolve(runDir, "tasks"),
-      VELA_TASK_ARTIFACT_ROOT: ".vela"
+      VELA_WORKTREE_ROOT: resolve(runDir, "worktrees"),
+      VELA_TASK_ARTIFACT_ROOT: DEFAULT_VELA_TASK_ARTIFACT_ROOT
     },
     install: !args.noInstall,
     preflightArgs,
@@ -204,7 +209,7 @@ export function buildLivePrStepEnv(env) {
 }
 
 export function copyOpenCodeProfileConfig({ projectRoot: root = projectRoot, sourceProfileRoot, targetProfileRoot }) {
-  const sourceRoot = sourceProfileRoot ? resolve(root, sourceProfileRoot) : resolve(root, ".vela/opencode");
+  const sourceRoot = sourceProfileRoot ? resolve(root, sourceProfileRoot) : resolve(root, DEFAULT_VELA_OPENCODE_PROFILE_ROOT);
   const sourceConfigDir = resolve(sourceRoot, "xdg/config/opencode");
   const targetConfigDir = resolve(targetProfileRoot, "xdg/config/opencode");
   if (!existsSync(sourceConfigDir)) return false;
@@ -337,7 +342,7 @@ function resolveGitSha(ref) {
 }
 
 function runDirFor(runId) {
-  return resolve(projectRoot, ".vela/live-runs", runId);
+  return resolve(projectRoot, DEFAULT_VELA_LIVE_RUN_ROOT, runId);
 }
 
 function statusPathFor(runId) {
@@ -358,7 +363,7 @@ function readStatus(runId) {
 }
 
 function listRuns() {
-  const root = resolve(projectRoot, ".vela/live-runs");
+  const root = resolve(projectRoot, DEFAULT_VELA_LIVE_RUN_ROOT);
   if (!existsSync(root)) return [];
   return readdirSync(root)
     .filter((entry) => existsSync(resolve(root, entry, "status.json")))

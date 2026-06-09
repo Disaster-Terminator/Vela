@@ -285,7 +285,7 @@ This plan does not redo:
   - pins the tested code with `git worktree --detach <sha>`;
   - starts the live run in the background;
   - assigns isolated API/web/OpenCode shell/OpenCode server ports;
-  - writes status/logs/evidence under `.vela/live-runs/<runId>/`;
+  - writes status/logs/evidence under `.vela-live-runs/<runId>/`;
   - inherits local environment at runtime without writing secrets into status files;
   - keeps Docker/cloud out of the first version to avoid LiteLLM/CF/local-worker networking tail risk.
 

@@ -67,7 +67,9 @@ function inferVelaLaunchFromLocation(): StoredVelaLaunch | undefined {
   const slug = location.pathname.split("/").filter(Boolean)[0]
   if (!slug) return
   const directory = decodeBase64Url(slug)
-  const taskId = directory?.match(/(?:^|\/)\.vela\/tasks\/([^/]+)\/worktree(?:\/|$)/)?.[1]
+  const taskId =
+    directory?.match(/(?:^|\/)\.vela-worktrees\/([^/]+)(?:\/|$)/)?.[1] ??
+    directory?.match(/(?:^|\/)\.vela\/tasks\/([^/]+)\/worktree(?:\/|$)/)?.[1]
   if (!taskId) return
   const host = location.hostname || "127.0.0.1"
   const protocol = location.protocol === "https:" ? "https" : "http"

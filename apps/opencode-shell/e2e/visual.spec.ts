@@ -93,9 +93,9 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
         taskId: "task-1",
         sessionContinuity: "same_primary_session",
         artifactWorkspace: {
-          root: ".vela/tasks/task-1",
+          root: ".vela",
           files: {
-            plan: ".vela/tasks/task-1/plan.md",
+            plan: ".vela/plan.md",
           },
         },
         gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],
@@ -110,12 +110,12 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
         schemaVersion: "vela.artifact_workspace.v1",
         taskId: "task-1",
         sessionContinuity: "same_primary_session",
-        root: ".vela/tasks/task-1",
+        root: ".vela",
         files: [
           {
             key: "plan",
             label: "计划",
-            path: ".vela/tasks/task-1/plan.md",
+            path: ".vela/plan.md",
             content: "# 实施计划\n\n- 实现字数统计\n- 运行测试",
           },
         ],
@@ -231,7 +231,7 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
         schemaVersion: "vela.artifact_gates.v1",
         taskId: "task-stable",
         sessionContinuity: "same_primary_session",
-        artifactWorkspace: { root: ".vela/tasks/task-stable", files: { plan: ".vela/tasks/task-stable/plan.md" } },
+        artifactWorkspace: { root: ".vela", files: { plan: ".vela/plan.md" } },
         gates: [{ kind: "plan", label: "计划", status: "ready", ready: true, required: true }],
       },
     })

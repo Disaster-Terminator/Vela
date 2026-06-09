@@ -13,7 +13,7 @@ or plugin behavior, represent it there instead of in Vela API prompt packets.
 
 ```txt
 Vela:
-  .vela/opencode profile root
+  .opencode/vela profile root
   managed vs attached server lifecycle
   task -> worktree -> OpenCode session binding
   generated agents, commands, permissions, and plugins
@@ -58,19 +58,19 @@ and OpenCode cwd.
 OpenCode into the Vela-owned profile:
 
 ```txt
-VELA_OPENCODE_PROFILE_ROOT=.vela/opencode
-XDG_CONFIG_HOME=.vela/opencode/xdg/config
-XDG_DATA_HOME=.vela/opencode/xdg/data
-XDG_STATE_HOME=.vela/opencode/xdg/state
-XDG_CACHE_HOME=.vela/opencode/xdg/cache
-OPENCODE_CONFIG_DIR=.vela/opencode/xdg/config/opencode
+VELA_OPENCODE_PROFILE_ROOT=.opencode/vela
+XDG_CONFIG_HOME=.opencode/vela/xdg/config
+XDG_DATA_HOME=.opencode/vela/xdg/data
+XDG_STATE_HOME=.opencode/vela/xdg/state
+XDG_CACHE_HOME=.opencode/vela/xdg/cache
+OPENCODE_CONFIG_DIR=.opencode/vela/xdg/config/opencode
 OPENCODE_DISABLE_PROJECT_CONFIG=true
 ```
 
 The default provider config is therefore:
 
 ```txt
-.vela/opencode/xdg/config/opencode/opencode.json
+.opencode/vela/xdg/config/opencode/opencode.json
 ```
 
 Provider key files referenced with `{file:...}` are resolved from that same

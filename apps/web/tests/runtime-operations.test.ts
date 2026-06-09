@@ -85,7 +85,7 @@ describe("runtimeOperationsFromTimeline", () => {
         title: "read",
         operationKey: "tool-read",
         tool: "read",
-        filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task/frontend/src/App.tsx",
+        filePath: "/home/raystorm/projects/Vela/.vela-worktrees/task/frontend/src/App.tsx",
         status: "completed",
         stage: "executing",
         createdAt: "2026-05-28T00:00:01.000Z"

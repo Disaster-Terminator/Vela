@@ -115,28 +115,28 @@ describe("repo worktree runner", () => {
     expect(git(worktree.path, "status", "--porcelain")).toBe("");
   });
 
-  it("defaults env-created worktrees to a Vela task-root workspace", () => {
+  it("defaults env-created worktrees to a dedicated flat Vela worktree root", () => {
     const { baseRepoPath } = createFixtureRepo();
     const runner = createRepoRunnerFromEnv({
       VELA_SANDBOX_REPO_PATH: baseRepoPath,
       INIT_CWD: process.cwd()
     });
 
-    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(".vela/tasks/env-task/worktree"));
+    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(".vela-worktrees/env-task"));
   });
 
-  it("keeps explicit VELA_WORKTREE_ROOT on the legacy flat layout by default", () => {
+  it("keeps explicit VELA_WORKTREE_ROOT on the flat layout by default", () => {
     const { baseRepoPath } = createFixtureRepo();
     const invocationRoot = mkdtempSync(join(tmpdir(), "vela-invocation-root-"));
     tempDirs.push(invocationRoot);
 
     const runner = createRepoRunnerFromEnv({
       VELA_SANDBOX_REPO_PATH: baseRepoPath,
-      VELA_WORKTREE_ROOT: ".vela/worktrees",
+      VELA_WORKTREE_ROOT: ".custom-worktrees",
       INIT_CWD: invocationRoot
     });
 
-    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(invocationRoot, ".vela/worktrees/env-task"));
+    expect(runner.resolveWorktreePath("env-task")).toBe(resolve(invocationRoot, ".custom-worktrees/env-task"));
   });
 
   it("can use task-root layout with an explicit VELA_WORKTREE_ROOT", () => {

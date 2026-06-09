@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   ArtifactKindSchema,
   ChangeArtifactSchema,
+  DEFAULT_VELA_LIVE_RUN_ROOT,
+  DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+  DEFAULT_VELA_RUNTIME_ROOT,
+  DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+  DEFAULT_VELA_TASK_WORKTREE_ROOT,
   PrArtifactSchema,
   PrHandoffArtifactSchema,
   RuntimeTimelineItemSchema,
@@ -13,11 +18,32 @@ import {
   TaskStateSchema,
   TaskStageSchema,
   VelaPlanSummarySchema,
+  buildVelaArtifactWorkspace,
+  defaultVelaPathSemantics,
   runtimeTimelineFromEvents,
   VerifyReportSchema
 } from "../src/index.js";
 
 describe("P0 core schemas", () => {
+  it("defines Vela path semantics without overloading one .vela root", () => {
+    expect(defaultVelaPathSemantics()).toEqual({
+      velaRuntimeRoot: DEFAULT_VELA_RUNTIME_ROOT,
+      taskWorktreeRoot: DEFAULT_VELA_TASK_WORKTREE_ROOT,
+      taskArtifactRoot: DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+      opencodeProfileRoot: DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+      liveRunRoot: DEFAULT_VELA_LIVE_RUN_ROOT
+    });
+    expect(DEFAULT_VELA_RUNTIME_ROOT).toBe(".vela/runtime");
+    expect(DEFAULT_VELA_TASK_WORKTREE_ROOT).toBe(".vela-worktrees");
+    expect(DEFAULT_VELA_TASK_ARTIFACT_ROOT).toBe(".vela");
+    expect(DEFAULT_VELA_OPENCODE_PROFILE_ROOT).toBe(".opencode/vela");
+    expect(DEFAULT_VELA_LIVE_RUN_ROOT).toBe(".vela-live-runs");
+    expect(buildVelaArtifactWorkspace("task-1")).toEqual({
+      root: ".vela",
+      files: { plan: ".vela/plan.md", pr: ".vela/pr.md" }
+    });
+  });
+
   it("locks task stages and artifact kinds to the OpenCode workflow reset", () => {
     expect(TaskStageSchema.options).toEqual([
       "created",
@@ -113,7 +139,7 @@ describe("P0 core schemas", () => {
     expect(
       VelaPlanSummarySchema.parse({
         taskId: "task-1",
-        path: ".vela/tasks/task-1/plan.md",
+        path: ".vela/plan.md",
         ready: true,
         goal: "在文章详情页展示字数和预计阅读时间",
         blockers: [],
@@ -124,7 +150,7 @@ describe("P0 core schemas", () => {
     expect(
       VelaPlanSummarySchema.parse({
         taskId: "task-2",
-        path: ".vela/tasks/task-2/plan.md",
+        path: ".vela/plan.md",
         ready: false,
         blockers: ["需要确认展示位置"]
       }).verifyCommands
@@ -200,11 +226,11 @@ describe("P0 core schemas", () => {
           tool: "bash",
           toolCallId: "call-build",
           title: "npm run build -w frontend",
-          command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
-          filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx",
+          command: "cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && npm run build -w frontend",
+          filePath: "/home/raystorm/projects/Vela/.vela-worktrees/task-1/frontend/src/Profile.jsx",
           input: {
-            command: "cd /home/raystorm/projects/Vela/.vela/worktrees/task-1 && npm run build -w frontend",
-            filePath: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx"
+            command: "cd /home/raystorm/projects/Vela/.vela-worktrees/task-1 && npm run build -w frontend",
+            filePath: "/home/raystorm/projects/Vela/.vela-worktrees/task-1/frontend/src/Profile.jsx"
           },
           structured: { exitCode: 0, stdout: "built" },
           content: [{ type: "text", text: "built" }],
@@ -221,7 +247,7 @@ describe("P0 core schemas", () => {
           subtype: "runtime.tool.completed",
           opencodeEventType: "message.part.updated",
           tool: "read",
-          title: "/home/raystorm/projects/Vela/.vela/worktrees/task-1/frontend/src/Profile.jsx",
+          title: "/home/raystorm/projects/Vela/.vela-worktrees/task-1/frontend/src/Profile.jsx",
           filePath: "/tmp/provider-internal/output.txt",
           status: "completed"
         }
@@ -312,7 +338,7 @@ describe("P0 core schemas", () => {
     expect(JSON.stringify(timeline)).not.toContain("call-build");
     expect(JSON.stringify(timeline)).not.toContain("You are executing a Vela PM-to-PR task");
     expect(JSON.stringify(timeline)).not.toContain("Execution contract");
-    expect(JSON.stringify(timeline)).not.toContain("/home/raystorm/projects/Vela/.vela/worktrees/task-1");
+    expect(JSON.stringify(timeline)).not.toContain("/home/raystorm/projects/Vela/.vela-worktrees/task-1");
     expect(timeline.every((item) => RuntimeTimelineItemSchema.safeParse(item).success)).toBe(true);
   });
 
@@ -323,7 +349,7 @@ describe("P0 core schemas", () => {
       taskId: "task-1",
       worktree: {
         id: "worktree-1",
-        path: ".vela/worktrees/task-1",
+        path: ".vela-worktrees/task-1",
         branch: "vela/task-1",
         baseSha: "abc123"
       },
@@ -383,10 +409,10 @@ describe("P0 core schemas", () => {
       VerifyReportSchema.parse({
         schemaVersion: "vela.verify.v1",
         commands: [
-          { command: "npm run test", cwd: ".vela/worktrees/task-1", exitCode: 0, durationMs: 1200, status: "passed" },
+          { command: "npm run test", cwd: ".vela-worktrees/task-1", exitCode: 0, durationMs: 1200, status: "passed" },
           {
             command: "npm run lint",
-            cwd: ".vela/worktrees/task-1",
+            cwd: ".vela-worktrees/task-1",
             exitCode: null,
             durationMs: 0,
             status: "not_configured",

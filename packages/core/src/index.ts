@@ -2,6 +2,53 @@ import { z } from "zod";
 
 export const workspacePackageName = "@vela/core";
 
+export const DEFAULT_VELA_RUNTIME_ROOT = ".vela/runtime";
+export const DEFAULT_VELA_TASK_WORKTREE_ROOT = ".vela-worktrees";
+export const DEFAULT_VELA_TASK_ARTIFACT_ROOT = ".vela";
+export const DEFAULT_VELA_OPENCODE_PROFILE_ROOT = ".opencode/vela";
+export const DEFAULT_VELA_LIVE_RUN_ROOT = ".vela-live-runs";
+
+export type VelaPathSemantics = {
+  velaRuntimeRoot: string;
+  taskWorktreeRoot: string;
+  taskArtifactRoot: string;
+  opencodeProfileRoot: string;
+  liveRunRoot: string;
+};
+
+export function defaultVelaPathSemantics(): VelaPathSemantics {
+  return {
+    velaRuntimeRoot: DEFAULT_VELA_RUNTIME_ROOT,
+    taskWorktreeRoot: DEFAULT_VELA_TASK_WORKTREE_ROOT,
+    taskArtifactRoot: DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+    opencodeProfileRoot: DEFAULT_VELA_OPENCODE_PROFILE_ROOT,
+    liveRunRoot: DEFAULT_VELA_LIVE_RUN_ROOT
+  };
+}
+
+export type VelaArtifactWorkspace = {
+  root: string;
+  files: {
+    plan: string;
+    pr: string;
+  };
+};
+
+export function buildVelaArtifactWorkspace(_taskId: string, artifactRoot = DEFAULT_VELA_TASK_ARTIFACT_ROOT): VelaArtifactWorkspace {
+  const root = trimTrailingSlash(artifactRoot) || DEFAULT_VELA_TASK_ARTIFACT_ROOT;
+  return {
+    root,
+    files: {
+      plan: `${root}/plan.md`,
+      pr: `${root}/pr.md`
+    }
+  };
+}
+
+function trimTrailingSlash(value: string): string {
+  return value.replace(/\/+$/g, "");
+}
+
 export const TaskStageSchema = z.enum([
   "created",
   "planning",
@@ -329,12 +376,22 @@ function sanitizeRuntimeCommand(command: string | undefined): string | undefined
   if (!command) {
     return undefined;
   }
-  return command.replace(/^cd\s+(\S*\/)?\.vela\/worktrees(?:-[^/\s]+)?\/[^\s]+\s+&&\s+/i, "").replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "");
+  return command
+    .replace(/^cd\s+(\S*\/)?\.vela-worktrees\/[^\s]+\s+&&\s+/i, "")
+    .replace(/^cd\s+(\S*\/)?\.vela\/worktrees(?:-[^/\s]+)?\/[^\s]+\s+&&\s+/i, "")
+    .replace(/^cd\s+\/[^\s]+\s+&&\s+/i, "");
 }
 
 function sanitizeRuntimeFilePath(filePath: string | undefined): string | undefined {
   if (!filePath) {
     return undefined;
+  }
+  if (/(?:^|\/)\.vela-worktrees\/[^/]+\/?$/.test(filePath)) {
+    return ".";
+  }
+  const relativeFlatWorktreePath = filePath.match(/(?:^|\/)\.vela-worktrees\/[^/]+\/(.+)$/)?.[1];
+  if (relativeFlatWorktreePath) {
+    return relativeFlatWorktreePath;
   }
   if (/(?:^|\/)\.vela\/worktrees(?:-[^/]+)?\/[^/]+\/?$/.test(filePath)) {
     return ".";

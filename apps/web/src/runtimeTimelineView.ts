@@ -376,7 +376,9 @@ function normalizeWorkspaceTargetFile(filePath: string | undefined): string | un
   if (!trimmed) {
     return undefined;
   }
-  const worktreeRelative = trimmed.match(/(?:^|\/)\.vela\/worktrees\/[^/]+\/(.+)$/)?.[1];
+  const worktreeRelative =
+    trimmed.match(/(?:^|\/)\.vela-worktrees\/[^/]+\/(.+)$/)?.[1] ??
+    trimmed.match(/(?:^|\/)\.vela\/worktrees\/[^/]+\/(.+)$/)?.[1];
   const normalized = worktreeRelative ?? trimmed;
   if (normalized.startsWith("/") || normalized.includes("..")) {
     return undefined;

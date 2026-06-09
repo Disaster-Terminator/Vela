@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
+import { DEFAULT_VELA_OPENCODE_PROFILE_ROOT } from "./vela-paths.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -26,7 +27,7 @@ export const pinnedOpenCodeVersion = "1.15.11";
 export function inspectOpenCodeProfile(input = {}) {
   const root = input.root ?? projectRoot;
   const env = input.env ?? process.env;
-  const profileRoot = resolvePath(input.profileRoot ?? env.VELA_OPENCODE_PROFILE_ROOT ?? ".vela/opencode", root);
+  const profileRoot = resolvePath(input.profileRoot ?? env.VELA_OPENCODE_PROFILE_ROOT ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, root);
   const configDir = resolvePath(input.configDir, root) ?? join(profileRoot, "xdg/config/opencode");
   const configPath = join(configDir, "opencode.json");
   const rootConfigPath = join(root, "opencode.json");
@@ -149,7 +150,7 @@ function browserModelSelectionRisk() {
 export async function inspectOpenCodeDataSchema(input = {}) {
   const root = input.root ?? projectRoot;
   const env = input.env ?? process.env;
-  const profileRoot = resolvePath(input.profileRoot ?? env.VELA_OPENCODE_PROFILE_ROOT ?? ".vela/opencode", root);
+  const profileRoot = resolvePath(input.profileRoot ?? env.VELA_OPENCODE_PROFILE_ROOT ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, root);
   const dbPath = join(profileRoot, "xdg/data/opencode/opencode.db");
   if (!existsSync(dbPath)) {
     return diagnoseOpenCodeSessionMessageColumns({ dbPath, exists: false, columns: [] });
