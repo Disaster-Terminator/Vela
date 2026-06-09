@@ -115,6 +115,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_LIVE_RUN_ROOT: runDir,
       VELA_OPENCODE_PROFILE_ROOT: profileRoot,
       VELA_WORKTREE_REFRESH_BASE: "0",
+      VELA_E2E_TASK_TIMEOUT_MS: nonEmptyString(env.VELA_E2E_TASK_TIMEOUT_MS) ?? "2700000",
       ...pickOpenCodeRuntimeEnv(env),
       ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
       VELA_WORKTREE_ROOT: resolve(runDir, "worktrees"),

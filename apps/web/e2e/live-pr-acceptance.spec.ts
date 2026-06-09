@@ -16,6 +16,7 @@ const apiBaseUrl = process.env.VELA_API_BASE_URL ?? "http://127.0.0.1:8787";
 const worktreeRoot = process.env.VELA_WORKTREE_ROOT ?? resolve(import.meta.dirname, "../../../.vela-worktrees");
 const evidenceDir = process.env.VELA_EVIDENCE_DIR ?? resolve(import.meta.dirname, "../../../.vela-live-runs/current/evidence");
 const liveRunStatusPath = process.env.VELA_LIVE_RUN_ROOT ? resolve(process.env.VELA_LIVE_RUN_ROOT, "status.json") : undefined;
+const taskTimeoutMs = Number.parseInt(process.env.VELA_E2E_TASK_TIMEOUT_MS ?? "2700000", 10);
 const stageStuckMs = Number.parseInt(process.env.VELA_E2E_STAGE_STUCK_MS ?? "360000", 10);
 const composerIdleMs = Number.parseInt(process.env.VELA_E2E_COMPOSER_IDLE_MS ?? "180000", 10);
 const wizardCloseMs = Number.parseInt(process.env.VELA_E2E_WIZARD_CLOSE_MS ?? "30000", 10);
@@ -57,7 +58,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 async function checkHealth(): Promise<Record<string, { ok: boolean; latencyMs: number; status?: number; error?: string }>> {
   const endpoints = [
     { name: "web", url: webBaseUrl },
-    { name: "api", url: apiBaseUrl },
+    { name: "api", url: `${apiBaseUrl.replace(/\/+$/, "")}/api/runtime/status` },
     { name: "opencode_shell", url: shellBaseUrl }
   ];
   const results: Record<string, { ok: boolean; latencyMs: number; status?: number; error?: string }> = {};
@@ -201,7 +202,7 @@ class Recorder {
   }
 }
 
-test.setTimeout(900_000);
+test.setTimeout(taskTimeoutMs + 60_000);
 test.slow();
 
 test.skip(!process.env.VELA_E2E, "set VELA_E2E=1 to run. Requires pnpm dev.");
@@ -292,7 +293,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     const terminal = new Set(["failed", "cancelled"]);
     const done = new Set(["pr_ready", "pr_created"]);
 
-    while (Date.now() - rec.start < 840_000) {
+    while (Date.now() - rec.start < taskTimeoutMs) {
       // 5a. Handle visible clarifying questions on every iteration. Vela plan
       // decision questions are answered only after the API has projected plan_ready.
       await handleQuestionWizard("clarifying");
@@ -456,13 +457,24 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
       const worktreeDir = resolve(worktreeRoot, taskId);
       const verificationStatusPath = resolve(worktreeDir, ".vela/verification-status.json");
       const prHandoffPath = resolve(worktreeDir, ".vela/pr.md");
-      rec.push("terminal_stage_not_pr_ready", {
+      const finalSessionActivity = await openCodeSessionActivity(final);
+      const event = finalSessionActivity?.active ? "agent_still_active_timeout" : "terminal_stage_not_pr_ready";
+      rec.push(event, {
         stage: final.task?.stage,
         repair: final.repair,
+        opencodeSession: finalSessionActivity,
+        taskTimeoutMs,
         verificationStatus: readTextIfExists(verificationStatusPath)?.slice(0, 2000),
         prHandoffExists: existsSync(prHandoffPath),
         prHandoffPath
       });
+      if (finalSessionActivity?.active) {
+        throw new Error(
+          `Live PR acceptance reached ${taskTimeoutMs / 1000}s while OpenCode session is still active; ` +
+          `current stage is ${final.task?.stage ?? "unknown"}. This is not a terminal Vela delivery failure. ` +
+          `Increase VELA_E2E_TASK_TIMEOUT_MS or inspect the headed browser/status view for current agent progress.`
+        );
+      }
     }
     expect(final.task?.stage).toMatch(/^(pr_ready|pr_created)$/);
 

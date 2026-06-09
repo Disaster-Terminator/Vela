@@ -52,6 +52,7 @@ describe("live PR async runner script", () => {
       VELA_LIVE_RUN_ROOT: "/repo/.vela-live-runs/live-test",
       VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela-live-runs/live-test/opencode-profile",
       VELA_WORKTREE_REFRESH_BASE: "0",
+      VELA_E2E_TASK_TIMEOUT_MS: "2700000",
       VELA_SANDBOX_REPO_PATH: "/sandbox",
       VELA_WORKTREE_ROOT: "/repo/.vela-live-runs/live-test/worktrees",
       VELA_TASK_ARTIFACT_ROOT: ".vela"
@@ -118,6 +119,19 @@ describe("live PR async runner script", () => {
       VELA_OPENCODE_AGENT: "pilot"
     });
     expect(config.env).not.toHaveProperty("VELA_OPENCODE_FALLBACK_MODEL");
+  });
+
+  it("keeps the live task timeout explicit and overridable in the run manifest", () => {
+    const parsed = parseLivePrArgs(["start", "--sha", "abc1234", "--run-id", "live-test"]);
+    const config = buildLivePrRunConfig({
+      projectRoot: "/repo",
+      args: parsed,
+      ports: { api: "19101", web: "19102", shell: "19103", opencode: "19104" },
+      now: "2026-06-08T12:00:00.000Z",
+      env: { VELA_E2E_TASK_TIMEOUT_MS: "3600000" }
+    });
+
+    expect(config.env.VELA_E2E_TASK_TIMEOUT_MS).toBe("3600000");
   });
 
   it("loads ignored local .env model override before creating the async live run status env", () => {
