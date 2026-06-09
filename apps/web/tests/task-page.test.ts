@@ -320,6 +320,40 @@ describe("Codex-like Vela web shell", () => {
     });
   });
 
+  it("renders PR-ready snapshots when runtime exists without legacy runtime controls", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-pr-ready",
+        title: "Article 增加草稿状态",
+        stage: "pr_ready",
+        createdAt: "2026-06-09T00:00:00.000Z",
+        updatedAt: "2026-06-09T00:10:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      controls: { canCreatePr: true } as never,
+      runtime: {
+        status: "completed",
+        worktree: { branch: "vela/task-pr-ready" }
+      },
+      prReadyGate: {
+        ready: true,
+        reasons: []
+      },
+      pr: {
+        status: "ready",
+        url: null,
+        title: "feat: 增加文章草稿状态",
+        body: "实现草稿状态。",
+        headBranch: "vela/task-pr-ready",
+        commitSha: "abc123"
+      }
+    });
+
+    expect(model.controls).toMatchObject({ canStop: false, canCreatePr: true });
+    expect(model.pr.status).toBe("ready");
+  });
+
   it("does not render internal DSL fallback diagnostics as task transcript messages", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {

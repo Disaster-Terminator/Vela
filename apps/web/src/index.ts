@@ -393,10 +393,10 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
     controls: {
       canAcceptPlan: stage === "plan_ready" || stage === "waiting_user",
       canRun: snapshot.controls?.canRun ?? snapshot.task.stage === "executing",
-      canStop: snapshot.controls?.canStop ?? snapshot.runtime?.controls.canStop ?? false,
+      canStop: snapshot.controls?.canStop ?? snapshot.runtime?.controls?.canStop ?? false,
       canVerify: snapshot.controls?.canVerify ?? stage === "verifying",
       canRetry: snapshot.controls?.canRetry ?? (snapshot.task.stage === "failed" || snapshot.task.stage === "cancelled"),
-      canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls.canCreatePr ?? snapshot.task.stage === "pr_ready"
+      canCreatePr: snapshot.controls?.canCreatePr ?? snapshot.runtime?.controls?.canCreatePr ?? snapshot.task.stage === "pr_ready"
     },
     runtimeNotice: runtimeNoticeForSnapshot(snapshot),
     repair: snapshot.repair,
