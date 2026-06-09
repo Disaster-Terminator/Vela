@@ -833,12 +833,22 @@ function syncExecutionWithoutOpenCodeSession(storage: SqliteStorage, task: Task)
 function syncFailedPluginVerificationStatus(storage: SqliteStorage, task: Task) {
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding || !hasFailedPluginVerificationStatus(binding.worktree.path)) return { synced: false, task };
+  if (["executing", "verifying"].includes(task.stage) && hasRunningExecutionRun(storage, task)) return { synced: false, task };
   if (!["planning", "plan_ready", "executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
   if (task.stage === "needs_repair") return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
   finishCurrentExecutionRun(storage, updated, "failed", "plugin_verification_failed");
   appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed" });
   return { synced: true, task: updated };
+}
+
+function hasRunningExecutionRun(storage: SqliteStorage, task: Task) {
+  const binding = storage.getRuntimeBinding(task.id);
+  const runs = storage.listExecutionRuns(task.id);
+  if (binding?.runtime.currentExecutionRunId) {
+    return runs.find((item) => item.id === binding.runtime.currentExecutionRunId)?.status === "running";
+  }
+  return runs.some((item) => item.status === "running");
 }
 
 function syncFailedPrHandoffVerificationStatus(storage: SqliteStorage, task: Task) {

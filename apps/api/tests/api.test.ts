@@ -1853,7 +1853,7 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("marks the execution run failed when plugin verification sends the task to repair", async () => {
+  it("keeps an executing task active when verification becomes stale during a running execution", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-execution-run-repair-"));
     let taskId = "";
     const app = buildApiApp({
@@ -1868,6 +1868,47 @@ describe("Vela OpenCode-native API", () => {
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
 
     const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    writePluginVerificationStatus(worktree, taskId, false);
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(execute.statusCode).toBe(202);
+    expect(sync.json()).toMatchObject({ synced: true, task: { stage: "executing" } });
+    expect(snapshot.json().task.stage).toBe("executing");
+    expect(snapshot.json().runtime.status).toBe("executing");
+    expect(snapshot.json().prReadyGate.reasons).toContain("verification_failed");
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().artifacts.find((artifact: { kind: string; status: string }) => artifact.kind === "execution_run" && artifact.status === "current")).toMatchObject({
+      payload: { status: "running" }
+    });
+    await app.close();
+  });
+
+  it("marks the execution run failed when stale verification remains after execution stops", async () => {
+    const databasePath = join(mkdtempSync(join(tmpdir(), "vela-execution-run-stale-terminal-db-")), "vela.db");
+    const worktree = mkdtempSync(join(tmpdir(), "vela-execution-run-stale-terminal-"));
+    let taskId = "";
+    const app = buildApiApp({
+      databasePath,
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun: gitRunWithChangedFiles()
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });
+    taskId = created.json().task.id;
+    writePlan(worktree, `# 修复导航状态计划\n\n- [ ] 写测试\n- [ ] 实现\n- [ ] 运行 pnpm test\n\n<!-- vela:plan-ready -->\n`);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    const store = createSqliteStorage({ databasePath });
+    const running = store.listExecutionRuns(taskId).at(-1);
+    if (!running) throw new Error("missing execution run");
+    store.updateExecutionRun(running.id, {
+      status: "completed",
+      completedAt: new Date().toISOString(),
+      result: { reason: "agent_finished_without_fresh_verification" }
+    });
+    store.close();
     writePluginVerificationStatus(worktree, taskId, false);
     const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
