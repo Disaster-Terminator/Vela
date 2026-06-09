@@ -22,6 +22,17 @@ type Snapshot = {
   task?: { id: string; stage: string; title?: string };
   repair?: { reason?: string; message?: string };
   pr?: { status?: string; url?: string | null };
+  shellTarget?: { href?: string; sessionBound?: boolean };
+};
+
+type OpenCodeSessionActivity = {
+  sessionId: string;
+  provider?: string;
+  model?: string;
+  updatedAt?: string;
+  tokens?: { input?: number; output?: number; reasoning?: number };
+  cost?: number;
+  active: boolean;
 };
 
 type Observation = {
@@ -111,6 +122,59 @@ function patchLiveRunStatus(patch: Record<string, unknown>) {
   } catch {
     // The recorder still persists evidence even if the optional live manifest is unavailable.
   }
+}
+
+async function openCodeSessionActivity(snapshot: Snapshot): Promise<OpenCodeSessionActivity | undefined> {
+  const target = snapshot.shellTarget?.href;
+  if (!target || !snapshot.shellTarget?.sessionBound) return undefined;
+  const url = new URL(target, shellBaseUrl);
+  const sessionId = url.pathname.match(/\/session\/([^/?#]+)/)?.[1];
+  const serverUrl = url.searchParams.get("server_url");
+  if (!sessionId || !serverUrl) return undefined;
+
+  try {
+    const session = await fetchJson<{
+      id?: string;
+      model?: { id?: string; providerID?: string };
+      cost?: number;
+      tokens?: { input?: number; output?: number; reasoning?: number };
+      time?: { updated?: number };
+    }>(`${serverUrl.replace(/\/+$/, "")}/session/${encodeURIComponent(sessionId)}`, { signal: AbortSignal.timeout(2500) });
+    const updatedAt = typeof session.time?.updated === "number" ? new Date(session.time.updated).toISOString() : undefined;
+    const active =
+      typeof session.time?.updated === "number"
+        ? Date.now() - session.time.updated < stageStuckMs
+        : Boolean(session.tokens && Object.values(session.tokens).some((value) => typeof value === "number" && value > 0));
+    return {
+      sessionId: session.id ?? sessionId,
+      provider: session.model?.providerID,
+      model: session.model?.id,
+      updatedAt,
+      tokens: session.tokens,
+      cost: session.cost,
+      active
+    };
+  } catch (error) {
+    return {
+      sessionId,
+      active: false,
+      updatedAt: undefined,
+      model: undefined,
+      provider: undefined
+    };
+  }
+}
+
+function openCodeActivityKey(activity: OpenCodeSessionActivity | undefined): string {
+  if (!activity) return "";
+  return [
+    activity.sessionId,
+    activity.updatedAt ?? "",
+    activity.tokens?.input ?? 0,
+    activity.tokens?.output ?? 0,
+    activity.tokens?.reasoning ?? 0,
+    activity.cost ?? 0
+  ].join(":");
 }
 
 class Recorder {
@@ -215,6 +279,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     let lastStageChange = Date.now();
     let lastVisibleActivity = Date.now(); // timestamp of last agent message change
     let lastActiveMessageCount = 0;
+    let lastOpenCodeActivityKey = "";
     let lastHealthCheck = 0;
     let apiConsecutiveFailures = 0;
     const terminal = new Set(["failed", "cancelled"]);
@@ -264,10 +329,28 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
         await page.waitForTimeout(2000);
         continue;
       }
+      const sessionActivity = await openCodeSessionActivity(snap);
+      if (sessionActivity) {
+        patchLiveRunStatus({ opencodeSession: sessionActivity });
+        const activityKey = openCodeActivityKey(sessionActivity);
+        if (activityKey && activityKey !== lastOpenCodeActivityKey) {
+          lastOpenCodeActivityKey = activityKey;
+          lastVisibleActivity = Date.now();
+          lastStageChange = Date.now();
+          rec.push("opencode_session_active", {
+            sessionId: sessionActivity.sessionId,
+            model: sessionActivity.model,
+            provider: sessionActivity.provider,
+            updatedAt: sessionActivity.updatedAt,
+            tokens: sessionActivity.tokens,
+            active: sessionActivity.active
+          });
+        }
+      }
       const stage = snap.task?.stage ?? "unknown";
       if (stage !== lastStage) {
         rec.push("stage_changed", { from: lastStage, to: stage });
-        patchLiveRunStatus({ taskId, stage, browserUrl: page.url() });
+        patchLiveRunStatus({ taskId, stage, browserUrl: page.url(), ...(sessionActivity ? { opencodeSession: sessionActivity } : {}) });
         lastStage = stage;
         lastStageChange = Date.now();
       } else if (Date.now() - lastStageChange > stageStuckMs) {
@@ -299,6 +382,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
             stuckMs: Date.now() - lastStageChange,
             noActivityMs: Date.now() - lastVisibleActivity,
             health,
+            opencodeSession: sessionActivity,
             lastMessage: lastMessageText.slice(0, 500)
           });
           throw new Error(

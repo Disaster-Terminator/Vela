@@ -394,6 +394,7 @@ export function summarizeStatus(value) {
       stage: liveResult.stage ?? null,
       prUrl: liveResult.prUrl ?? null,
       browserUrl: liveResult.browserUrl ?? null,
+      opencodeSession: liveResult.opencodeSession ?? null,
       evidenceTimeline: liveResult.evidenceTimelinePath ?? null,
       error: liveResult.error ?? null
     },

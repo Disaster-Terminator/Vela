@@ -187,6 +187,14 @@ describe("live PR async runner script", () => {
         taskId: "task-1",
         stage: "pr_created",
         prUrl: "https://github.com/owner/repo/pull/1",
+        opencodeSession: {
+          sessionId: "ses_live",
+          model: "openai/deepseek-v4-flash",
+          provider: "litellm-cloud",
+          updatedAt: "2026-06-08T12:05:00.000Z",
+          tokens: { input: 100, output: 20, reasoning: 5 },
+          active: true
+        },
         evidenceTimelinePath: "/repo/.vela/live-runs/live-test/evidence/e2e-task-1.json"
       }
     });
@@ -202,6 +210,14 @@ describe("live PR async runner script", () => {
       taskId: "task-1",
       stage: "pr_created",
       prUrl: "https://github.com/owner/repo/pull/1",
+      opencodeSession: {
+        sessionId: "ses_live",
+        model: "openai/deepseek-v4-flash",
+        provider: "litellm-cloud",
+        updatedAt: "2026-06-08T12:05:00.000Z",
+        tokens: { input: 100, output: 20, reasoning: 5 },
+        active: true
+      },
       evidenceTimeline: "/repo/.vela/live-runs/live-test/evidence/e2e-task-1.json"
     });
   });
