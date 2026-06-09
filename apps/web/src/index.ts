@@ -260,7 +260,14 @@ export type TaskSnapshotDto = {
     status: ArtifactStatus;
     version?: number;
   }>;
-  plan?: TaskPlanViewModel | null;
+  plan?: (Partial<TaskPlanViewModel> & {
+    schemaVersion?: string;
+    taskId?: string;
+    path?: string;
+    ready?: boolean;
+    content?: string;
+    blockers?: string[];
+  }) | null;
   evidence?: NonNullable<TaskPageViewModel["evidence"]>;
   events: TaskEvent[];
   transcript?: TaskPageViewModel["transcript"];
@@ -366,6 +373,7 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
   const stage = snapshot.task.stage as string;
   const terminalStage = ["diff_ready", "audit_passed", "verified", "pr_ready", "pr_created", "failed", "cancelled"].includes(stage);
   const runtimeTimeline = snapshot.runtimeTimeline ?? runtimeTimelineFromEvents(snapshot.events);
+  const plan = normalizeTaskPlanViewModel(snapshot.plan);
 
   return {
     task: {
@@ -382,10 +390,10 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
       status: artifact.status,
       version: artifact.version
     })),
-    plan: snapshot.plan ?? undefined,
+    plan,
     evidence: snapshot.evidence ?? {
       contextFiles: [],
-      plannedFiles: snapshot.plan?.files ?? [],
+      plannedFiles: plan?.files ?? [],
       changedFiles: snapshot.diff?.files ?? []
     },
     permissions,
@@ -665,6 +673,61 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0) : [];
+}
+
+function normalizeTaskPlanViewModel(plan: TaskSnapshotDto["plan"]): TaskPlanViewModel | undefined {
+  if (!plan) {
+    return undefined;
+  }
+  const content = firstString(plan.content) ?? "";
+  const files = stringArray(plan.files);
+  const steps = stringArray(plan.steps);
+  return {
+    goal: firstString(plan.goal) ?? firstMarkdownHeading(content) ?? "执行计划",
+    files: files.length > 0 ? files : markdownCodePaths(content),
+    steps: steps.length > 0 ? steps : markdownCheckboxSteps(content),
+    verifyCommands: stringArray(plan.verifyCommands),
+    risks: stringArray(plan.risks)
+  };
+}
+
+function firstMarkdownHeading(markdown: string): string | undefined {
+  for (const line of markdown.split(/\r?\n/)) {
+    const match = line.match(/^#{1,6}\s+(.+?)\s*$/);
+    if (match?.[1]) {
+      return match[1];
+    }
+  }
+  return undefined;
+}
+
+function markdownCheckboxSteps(markdown: string): string[] {
+  const steps: string[] = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const match = line.match(/^\s*-\s*\[[ xX]\]\s*(.+?)\s*$/);
+    if (!match?.[1]) continue;
+    const raw = match[1]
+      .replace(/^\*\*/, "")
+      .replace(/\*\*$/, "")
+      .trim();
+    const cleaned = raw.replace(/^Step\s+\d+\s*[:：-]\s*/i, "").trim() || raw;
+    if (cleaned) steps.push(cleaned);
+  }
+  return steps;
+}
+
+function markdownCodePaths(markdown: string): string[] {
+  const paths = new Set<string>();
+  for (const match of markdown.matchAll(/`([^`\n]+)`/g)) {
+    const value = match[1]?.trim();
+    if (!value || !looksLikeWorkspacePath(value)) continue;
+    paths.add(value);
+  }
+  return [...paths];
+}
+
+function looksLikeWorkspacePath(value: string): boolean {
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+$/.test(value) && !/\s/.test(value);
 }
 
 export function renderHomePage(): string {

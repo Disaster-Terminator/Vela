@@ -273,6 +273,56 @@ describe("Codex-like Vela web shell", () => {
     expect(JSON.stringify(model)).not.toContain("ses_primary_secret");
   });
 
+  it("normalizes artifact-shaped plans so terminal task pages do not crash", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-pr-ready",
+        title: "Article drafts",
+        stage: "pr_ready",
+        createdAt: "2026-06-09T11:01:09.117Z",
+        updatedAt: "2026-06-09T11:26:59.261Z"
+      },
+      artifacts: [],
+      events: [
+        {
+          id: "event-1",
+          taskId: "task-pr-ready",
+          type: "message_received",
+          stage: "created",
+          createdAt: "2026-06-09T11:01:09.117Z",
+          payload: { requirement: "Article 增加 status 枚举" }
+        }
+      ],
+      plan: {
+        schemaVersion: "vela.plan.v1",
+        taskId: "task-pr-ready",
+        path: ".vela/plan.md",
+        ready: true,
+        content: "# Plan\n\n## 执行步骤\n\n- [ ] Step 1\n\n## 精确文件清单\n- `backend/models/Article.js`\n\n<!-- vela:plan-ready -->",
+        goal: "Plan: Article 增加 status 枚举",
+        blockers: [],
+        verifyCommands: ["npm test"]
+      },
+      controls: { canAcceptPlan: false, canRun: false, canStop: false, canVerify: false, canRetry: false, canCreatePr: true },
+      runtime: {
+        status: "completed",
+        worktree: { branch: "vela/task-pr-ready" },
+        controls: { canSteer: false, canStop: false, canCreatePr: true }
+      },
+      pr: { status: "ready", url: null },
+      prReadyGate: { ready: true, reasons: [] }
+    });
+
+    expect(model.plan).toMatchObject({
+      goal: "Plan: Article 增加 status 枚举",
+      files: ["backend/models/Article.js"],
+      steps: ["Step 1"],
+      verifyCommands: ["npm test"],
+      risks: []
+    });
+    expect(() => renderTaskPage(model)).not.toThrow();
+  });
+
   it("projects missing runtime binding as a visible task warning", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {

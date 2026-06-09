@@ -687,6 +687,53 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("treats OpenCode session.status idle as delivery-terminal", async () => {
+    const taskId = "task-for-session-status-idle";
+    const sessionID = "ses_session_status_idle";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-session-status-idle-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-session-status-idle.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await markDeliveryFromQuestion(hooks, sessionID);
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+
+      await expect(
+        hooks["event"]({
+          event: {
+            type: "session.status",
+            properties: { sessionID, status: { type: "idle" } }
+          }
+        })
+      ).rejects.toThrow("Vela 交付 session 在没有验证的情况下结束");
+
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+        taskId,
+        reason: "Delivery session ended without running verification commands after code edits."
+      });
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
   it("requires delivery sessions to create a local commit before idle completion", async () => {
     const taskId = "task-for-commit-check";
     const sessionID = "ses_build_commit_check";

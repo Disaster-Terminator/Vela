@@ -160,6 +160,10 @@ export async function submitPrefilledOpenCodePrompt(page: Page, recorder: LiveAg
 }
 
 export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
+  if (await approveOpenCodePermissionDockOnce(page, recorder)) {
+    return true;
+  }
+
   const permission = page.locator('[data-task-input-blocked="permission"], [data-ai-event-card="permission"]').first();
   if (!(await permission.isVisible({ timeout: 1000 }).catch(() => false))) {
     return false;
@@ -167,6 +171,27 @@ export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAge
   await permission.locator('[data-action="allow-permission-once"]').first().click();
   recorder.push("permission_allow_once_clicked");
   await permission.waitFor({ state: "hidden", timeout: 30_000 }).catch(() => undefined);
+  return true;
+}
+
+async function approveOpenCodePermissionDockOnce(page: Page, recorder: LiveAgentRecorder): Promise<boolean> {
+  const dock = page.locator('[data-component="session-prompt-dock"] [data-component="dock-prompt"][data-kind="permission"]').first();
+  if (!(await dock.isVisible({ timeout: 1000 }).catch(() => false))) {
+    return false;
+  }
+
+  const allowOnceByName = dock.getByRole("button", { name: /^(Allow once|允许一次|允許一次|今回のみ許可)$/ }).first();
+  const allowOnce = (await allowOnceByName.isVisible({ timeout: 500 }).catch(() => false))
+    ? allowOnceByName
+    : dock.locator('[data-slot="permission-footer-actions"] button:not([disabled])').last();
+  if (!(await allowOnce.isVisible({ timeout: 1000 }).catch(() => false))) {
+    recorder.push("opencode_permission_allow_once_missing");
+    return false;
+  }
+
+  await allowOnce.click();
+  recorder.push("opencode_permission_allow_once_clicked");
+  await dock.waitFor({ state: "hidden", timeout: 30_000 }).catch(() => undefined);
   return true;
 }
 

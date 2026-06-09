@@ -526,6 +526,45 @@ test("live harness answers OpenCode Shell native question dock", async ({ page }
   expect(observations).toEqual(expect.arrayContaining(["opencode_question_first_option_clicked", "opencode_question_submitted"]));
 });
 
+test("live harness approves OpenCode Shell native permission dock once", async ({ page }) => {
+  const observations: string[] = [];
+  await page.setContent(`
+    <main>
+      <div data-component="session-prompt-dock">
+        <section data-component="dock-prompt" data-kind="permission">
+          <div data-slot="permission-body">
+            <div data-slot="permission-header">
+              <div data-slot="permission-row" data-variant="header">
+                <span data-slot="permission-header-title">Permission required</span>
+              </div>
+            </div>
+            <div data-slot="permission-content">Run shell commands</div>
+          </div>
+          <div data-slot="permission-footer">
+            <div data-slot="permission-footer-actions">
+              <button type="button">Deny</button>
+              <button type="button">Allow always</button>
+              <button type="button" id="allow-once">Allow once</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script>
+      window.__allowedOnce = false;
+      document.querySelector("#allow-once").addEventListener("click", () => {
+        window.__allowedOnce = true;
+        document.querySelector('[data-component="session-prompt-dock"]').remove();
+      });
+    </script>
+  `);
+
+  const recorder = { push: (event: string) => observations.push(event) };
+  await expect(approveVisiblePermissionOnce(page, recorder)).resolves.toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __allowedOnce?: boolean }).__allowedOnce)).toBe(true);
+  expect(observations).toEqual(expect.arrayContaining(["opencode_permission_allow_once_clicked"]));
+});
+
 test("live harness submits the prefilled Vela OpenCode composer", async ({ page }) => {
   const observations: string[] = [];
   await page.setContent(`

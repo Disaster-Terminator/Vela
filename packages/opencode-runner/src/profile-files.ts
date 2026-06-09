@@ -901,6 +901,14 @@ function markDeliverySessionFromReadyPlan(sessionID, directory, plannedVerificat
   return true
 }
 
+function terminalDeliverySessionIds(event, editedSessions) {
+  if (event?.type === "session.idle") return Array.from(editedSessions)
+  if (event?.type !== "session.status") return []
+  if (event?.properties?.status?.type !== "idle") return []
+  const sessionID = event.properties.sessionID
+  return typeof sessionID === "string" && sessionID ? [sessionID] : []
+}
+
 export const VelaWorkflowPlugin = async (ctx) => {
   const { directory } = ctx
   const deliverySessions = new Set()
@@ -1033,9 +1041,10 @@ export const VelaWorkflowPlugin = async (ctx) => {
       markDeliverySessionFromReadyPlan(event.properties?.sessionID, directory, plannedVerificationBySession, deliverySessions)
       return
     }
-    if (event.type === "session.idle") {
+    const idleSessionIds = terminalDeliverySessionIds(event, editedSessions)
+    if (idleSessionIds.length > 0) {
       // Check whether any delivery segment had edits without verification.
-      for (const sid of editedSessions) {
+      for (const sid of idleSessionIds) {
         if (deliverySessions.has(sid) && failedVerificationBySession.has(sid)) {
           const failure = failedVerificationBySession.get(sid)
           writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Verification command failed: " + failure.command, detail: failure.detail })
