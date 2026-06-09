@@ -187,6 +187,15 @@ export function buildTaskReport(input) {
           lines.push(`- ${detail}`);
         }
       }
+      if (localTrace.openCodeSession.explorationGate) {
+        const gate = localTrace.openCodeSession.explorationGate;
+        lines.push("Gate 1 exploration:");
+        lines.push(`asked: ${gate.asked ? "yes" : "no"}`);
+        lines.push(`selected parallel: ${gate.selectedParallel ? "yes" : "no"}`);
+        lines.push(`task calls after answer: ${gate.taskCallsAfterAnswer}`);
+        lines.push(`first tool after answer: ${gate.firstToolAfterAnswer ?? "(none)"}`);
+        lines.push(`assistant reported task unavailable: ${gate.assistantReportedTaskUnavailable ? "yes" : "no"}`);
+      }
       if (localTrace.openCodeSession.blockingPlainText) {
         lines.push("blocking plain-text prompt: yes");
       }
@@ -350,6 +359,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
     const toolDetails = [];
     const skills = [];
     const timeline = {};
+    const explorationGate = createExplorationGateEvidence();
     let finalAssistantText = "";
     let assistantTextStop = false;
 
@@ -363,10 +373,14 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
         const partData = parseJsonValue(part.data);
         if (partData?.type === "tool") {
           toolCounts[partData.tool] = (toolCounts[partData.tool] ?? 0) + 1;
+          recordExplorationGateTool(partData, explorationGate);
           recordOpenCodeToolEvidence(partData, { skills, timeline });
           if (["invalid", "write", "edit", "question"].includes(String(partData.tool)) && toolDetails.length < 8) {
             toolDetails.push(summarizeToolPart(partData));
           }
+        }
+        if (partData?.type === "reasoning" && typeof partData.text === "string") {
+          recordExplorationGateReasoning(partData.text, explorationGate);
         }
         if (partData?.type === "text" && typeof partData.text === "string") {
           finalAssistantText = truncateSessionText(partData.text);
@@ -382,6 +396,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       toolDetails,
       skills,
       timeline,
+      explorationGate: explorationGate.asked ? explorationGate : undefined,
       finalAssistantText,
       assistantTextStop,
       blockingPlainText: Boolean(finalAssistantText && assistantTextStop && isBlockingPlainTextPrompt(finalAssistantText))
@@ -391,6 +406,62 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
   } finally {
     db?.close();
   }
+}
+
+function createExplorationGateEvidence() {
+  return {
+    asked: false,
+    selectedParallel: false,
+    answered: false,
+    taskCallsAfterAnswer: 0,
+    firstToolAfterAnswer: undefined,
+    assistantReportedTaskUnavailable: false
+  };
+}
+
+function recordExplorationGateTool(partData, gate) {
+  const tool = String(partData.tool ?? "");
+  if (tool === "question" && isExplorationGateQuestion(partData)) {
+    gate.asked = true;
+    const text = JSON.stringify(partData.state?.output ?? partData.output ?? "");
+    if (text.includes("启用只读并行探索")) {
+      gate.selectedParallel = true;
+      gate.answered = true;
+    }
+    return;
+  }
+
+  if (!gate.answered) {
+    return;
+  }
+  if (!gate.firstToolAfterAnswer) {
+    gate.firstToolAfterAnswer = tool;
+  }
+  if (tool === "task") {
+    gate.taskCallsAfterAnswer += 1;
+  }
+}
+
+function recordExplorationGateReasoning(text, gate) {
+  if (!gate.answered) {
+    return;
+  }
+  if (/no [`'"]?task[`'"]? tool|there'?s no [`'"]?task[`'"]? tool|available tools are/i.test(text)) {
+    if (/no [`'"]?task[`'"]? tool|there'?s no [`'"]?task[`'"]? tool|没有\s*task\s*工具/.test(text)) {
+      gate.assistantReportedTaskUnavailable = true;
+    }
+  }
+}
+
+function isExplorationGateQuestion(partData) {
+  const input = toolInput(partData);
+  const questions = Array.isArray(input.questions) ? input.questions : [];
+  return questions.some((question) => {
+    const header = String(question?.header ?? "");
+    const text = String(question?.question ?? "");
+    const labels = Array.isArray(question?.options) ? question.options.map((option) => String(option?.label ?? "")).join(" ") : "";
+    return header.includes("探索策略") || text.includes("只读并行探索") || labels.includes("启用只读并行探索");
+  });
 }
 
 function selectPlanPath(root, resolvedWorktreeRoot, taskId) {
