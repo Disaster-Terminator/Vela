@@ -564,8 +564,24 @@ function isPlannerWriteOutsidePlan(input, output, directory) {
   return planPath && normalized !== planPath
 }
 
-function targetPathForTool(output, directory) {
-  const filePath = output.args?.filePath || output.args?.path || output.args?.file
+function firstToolArg(key, input, output) {
+  const candidates = [
+    output?.args,
+    input?.args,
+    input?.state?.input,
+    output?.state?.input,
+    input,
+    output
+  ]
+  for (const candidate of candidates) {
+    const value = candidate?.[key]
+    if (value !== undefined && value !== null && value !== "") return value
+  }
+  return undefined
+}
+
+function targetPathForTool(input, output, directory) {
+  const filePath = firstToolArg("filePath", input, output) || firstToolArg("path", input, output) || firstToolArg("file", input, output)
   return filePath ? resolve(directory, String(filePath)).replace(/\\\\/g, "/") : ""
 }
 
@@ -582,7 +598,7 @@ function isVelaRuntimeArtifactPath(targetPath, directory, input) {
 }
 
 function isPlanPathTarget(input, output, directory) {
-  const normalized = targetPathForTool(output, directory)
+  const normalized = targetPathForTool(input, output, directory)
   const planPath = currentPlanPath(directory, input).replace(/\\\\/g, "/")
   return !!normalized && !!planPath && normalized === planPath
 }
@@ -637,13 +653,53 @@ function isDeliveryHandoffQuestion(output) {
   return containsForbiddenChoice || (mentionsCommit && mentionsPrHandoff && asksDeliveryChoice)
 }
 
+function commandForTool(input, output) {
+  const command = firstToolArg("command", input, output)
+  return typeof command === "string" ? command : ""
+}
+
+function commandForIntent(command) {
+  return normalizeCommand(command)
+    .replace(/\\s+\\d?>&\\d\\b/g, "")
+    .replace(/\\s+>\\s*\\S+\\b/g, "")
+    .split(/[|;]/)[0]
+    .trim()
+}
+
 function isVerificationCommand(command) {
   // Match common test/build/verify command patterns
-  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)/.test(command)
+  const intent = commandForIntent(command)
+  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:test|build|typecheck|check)\\b|(?:^|\\s+)(?:npx|pnpm\\s+exec|npm\\s+exec|yarn\\s+exec|bunx)\\s+(?:vitest|jest|mocha|ava|tape|nyc)\\b|(?:^|\\s+)(?:node\\s+[^\\s]*test|vitest|jest|mocha|ava|tape|nyc)\\b/.test(intent)
 }
 
 function isTestCommand(command) {
-  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?test|(?:^|\\s+)(?:vitest|jest|mocha|ava|tape|nyc)/.test(command)
+  const intent = commandForIntent(command)
+  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?test\\b|(?:^|\\s+)(?:npx|pnpm\\s+exec|npm\\s+exec|yarn\\s+exec|bunx)\\s+(?:vitest|jest|mocha|ava|tape|nyc)\\b|(?:^|\\s+)(?:vitest|jest|mocha|ava|tape|nyc)\\b/.test(intent)
+}
+
+function verificationCommandKind(command) {
+  const intent = commandForIntent(command)
+  if (isTestCommand(intent)) return "test"
+  if (/(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?build\\b/.test(intent)) return "build"
+  if (/(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?(?:typecheck|check)\\b/.test(intent)) return "check"
+  return ""
+}
+
+function isAllTestCommand(command) {
+  const intent = commandForIntent(command)
+  return /(?:^|\\s+)(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?test\\b/.test(intent)
+    || /(?:^|\\s+)(?:npx|pnpm\\s+exec|npm\\s+exec|yarn\\s+exec|bunx)?\\s*(?:vitest|jest|mocha|ava|tape|nyc)\\s+run\\s*$/.test(intent)
+}
+
+function commandCoversPlannedVerification(planned, ran) {
+  const plannedCommand = normalizeCommand(planned)
+  const ranCommand = normalizeCommand(ran)
+  if (plannedCommand === ranCommand) return true
+  const plannedKind = verificationCommandKind(plannedCommand)
+  const ranKind = verificationCommandKind(ranCommand)
+  if (!plannedKind || plannedKind !== ranKind) return false
+  if (plannedKind === "test") return isAllTestCommand(ranCommand)
+  return true
 }
 
 function isDependencyFailureText(text) {
@@ -728,7 +784,8 @@ function hasPrHandoff(directory) {
 function missingPlannedVerificationCommands(sessionID, directory, input, plannedVerificationBySession, ranVerificationBySession) {
   const planned = plannedCommandsForSession(sessionID, directory, input, plannedVerificationBySession)
   const ran = ranVerificationBySession.get(sessionID) || new Set()
-  return planned.filter((command) => !ran.has(command))
+  const ranCommands = Array.from(ran)
+  return planned.filter((command) => !ranCommands.some((ranCommand) => commandCoversPlannedVerification(command, ranCommand)))
 }
 
 function markDeliveryVerificationPassedIfReady(input, directory, plannedVerificationBySession, deliverySessions, verifiedSessions, committedSessions, ranVerificationBySession) {
@@ -874,7 +931,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
       // Track code edits during the delivery segment.
       if (input.tool === "edit" || input.tool === "write") {
         const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
-        const targetPath = targetPathForTool(output, directory)
+        const targetPath = targetPathForTool(input, output, directory)
         if (isPilot && targetPath && isSuperpowersSpecPath(targetPath)) {
           throw new Error("Vela Pilot 不得写 docs/superpowers/specs 文件。设计决策必须记录进 Vela 计划。")
         }
@@ -893,15 +950,16 @@ export const VelaWorkflowPlugin = async (ctx) => {
         return
       }
       // Track verification commands
-      if (input.tool === "bash" && typeof input.command === "string") {
-        if (isForbiddenExternalHandoffCommand(input.command)) {
+      const beforeCommand = commandForTool(input, output)
+      if (input.tool === "bash" && beforeCommand) {
+        if (isForbiddenExternalHandoffCommand(beforeCommand)) {
           throw new Error("Vela Pilot 不得直接 push 分支或创建 GitHub PR。请创建本地 commit 并写 .vela/pr.md；PR 由 Vela UI/API 创建。")
         }
-        if (isVerificationCommand(input.command)) {
+        if (isVerificationCommand(beforeCommand)) {
           return
         }
         // Block completion-signaling commands if edits exist but verification hasn't run
-        if (input.sessionID && editedSessions.has(input.sessionID) && !verifiedSessions.has(input.sessionID) && isCompletionCommand(input.command)) {
+        if (input.sessionID && editedSessions.has(input.sessionID) && !verifiedSessions.has(input.sessionID) && isCompletionCommand(beforeCommand)) {
           throw new Error("你在未运行验证的情况下报告任务完成。请先运行计划中的验证命令；如果验证确实无法运行，报告任务未验证并解释阻塞。")
         }
       }
@@ -910,7 +968,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
     const isPilot = agent === PILOT_AGENT || (input.sessionID && pilotSessions.has(input.sessionID))
     if (isPilot && (input.tool === "edit" || input.tool === "write")) {
-      const targetPath = targetPathForTool(output, directory)
+      const targetPath = targetPathForTool(input, output, directory)
       if (targetPath && isSuperpowersSpecPath(targetPath)) {
         throw new Error("Vela Pilot 不得写 docs/superpowers/specs 文件。设计决策必须记录进 Vela 计划。")
       }
@@ -932,16 +990,17 @@ export const VelaWorkflowPlugin = async (ctx) => {
     }
     if (!input.sessionID) return
     await isDeliverySession(input, directory, ctx, deliverySessions)
-    if (input.tool === "bash" && typeof input.command === "string") {
-      if (isCommitCommand(input.command)) {
+    const afterCommand = commandForTool(input, output)
+    if (input.tool === "bash" && afterCommand) {
+      if (isCommitCommand(afterCommand)) {
         const exitCode = toolExitCode(output)
         const text = toolOutputText(output)
         const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:fatal:|error:|nothing to commit)/i.test(text)
         if (!failed) committedSessions.add(input.sessionID)
         else committedSessions.delete(input.sessionID)
       }
-      if (isVerificationCommand(input.command)) {
-        const command = normalizeCommand(input.command)
+      if (isVerificationCommand(afterCommand)) {
+        const command = normalizeCommand(afterCommand)
         const exitCode = toolExitCode(output)
         const text = toolOutputText(output)
         const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:FAIL|ERROR|Error:|ERR_|Cannot find)/.test(text)

@@ -854,6 +854,69 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
+  it("observes bash verification and commit from the real OpenCode hook argument shape", async () => {
+    const taskId = "task-for-real-opencode-hook-shape";
+    const sessionID = "ses_real_opencode_hook_shape";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-real-hook-shape-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree, "# Plan\n\nVerification:\n- `pnpm test`\n\n<!-- vela:plan-ready -->");
+    writePrHandoff(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-real-hook-shape.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    await markDeliveryFromQuestion(hooks, sessionID);
+    await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+    await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test" }, { args: { command: "pnpm test" } });
+    await hooks["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_test", args: { command: "pnpm test" } },
+      { state: { structured: { exitCode: 0 } } }
+    );
+    await hooks["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_commit", args: { command: "git commit -m task" } },
+      { state: { structured: { exitCode: 0 } } }
+    );
+
+    await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+    const flagPath = join(worktree, ".vela", "verification-status.json");
+    expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+      verified: true,
+      taskId,
+      reason: "Delivery verification passed."
+    });
+  });
+
+  it("accepts npx vitest run as all-test coverage for a planned npm test command", async () => {
+    const taskId = "task-for-npx-vitest-equivalence";
+    const sessionID = "ses_npx_vitest_equivalence";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-npx-vitest-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree, "# Plan\n\nVerification:\n- `npm test`\n\n<!-- vela:plan-ready -->");
+    writePrHandoff(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-npx-vitest.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    await markDeliveryFromQuestion(hooks, sessionID);
+    await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+    await hooks["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_test", args: { command: "npx vitest run 2>&1 | tail -12" } },
+      { state: { structured: { exitCode: 0 } } }
+    );
+    await hooks["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_commit", args: { command: "git commit -m task" } },
+      { state: { structured: { exitCode: 0 } } }
+    );
+
+    await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+  });
+
   it("requires delivery sessions to write the PR handoff after committing", async () => {
     const taskId = "task-for-pr-handoff-check";
     const sessionID = "ses_build_pr_handoff_check";
