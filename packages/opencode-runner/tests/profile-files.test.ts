@@ -251,6 +251,38 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).not.toContain("Question({");
   });
 
+  it("requires all four Pilot question gates as observable OpenCode question events", () => {
+    const files = buildVelaOpenCodeProfileFiles();
+    const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
+    const verification = files.find((file) => file.path === "skills/superpowers/verification-before-completion/SKILL.md")!.content;
+
+    for (const anchor of ["Gate 1", "Gate 2", "Gate 3", "Gate 4", "OpenCode `question`"]) {
+      expect(pilot).toContain(anchor);
+    }
+    for (const label of [
+      "label: `启用只读并行探索`",
+      "label: `单 agent 探索`",
+      "label: `执行计划`",
+      "label: `请求高标准审查`",
+      "label: `修改计划`"
+    ]) {
+      expect(pilot).toContain(label);
+    }
+    expect(pilot).toContain('subagent_type: "vela-explorer"');
+    expect(pilot).toContain('subagent_type: "vela-reviewer"');
+    expect(pilot).toContain("PM-facing");
+    expect(pilot).toContain("普通 assistant 文本不能替代");
+    expect(pilot).not.toContain("可以先用 OpenCode 原生 `question` 问用户是否启用只读并行探索");
+
+    expect(verification).toContain("Gate 4");
+    expect(verification).toContain("OpenCode `question`");
+    for (const label of ["label: `沉淀为 skill`", "label: `不沉淀`"]) {
+      expect(verification).toContain(label);
+    }
+    expect(verification).toContain(".vela/skill-proposal.md");
+    expect(verification).not.toContain("如果没有可复用内容，不要提问");
+  });
+
   it("uses a Vela-owned plan contract without Superpowers plan boilerplate", () => {
     const files = buildVelaOpenCodeProfileFiles();
     const pilot = files.find((file) => file.path === "agents/vela-pilot.md")!.content;
@@ -347,6 +379,9 @@ describe("Vela OpenCode profile files", () => {
     expect(executingPlans).toContain("在当前 Vela worktree 和同一个 OpenCode session 中执行 `.vela/plan.md`");
     expect(executingPlans).toContain("加载并遵循 `superpowers/test-driven-development`");
     expect(executingPlans).toContain("缺少必要 RED/GREEN 覆盖");
+    expect(executingPlans).toContain("如果用户拒绝测试豁免");
+    expect(executingPlans).toContain("必须回到执行并补可跟踪测试文件");
+    expect(executingPlans).toContain("不能结束任务、写 `.vela/pr.md` 或声称完成");
     expect(executingPlans).toContain("先用 `superpowers/systematic-debugging`");
     expect(executingPlans).toContain("任何完成声明、commit 或 PR handoff 前");
     expect(executingPlans).toContain("自己选择本地 commit 策略、创建本地 commit，然后写 `.vela/pr.md`");
@@ -370,6 +405,8 @@ describe("Vela OpenCode profile files", () => {
     expect(tdd).toContain("能在 `git diff --name-only` 中看到");
     expect(tdd).toContain("必须创建最小可跟踪测试文件或 test seam");
     expect(tdd).toContain("用户通过 OpenCode 原生 `question` 明确豁免");
+    expect(tdd).toContain("如果用户拒绝豁免");
+    expect(tdd).toContain("继续寻找 test seam");
     expect(tdd).toContain("后端和前端行为变化各自需要覆盖");
     expect(tdd).toContain("没有后端 controller 测试基础设施");
     expect(tdd).toContain("没有前端组件测试基础设施");
@@ -387,6 +424,8 @@ describe("Vela OpenCode profile files", () => {
     expect(verification).toContain("必须列出新增或修改的测试文件");
     expect(verification).toContain("未新增可回归测试文件");
     expect(verification).toContain("必须引用用户通过 OpenCode `question` 明确豁免");
+    expect(verification).toContain("如果用户拒绝测试豁免");
+    expect(verification).toContain("不能写 `.vela/pr.md`");
     expect(verification).toContain("`.vela/*` 是 Vela 运行态 artifact");
     expect(verification).toContain("/api/tasks/<taskId>/artifact-gates/sync");
     expect(verification).toContain("`controls.canCreatePr` 为 true");

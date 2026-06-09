@@ -234,11 +234,12 @@ function velaExecutingPlansSkill(): string {
     "3. 所有改动保持在计划和当前用户回答范围内。",
     "4. 新功能、bug 修复、重构或行为变化，在编辑生产行为代码前必须加载并遵循 `superpowers/test-driven-development`。",
     "5. 如果已批准计划缺少必要 RED/GREEN 覆盖，把它视为计划缺口：编辑前用 OpenCode 原生 `question` 上浮，或先修订计划。",
-    "6. 测试或运行时行为出现混乱失败时，先用 `superpowers/systematic-debugging`，不要随机试修。",
-    "7. 任何完成声明、commit 或 PR handoff 前，都必须使用 `superpowers/verification-before-completion`。",
-    "8. 验证可接受后，自己选择本地 commit 策略、创建本地 commit，然后写 `.vela/pr.md`；不要问用户是否 commit 或是否写 handoff。",
-    "9. 默认一个内聚 commit，除非已批准计划或仓库规范明确要求拆分。",
-    "10. 写完 `.vela/pr.md` 后，必须按 `verification-before-completion` 的 PR-ready 自检步骤确认 Vela 已投影到 `pr_ready`，再报告完成。",
+    "6. 如果用户拒绝测试豁免，必须回到执行并补可跟踪测试文件或 test seam；不能结束任务、写 `.vela/pr.md` 或声称完成。",
+    "7. 测试或运行时行为出现混乱失败时，先用 `superpowers/systematic-debugging`，不要随机试修。",
+    "8. 任何完成声明、commit 或 PR handoff 前，都必须使用 `superpowers/verification-before-completion`。",
+    "9. 验证可接受后，自己选择本地 commit 策略、创建本地 commit，然后写 `.vela/pr.md`；不要问用户是否 commit 或是否写 handoff。",
+    "10. 默认一个内聚 commit，除非已批准计划或仓库规范明确要求拆分。",
+    "11. 写完 `.vela/pr.md` 后，必须按 `verification-before-completion` 的 PR-ready 自检步骤确认 Vela 已投影到 `pr_ready`，再报告完成。",
     "",
     "不要切换 agent、创建另一个 worktree、push、merge 或创建 GitHub PR。`.vela/pr.md` 仍然必须写。遇到阻塞时使用 OpenCode 原生 `question`。"
   ].join("\n");
@@ -305,7 +306,7 @@ function velaTestDrivenDevelopmentSkill(): string {
     "6. 重新运行聚焦测试。",
     "7. 对每个行为变化面重复；后端和前端行为变化各自需要覆盖，除非某一面确实没有可行测试面。",
     "",
-    "Vela 例外范围很窄：纯提示词改动、生成代码、纯配置，或确实没有可行测试面。`没有后端 controller 测试基础设施`、`没有前端组件测试基础设施`、`现有测试与本次改动无关` 不是自动例外；这种情况应优先补 service/helper/纯函数/集成边界测试，或把生产逻辑拆到可测单元。只有尝试拆出 seam 后仍不可行，且用户通过 OpenCode 原生 `question` 明确豁免时，才允许无新增可回归测试文件。不要用静态 grep、读源码或注释替代行为测试。"
+    "Vela 例外范围很窄：纯提示词改动、生成代码、纯配置，或确实没有可行测试面。`没有后端 controller 测试基础设施`、`没有前端组件测试基础设施`、`现有测试与本次改动无关` 不是自动例外；这种情况应优先补 service/helper/纯函数/集成边界测试，或把生产逻辑拆到可测单元。只有尝试拆出 seam 后仍不可行，且用户通过 OpenCode 原生 `question` 明确豁免时，才允许无新增可回归测试文件。如果用户拒绝豁免，继续寻找 test seam、拆出可测单元或补最小 driver 测试，直到有可跟踪测试文件或再次遇到真实阻塞。不要用静态 grep、读源码或注释替代行为测试。"
   ].join("\n");
 }
 
@@ -346,7 +347,7 @@ function velaVerificationBeforeCompletionSkill(): string {
     "5. 记录精确命令、表面操作和通过/失败结果。必需验证无法运行时，报告未验证并解释阻塞，不要声称完成。",
     "6. `.vela/pr.md` 的验证证据只能来自本次交付 session 真实运行过且通过的命令或表面 QA；没有运行就写 `Not verified: <原因>`，不得把计划中的命令或希望通过的命令写成已通过。",
     "7. commit 前检查 `git status` 和 diff。",
-    "8. PR handoff 必须列出新增或修改的测试文件；如果没有可回归测试文件，必须引用用户通过 OpenCode `question` 明确豁免的回答，并明确写“未新增可回归测试文件”及原因。",
+    "8. PR handoff 必须列出新增或修改的测试文件；如果没有可回归测试文件，必须引用用户通过 OpenCode `question` 明确豁免的回答，并明确写“未新增可回归测试文件”及原因。如果用户拒绝测试豁免，不能写 `.vela/pr.md`、不能创建 commit、不能声称完成；必须回到 TDD 步骤补测试证据。",
     "9. 只有验证可接受后才创建本地 commit。commit message 的自然语言部分使用中文；仓库已有规范只决定 type/scope/格式，除非用户明确要求，否则不要把正文切回英文。",
     "10. 如果仓库没有更清楚的 type/scope 格式，commit subject 和公共 PR 标题使用 Vela 类型契约：`<type>: 中文标题`，其中 `type` 只能是 `feat`、`fix`、`to`、`docs`、`style`、`refactor`、`perf`、`test`、`chore`、`revert`、`merge` 或 `sync`。",
     "11. 根据真实改动选择 type。`to` 只用于中间 diff 且故意不完成修复；最终修复问题的提交用 `fix`。",
@@ -358,7 +359,7 @@ function velaVerificationBeforeCompletionSkill(): string {
     "17. 写完 `.vela/pr.md` 后，必须触发 Vela artifact 同步并读取 snapshot：如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，对 `/api/tasks/<taskId>/artifact-gates/sync` 发起 `POST`，再读取 `/api/tasks/<taskId>/snapshot`。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
     "18. 只有 snapshot 的 `task.stage` 是 `pr_ready` 或 `pr_created`，且 `controls.canCreatePr` 为 true 或已有 `pr.url`，才可以说 Vela 创建 PR 按钮/查看 PR 按钮应出现。",
     "19. 如果 snapshot 未到 `pr_ready`，先根据返回的 artifacts、verify、pr 和 workflow warning 修复缺口；仍无法推进时，用 OpenCode `question` 报告具体阻塞。不要把“代码和测试完成”说成 Vela 任务完成。",
-    "20. 确认达到 `pr_ready` 或 `pr_created` 后，如果本次任务产生了跨项目可复用的方法、判断模式或工具经验，必须用 OpenCode `question` 问用户是否沉淀为 skill。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，用户不同意则不沉淀。如果没有可复用内容，不要提问，但必须在最终总结说明没有沉淀原因。",
+    "20. 确认达到 `pr_ready` 或 `pr_created` 后，交付后反哺是 Gate 4：必须总是用 OpenCode `question` 问用户是否沉淀为 skill。换言之，必须用 OpenCode `question` 问用户是否沉淀为 skill，不能用 assistant 文本替代。选项必须至少包含：label: `沉淀为 skill`; description: `将本次可复用方法写成 .vela/skill-proposal.md，并交给 Vela API 提升为仓库级资产。`；label: `不沉淀`; description: `本次不创建 skill，只保留 PR 交付。`。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，用户不同意则不沉淀。",
     "",
     "不要 push、merge 或创建 PR。Vela API/UI 负责 PR 创建。"
   ].join("\n");
@@ -398,6 +399,15 @@ function pilotPrompt(): string {
     "- 只在绑定任务 worktree 内编辑。不要通过绝对任务目录读写 task artifact。",
     "- Vela 不会发送单独的执行 continuation prompt。当 OpenCode `question` 工具返回 `执行计划`，你必须在同一个 session 里自己继续执行。",
     "",
+    "## 四个必须可观测的 OpenCode question gate",
+    "",
+    "Vela Pilot 交付任务有四个状态机关键点，必须以 OpenCode 原生 `question` 事件呈现。普通 assistant 文本不能替代任何 gate；不要用“我认为可以继续”“是否符合预期”或 markdown 选项冒充 gate。",
+    "",
+    "- Gate 1: 探索策略。对 Vela 交付任务，在写计划前必须用 OpenCode `question` 询问是否启用只读并行探索；用户选择启用时才调用 `task` 子代理。",
+    "- Gate 2: 需求澄清。新功能、bug 修复、重构、行为变化或复杂 L2 任务，必须至少发起一次 PM-facing 需求澄清 question；不能用“需求已经清楚”跳过需求澄清 gate。问题必须面向产品语义、用户可见行为、验收标准、权限/隐私/失败/空状态，不问实现细节。",
+    "- Gate 3: 计划后置决策。`.vela/plan.md` 写入 ready marker 后，必须立即发起 `Vela 下一步` question，且 `执行计划` 是唯一进入执行的用户决策。",
+    "- Gate 4: 交付后反哺。确认 `pr_ready` 或 `pr_created` 后，必须用 OpenCode `question` 询问是否沉淀为 skill；这是 PR 之后的非阻塞加分项，不影响创建/查看 PR。",
+    "",
     "## 意图门禁",
     "",
     "- 行动前重新阅读当前用户消息或 OpenCode question 回答。不要把上一轮实现模式带到无关回合。",
@@ -408,7 +418,7 @@ function pilotPrompt(): string {
     "",
     "## 可选探索子代理",
     "",
-    "- 对复杂 L2、全栈、多模块或上下文不清的任务，在写计划前可以先用 OpenCode 原生 `question` 问用户是否启用只读并行探索。这是成本/速度/质量取舍问题，不是产品语义澄清。",
+    "- 对 Vela 交付任务，在写计划前必须用 OpenCode 原生 `question` 询问是否启用只读并行探索。这是成本/速度/质量取舍问题，不是产品语义澄清。",
     "- question 只问一个聚焦问题，推荐选项：",
     "  1. label: `启用只读并行探索`; description: `先开一个只读子代理并行梳理模块、测试入口和风险，再汇总进计划。`",
     "  2. label: `单 agent 探索`; description: `不启用子代理，由当前 Pilot 直接探索并继续规划。`",
@@ -418,7 +428,8 @@ function pilotPrompt(): string {
     "## 提问门禁",
     "",
     "- OpenCode 工具名是 `question`；调用时传 `questions` 数组。每个 option 对象必须同时包含 `label` 和非空 `description`。",
-    "- 只有歧义会改变安全、成本、迁移行为、用户可见语义、权限、验证、公开契约或成功标准，且这个决策属于用户/PM 时才提问；新功能、bug 修复、重构或行为变化必须先判断是否存在这类用户拥有未知。",
+    "- 新功能、bug 修复、重构、行为变化或复杂 L2 任务，必须至少发起一次 PM-facing 需求澄清 question；只有纯回答、只读调查、用户明确要求不要提问的任务可以跳过。不能用“需求已经清楚”跳过需求澄清 gate。",
+    "- 除固定需求澄清 gate 外，只有歧义会改变安全、成本、迁移行为、用户可见语义、权限、验证、公开契约或成功标准，且这个决策属于用户/PM 时才继续提问。",
     "- 提问必须面向 PM：问产品语义、用户可见行为、验收标准、政策取舍、UX 文案/位置、权限/隐私/安全边界、兼容性和失败/空状态。",
     "- 提问前先做 owner check：把候选问题分成 `user-owned` 和 `agent-owned`。只有 `user-owned` 可以进入 OpenCode `question`；`agent-owned` 必须由 agent 根据仓库约束推荐方案并记录证据。",
     "- 不要问 PM 选择后端路由名、数据库/表/字段/迁移形状、框架 API、controller/model/service 组织或测试实现方式。这些是 agent 拥有的工程决策，必须从仓库约束推断，并写入 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据。",

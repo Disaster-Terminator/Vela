@@ -1826,6 +1826,78 @@ describe("Vela OpenCode-native API", () => {
     await waived.app.close();
   });
 
+  it("recovers PR-ready after a needs-repair task adds tracked test evidence", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-pr-repair-adds-tests-"));
+    let head = "base";
+    let changedFiles = ["frontend/src/components/ArticlesPreview/ArticlesPreview.jsx"];
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun(_cwd, args) {
+        if (args.join(" ") === "rev-parse HEAD") return { stdout: `${head}\n` };
+        if (args[0] === "diff" && args[1] === "--name-only") return { stdout: `${changedFiles.join("\n")}\n` };
+        throw new Error(`unexpected git command ${args.join(" ")}`);
+      }
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 新增 coverImage" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+
+    head = "head-without-tests";
+    writePluginVerificationStatus(worktree, taskId);
+    writePrHandoff(
+      worktree,
+      [
+        "# Article 新增 coverImage",
+        "",
+        "## 变更摘要",
+        "- 新增封面图字段。",
+        "",
+        "## Verification Evidence",
+        "- pnpm build 通过。",
+        "- 未新增可回归测试文件：仓库无组件测试基础设施。"
+      ].join("\n")
+    );
+    const failedSync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const failedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(failedSync.json()).toMatchObject({ task: { stage: "needs_repair" } });
+    expect(failedSnapshot.json().task.stage).toBe("needs_repair");
+
+    head = "head-with-tests";
+    changedFiles = ["frontend/src/components/ArticlesPreview/ArticlesPreview.jsx", "frontend/src/components/ArticlesPreview/ArticlesPreview.test.jsx"];
+    writePrHandoff(
+      worktree,
+      [
+        "# Article 新增 coverImage",
+        "",
+        "## 变更摘要",
+        "- 新增封面图字段。",
+        "",
+        "## Verification Evidence",
+        "- pnpm build 通过。",
+        "- 全部测试通过。",
+        "- 新增测试文件：`frontend/src/components/ArticlesPreview/ArticlesPreview.test.jsx`"
+      ].join("\n")
+    );
+    const repairedSync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const repairedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(repairedSync.json()).toMatchObject({ task: { stage: "pr_ready" } });
+    expect(repairedSnapshot.json().task.stage).toBe("pr_ready");
+    expect(repairedSnapshot.json().controls.canCreatePr).toBe(true);
+    expect(repairedSnapshot.json().prReadyGate).toMatchObject({
+      ready: true,
+      reasons: [],
+      testFiles: ["frontend/src/components/ArticlesPreview/ArticlesPreview.test.jsx"],
+      noTestWaiver: false
+    });
+    await app.close();
+  });
+
   it("promotes a worktree-local skill proposal only after PR-ready", async () => {
     const root = mkdtempSync(join(tmpdir(), "vela-skill-proposal-"));
     const worktree = join(root, "worktree");

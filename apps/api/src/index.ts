@@ -949,11 +949,12 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
 }
 
 function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
-  if (!["planning", "plan_ready", "executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
+  if (!["planning", "plan_ready", "executing", "verifying", "verified", "needs_repair"].includes(task.stage)) return { synced: false, task };
   if (hasPendingRuntimeInteraction(storage, task)) return { synced: false, task };
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+  if (prHandoffVerificationFailureReason(handoff)) return { synced: false, task };
   const binding = storage.getRuntimeBinding(task.id);
   if (binding && hasFailedPluginVerificationStatus(binding.worktree.path)) return { synced: false, task };
   const commitSha = binding ? currentWorktreeHeadAfterBase(binding, options) : undefined;
