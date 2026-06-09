@@ -716,6 +716,24 @@ function hasPrHandoff(directory) {
   return readFileSync(prPath, "utf8").trim().length > 0
 }
 
+function missingPlannedVerificationCommands(sessionID, directory, input, plannedVerificationBySession, ranVerificationBySession) {
+  const planned = plannedCommandsForSession(sessionID, directory, input, plannedVerificationBySession)
+  const ran = ranVerificationBySession.get(sessionID) || new Set()
+  return planned.filter((command) => !ran.has(command))
+}
+
+function markDeliveryVerificationPassedIfReady(input, directory, plannedVerificationBySession, deliverySessions, verifiedSessions, committedSessions, ranVerificationBySession) {
+  const sessionID = input?.sessionID
+  if (!sessionID) return false
+  if (!deliverySessions.has(sessionID)) return false
+  if (!verifiedSessions.has(sessionID)) return false
+  if (!committedSessions.has(sessionID)) return false
+  if (!hasPrHandoff(directory)) return false
+  if (missingPlannedVerificationCommands(sessionID, directory, input, plannedVerificationBySession, ranVerificationBySession).length > 0) return false
+  writeVerificationStatus(directory, { verified: true, taskId: currentTaskId(input, directory), reason: "Delivery verification passed." })
+  return true
+}
+
 function markdownSectionLines(markdown, headingPattern) {
   const lines = String(markdown).split(/\\r?\\n/)
   const result = []
@@ -884,36 +902,39 @@ export const VelaWorkflowPlugin = async (ctx) => {
         recordWorkflowWarnings(directory, planReadyClarificationWarnings(readFileSync(planPath, "utf8")))
       }
     }
-    if (input.tool !== "bash" || typeof input.command !== "string" || !input.sessionID) return
-    if (isCommitCommand(input.command)) {
-      const exitCode = toolExitCode(output)
-      const text = toolOutputText(output)
-      const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:fatal:|error:|nothing to commit)/i.test(text)
-      if (!failed) committedSessions.add(input.sessionID)
-      else committedSessions.delete(input.sessionID)
+    if (!input.sessionID) return
+    await isDeliverySession(input, directory, ctx, deliverySessions)
+    if (input.tool === "bash" && typeof input.command === "string") {
+      if (isCommitCommand(input.command)) {
+        const exitCode = toolExitCode(output)
+        const text = toolOutputText(output)
+        const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:fatal:|error:|nothing to commit)/i.test(text)
+        if (!failed) committedSessions.add(input.sessionID)
+        else committedSessions.delete(input.sessionID)
+      }
+      if (isVerificationCommand(input.command)) {
+        const command = normalizeCommand(input.command)
+        const exitCode = toolExitCode(output)
+        const text = toolOutputText(output)
+        const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:FAIL|ERROR|Error:|ERR_|Cannot find)/.test(text)
+        if (failed) {
+          const dependency = isTestCommand(command) && isDependencyFailureText(text)
+          failedVerificationBySession.set(input.sessionID, {
+            command,
+            reason: dependency ? "missing dependency" : "failed",
+            detail: text.split("\\n").find(Boolean) || "exitCode=" + (exitCode ?? "unknown")
+          })
+          verifiedSessions.delete(input.sessionID)
+          return
+        }
+        verifiedSessions.add(input.sessionID)
+        failedVerificationBySession.delete(input.sessionID)
+        const ran = ranVerificationBySession.get(input.sessionID) || new Set()
+        ran.add(command)
+        ranVerificationBySession.set(input.sessionID, ran)
+      }
     }
-    if (!isVerificationCommand(input.command)) return
-    const command = normalizeCommand(input.command)
-    const exitCode = toolExitCode(output)
-    const text = toolOutputText(output)
-    const failed = typeof exitCode === "number" ? exitCode !== 0 : /(?:^|\\n)(?:FAIL|ERROR|Error:|ERR_|Cannot find)/.test(text)
-    if (failed) {
-      const dependency = isTestCommand(command) && isDependencyFailureText(text)
-      failedVerificationBySession.set(input.sessionID, {
-        command,
-        reason: dependency ? "missing dependency" : "failed",
-        detail: text.split("\\n").find(Boolean) || "exitCode=" + (exitCode ?? "unknown")
-      })
-      verifiedSessions.delete(input.sessionID)
-      return
-    }
-    if (input.sessionID) {
-      verifiedSessions.add(input.sessionID)
-      failedVerificationBySession.delete(input.sessionID)
-      const ran = ranVerificationBySession.get(input.sessionID) || new Set()
-      ran.add(command)
-      ranVerificationBySession.set(input.sessionID, ran)
-    }
+    markDeliveryVerificationPassedIfReady(input, directory, plannedVerificationBySession, deliverySessions, verifiedSessions, committedSessions, ranVerificationBySession)
   },
   event: async ({ event }) => {
     if (event.type === "question.replied" && isExecutePlanQuestionReply(event)) {
@@ -937,9 +958,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
           throw new Error("Vela 交付 session 在没有验证的情况下结束。你编辑了代码，但没有运行 test/build/typecheck 命令。结束 session 前请运行验证，或用 Question 工具报告 'Not verified: <reason>'。")
         }
         if (deliverySessions.has(sid)) {
-          const planned = plannedCommandsForSession(sid, directory, { sessionID: sid }, plannedVerificationBySession)
-          const ran = ranVerificationBySession.get(sid) || new Set()
-          const missing = planned.filter((command) => !ran.has(command))
+          const missing = missingPlannedVerificationCommands(sid, directory, { sessionID: sid }, plannedVerificationBySession, ranVerificationBySession)
           if (missing.length > 0) {
             writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: \`Missing planned verification commands: \${missing.join(", ")}\` })
             throw new Error(\`Missing planned verification commands: \${missing.join(", ")}\`)
@@ -954,7 +973,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
           throw new Error("Vela 交付 session 结束时没有 .vela/pr.md。本地 commit 后，请写包含公共 PR 标题/正文、验证证据、commit SHA 和分支的 PR handoff。Vela task id 只能放在 Internal Notes。")
         }
         if (deliverySessions.has(sid)) {
-          writeVerificationStatus(directory, { verified: true, taskId: currentTaskId({}, directory), reason: "Delivery verification passed." })
+          markDeliveryVerificationPassedIfReady({ sessionID: sid }, directory, plannedVerificationBySession, deliverySessions, verifiedSessions, committedSessions, ranVerificationBySession)
         }
       }
     }
