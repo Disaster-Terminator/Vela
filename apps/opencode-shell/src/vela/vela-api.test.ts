@@ -10,6 +10,7 @@ import {
   postVelaRuntimeEvent,
   preferredVelaAgent,
   velaPrActionState,
+  velaTaskBindingNotice,
 } from "./vela-api"
 
 describe("Vela artifact gate API", () => {
@@ -248,6 +249,28 @@ describe("Vela artifact gate API", () => {
         pr: { status: "created", url: "https://github.com/owner/repo/pull/1" },
       }),
     ).toEqual({ kind: "view", label: "查看 PR", url: "https://github.com/owner/repo/pull/1" })
+  })
+
+  it("surfaces task-bound shell binding problems instead of hiding the action surface", () => {
+    expect(velaTaskBindingNotice({ active: false })).toBeUndefined()
+    expect(velaTaskBindingNotice({ active: true, apiUrl: "http://vela.test" })).toBe("Vela 绑定异常：缺少 task id")
+    expect(velaTaskBindingNotice({ active: true, taskId: "task-1" })).toBe("Vela 绑定异常：缺少 API URL")
+    expect(
+      velaTaskBindingNotice({
+        active: true,
+        taskId: "task-1",
+        apiUrl: "http://vela.test",
+        snapshotStatus: "error",
+      }),
+    ).toBe("Vela 绑定异常：无法读取任务状态")
+    expect(
+      velaTaskBindingNotice({
+        active: true,
+        taskId: "task-1",
+        apiUrl: "http://vela.test",
+        snapshotStatus: "ready",
+      }),
+    ).toBeUndefined()
   })
 
   it("hides native OpenCode plan/build agents without hiding Vela agents", () => {

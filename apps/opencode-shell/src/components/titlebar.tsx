@@ -441,6 +441,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                     href={velaHomeHref()}
                     class="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-12-medium text-text-strong hover:bg-surface-raised-base-active transition-colors"
                     aria-label="返回 Vela"
+                    data-action="vela-home"
                   >
                     <Icon name="arrow-left" size="small" />
                     <span>Vela</span>
@@ -451,6 +452,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                     <button
                       type="button"
                       data-vela-task-metadata
+                      data-vela-task-id={anchor().taskId}
                       data-copied={velaTraceCopied() ? "" : undefined}
                       class="hidden sm:inline-flex max-w-[240px] shrink-0 items-center truncate rounded-md border border-border-weak-base px-2 py-1 text-11-regular text-text-weaker"
                       title={velaTraceCopied() ? "已复制追踪码" : anchor().id}
@@ -595,6 +597,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
                     <button
                       type="button"
                       data-vela-task-metadata
+                      data-vela-task-id={anchor().taskId}
                       data-copied={velaTraceCopied() ? "" : undefined}
                       class="hidden sm:inline-flex h-6 max-w-[240px] shrink-0 items-center truncate rounded-md border border-border-weak-base px-2 text-11-regular text-text-weaker"
                       title={velaTraceCopied() ? "已复制追踪码" : anchor().id}

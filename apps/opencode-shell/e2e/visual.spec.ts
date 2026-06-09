@@ -72,7 +72,6 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
     })
   })
   let mainFrameNavigations = 0
-  let snapshotStage = "waiting_user"
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame()) mainFrameNavigations += 1
   })
@@ -127,21 +126,10 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
       status: 200,
       headers: { "access-control-allow-origin": "*" },
       json: {
-        task: { id: "task-1", stage: snapshotStage },
-        plan:
-          snapshotStage === "waiting_user"
-            ? { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] }
-            : null,
+        task: { id: "task-1", stage: "waiting_user" },
+        plan: { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] },
         blockingInteraction: null,
       },
-    })
-  })
-  await page.route("http://vela.test/api/tasks/task-1/execute-plan", async (route) => {
-    snapshotStage = "executing"
-    await route.fulfill({
-      status: 202,
-      headers: { "access-control-allow-origin": "*" },
-      json: { accepted: true },
     })
   })
   await page.goto(
@@ -157,7 +145,9 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect(page.locator("a[href='/'] use[href='#opencode-v2-icon-grid-plus']")).toHaveCount(0)
   await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
   await expect(page.locator("[data-vela-trace-id]")).toHaveCount(0)
-  await expect(page.locator("[data-vela-task-id]")).toHaveCount(0)
+  await expect(page.locator("[data-vela-task-topbar]")).toBeVisible()
+  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveText("task-1")
+  await expect(page.locator("[data-vela-task-metadata]")).toHaveAttribute("data-vela-task-id", "task-1")
   await expect(page.locator("[data-vela-task-metadata]")).toHaveText("trace task-1")
   await expect(page.locator("[data-vela-task-metadata]")).not.toContainText("ses")
   await expect(page.locator("[data-vela-task-metadata]")).not.toContainText("127.0.0.1")
@@ -167,22 +157,82 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   )
   await expect(page.locator("[data-vela-task-metadata]")).toHaveText("已复制")
   await expect(page.locator("[data-vela-metadata]")).toHaveCount(0)
-  const executePlan = page.getByRole("button", { name: "执行计划" })
-  await expect(executePlan).toHaveCount(1)
-  await expect(executePlan).toBeVisible()
   const stableNavigationCount = mainFrameNavigations
-  const before = await executePlan.boundingBox()
+  const promptDock = page.locator('[data-component="session-prompt-dock"]')
+  await expect(promptDock).toBeVisible()
+  const before = await promptDock.boundingBox()
   await page.waitForTimeout(3200)
-  const after = await executePlan.boundingBox()
+  const after = await promptDock.boundingBox()
   expect(mainFrameNavigations).toBe(stableNavigationCount)
   expect(after?.x).toBeCloseTo(before?.x ?? 0, 1)
   expect(after?.y).toBeCloseTo(before?.y ?? 0, 1)
-  await executePlan.click()
-  const afterExecuteNavigationCount = mainFrameNavigations
-  await expect(executePlan).toHaveCount(0)
-  await page.waitForTimeout(3200)
-  expect(mainFrameNavigations).toBe(afterExecuteNavigationCount)
+  await expect(page.getByRole("button", { name: "执行计划" })).toHaveCount(0)
   await expect(page.locator("[data-vela-gate-rail]")).toHaveCount(0)
+})
+
+test("Vela task topbar shows create and view PR actions from task snapshot", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1152 })
+  let prCreated = false
+
+  await page.route("http://vela.test/api/tasks/task-pr/artifact-gates**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion: route.request().method() === "POST" ? "vela.artifact_gates_sync.v1" : "vela.artifact_gates.v1",
+        taskId: "task-pr",
+        sessionContinuity: "same_primary_session",
+        gates: [],
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-pr/artifact-workspace", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        schemaVersion: "vela.artifact_workspace.v1",
+        taskId: "task-pr",
+        sessionContinuity: "same_primary_session",
+        root: ".vela",
+        files: [],
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-pr/snapshot", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        task: { id: "task-pr", stage: prCreated ? "pr_created" : "pr_ready" },
+        controls: { canCreatePr: !prCreated },
+        prReadyGate: { ready: true, reasons: [] },
+        pr: prCreated
+          ? { status: "created", url: "https://github.com/example/repo/pull/1", title: "feat: 测试 PR" }
+          : { status: "ready", url: null, title: "feat: 测试 PR" },
+      },
+    })
+  })
+  await page.route("http://vela.test/api/tasks/task-pr/pr", async (route) => {
+    prCreated = true
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        pr: { status: "created", url: "https://github.com/example/repo/pull/1", title: "feat: 测试 PR" },
+      },
+    })
+  })
+
+  await page.goto(
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS13b3JrdHJlZXMvdGFzay1wcg==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-pr&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
+    { waitUntil: "domcontentloaded" },
+  )
+
+  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveText("task-pr")
+  await expect(page.locator("[data-vela-create-pr]")).toBeVisible()
+  await page.locator("[data-vela-create-pr]").click()
+  await expect(page.locator("[data-vela-view-pr]")).toBeVisible()
 })
 
 test("Vela task shell preserves launch URL and root mount while idle and after execution", async ({ page }) => {
@@ -190,8 +240,6 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
   const stabilityWindowMs = 9000
   const mainFrameNavigations: string[] = []
   const lifecycleEvents: string[] = []
-  let snapshotStage = "waiting_user"
-
   await page.addInitScript(() => {
     const state = {
       replaces: [] as string[],
@@ -241,21 +289,10 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
       status: 200,
       headers: { "access-control-allow-origin": "*" },
       json: {
-        task: { id: "task-stable", stage: snapshotStage },
-        plan:
-          snapshotStage === "waiting_user"
-            ? { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] }
-            : null,
+        task: { id: "task-stable", stage: "waiting_user" },
+        plan: { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] },
         blockingInteraction: null,
       },
-    })
-  })
-  await page.route("http://vela.test/api/tasks/task-stable/execute-plan", async (route) => {
-    snapshotStage = "executing"
-    await route.fulfill({
-      status: 202,
-      headers: { "access-control-allow-origin": "*" },
-      json: { accepted: true },
     })
   })
 
@@ -273,14 +310,12 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
   const readyPushCount = readyProbe.pushes.length
   const promptDock = page.locator('[data-component="session-prompt-dock"]')
   await expect(promptDock).toBeVisible()
+  await expect(page.locator("[data-vela-task-topbar]")).toBeVisible()
+  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveText("task-sta")
   const promptDockHandle = await promptDock.evaluateHandle((node) => node)
 
-  const executePlan = page.getByRole("button", { name: "执行计划" })
-  await expect(executePlan).toBeVisible()
   await page.waitForTimeout(stabilityWindowMs)
-  await executePlan.click()
-  await expect(executePlan).toHaveCount(0)
-  await page.waitForTimeout(stabilityWindowMs)
+  await expect(page.getByRole("button", { name: "执行计划" })).toHaveCount(0)
 
   const probe = await page.evaluate(() => window.__velaNavigationProbe)
   expect(page.url()).toBe(stableUrl)
@@ -293,60 +328,53 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
   expect(await promptDock.evaluate((node, stableNode) => node === stableNode, promptDockHandle)).toBe(true)
 })
 
-test("Vela execute-plan dock does not resize the prompt dock when it appears", async ({ page }) => {
+test("Vela PR-ready gate notice does not resize the prompt dock when it appears", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
   let snapshotRequests = 0
 
-  await page.route("http://vela.test/api/tasks/task-delayed-plan/artifact-gates**", async (route) => {
+  await page.route("http://vela.test/api/tasks/task-delayed-gate/artifact-gates**", async (route) => {
     await route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": "*" },
       json: {
         schemaVersion:
           route.request().method() === "POST" ? "vela.artifact_gates_sync.v1" : "vela.artifact_gates.v1",
-        taskId: "task-delayed-plan",
+        taskId: "task-delayed-gate",
         sessionContinuity: "same_primary_session",
-        gates: [{ kind: "plan", label: "计划", status: "pending", ready: false, required: true }],
+        gates: [{ kind: "pr", label: "PR 草稿", status: "pending", ready: false, required: true }],
       },
     })
   })
-  await page.route("http://vela.test/api/tasks/task-delayed-plan/snapshot", async (route) => {
+  await page.route("http://vela.test/api/tasks/task-delayed-gate/snapshot", async (route) => {
     snapshotRequests += 1
     const ready = snapshotRequests >= 2
     await route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": "*" },
       json: {
-        task: { id: "task-delayed-plan", stage: ready ? "waiting_user" : "plan_ready" },
-        plan: ready ? { files: ["frontend/src/routes/Article/Article.jsx"], steps: ["实现字数统计"] } : null,
-        blockingInteraction: null,
+        task: { id: "task-delayed-gate", stage: "executing" },
+        prReadyGate: ready ? { ready: false, reasons: ["missing_pr_handoff"] } : undefined,
+        controls: { canCreatePr: false },
       },
-    })
-  })
-  await page.route("http://vela.test/api/tasks/task-delayed-plan/execute-plan", async (route) => {
-    await route.fulfill({
-      status: 202,
-      headers: { "access-control-allow-origin": "*" },
-      json: { accepted: true },
     })
   })
 
   await page.goto(
-    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-delayed-plan&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
+    "/L2hvbWUvcmF5c3Rvcm0vcHJvamVjdHMvVmVsYS8udmVsYS93b3JrdHJlZXMvZXhhbXBsZQ==/session?server_url=http%3A%2F%2F127.0.0.1%3A5174&vela_task_id=task-delayed-gate&vela_api_url=http%3A%2F%2Fvela.test&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173",
     { waitUntil: "domcontentloaded" },
   )
 
   const promptDock = page.locator('[data-component="session-prompt-dock"]')
   await expect(promptDock).toBeVisible()
-  await expect(page.getByRole("button", { name: "执行计划" })).toHaveCount(0)
+  await expect(page.locator("[data-vela-pr-ready-gate]")).toHaveCount(0)
   const stableHeight = (await promptDock.boundingBox())?.height ?? 0
 
-  await expect(page.getByRole("button", { name: "执行计划" })).toBeVisible()
+  await expect(page.locator("[data-vela-pr-ready-gate]")).toContainText("PR 未就绪", { timeout: 7000 })
   const afterHeight = (await promptDock.boundingBox())?.height ?? 0
   expect(afterHeight).toBeCloseTo(stableHeight, 1)
 })
 
-test("Vela execute-plan decision loading does not blank the OpenCode shell", async ({ page }) => {
+test("Vela snapshot loading does not blank the OpenCode shell", async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
 
   await page.route("http://vela.test/api/tasks/task-slow-decision/artifact-gates**", async (route) => {

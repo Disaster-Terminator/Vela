@@ -80,6 +80,8 @@ export type VelaPrAction =
   | { kind: "create"; label: "创建 PR" }
   | { kind: "view"; label: "查看 PR"; url: string }
 
+export type VelaSnapshotStatus = "idle" | "loading" | "ready" | "error"
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export const VELA_PILOT_AGENT = "vela-pilot"
@@ -184,6 +186,19 @@ export function velaPrActionState(snapshot: VelaTaskSnapshot | undefined): VelaP
   if (snapshot?.controls?.canCreatePr) return { kind: "create", label: "创建 PR" }
   const notice = snapshot?.prReadyGate && !snapshot.prReadyGate.ready ? velaPrReadyGateNotice(snapshot.prReadyGate) : undefined
   return notice ? { kind: "none", label: notice } : { kind: "none" }
+}
+
+export function velaTaskBindingNotice(input: {
+  active?: boolean
+  taskId?: string
+  apiUrl?: string
+  snapshotStatus?: VelaSnapshotStatus
+}) {
+  if (!input.active) return undefined
+  if (!input.taskId?.trim()) return "Vela 绑定异常：缺少 task id"
+  if (!input.apiUrl?.trim()) return "Vela 绑定异常：缺少 API URL"
+  if (input.snapshotStatus === "error") return "Vela 绑定异常：无法读取任务状态"
+  return undefined
 }
 
 const prReadyGateReasonLabels: Record<VelaPrReadyGateReason, string> = {

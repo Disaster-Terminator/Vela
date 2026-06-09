@@ -26,7 +26,14 @@ import { messageAgentColor } from "@/utils/agent"
 import { decode64 } from "@/utils/base64"
 import { Persist, persisted } from "@/utils/persist"
 import { resolveVelaShell } from "@/utils/vela-launch"
-import { createVelaPullRequest, fetchVelaTaskSnapshot, velaPrActionState, type VelaTaskSnapshot } from "@/vela/vela-api"
+import {
+  createVelaPullRequest,
+  fetchVelaTaskSnapshot,
+  velaPrActionState,
+  velaTaskBindingNotice,
+  type VelaSnapshotStatus,
+  type VelaTaskSnapshot,
+} from "@/vela/vela-api"
 import { StatusPopover } from "../status-popover"
 
 const OPEN_APPS = [
@@ -173,20 +180,27 @@ export function SessionHeader() {
     return { taskId: shell.velaTaskId, apiUrl: shell.velaApiUrl }
   })
   const [velaSnapshot, setVelaSnapshot] = createSignal<VelaTaskSnapshot>()
+  const [velaSnapshotStatus, setVelaSnapshotStatus] = createSignal<VelaSnapshotStatus>("idle")
   const [creatingVelaPr, setCreatingVelaPr] = createSignal(false)
   const velaPrAction = createMemo(() => velaPrActionState(velaSnapshot()))
-  const visibleVelaPrAction = createMemo(() => {
-    const action = velaPrAction()
-    return action.kind === "none" ? undefined : action
-  })
   const velaPrReadyNotice = createMemo(() => {
     const action = velaPrAction()
     return action.kind === "none" ? action.label : undefined
   })
+  const velaBindingNotice = createMemo(() =>
+    velaTaskBindingNotice({
+      active: velaShell().active,
+      taskId: velaShell().velaTaskId,
+      apiUrl: velaShell().velaApiUrl,
+      snapshotStatus: velaSnapshotStatus(),
+    }),
+  )
+  const visibleVelaNotice = createMemo(() => velaBindingNotice() ?? velaPrReadyNotice())
   const viewVelaPrAction = createMemo(() => {
     const action = velaPrAction()
     return action.kind === "view" ? action : undefined
   })
+  const velaTaskLabel = createMemo(() => velaShell().velaTaskId?.trim().slice(0, 8))
   let velaSnapshotRequestSeq = 0
 
   async function refreshVelaPrAction() {
@@ -194,11 +208,15 @@ export function SessionHeader() {
     if (!source) {
       velaSnapshotRequestSeq += 1
       setVelaSnapshot(undefined)
+      setVelaSnapshotStatus(velaShell().active ? "error" : "idle")
       return
     }
     const seq = ++velaSnapshotRequestSeq
+    setVelaSnapshotStatus("loading")
     const snapshot = await fetchVelaTaskSnapshot(source.apiUrl, source.taskId)
-    if (seq === velaSnapshotRequestSeq) setVelaSnapshot(snapshot)
+    if (seq !== velaSnapshotRequestSeq) return
+    setVelaSnapshot(snapshot)
+    setVelaSnapshotStatus(snapshot ? "ready" : "error")
   }
 
   async function createPrFromTitlebar() {
@@ -497,51 +515,67 @@ export function SessionHeader() {
                 </div>
               </Show>
               <div class="flex items-center gap-1">
-                <Show when={visibleVelaPrAction()}>
-                  {(action) => (
-                  <Tooltip value={action().label} placement="bottom">
-                    <Show
-                      when={viewVelaPrAction()}
-                      fallback={
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          icon="github"
-                          class="h-6 px-2 gap-1.5 shrink-0"
-                          data-vela-create-pr
-                          disabled={creatingVelaPr()}
-                          onClick={() => void createPrFromTitlebar()}
-                          aria-label="创建 PR"
-                        >
-                          <span class="text-12-regular">{creatingVelaPr() ? "创建中" : "创建 PR"}</span>
-                        </Button>
-                      }
-                    >
-                      {(action) => (
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          icon="github"
-                          class="h-6 px-2 gap-1.5 shrink-0"
-                          data-vela-view-pr
-                          onClick={() => window.open(action().url, "_blank", "noopener,noreferrer")}
-                          aria-label="查看 PR"
-                        >
-                          <span class="text-12-regular">查看 PR</span>
-                        </Button>
+                <Show when={velaShell().active}>
+                  <div
+                    class="flex h-6 min-w-0 items-center gap-1 rounded-md border border-border-weak-base bg-surface-panel px-1"
+                    data-vela-task-topbar
+                  >
+                    <Show when={velaTaskLabel()}>
+                      {(taskId) => (
+                        <span class="max-w-24 truncate px-1 text-11-regular text-text-weaker" data-vela-task-id={velaShell().velaTaskId}>
+                          {taskId()}
+                        </span>
                       )}
                     </Show>
-                  </Tooltip>
-                  )}
-                </Show>
-                <Show when={velaPrReadyNotice()}>
-                  {(notice) => (
-                    <Tooltip value={notice()} placement="bottom">
-                      <span class="text-11-regular text-text-weaker max-w-56 truncate" data-vela-pr-ready-gate>
-                        {notice()}
-                      </span>
-                    </Tooltip>
-                  )}
+                    <Show when={velaPrAction().kind !== "none"}>
+                      <Tooltip value={velaPrAction().label ?? ""} placement="bottom">
+                        <Show
+                          when={viewVelaPrAction()}
+                          fallback={
+                            <Button
+                              variant="ghost"
+                              size="small"
+                              icon="github"
+                              class="h-5 px-1.5 gap-1 shrink-0 border-none shadow-none"
+                              data-vela-create-pr
+                              disabled={creatingVelaPr()}
+                              onClick={() => void createPrFromTitlebar()}
+                              aria-label="创建 PR"
+                            >
+                              <span class="text-11-regular">{creatingVelaPr() ? "创建中" : "创建 PR"}</span>
+                            </Button>
+                          }
+                        >
+                          {(action) => (
+                            <Button
+                              variant="ghost"
+                              size="small"
+                              icon="github"
+                              class="h-5 px-1.5 gap-1 shrink-0 border-none shadow-none"
+                              data-vela-view-pr
+                              onClick={() => window.open(action().url, "_blank", "noopener,noreferrer")}
+                              aria-label="查看 PR"
+                            >
+                              <span class="text-11-regular">查看 PR</span>
+                            </Button>
+                          )}
+                        </Show>
+                      </Tooltip>
+                    </Show>
+                    <Show when={visibleVelaNotice()}>
+                      {(notice) => (
+                        <Tooltip value={notice()} placement="bottom">
+                          <span
+                            class="max-w-44 truncate px-1 text-11-regular text-text-weaker"
+                            data-vela-binding-warning={velaBindingNotice() ? "" : undefined}
+                            data-vela-pr-ready-gate={velaPrReadyNotice() ? "" : undefined}
+                          >
+                            {notice()}
+                          </span>
+                        </Tooltip>
+                      )}
+                    </Show>
+                  </div>
                 </Show>
                 <Show when={status()}>
                   <Tooltip placement="bottom" value={language.t("status.popover.trigger")}>
