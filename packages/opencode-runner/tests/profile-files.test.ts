@@ -231,9 +231,12 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("没有 marker 时继续澄清或修订计划");
     expect(pilot).toContain("## Gate 1: 仓库探索前的探索策略");
     expect(pilot).toContain("label: `启用只读并行探索`");
+    expect(pilot).toContain("启动 2-4 个只读子代理并行梳理模块");
     expect(pilot).toContain("在任何仓库探索、读取、搜索或列目录前");
     expect(pilot).toContain("不要先 read/search/ls/grep 后再问 Gate 1");
     expect(pilot).toContain('subagent_type: "vela-explorer"');
+    expect(pilot).toContain("少于 2 个不算并行，多于 4 个属于浪费");
+    expect(pilot).toContain("后端/数据契约、前端入口/UI 状态、测试/验证边界、风险/未知项");
     expect(pilot).toContain("OpenCode 原生 `task` 工具开一个只读审查子代理");
     expect(pilot).toContain('subagent_type: "vela-reviewer"');
     expect(pilot).toContain("不得自行扮演审查子代理");

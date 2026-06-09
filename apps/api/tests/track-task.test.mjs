@@ -528,6 +528,64 @@ describe("track-task operator helper", () => {
     expect(report).toContain("assistant reported task unavailable: yes");
   });
 
+  it("flags selected Gate 1 parallel exploration when fewer than two task calls are observed", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-gate1-single-task-"));
+    const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
+    mkdirSync(dbDir, { recursive: true });
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const dbPath = join(dbDir, "opencode.db");
+    const db = new Database(dbPath);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+    `);
+    const insertMessage = db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)");
+    const insertPart = db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)");
+    insertMessage.run("msg_1", "ses_1", 1, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run(
+      "part_1",
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({
+        type: "tool",
+        tool: "question",
+        state: {
+          status: "completed",
+          input: {
+            questions: [
+              {
+                header: "探索策略",
+                question: "是否启用只读并行探索？",
+                options: [{ label: "启用只读并行探索" }, { label: "单 agent 探索" }]
+              }
+            ]
+          },
+          output: "User has answered your questions: \"是否启用只读并行探索？\"=\"启用只读并行探索\"."
+        }
+      })
+    );
+    insertMessage.run("msg_2", "ses_1", 2, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run("part_2", "msg_2", "ses_1", 2, JSON.stringify({ type: "tool", tool: "task", state: { input: { subagent_type: "vela-explorer" } } }));
+    db.close();
+
+    const localTrace = collectLocalTraceEvidence({ taskId: "task-1", sessionId: "ses_1", projectRoot: root });
+    const report = buildTaskReport({
+      task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },
+      snapshot: { task: { id: "task-1" }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      localTrace
+    });
+
+    expect(localTrace.openCodeSession.explorationGate).toMatchObject({
+      asked: true,
+      selectedParallel: true,
+      taskCallsAfterAnswer: 1,
+      firstToolAfterAnswer: "task"
+    });
+    expect(localTrace.diagnostics.findings).toContain("parallel exploration selected but only 1 task call(s) observed");
+    expect(report).toContain("parallel exploration selected but only 1 task call(s) observed");
+  });
+
   it("reports blocking plain-text prompts in the compact task report", () => {
     const report = buildTaskReport({
       task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },

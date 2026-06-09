@@ -298,12 +298,14 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
   }
   const resolvedSessionId = sessionId ?? inferredSessionIds[0];
   finalizeAgentStageDiagnostics(agentStageDiagnostics);
+  const openCodeSession = collectOpenCodeSessionEvidence({ sessionId: resolvedSessionId, projectRoot: root });
   const diagnostics = buildLocalTraceDiagnostics({
     agentStageDiagnostics,
     planExists: Boolean(planText),
     planWriteDenials,
     planWritePermissions,
-    verificationCommandDenials
+    verificationCommandDenials,
+    openCodeSession
   });
 
   return {
@@ -325,7 +327,7 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
     verificationCommandPermissions,
     verificationCommandDenials,
     relevantEvents,
-    openCodeSession: collectOpenCodeSessionEvidence({ sessionId: resolvedSessionId, projectRoot: root }),
+    openCodeSession,
     agentStageDiagnostics,
     diagnostics
   };
@@ -830,7 +832,7 @@ function finalizeAgentStageDiagnostics(diagnostics) {
   diagnostics.globalDeniedTools.sort();
 }
 
-function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWriteDenials, planWritePermissions, verificationCommandDenials }) {
+function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWriteDenials, planWritePermissions, verificationCommandDenials, openCodeSession }) {
   const findings = [];
   if (planWriteDenials.length > 0) {
     findings.push("plan write permission denied");
@@ -846,6 +848,10 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
   }
   if (agentStageDiagnostics.providerRetryErrors.length > 0) {
     findings.push(`provider retry errors: ${agentStageDiagnostics.providerRetryErrors.length}`);
+  }
+  const explorationGate = openCodeSession?.explorationGate;
+  if (explorationGate?.selectedParallel && explorationGate.taskCallsAfterAnswer < 2) {
+    findings.push(`parallel exploration selected but only ${explorationGate.taskCallsAfterAnswer} task call(s) observed`);
   }
   return {
     findings,
