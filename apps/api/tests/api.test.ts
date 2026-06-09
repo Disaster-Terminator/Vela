@@ -89,6 +89,111 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("retries failed shell planning instead of starting fake execution without a session", async () => {
+    const calls: string[] = [];
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-retry-planning-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, `pending-${task.id}`),
+      runtimeAdapter: {
+        async startPlanning(_binding, input) {
+          calls.push(`planning:${input.autoPrompt === false ? "manual" : "auto"}:${input.requirement}`);
+          if (calls.length === 1) {
+            throw new TypeError("fetch failed");
+          }
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_recovered", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Comment 增加 likeCount" } });
+    const taskId = created.json().task.id;
+    await waitFor(async () => {
+      const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+      return snapshot.json().task.stage === "failed";
+    });
+
+    const retried = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitFor(() => calls.length === 2);
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(retried.statusCode).toBe(202);
+    expect(retried.json()).toMatchObject({ accepted: true, action: "pilot_retry_planning", task: { stage: "planning" } });
+    expect(calls).toEqual(["planning:manual:Comment 增加 likeCount", "planning:manual:Comment 增加 likeCount"]);
+    expect(snapshot.json().task.stage).toBe("planning");
+    expect(snapshot.json().runtime.status).toBe("ready");
+    expect(snapshot.json().runtime.sessionBound).toBe(true);
+    expect(snapshot.json().artifacts.some((artifact: { kind: string }) => artifact.kind === "execution_run")).toBe(false);
+    await app.close();
+  });
+
+  it("repairs persisted fake execution without a session before retrying shell planning", async () => {
+    const calls: string[] = [];
+    const root = mkdtempSync(join(tmpdir(), "vela-manual-shell-invalid-execution-"));
+    const databasePath = join(root, "runtime.db");
+    const worktree = join(root, "worktree");
+    mkdirSync(worktree);
+    const app = buildApiApp({
+      databasePath,
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, `pending-${task.id}`),
+      runtimeAdapter: {
+        async startPlanning(_binding, input) {
+          calls.push(`planning:${input.autoPrompt === false ? "manual" : "auto"}:${input.requirement}`);
+          if (calls.length === 1) {
+            return undefined;
+          }
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_recovered", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Comment 增加 likeCount" } });
+    const taskId = created.json().task.id;
+    await waitFor(() => calls.length === 1);
+    const store = createSqliteStorage({ databasePath });
+    const binding = store.getRuntimeBinding(taskId);
+    if (!binding) throw new Error("missing runtime binding");
+    const now = new Date().toISOString();
+    store.createExecutionRun({
+      id: "run_fake",
+      taskId,
+      worktreeId: binding.worktree.id,
+      opencodeSessionId: binding.runtime.primarySessionRef.rawId,
+      status: "running",
+      startedAt: now
+    });
+    store.updateTaskStage(taskId, "executing", now);
+    store.updateRuntimeBinding(taskId, {
+      runtime: { ...binding.runtime, status: "executing", currentExecutionRunId: "run_fake" },
+      updatedAt: now
+    });
+    store.close();
+
+    const repaired = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const retried = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/run` });
+    await waitFor(() => calls.length === 2);
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(repaired.json().task.stage).toBe("failed");
+    expect(repaired.json().runtime.status).toBe("ready");
+    expect(repaired.json().controls.canRun).toBe(true);
+    expect(retried.json()).toMatchObject({ accepted: true, action: "pilot_retry_planning", task: { stage: "planning" } });
+    expect(snapshot.json().task.stage).toBe("planning");
+    expect(snapshot.json().runtime.sessionBound).toBe(true);
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("promotes a completed manual OpenCode shell task to PR-ready from artifacts and git facts", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-pr-ready-"));
     const app = buildApiApp({

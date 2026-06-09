@@ -787,6 +787,8 @@ function syncPlanArtifact(storage: SqliteStorage, task: Task) {
 
 function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   syncStoredQuestionRepliesFromEvents(storage, task);
+  const invalidRuntime = syncExecutionWithoutOpenCodeSession(storage, task);
+  if (invalidRuntime.synced) return { synced: true, task: invalidRuntime.task };
   const planSynced = syncPlanArtifact(storage, task);
   const latestTask = planSynced.task;
   const failedVerification = syncFailedPluginVerificationStatus(storage, latestTask);
@@ -796,6 +798,23 @@ function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppO
   if (failedHandoffVerification.synced) return { synced: true, task: failedHandoffVerification.task };
   const promoted = promotePrReadyWhenArtifactsComplete(storage, failedHandoffVerification.task, options);
   return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
+}
+
+function syncExecutionWithoutOpenCodeSession(storage: SqliteStorage, task: Task) {
+  if (task.stage !== "executing") return { synced: false, task };
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding || isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId)) return { synced: false, task };
+
+  const updated = storage.updateTaskStage(task.id, "failed", new Date().toISOString());
+  finishCurrentExecutionRun(storage, updated, "failed", "execution_without_session");
+  const runtimeWithoutRun = { ...binding.runtime };
+  delete runtimeWithoutRun.currentExecutionRunId;
+  storage.updateRuntimeBinding(task.id, {
+    runtime: { ...runtimeWithoutRun, status: "ready" },
+    updatedAt: new Date().toISOString()
+  });
+  appendEvent(storage, task.id, "stage_transitioned", "failed", { reason: "execution_without_session" });
+  return { synced: true, task: updated };
 }
 
 function syncFailedPluginVerificationStatus(storage: SqliteStorage, task: Task) {
@@ -1258,6 +1277,21 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     reply.code(409).send({ error: "task has no runtime binding" });
     return undefined;
   }
+  if (task.stage === "failed" && !isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId)) {
+    if (!options.runtimeAdapter?.startPlanning) {
+      reply.code(409).send({ error: "task session is not bound", code: "TASK_SESSION_NOT_BOUND" });
+      return undefined;
+    }
+    const autoPrompt = options.exposeOpenCodeShell !== true;
+    const retriedTask = storage.updateTaskStage(task.id, "planning", new Date().toISOString());
+    appendEvent(storage, task.id, "stage_transitioned", "planning", {
+      reason: "opencode_planning_retry_started",
+      autoPrompt,
+      shellPromptPrepared: !autoPrompt
+    });
+    void startPlanning(storage, options, retriedTask, requirementForTask(storage, task), binding, autoPrompt);
+    return { task: retriedTask, binding, action: "pilot_retry_planning" as const };
+  }
 
   const currentExecutionRunId =
     binding.runtime.currentExecutionRunId ??
@@ -1288,13 +1322,15 @@ async function startPilotExecution(storage: SqliteStorage, options: BuildApiAppO
     runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run },
     updatedAt: new Date().toISOString()
   });
-  return { task: updatedTask, binding: activeBinding, executionRunId: run };
+  return { task: updatedTask, binding: activeBinding, executionRunId: run, action: "pilot_execute_plan" as const };
 }
 
 async function acceptPilotPlanExecution(storage: SqliteStorage, options: BuildApiAppOptions, taskId: string, reply: FastifyReply) {
   const started = await startPilotExecution(storage, options, taskId, reply);
   if (!started) return;
-  return reply.code(202).send({ accepted: true, action: "pilot_execute_plan", task: started.task, executionRunId: started.executionRunId });
+  return reply
+    .code(202)
+    .send({ accepted: true, action: started.action, task: started.task, ...(started.executionRunId ? { executionRunId: started.executionRunId } : {}) });
 }
 
 function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event: VelaOpenCodeEvent, matchedQuestionRecord?: QuestionRequestRecord) {
@@ -1600,9 +1636,12 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
 }
 
 function initialOpenCodePrompt(storage: SqliteStorage, task: Task): string {
+  return `vela: ${requirementForTask(storage, task).trim()}`;
+}
+
+function requirementForTask(storage: SqliteStorage, task: Task): string {
   const event = storage.listEvents(task.id).find((item) => item.type === "message_received");
-  const requirement = typeof event?.payload.requirement === "string" ? event.payload.requirement : task.title;
-  return `vela: ${requirement.trim()}`;
+  return typeof event?.payload.requirement === "string" ? event.payload.requirement : task.title;
 }
 
 function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions, prompt?: string): string {
