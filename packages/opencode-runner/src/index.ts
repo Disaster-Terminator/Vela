@@ -22,6 +22,7 @@ export {
   type PermissionRule
 } from "./permission-profiles.js";
 export {
+  buildPilotPrompt,
   buildVelaArtifactWorkspace,
   parseOpenCodeModelRef,
   toOpenCodeSessionModelRef,

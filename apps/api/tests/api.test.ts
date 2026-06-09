@@ -56,7 +56,7 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("prepares an OpenCode shell task without auto-submitting the requirement prompt", async () => {
+  it("prepares an OpenCode shell task with a manual-send requirement prompt", async () => {
     const calls: string[] = [];
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-"));
     const app = buildApiApp({
@@ -84,8 +84,44 @@ describe("Vela OpenCode-native API", () => {
     expect(created.statusCode).toBe(202);
     expect(created.json().task.stage).toBe("planning");
     expect(calls).toEqual(["planning:manual:Article 增加 status 枚举"]);
-    expect(href.searchParams.get("prompt")).toBeNull();
+    expect(href.searchParams.get("prompt")).toContain("Vela Pilot 任务契约:");
+    expect(href.searchParams.get("prompt")).toContain("Article 增加 status 枚举");
     expect(shellTarget.json()).toMatchObject({ mode: "opencode_app", sessionBound: true });
+    await app.close();
+  });
+
+  it("does not keep pre-filling the manual-send prompt after runtime progress", async () => {
+    const calls: string[] = [];
+    const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-progress-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, `pending-${task.id}`),
+      runtimeAdapter: {
+        async startPlanning() {
+          calls.push("planning");
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 增加 status 枚举" } });
+    await waitFor(() => calls.length === 1);
+    const taskId = created.json().task.id;
+    const initialTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: assistantTextEvent(worktree, "我会先阅读代码。", "ses_manual")
+    });
+    const resumedTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
+
+    expect(new URL(initialTarget.json().href).searchParams.get("prompt")).toContain("Article 增加 status 枚举");
+    expect(new URL(resumedTarget.json().href).searchParams.get("prompt")).toBeNull();
     await app.close();
   });
 
@@ -2116,6 +2152,22 @@ function questionRepliedEvent(worktree: string, answers: string[][]) {
         requestID: "que_plan_decision",
         sessionID: "ses_task",
         answers
+      }
+    }
+  };
+}
+
+function assistantTextEvent(worktree: string, message: string, sessionId = "ses_task") {
+  return {
+    directory: worktree,
+    payload: {
+      type: "message.part.updated",
+      properties: {
+        part: {
+          type: "text",
+          sessionID: sessionId,
+          text: message
+        }
       }
     }
   };
