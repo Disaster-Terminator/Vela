@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import type {
@@ -28,7 +28,9 @@ import { createSqliteStorage, type QuestionRequestRecord, type SqliteStorage } f
 import {
   buildVelaArtifactWorkspace,
   translateOpenCodeEvent,
+  VELA_EXPLORER_AGENT,
   VELA_PLAN_READY_MARKER,
+  VELA_REVIEWER_AGENT,
   type OpenCodeGlobalEvent,
   type OpenCodePermissionRequest,
   type OpenCodeQuestionRequest,
@@ -1546,10 +1548,11 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
     hasVerificationEvidence
   });
   const prHandoffReady = task.stage === "pr_ready" && prReadyGate.ready;
+  const runtime = publicRuntimeBinding(runtimeBinding);
   return {
     task,
     plan,
-    runtime: publicRuntimeBinding(runtimeBinding),
+    runtime: runtime ? { ...runtime, profile: opencodeProfileSnapshot(options) } : null,
     artifacts: artifactsForTask(storage, task.id),
     events,
     timeline: runtimeTimelineFromEvents(events),
@@ -1879,6 +1882,54 @@ function publicRuntimeBinding(binding: TaskRuntimeBinding | undefined) {
     worktree: { branch: binding.worktree.branch, path: binding.worktree.path },
     sessionBound: isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId)
   };
+}
+
+function opencodeProfileSnapshot(options: BuildApiAppOptions) {
+  const profileRoot = resolvePath(options.githubEnv?.VELA_OPENCODE_PROFILE_ROOT?.trim() || process.env.VELA_OPENCODE_PROFILE_ROOT?.trim() || DEFAULT_VELA_OPENCODE_PROFILE_ROOT);
+  const configPath = resolvePath(profileRoot, "xdg/config/opencode/opencode.json");
+  if (!existsSync(configPath)) {
+    return {
+      status: "missing",
+      configExists: false,
+      missingRequiredAgents: [VELA_REVIEWER_AGENT, VELA_EXPLORER_AGENT],
+      promptHashes: {}
+    };
+  }
+  const configContent = readFileSync(configPath, "utf8");
+  const config = parseJsonObject(configContent);
+  const agents = Object.keys(isPlainObject(config.agent) ? config.agent : {});
+  const missingRequiredAgents = [VELA_REVIEWER_AGENT, VELA_EXPLORER_AGENT].filter((agent) => !agents.includes(agent));
+  const promptHashes = Object.fromEntries(
+    ["agents/vela-pilot.md", "agents/vela-reviewer.md", "agents/vela-explorer.md"].map((relativePath) => {
+      const filePath = resolvePath(profileRoot, "xdg/config/opencode", relativePath);
+      return [relativePath, existsSync(filePath) ? shortHash(readFileSync(filePath, "utf8")) : null];
+    })
+  );
+  return {
+    status: missingRequiredAgents.length > 0 ? "stale" : "ok",
+    configExists: true,
+    configHash: shortHash(configContent),
+    agents,
+    missingRequiredAgents,
+    promptHashes
+  };
+}
+
+function shortHash(content: string) {
+  return createHash("sha256").update(content).digest("hex").slice(0, 12);
+}
+
+function parseJsonObject(content: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(content);
+    return isPlainObject(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function taskListItem(storage: SqliteStorage, task: Task) {

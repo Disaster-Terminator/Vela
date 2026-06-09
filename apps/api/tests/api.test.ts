@@ -326,6 +326,49 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("exposes the OpenCode profile fingerprint and missing managed subagents in snapshots", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-profile-fingerprint-worktree-"));
+    const profileRoot = mkdtempSync(join(tmpdir(), "vela-profile-fingerprint-"));
+    const configDir = join(profileRoot, "xdg/config/opencode");
+    mkdirSync(join(configDir, "agents"), { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        agent: {
+          "vela-pilot": {
+            mode: "primary",
+            prompt: "{file:./agents/vela-pilot.md}"
+          },
+          "vela-plan": {
+            mode: "primary",
+            prompt: "{file:./agents/vela-plan.md}"
+          }
+        }
+      })
+    );
+    writeFileSync(join(configDir, "agents/vela-pilot.md"), "# Vela Pilot\n\nold prompt\n");
+
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_OPENCODE_PROFILE_ROOT: profileRoot
+      },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Article 加封面图" } });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/snapshot` });
+
+    expect(snapshot.json().runtime.profile).toMatchObject({
+      status: "stale",
+      configExists: true,
+      missingRequiredAgents: ["vela-reviewer", "vela-explorer"]
+    });
+    expect(snapshot.json().runtime.profile.configHash).toMatch(/^[a-f0-9]{12}$/);
+    expect(snapshot.json().runtime.profile.promptHashes["agents/vela-pilot.md"]).toMatch(/^[a-f0-9]{12}$/);
+    await app.close();
+  });
+
   it("keeps PR creation available when a post-delivery skill question is pending", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-post-delivery-skill-question-"));
     const app = buildApiApp({

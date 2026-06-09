@@ -341,6 +341,37 @@ describe("Codex-like Vela web shell", () => {
     expect(model.runtimeNotice).toContain("缺少运行时绑定");
   });
 
+  it("projects stale OpenCode profile diagnostics as a visible task warning", () => {
+    const model = taskPageViewModelFromSnapshot({
+      task: {
+        id: "task-1",
+        title: "Add cover image",
+        stage: "planning",
+        createdAt: "2026-05-21T00:00:00.000Z",
+        updatedAt: "2026-05-21T00:00:00.000Z"
+      },
+      artifacts: [],
+      events: [],
+      controls: { canAcceptPlan: false, canRun: false, canStop: true, canVerify: false, canRetry: false, canCreatePr: false },
+      runtime: {
+        status: "planning",
+        worktree: { branch: "vela/task-1" },
+        controls: { canSteer: true, canStop: true, canCreatePr: false },
+        profile: {
+          status: "stale",
+          configExists: true,
+          configHash: "abc123def456",
+          missingRequiredAgents: ["vela-reviewer", "vela-explorer"],
+          promptHashes: { "agents/vela-pilot.md": "def456abc123" }
+        }
+      }
+    });
+
+    expect(model.runtimeNotice).toContain("OpenCode profile 可能未重载");
+    expect(model.runtimeNotice).toContain("vela-reviewer");
+    expect(model.runtimeNotice).toContain("vela-explorer");
+  });
+
   it("projects PR-ready gate reasons from task snapshots", () => {
     const model = taskPageViewModelFromSnapshot({
       task: {

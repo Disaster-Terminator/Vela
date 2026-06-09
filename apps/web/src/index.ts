@@ -296,6 +296,14 @@ export type TaskSnapshotDto = {
       canStop: boolean;
       canCreatePr: boolean;
     };
+    profile?: {
+      status: "ok" | "stale" | "missing" | string;
+      configExists: boolean;
+      configHash?: string;
+      agents?: string[];
+      missingRequiredAgents?: string[];
+      promptHashes?: Record<string, string | null>;
+    };
   };
 };
 
@@ -438,6 +446,14 @@ export function taskPageViewModelFromSnapshot(snapshot: TaskSnapshotDto): TaskPa
 
 function runtimeNoticeForSnapshot(snapshot: TaskSnapshotDto): string | undefined {
   if (snapshot.runtime) {
+    const profile = snapshot.runtime.profile;
+    if (profile && profile.status !== "ok") {
+      const missingAgents = profile.missingRequiredAgents?.length
+        ? `缺少 ${profile.missingRequiredAgents.join(", ")}`
+        : "profile 配置缺失或无法读取";
+      const hash = profile.configHash ? `config ${profile.configHash}` : "无 config hash";
+      return `OpenCode profile 可能未重载：${missingAgents}；${hash}。请重启 OpenCode runtime 后再用该 trace 归因提示词或状态机问题。`;
+    }
     return undefined;
   }
   const stage = snapshot.task.stage as string;
