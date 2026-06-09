@@ -702,6 +702,7 @@ describe("Vela OpenCode-native API", () => {
   it("rejects PR creation when plugin verification failed after PR-ready promotion", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-pr-create-failed-verification-"));
     const createPrCalls: CreatePrInput[] = [];
+    const steerCalls: string[] = [];
     const app = buildApiApp({
       databasePath: ":memory:",
       exposeOpenCodeShell: true,
@@ -711,7 +712,9 @@ describe("Vela OpenCode-native API", () => {
         async startPlanning() {
           return { primarySessionRef: { provider: "opencode", rawId: "ses_manual", serverUrl: "http://opencode.test" } };
         },
-        async steer() {},
+        async steer(_binding, message) {
+          steerCalls.push(message);
+        },
         async abort() {},
         async respondPermission() {}
       },
@@ -752,12 +755,19 @@ describe("Vela OpenCode-native API", () => {
 
     const response = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const repair = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr/repair` });
 
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({ code: "TASK_VERIFICATION_FAILED", task: { stage: "needs_repair" } });
     expect(createPrCalls).toEqual([]);
     expect(snapshot.json().controls.canCreatePr).toBe(false);
+    expect(snapshot.json().controls.canRepairPr).toBe(true);
     expect(snapshot.json().pr).toBeNull();
+    expect(repair.statusCode).toBe(202);
+    expect(repair.json()).toMatchObject({ accepted: true, forwardedToExecution: true });
+    expect(steerCalls).toHaveLength(1);
+    expect(steerCalls[0]).toContain("Vela 检测到 PR 交付尚未就绪");
+    expect(steerCalls[0]).toContain("verification_failed");
     await app.close();
   });
 

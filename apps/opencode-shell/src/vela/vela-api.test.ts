@@ -78,12 +78,14 @@ describe("Vela artifact gate API", () => {
           files: {
             plan: ".vela/plan.md",
             pr: ".vela/pr.md",
+            skillProposal: ".vela/skill-proposal.md",
           },
         },
       }),
     ).toEqual([
       { key: "plan", label: "计划", path: ".vela/plan.md" },
       { key: "pr", label: "PR 草稿", path: ".vela/pr.md" },
+      { key: "skillProposal", label: "Skill 草稿", path: ".vela/skill-proposal.md" },
     ])
   })
 
@@ -229,12 +231,20 @@ describe("Vela artifact gate API", () => {
     })
     expect(
       velaPrActionState({
-        task: { stage: "executing" },
-        controls: { canCreatePr: false },
+        task: { stage: "needs_repair" },
+        controls: { canCreatePr: false, canRepairPr: true },
         prReadyGate: { ready: false, reasons: ["missing_pr_handoff", "verification_missing"] },
         pr: null,
       }),
-    ).toEqual({ kind: "none", label: "PR 未就绪：缺少 .vela/pr.md、缺少验证通过证据" })
+    ).toEqual({ kind: "repair", label: "修复 PR", notice: "PR 未就绪：缺少 .vela/pr.md、缺少验证通过证据" })
+    expect(
+      velaPrActionState({
+        task: { stage: "executing" },
+        controls: { canCreatePr: false, canRepairPr: true },
+        prReadyGate: { ready: false, reasons: ["verification_failed"] },
+        pr: null,
+      }),
+    ).toEqual({ kind: "none", label: "PR 未就绪：验证失败" })
     expect(
       velaPrActionState({
         task: { stage: "pr_ready" },

@@ -564,6 +564,25 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     };
   });
 
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/pr/repair", async (request, reply) => {
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
+    if (!task) return taskNotFound(reply);
+    const synced = syncArtifacts(storage, task, options);
+    const currentTask = synced.task;
+    const snapshot = taskSnapshot(storage, options, currentTask);
+    if (!snapshot.controls.canRepairPr) {
+      return reply.code(409).send({ error: "task is not in a repairable PR delivery state", task: currentTask });
+    }
+    const binding = storage.getRuntimeBinding(currentTask.id);
+    if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    if (!options.runtimeAdapter?.steer) return reply.code(409).send({ error: "task session is not bound", code: "TASK_SESSION_NOT_BOUND" });
+    const started = startPrRepairExecution(storage, currentTask, binding);
+    const message = prRepairPrompt(snapshot.prReadyGate);
+    await options.runtimeAdapter.steer(started.binding, message, "deferred");
+    appendEvent(storage, currentTask.id, "message_received", started.task.stage, { message, source: "vela_pr_repair" });
+    return reply.code(202).send({ accepted: true, forwardedToExecution: true, task: started.task, executionRunId: started.executionRunId });
+  });
+
   app.post<{ Params: { id: string }; Body: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
     const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
@@ -1038,6 +1057,50 @@ function taskRepair(task: Task, events: TaskEvent[], runtimeBinding: TaskRuntime
     };
   }
   return undefined;
+}
+
+function isPrRepairable(task: Task, gate: PrReadyGate) {
+  return task.stage === "needs_repair" && !gate.ready;
+}
+
+function startPrRepairExecution(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding) {
+  const run = storage.createExecutionRun({
+    id: randomUUID(),
+    taskId: task.id,
+    worktreeId: binding.worktree.id,
+    opencodeSessionId: binding.runtime.primarySessionRef.rawId,
+    status: "running",
+    startedAt: new Date().toISOString()
+  }).id;
+  const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "pr_delivery_repair_started" });
+  storage.saveArtifact({
+    taskId: task.id,
+    kind: "execution_run",
+    payload: { schemaVersion: "vela.execution_run.v1", taskId: task.id, executionRunId: run, status: "running", reason: "pr_delivery_repair" }
+  });
+  const activeBinding = storage.updateRuntimeBinding(task.id, {
+    runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run },
+    updatedAt: new Date().toISOString()
+  });
+  return { task: updatedTask, binding: activeBinding, executionRunId: run };
+}
+
+function prRepairPrompt(gate: PrReadyGate | undefined) {
+  const reasons = gate?.reasons.length ? gate.reasons.join(", ") : "unknown";
+  return [
+    "Vela 检测到 PR 交付尚未就绪，需要你在同一个 OpenCode session 中修复交付闭环。",
+    "",
+    `未就绪原因: ${reasons}`,
+    "",
+    "请按以下顺序处理:",
+    "1. 重新检查当前 worktree 的代码、测试、commit 和 .vela/pr.md。",
+    "2. 修复缺失或过期的验证证据、测试文件、commit mismatch、PR handoff 或运行时绑定问题。",
+    "3. 必须运行相关测试/构建/类型检查，并确保测试证据写入可跟踪文件或 .vela/pr.md。",
+    "4. 修复后提交必要改动，更新 .vela/pr.md，报告已达到 PR-ready。",
+    "",
+    "不要新开任务或新 session。只有遇到真正 blocking 的用户决策时，才使用 OpenCode question 上浮。"
+  ].join("\n");
 }
 
 function latestRepairReason(events: TaskEvent[]) {
@@ -1576,7 +1639,8 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
       canAcceptPlan: task.stage === "plan_ready",
       canRun: ["plan_ready", "failed"].includes(task.stage),
       canAbort: ["planning", "executing", "waiting_permission", "waiting_question"].includes(task.stage),
-      canCreatePr: prHandoffReady
+      canCreatePr: prHandoffReady,
+      canRepairPr: isPrRepairable(task, prReadyGate)
     },
     shellTarget: taskShellTarget(storage, options, task)
   };

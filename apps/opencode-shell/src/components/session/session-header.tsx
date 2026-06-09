@@ -29,6 +29,7 @@ import { resolveVelaShell } from "@/utils/vela-launch"
 import {
   createVelaPullRequest,
   fetchVelaTaskSnapshot,
+  repairVelaPullRequest,
   velaPrActionState,
   velaTaskBindingNotice,
   type VelaSnapshotStatus,
@@ -181,7 +182,7 @@ export function SessionHeader() {
   })
   const [velaSnapshot, setVelaSnapshot] = createSignal<VelaTaskSnapshot>()
   const [velaSnapshotStatus, setVelaSnapshotStatus] = createSignal<VelaSnapshotStatus>("idle")
-  const [creatingVelaPr, setCreatingVelaPr] = createSignal(false)
+  const [runningVelaPrAction, setRunningVelaPrAction] = createSignal(false)
   const velaPrAction = createMemo(() => velaPrActionState(velaSnapshot()))
   const velaPrReadyNotice = createMemo(() => {
     const action = velaPrAction()
@@ -218,24 +219,38 @@ export function SessionHeader() {
     setVelaSnapshotStatus(snapshot ? "ready" : "error")
   }
 
-  async function createPrFromTitlebar() {
+  async function runVelaPrActionFromTitlebar() {
     const source = velaPrSource()
-    if (!source || creatingVelaPr()) return
-    setCreatingVelaPr(true)
+    const action = velaPrAction()
+    if (!source || runningVelaPrAction()) return
+    setRunningVelaPrAction(true)
     try {
-      const result = await createVelaPullRequest(source.apiUrl, source.taskId)
-      if (!result?.pr) throw new Error("PR 创建失败")
-      await refreshVelaPrAction()
-      showToast({
-        variant: "success",
-        icon: "circle-check",
-        title: "PR 已创建",
-        description: result.pr.url ?? source.taskId,
-      })
+      if (action.kind === "create") {
+        const result = await createVelaPullRequest(source.apiUrl, source.taskId)
+        if (!result?.pr) throw new Error("PR 创建失败")
+        await refreshVelaPrAction()
+        showToast({
+          variant: "success",
+          icon: "circle-check",
+          title: "PR 已创建",
+          description: result.pr.url ?? source.taskId,
+        })
+      }
+      if (action.kind === "repair") {
+        const result = await repairVelaPullRequest(source.apiUrl, source.taskId)
+        if (!result?.accepted) throw new Error("PR 修复请求失败")
+        await refreshVelaPrAction()
+        showToast({
+          variant: "success",
+          icon: "circle-check",
+          title: "已请求修复 PR",
+          description: action.notice ?? source.taskId,
+        })
+      }
     } catch (err: unknown) {
       showRequestError(language, err)
     } finally {
-      setCreatingVelaPr(false)
+      setRunningVelaPrAction(false)
     }
   }
 
@@ -530,11 +545,11 @@ export function SessionHeader() {
                               icon="github"
                               class="h-5 px-1.5 gap-1 shrink-0 border-none shadow-none"
                               data-vela-create-pr
-                              disabled={creatingVelaPr()}
-                              onClick={() => void createPrFromTitlebar()}
-                              aria-label="创建 PR"
+                              disabled={runningVelaPrAction()}
+                              onClick={() => void runVelaPrActionFromTitlebar()}
+                              aria-label={velaPrAction().label ?? "Vela PR"}
                             >
-                              <span class="text-11-regular">{creatingVelaPr() ? "创建中" : "创建 PR"}</span>
+                              <span class="text-11-regular">{runningVelaPrAction() ? "处理中" : (velaPrAction().label ?? "创建 PR")}</span>
                             </Button>
                           }
                         >

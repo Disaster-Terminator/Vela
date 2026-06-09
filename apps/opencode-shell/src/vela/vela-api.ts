@@ -46,6 +46,7 @@ export type VelaTaskSnapshot = {
   }
   controls?: {
     canCreatePr?: boolean
+    canRepairPr?: boolean
   }
   prReadyGate?: VelaPrReadyGate
   pr?: {
@@ -78,6 +79,7 @@ export type VelaPrReadyGate = {
 export type VelaPrAction =
   | { kind: "none"; label?: string }
   | { kind: "create"; label: "创建 PR" }
+  | { kind: "repair"; label: "修复 PR"; notice?: string }
   | { kind: "view"; label: "查看 PR"; url: string }
 
 export type VelaSnapshotStatus = "idle" | "loading" | "ready" | "error"
@@ -161,6 +163,21 @@ export async function createVelaPullRequest(
   return (await response.json()) as { pr?: { url?: string | null; status?: string } }
 }
 
+export async function repairVelaPullRequest(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ accepted?: boolean; forwardedToExecution?: boolean } | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/pr/repair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  })
+  if (!response.ok) return undefined
+  return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean }
+}
+
 export async function postVelaRuntimeEvent(
   velaApiUrl: string,
   taskId: string,
@@ -185,6 +202,7 @@ export function velaPrActionState(snapshot: VelaTaskSnapshot | undefined): VelaP
   if (url) return { kind: "view", label: "查看 PR", url }
   if (snapshot?.controls?.canCreatePr) return { kind: "create", label: "创建 PR" }
   const notice = snapshot?.prReadyGate && !snapshot.prReadyGate.ready ? velaPrReadyGateNotice(snapshot.prReadyGate) : undefined
+  if (snapshot?.task.stage === "needs_repair" && snapshot.controls?.canRepairPr) return { kind: "repair", label: "修复 PR", notice }
   return notice ? { kind: "none", label: notice } : { kind: "none" }
 }
 
@@ -230,6 +248,7 @@ export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {
 const artifactWorkspaceLabels: Record<string, string> = {
   plan: "计划",
   pr: "PR 草稿",
+  skillProposal: "Skill 草稿",
 }
 
 export function artifactWorkspaceEntries(gates: Pick<VelaArtifactGates, "artifactWorkspace">): VelaArtifactWorkspaceEntry[] {
