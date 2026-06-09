@@ -373,7 +373,14 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     let session = input.info()
     if (!session && isNewSession) {
       const created = await client.session
-        .create()
+        .create({
+          agent: currentAgent.name,
+          model: {
+            providerID: currentModel.provider.id,
+            id: currentModel.id,
+            variant,
+          },
+        })
         .then((x) => x.data ?? undefined)
         .catch((err) => {
           showToast({
