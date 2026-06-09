@@ -1033,7 +1033,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
       markDeliverySessionFromReadyPlan(event.properties?.sessionID, directory, plannedVerificationBySession, deliverySessions)
       return
     }
-    if (event.type === "complete" || event.type === "session.idle") {
+    if (event.type === "session.idle") {
       // Check whether any delivery segment had edits without verification.
       for (const sid of editedSessions) {
         if (deliverySessions.has(sid) && failedVerificationBySession.has(sid)) {

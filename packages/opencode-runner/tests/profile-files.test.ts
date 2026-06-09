@@ -423,7 +423,7 @@ describe("Vela OpenCode profile files", () => {
       { args: {}, state: { structured: { exitCode: 0 } } }
     );
 
-    await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
+    await expect(hooks["event"]({ event: { type: "session.idle" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
   });
 
   it("allows Vela Pilot worktree edits without phase-based write isolation", async () => {
@@ -609,7 +609,7 @@ describe("Vela OpenCode profile files", () => {
     expect(plugin).toContain("Vela 交付 session 在没有验证的情况下结束");
   });
 
-  it("checks verification status on complete event and fails if edits exist but no verification was run", async () => {
+  it("checks verification status on idle event and fails if edits exist but no verification was run", async () => {
     const taskId = "task-for-event-check";
     const sessionID = "ses_build_event";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-event-test-"));
@@ -641,7 +641,7 @@ describe("Vela OpenCode profile files", () => {
 
       // End session without verification -> should throw error and write flag file
       await expect(
-        hooks["event"]({ event: { type: "complete" } })
+        hooks["event"]({ event: { type: "session.idle" } })
       ).rejects.toThrow("Vela 交付 session 在没有验证的情况下结束");
 
       const flagPath = join(worktree, ".vela", "verification-status.json");
@@ -652,7 +652,42 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires delivery sessions to create a local commit before completion", async () => {
+  it("does not treat OpenCode complete events as delivery-terminal", async () => {
+    const taskId = "task-for-non-terminal-complete";
+    const sessionID = "ses_non_terminal_complete";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-non-terminal-complete-"));
+    const worktree = join(root, taskId);
+    writePlan(worktree);
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-non-terminal-complete.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const originalApiUrl = process.env.VELA_API_URL;
+    process.env.VELA_API_URL = "http://vela.test/";
+    try {
+      const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+      const hooks = await plugin.default({
+        directory: worktree,
+        fetch: async () =>
+          new Response(JSON.stringify({ task: { id: taskId, stage: "executing" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+      });
+
+      await markDeliveryFromQuestion(hooks, sessionID);
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
+
+      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      expect(existsSync(join(worktree, ".vela", "verification-status.json"))).toBe(false);
+    } finally {
+      if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
+      else process.env.VELA_API_URL = originalApiUrl;
+    }
+  });
+
+  it("requires delivery sessions to create a local commit before idle completion", async () => {
     const taskId = "task-for-commit-check";
     const sessionID = "ses_build_commit_check";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-commit-check-"));
@@ -684,7 +719,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有本地 git commit");
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).rejects.toThrow("没有本地 git commit");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -736,7 +771,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("marks delivery verification passed when completion evidence is complete", async () => {
+  it("marks delivery verification passed when delivery evidence is complete", async () => {
     const taskId = "task-for-passed-verification-check";
     const sessionID = "ses_passed_verification_check";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-passed-verification-"));
@@ -772,7 +807,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
       const flagPath = join(worktree, ".vela", "verification-status.json");
       expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
         verified: true,
@@ -840,7 +875,7 @@ describe("Vela OpenCode profile files", () => {
         reason: "Delivery verification passed."
       });
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
       expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
         verified: true,
         taskId,
@@ -890,7 +925,7 @@ describe("Vela OpenCode profile files", () => {
       await hooks["tool.execute.before"]({ tool: "write", sessionID, callID: "call_pr_handoff" }, { args: { filePath: ".vela/pr.md" } });
       writePrHandoff(worktree);
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
       const flagPath = join(worktree, ".vela", "verification-status.json");
       expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
         verified: true,
@@ -929,7 +964,7 @@ describe("Vela OpenCode profile files", () => {
       { state: { structured: { exitCode: 0 } } }
     );
 
-    await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+    await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
     const flagPath = join(worktree, ".vela", "verification-status.json");
     expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
       verified: true,
@@ -963,7 +998,7 @@ describe("Vela OpenCode profile files", () => {
       { state: { structured: { exitCode: 0 } } }
     );
 
-    await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+    await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
   });
 
   it("requires delivery sessions to write the PR handoff after committing", async () => {
@@ -1002,7 +1037,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("没有 .vela/pr.md");
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).rejects.toThrow("没有 .vela/pr.md");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -1147,7 +1182,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).rejects.toThrow("Missing planned verification commands: pnpm test");
 
       await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_test_edit" }, { args: { filePath: "src/app.test.ts" } });
       await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_test_verify", command: "pnpm test" }, { args: {} });
@@ -1160,7 +1195,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
       writePrHandoff(worktree);
-      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
@@ -1220,14 +1255,14 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
 
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("验证命令失败：npm test");
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).rejects.toThrow("验证命令失败：npm test");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;
     }
   });
 
-  it("warns but does not block delivery completion when the Vela plan checklist was not updated", async () => {
+  it("warns but does not block delivery idle completion when the Vela plan checklist was not updated", async () => {
     const taskId = "task-for-plan-checkbox";
     const sessionID = "ses_build_plan_checkbox";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-plan-checkbox-"));
@@ -1279,7 +1314,7 @@ describe("Vela OpenCode profile files", () => {
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
       writePrHandoff(worktree);
-      await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      await expect(hooks["event"]({ event: { type: "session.idle" } })).resolves.toBeUndefined();
       expect(readFileSync(join(worktree, ".vela", "workflow-warnings.json"), "utf8")).toContain("Vela 计划 checklist 未更新");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
