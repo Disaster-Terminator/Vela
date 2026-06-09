@@ -5,16 +5,63 @@ import { fileURLToPath } from "node:url";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+export function committerHelpText() {
+  return [
+    "Vela committer",
+    "",
+    "Usage:",
+    "  scripts/committer --add <file...> -- -m \"<type>: <message>\"",
+    "  scripts/committer -m \"<type>: <message>\"",
+    "",
+    "What it does:",
+    "  1. With --add, stages only the explicit files before -- using git add -- <file...>.",
+    "  2. It never runs git add . and never stages unrelated files implicitly.",
+    "  3. It checks git status --short, then runs git commit with the args after --.",
+    "  4. It prints the committed short SHA on success.",
+    "",
+    "Use --add unless you have already staged the exact files yourself.",
+    "",
+    "Examples:",
+    "  scripts/committer --add apps/api/src/index.ts apps/api/tests/api.test.ts -- -m \"fix: 收敛 PR-ready 门禁\"",
+    "  scripts/committer -m \"docs: 更新 Vela 状态机说明\"",
+    "",
+    "Common mistakes:",
+    "  - Missing -- after --add: the script cannot tell where file paths end and git commit args begin.",
+    "  - Assuming commit auto-stages changes: it does not unless --add is provided."
+  ].join("\n");
+}
+
+export function pusherHelpText() {
+  return [
+    "Vela pusher",
+    "",
+    "Usage:",
+    "  scripts/pusher [git push args]",
+    "",
+    "What it does, in order:",
+    "  1. git pull --rebase",
+    "  2. bd dolt push",
+    "  3. git push [git push args]",
+    "  4. git status --short --branch",
+    "",
+    "The workflow fails if the repository is dirty or still ahead/behind after push.",
+    "",
+    "Examples:",
+    "  scripts/pusher origin main",
+    "  scripts/pusher"
+  ].join("\n");
+}
+
 export function runCommitterWorkflow(args, options = {}) {
   const ctx = workflowContext(options);
   if (!args.length) {
-    ctx.error("Usage: node scripts/committer [--add <file...> --] [git commit args]");
+    ctx.error(committerHelpText());
     return { status: 2 };
   }
   const parsed = parseCommitterArgs(args);
   if (parsed.error) {
     ctx.error(parsed.error);
-    ctx.error("Usage: node scripts/committer [--add <file...> --] [git commit args]");
+    ctx.error(committerHelpText());
     return { status: 2 };
   }
 

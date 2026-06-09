@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runQualityGate } from "../../../scripts/quality-gate-lib.mjs";
-import { runCommitterWorkflow, runPusherWorkflow } from "../../../scripts/git-workflow.mjs";
+import { committerHelpText, pusherHelpText, runCommitterWorkflow, runPusherWorkflow } from "../../../scripts/git-workflow.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -119,6 +119,15 @@ describe("workflow automation scripts", () => {
     expect(logs.at(-1)).toBe("[committer] committed abc1234");
   });
 
+  it("documents committer staging semantics in the help output", () => {
+    const help = committerHelpText();
+
+    expect(help).toContain("scripts/committer --add <file...> --");
+    expect(help).toContain("stages only the explicit files");
+    expect(help).toContain("never runs git add .");
+    expect(help).toContain("does not unless --add is provided");
+  });
+
   it("stages only explicit files when committer receives --add", () => {
     const logs = [];
     const { calls, spawnSync } = spawnStub([
@@ -172,5 +181,14 @@ describe("workflow automation scripts", () => {
       "[pusher] ok git push",
       "[pusher] clean and up to date"
     ]);
+  });
+
+  it("documents pusher ordering and clean-worktree checks in the help output", () => {
+    const help = pusherHelpText();
+
+    expect(help).toContain("git pull --rebase");
+    expect(help).toContain("bd dolt push");
+    expect(help).toContain("git push [git push args]");
+    expect(help).toContain("fails if the repository is dirty");
   });
 });
