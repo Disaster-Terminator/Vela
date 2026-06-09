@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { VELA_EXPLORER_AGENT, VELA_REVIEWER_AGENT } from "./workflow-ids.js";
 
 export type OpenCodeStage = "planning" | "execution";
 export type OpenCodePermissionMode = "pilot" | "legacy_planning";
@@ -50,7 +51,8 @@ const pilotRules: ReadonlyArray<PermissionRule> = Object.freeze([
   { permission: "bash", pattern: "rm *", action: "ask" },
   { permission: "external_directory", pattern: "/tmp/opencode/**", action: "allow" },
   { permission: "external_directory", pattern: "*", action: "deny" },
-  { permission: "task", pattern: "*", action: "deny" },
+  { permission: "task", pattern: VELA_EXPLORER_AGENT, action: "allow" },
+  { permission: "task", pattern: VELA_REVIEWER_AGENT, action: "allow" },
   { permission: "todowrite", pattern: "*", action: "deny" }
 ]);
 

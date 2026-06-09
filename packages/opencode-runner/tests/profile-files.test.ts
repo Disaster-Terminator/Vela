@@ -74,7 +74,11 @@ describe("Vela OpenCode profile files", () => {
         write: "allow",
         question: "allow",
         skill: "allow",
-        task: "allow"
+        task: {
+          [VELA_EXPLORER_AGENT]: "allow",
+          [VELA_REVIEWER_AGENT]: "allow",
+          "*": "deny"
+        }
       }
     });
     expect(config.agent[VELA_PILOT_AGENT].hidden).toBeUndefined();
@@ -93,7 +97,7 @@ describe("Vela OpenCode profile files", () => {
     const explorer = files.find((file) => file.path === "agents/vela-explorer.md")!.content;
 
     expect(config.agent[VELA_REVIEWER_AGENT]).toMatchObject({
-      mode: "primary",
+      mode: "subagent",
       hidden: true,
       prompt: "{file:./agents/vela-reviewer.md}",
       permission: {
@@ -106,7 +110,7 @@ describe("Vela OpenCode profile files", () => {
       }
     });
     expect(config.agent[VELA_EXPLORER_AGENT]).toMatchObject({
-      mode: "primary",
+      mode: "subagent",
       hidden: true,
       prompt: "{file:./agents/vela-explorer.md}",
       permission: {

@@ -31,7 +31,11 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
                 write: "allow",
                 question: "allow",
                 skill: "allow",
-                task: "allow"
+                task: {
+                  [VELA_EXPLORER_AGENT]: "allow",
+                  [VELA_REVIEWER_AGENT]: "allow",
+                  "*": "deny"
+                }
               }
             },
             [VELA_PLANNER_AGENT]: {
@@ -39,7 +43,7 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
               prompt: "{file:./agents/vela-plan.md}"
             },
             [VELA_REVIEWER_AGENT]: {
-              mode: "primary",
+              mode: "subagent",
               hidden: true,
               prompt: "{file:./agents/vela-reviewer.md}",
               permission: {
@@ -52,7 +56,7 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
               }
             },
             [VELA_EXPLORER_AGENT]: {
-              mode: "primary",
+              mode: "subagent",
               hidden: true,
               prompt: "{file:./agents/vela-explorer.md}",
               permission: {

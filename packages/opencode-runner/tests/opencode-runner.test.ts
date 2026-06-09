@@ -143,7 +143,7 @@ describe("OpenCode runner adapter", () => {
 
     expect(calls).toEqual([
       "factory:http://127.0.0.1:4096:/tmp/vela-worktree",
-      "create:Task root:18",
+      "create:Task root:19",
       "prompt:ses_sdk:build",
       "status",
       "abort:ses_sdk",
@@ -785,9 +785,22 @@ describe("OpenCode runner adapter", () => {
         { permission: "bash", pattern: "pnpm add *", action: "ask" },
         { permission: "bash", pattern: "git push*", action: "ask" },
         { permission: "external_directory", pattern: "/tmp/opencode/**", action: "allow" },
-        { permission: "external_directory", pattern: "*", action: "deny" }
+        { permission: "external_directory", pattern: "*", action: "deny" },
+        { permission: "task", pattern: "vela-explorer", action: "allow" },
+        { permission: "task", pattern: "vela-reviewer", action: "allow" }
       ])
     );
+    expect(buildPilotPermissionRules()).not.toContainEqual({ permission: "task", pattern: "*", action: "deny" });
+  });
+
+  it("keeps native Pilot gate tools available in the session overlay", () => {
+    const rules = buildPilotPermissionRules();
+
+    expect(rules).toContainEqual({ permission: "question", pattern: "*", action: "allow" });
+    expect(rules).toContainEqual({ permission: "task", pattern: "vela-explorer", action: "allow" });
+    expect(rules).toContainEqual({ permission: "task", pattern: "vela-reviewer", action: "allow" });
+    expect(rules).not.toContainEqual({ permission: "question", pattern: "*", action: "deny" });
+    expect(rules).not.toContainEqual({ permission: "task", pattern: "*", action: "deny" });
   });
 
   it("allows the current task plan file through both relative and absolute planner paths", () => {
