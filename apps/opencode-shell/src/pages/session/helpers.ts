@@ -31,7 +31,7 @@ export const createSessionTabs = (input: TabsInput) => {
     () => context() || input.tabs().active() === "context" || input.tabs().all().includes("context"),
   )
   const artifactsOpen = createMemo(
-    () => artifacts() && (input.tabs().active() === "artifact" || input.tabs().all().includes("artifact")),
+    () => artifacts() || input.tabs().active() === "artifact" || input.tabs().all().includes("artifact"),
   )
   const openedTabs = createMemo(
     () => {

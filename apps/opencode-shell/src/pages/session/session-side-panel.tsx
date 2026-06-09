@@ -69,12 +69,14 @@ export function SessionSidePanel(props: {
 
   const reviewOpen = createMemo(() => isDesktop() && view().reviewPanel.opened())
   const artifactsAvailable = createMemo(() => !!props.velaArtifact?.taskId && !!props.velaArtifact?.apiUrl)
+  const artifactPanelOpen = createMemo(() => isDesktop() && artifactsAvailable())
   const fileOpen = createMemo(() => isDesktop() && shown() && layout.fileTree.opened())
-  const open = createMemo(() => reviewOpen() || fileOpen())
+  const contentOpen = createMemo(() => reviewOpen() || artifactPanelOpen())
+  const open = createMemo(() => contentOpen() || fileOpen())
   const reviewTab = createMemo(() => isDesktop())
   const panelWidth = createMemo(() => {
     if (!open()) return "0px"
-    if (reviewOpen()) return `calc(100% - ${layout.session.width()}px)`
+    if (contentOpen()) return `calc(100% - ${layout.session.width()}px)`
     return `${layout.fileTree.width()}px`
   })
   const treeWidth = createMemo(() => (fileOpen() ? `${layout.fileTree.width()}px` : "0px"))
@@ -230,11 +232,11 @@ export function SessionSidePanel(props: {
         <Show when={open()}>
           <div class="size-full flex border-l border-border-weaker-base">
             <div
-              aria-hidden={!reviewOpen()}
-              inert={!reviewOpen()}
+              aria-hidden={!contentOpen()}
+              inert={!contentOpen()}
               class="relative min-w-0 h-full flex-1 overflow-hidden bg-background-base"
               classList={{
-                "pointer-events-none": !reviewOpen(),
+                "pointer-events-none": !contentOpen(),
               }}
             >
               <div class="size-full min-w-0 h-full bg-background-base">
@@ -374,7 +376,7 @@ export function SessionSidePanel(props: {
               >
                 <div
                   class="h-full flex flex-col overflow-hidden group/filetree"
-                  classList={{ "border-l border-border-weaker-base": reviewOpen() }}
+                  classList={{ "border-l border-border-weaker-base": contentOpen() }}
                 >
                   <Tabs
                     variant="pill"

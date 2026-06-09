@@ -4,6 +4,30 @@ import { createStore } from "solid-js/store"
 import { createSessionTabs } from "./helpers"
 
 describe("createSessionTabs Vela artifacts", () => {
+  test("pins available Vela artifacts as the default shell panel tab", () => {
+    createRoot((dispose) => {
+      const [state] = createStore({
+        active: undefined as string | undefined,
+        all: [] as string[],
+      })
+      const tabs = createMemo(() => ({ active: () => state.active, all: () => state.all }))
+      const result = createSessionTabs({
+        tabs,
+        pathFromTab: () => undefined,
+        normalizeTab: (tab) => tab,
+        artifacts: () => true,
+        context: () => true,
+        review: () => true,
+        hasReview: () => true,
+      })
+
+      expect(result.artifactsOpen()).toBe(true)
+      expect(result.activeTab()).toBe("artifact")
+      expect(result.closableTab()).toBeUndefined()
+      dispose()
+    })
+  })
+
   test("treats Vela artifacts as a shell panel tab instead of a file tab", () => {
     createRoot((dispose) => {
       const [state] = createStore({
