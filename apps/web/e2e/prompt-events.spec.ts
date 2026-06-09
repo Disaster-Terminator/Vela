@@ -537,9 +537,17 @@ test("live harness submits the prefilled Vela OpenCode composer", async ({ page 
     </main>
     <script>
       window.__submitted = false;
+      const editor = document.querySelector('[data-component="prompt-input"]');
       document.querySelector("form").addEventListener("submit", (event) => {
         event.preventDefault();
         window.__submitted = true;
+        editor.textContent = "";
+      });
+      editor.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          document.querySelector("form").requestSubmit();
+        }
       });
     </script>
   `);
@@ -547,7 +555,7 @@ test("live harness submits the prefilled Vela OpenCode composer", async ({ page 
   const recorder = { push: (event: string) => observations.push(event) };
   await expect(submitPrefilledOpenCodePrompt(page, recorder)).resolves.toBe(true);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __submitted?: boolean }).__submitted)).toBe(true);
-  expect(observations).toEqual(expect.arrayContaining(["opencode_prefilled_prompt_submitted"]));
+  expect(observations).toEqual(expect.arrayContaining(["opencode_prefilled_prompt_enter_pressed", "opencode_prefilled_prompt_submitted"]));
 });
 
 test("live harness defers Vela plan decision questions until plan-ready mode", async ({ page }) => {

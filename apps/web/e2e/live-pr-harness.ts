@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 export type LiveAgentRecorder = {
   push(event: string, data?: Record<string, unknown>): void;
@@ -130,6 +130,14 @@ export async function submitPrefilledOpenCodePrompt(page: Page, recorder: LiveAg
     return false;
   }
 
+  await editor.click();
+  await editor.press("Enter");
+  recorder.push("opencode_prefilled_prompt_enter_pressed", { preview: text.slice(0, 120) });
+  if (await promptTextChanged(editor, text)) {
+    recorder.push("opencode_prefilled_prompt_submitted", { method: "enter", preview: text.slice(0, 120) });
+    return true;
+  }
+
   const send = scope.locator('[data-action="prompt-submit"]').last();
   if (!(await send.isVisible({ timeout: 10_000 }).catch(() => false))) {
     recorder.push("opencode_prefilled_prompt_send_missing");
@@ -141,8 +149,14 @@ export async function submitPrefilledOpenCodePrompt(page: Page, recorder: LiveAg
   }
 
   await send.click();
-  recorder.push("opencode_prefilled_prompt_submitted", { preview: text.slice(0, 120) });
-  return true;
+  recorder.push("opencode_prefilled_prompt_button_clicked", { preview: text.slice(0, 120) });
+  if (await promptTextChanged(editor, text)) {
+    recorder.push("opencode_prefilled_prompt_submitted", { method: "button", preview: text.slice(0, 120) });
+    return true;
+  }
+
+  recorder.push("opencode_prefilled_prompt_not_cleared", { preview: text.slice(0, 120) });
+  return false;
 }
 
 export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
@@ -154,6 +168,16 @@ export async function approveVisiblePermissionOnce(page: Page, recorder: LiveAge
   recorder.push("permission_allow_once_clicked");
   await permission.waitFor({ state: "hidden", timeout: 30_000 }).catch(() => undefined);
   return true;
+}
+
+async function promptTextChanged(editor: Locator, previous: string): Promise<boolean> {
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    const current = ((await editor.textContent().catch(() => "")) ?? "").trim();
+    if (current !== previous) return true;
+    await editor.page().waitForTimeout(100);
+  }
+  return false;
 }
 
 export async function createPrFromVisibleButton(page: Page, recorder: LiveAgentRecorder = noopRecorder): Promise<boolean> {
