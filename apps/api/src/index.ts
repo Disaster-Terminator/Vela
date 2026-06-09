@@ -26,7 +26,6 @@ import {
 } from "@vela/core";
 import { createSqliteStorage, type QuestionRequestRecord, type SqliteStorage } from "@vela/storage";
 import {
-  buildPilotPrompt,
   buildVelaArtifactWorkspace,
   translateOpenCodeEvent,
   VELA_PLAN_READY_MARKER,
@@ -1664,7 +1663,11 @@ function launchPromptForTask(storage: SqliteStorage, options: BuildApiAppOptions
   if (!preparedForManualSend) return undefined;
   const hasRuntimeProgress = events.some((event) => event.type === "runtime_event" || event.type === "permission_requested" || event.payload.subtype === "question_requested");
   if (hasRuntimeProgress) return undefined;
-  return buildPilotPrompt(task, requirementForTask(storage, task));
+  return initialOpenCodePrompt(storage, task);
+}
+
+function initialOpenCodePrompt(storage: SqliteStorage, task: Task): string {
+  return `vela: ${requirementForTask(storage, task).trim()}`;
 }
 
 function opencodeAppSessionHref(base: string, binding: TaskRuntimeBinding, task: Task, options: BuildApiAppOptions, launchPrompt?: string): string {

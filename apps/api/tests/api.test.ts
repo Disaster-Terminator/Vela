@@ -84,8 +84,7 @@ describe("Vela OpenCode-native API", () => {
     expect(created.statusCode).toBe(202);
     expect(created.json().task.stage).toBe("planning");
     expect(calls).toEqual(["planning:manual:Article 增加 status 枚举"]);
-    expect(href.searchParams.get("prompt")).toContain("Vela Pilot 任务契约:");
-    expect(href.searchParams.get("prompt")).toContain("Article 增加 status 枚举");
+    expect(href.searchParams.get("prompt")).toBe("vela: Article 增加 status 枚举");
     expect(shellTarget.json()).toMatchObject({ mode: "opencode_app", sessionBound: true });
     await app.close();
   });
@@ -120,7 +119,7 @@ describe("Vela OpenCode-native API", () => {
     });
     const resumedTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
 
-    expect(new URL(initialTarget.json().href).searchParams.get("prompt")).toContain("Article 增加 status 枚举");
+    expect(new URL(initialTarget.json().href).searchParams.get("prompt")).toBe("vela: Article 增加 status 枚举");
     expect(new URL(resumedTarget.json().href).searchParams.get("prompt")).toBeNull();
     await app.close();
   });
