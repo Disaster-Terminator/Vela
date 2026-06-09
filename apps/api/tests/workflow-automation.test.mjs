@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runQualityGate } from "../../../scripts/quality-gate-lib.mjs";
@@ -17,11 +18,17 @@ function spawnStub(results = []) {
 }
 
 describe("workflow automation scripts", () => {
-  it("keeps GitHub CI quality gates quiet and allows Bun postinstall", () => {
+  it("splits GitHub CI quality gates and keeps live acceptance out of cloud CI", () => {
     const workflow = readFileSync(resolve(repoRoot, ".github/workflows/quality-gates.yml"), "utf8");
     const workspace = readFileSync(resolve(repoRoot, "pnpm-workspace.yaml"), "utf8");
 
-    expect(workflow).toContain("pnpm run gate:ci -- --quiet");
+    expect(workflow).toContain("pnpm run gate:ci:typecheck -- --quiet");
+    expect(workflow).toContain("pnpm run gate:ci:test -- --quiet");
+    expect(workflow).toContain("pnpm run gate:ci:build -- --quiet");
+    expect(workflow).not.toContain("pnpm run gate:ci -- --quiet");
+    expect(workflow).not.toContain("acceptance:live-pr");
+    expect(workflow).toContain("VELA_QUALITY_GATE_ARTIFACT_DIR");
+    expect(workflow).toContain("actions/upload-artifact");
     expect(workspace).toMatch(/onlyBuiltDependencies:[\s\S]*-\s+"?bun"?/);
   });
 
@@ -51,26 +58,45 @@ describe("workflow automation scripts", () => {
     expect(calls.every((call) => call.options.stdio === "pipe")).toBe(true);
   });
 
-  it("prints captured output when a quiet quality gate fails", () => {
+  it("tails captured output and stores full logs when a quiet quality gate fails", () => {
     const logs = [];
     const errors = [];
+    const artifactDir = mkdtempSync(resolve(tmpdir(), "vela-quality-gate-"));
+    const noisyStdout = Array.from({ length: 80 }, (_, index) => `stdout line ${index + 1}`).join("\n");
+    const noisyStderr = Array.from({ length: 80 }, (_, index) => `stderr line ${index + 1}`).join("\n");
     const { spawnSync } = spawnStub([
-      { status: 1, stdout: "failing test output\n", stderr: "stack trace\n" }
+      { status: 1, stdout: `${noisyStdout}\n`, stderr: `${noisyStderr}\n` }
     ]);
 
-    const result = runQualityGate("pre-push", {
-      quiet: true,
-      spawnSync,
-      log: (line) => logs.push(line),
-      error: (line) => errors.push(line),
-      env: {}
-    });
+    try {
+      const result = runQualityGate("pre-push", {
+        quiet: true,
+        spawnSync,
+        log: (line) => logs.push(line),
+        error: (line) => errors.push(line),
+        env: {},
+        artifactDir,
+        outputTailLines: 5
+      });
 
-    expect(result.status).toBe(1);
-    expect(logs).toEqual(["[quality-gate] pre-push: running 2 checks"]);
-    expect(errors.join("\n")).toContain("failed pnpm run test");
-    expect(errors.join("\n")).toContain("failing test output");
-    expect(errors.join("\n")).toContain("stack trace");
+      expect(result.status).toBe(1);
+      expect(logs).toEqual(["[quality-gate] pre-push: running 2 checks"]);
+      const errorText = errors.join("\n");
+      expect(errorText).toContain("failed pnpm run test");
+      expect(errorText).toContain("full log:");
+      expect(errorText).toContain("stdout line 80");
+      expect(errorText).toContain("stderr line 80");
+      expect(errorText).not.toContain("stdout line 1");
+      expect(errorText).not.toContain("stderr line 1");
+
+      const artifactPath = errors.join("\n").match(/full log: (.+\.log)/)?.[1];
+      expect(artifactPath).toBeTruthy();
+      const artifact = readFileSync(artifactPath, "utf8");
+      expect(artifact).toContain("stdout line 1");
+      expect(artifact).toContain("stderr line 1");
+    } finally {
+      rmSync(artifactDir, { recursive: true, force: true });
+    }
   });
 
   it("refreshes the OpenCode profile in post-commit gates without disposing active task instances", () => {

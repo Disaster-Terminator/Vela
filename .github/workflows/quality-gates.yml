@@ -9,6 +9,9 @@ on:
 jobs:
   quality-gates:
     runs-on: ubuntu-latest
+    env:
+      VELA_QUALITY_GATE_ARTIFACT_DIR: .vela/evidence/ci-quality-gates
+      VELA_QUALITY_GATE_TAIL_LINES: "120"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -19,4 +22,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run gate:ci -- --quiet
+      - name: Typecheck
+        run: pnpm run gate:ci:typecheck -- --quiet
+      - name: Tests
+        run: pnpm run gate:ci:test -- --quiet
+      - name: Build
+        run: pnpm run gate:ci:build -- --quiet
+      - name: Upload quality gate logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-gate-logs
+          path: .vela/evidence/ci-quality-gates
+          if-no-files-found: ignore
