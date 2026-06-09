@@ -114,6 +114,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_PLAYWRIGHT_REPORT_DIR: playwrightReportDir,
       VELA_LIVE_RUN_ROOT: runDir,
       VELA_OPENCODE_PROFILE_ROOT: profileRoot,
+      VELA_WORKTREE_REFRESH_BASE: "0",
       ...pickOpenCodeRuntimeEnv(env),
       ...(sandboxRepoPath ? { VELA_SANDBOX_REPO_PATH: sandboxRepoPath } : {}),
       VELA_WORKTREE_ROOT: resolve(runDir, "worktrees"),

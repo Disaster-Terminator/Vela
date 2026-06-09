@@ -51,6 +51,7 @@ describe("live PR async runner script", () => {
       VELA_EVIDENCE_DIR: "/repo/.vela-live-runs/live-test/evidence",
       VELA_LIVE_RUN_ROOT: "/repo/.vela-live-runs/live-test",
       VELA_OPENCODE_PROFILE_ROOT: "/repo/.vela-live-runs/live-test/opencode-profile",
+      VELA_WORKTREE_REFRESH_BASE: "0",
       VELA_SANDBOX_REPO_PATH: "/sandbox",
       VELA_WORKTREE_ROOT: "/repo/.vela-live-runs/live-test/worktrees",
       VELA_TASK_ARTIFACT_ROOT: ".vela"
