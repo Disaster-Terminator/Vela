@@ -490,7 +490,11 @@ describe("API server environment", () => {
     expect(body.parts?.[0]?.text).toContain("调用计划后置 `question` 前必须确认 `.vela/plan.md` 已包含 `<!-- vela:plan-ready -->`");
     expect(body.parts?.[0]?.text).toContain("提问必须面向 PM");
     expect(body.parts?.[0]?.text).toContain("产品语义、验收标准、政策取舍");
+    expect(body.parts?.[0]?.text).toContain("提问前先做 owner check");
+    expect(body.parts?.[0]?.text).toContain("agent 拥有的实现决策必须按仓库约束推断");
     expect(body.parts?.[0]?.text).toContain("不要问 PM 选择后端路由名");
+    expect(body.parts?.[0]?.text).toContain("不要问“POST/DELETE 还是 toggle 端点”");
+    expect(body.parts?.[0]?.text).toContain("点赞 API 路由风格");
     expect(body.parts?.[0]?.text).toContain("数据库/表/字段/迁移形状");
     expect(body.parts?.[0]?.text).toContain("controller/model/service 组织或测试实现方式");
     expect(body.parts?.[0]?.text).toContain("工程决策由 agent 根据仓库约束推断");

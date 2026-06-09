@@ -199,7 +199,8 @@ profile and lightweight stage skills.
 ### `vela-question-gate`
 
 - use OpenCode-native `question`;
-- ask only when ambiguity changes the implementation, safety, cost, user-visible behavior, API/DB shape, migration behavior, validation, or success criteria;
+- ask only when ambiguity changes safety, cost, user-visible behavior, public-contract compatibility, business data semantics, validation, or success criteria, and the decision belongs to the user/PM;
+- do not ask PMs to choose backend route names, API endpoint style, DB/table/migration shape, controller/service organization, or testing implementation; infer those from repo constraints and record them as technical assumptions or evidence-backed decisions;
 - never hide implementation-changing decisions inside plan assumptions;
 - ask one focused batch when multiple known decisions are blocking;
 - allow later batches when earlier answers reveal new ambiguity;

@@ -146,7 +146,7 @@ test("Vela task shell hides OpenCode project chrome and keeps a Vela return link
   await expect(page.locator("a[href='http://127.0.0.1:5173']")).toHaveCount(1)
   await expect(page.locator("[data-vela-trace-id]")).toHaveCount(0)
   await expect(page.locator("[data-vela-task-topbar]")).toBeVisible()
-  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveText("task-1")
+  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveCount(0)
   await expect(page.locator("[data-vela-task-metadata]")).toHaveAttribute("data-vela-task-id", "task-1")
   await expect(page.locator("[data-vela-task-metadata]")).toHaveText("trace task-1")
   await expect(page.locator("[data-vela-task-metadata]")).not.toContainText("ses")
@@ -229,7 +229,7 @@ test("Vela task topbar shows create and view PR actions from task snapshot", asy
     { waitUntil: "domcontentloaded" },
   )
 
-  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveText("task-pr")
+  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveCount(0)
   await expect(page.locator("[data-vela-create-pr]")).toBeVisible()
   await page.locator("[data-vela-create-pr]").click()
   await expect(page.locator("[data-vela-view-pr]")).toBeVisible()
@@ -311,7 +311,7 @@ test("Vela task shell preserves launch URL and root mount while idle and after e
   const promptDock = page.locator('[data-component="session-prompt-dock"]')
   await expect(promptDock).toBeVisible()
   await expect(page.locator("[data-vela-task-topbar]")).toBeVisible()
-  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveText("task-sta")
+  await expect(page.locator("[data-vela-task-topbar] [data-vela-task-id]")).toHaveCount(0)
   const promptDockHandle = await promptDock.evaluateHandle((node) => node)
 
   await page.waitForTimeout(stabilityWindowMs)

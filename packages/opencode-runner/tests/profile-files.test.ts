@@ -117,6 +117,10 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("问一组短而聚焦的问题");
     expect(pilot).toContain("允许继续问下一批");
     expect(pilot).toContain("提问必须面向 PM");
+    expect(pilot).toContain("提问前先做 owner check");
+    expect(pilot).toContain("`user-owned` 和 `agent-owned`");
+    expect(pilot).toContain("不要问“POST/DELETE 还是 toggle 端点”");
+    expect(pilot).toContain("点赞 API 路由风格");
     expect(pilot).toContain("产品语义、用户可见行为、验收标准");
     expect(pilot).toContain("不要问 PM 选择后端路由名");
     expect(pilot).toContain("数据库/表/字段/迁移形状");
@@ -226,6 +230,10 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值");
     expect(brainstorming).toContain("`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束");
     expect(brainstorming).toContain("提问必须面向 PM");
+    expect(brainstorming).toContain("提问前先做 owner check");
+    expect(brainstorming).toContain("`user-owned` 和 `agent-owned`");
+    expect(brainstorming).toContain("不要问“POST/DELETE 还是 toggle 端点”");
+    expect(brainstorming).toContain("点赞 API 路由风格");
     expect(brainstorming).toContain("不要问 PM 选择后端路由名");
     expect(brainstorming).toContain("数据库/表/字段/迁移形状");
     expect(brainstorming).toContain("controller/model/service 组织或测试实现方式");
@@ -1348,6 +1356,46 @@ describe("Vela OpenCode profile files", () => {
     expect(readFileSync(warningFile, "utf8")).toContain("疑似会改变实现或用户可见语义的低风险假设");
     expect(readFileSync(warningFile, "utf8")).toContain("最后编辑时间");
     expect(readFileSync(warningFile, "utf8")).toContain("常规 draft 语义");
+  });
+
+  it("does not warn on pure agent-owned route or DB implementation assumptions", async () => {
+    const taskId = "task-for-agent-owned-implementation-assumption";
+    const sessionID = "ses_plan_agent_owned_assumption";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-agent-owned-test-"));
+    const worktree = join(root, taskId);
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-agent-owned.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    writeFileSync(
+      join(worktree, ".vela", "plan.md"),
+      [
+        "# Comment 点赞计划",
+        "",
+        "## 低风险假设",
+        "",
+        "- 新路由文件 `backend/routes/articles/likes.js`，遵循 `backend/routes/articles/favorites.js` 模式。",
+        "- 点赞关联表命名 `CommentLikes`，与 `Favorites` 命名惯例一致。",
+        "- Comment 关联名 `likedBy`，避免与 `favorites` 冲突。",
+        "",
+        "<!-- vela:plan-ready -->",
+        ""
+      ].join("\n")
+    );
+
+    await expect(
+      hooks["tool.execute.after"](
+        { tool: "write", sessionID, callID: "call_plan_ready" },
+        { args: { filePath: ".vela/plan.md" } }
+      )
+    ).resolves.toBeUndefined();
+
+    expect(existsSync(join(worktree, ".vela", "workflow-warnings.json"))).toBe(false);
   });
 
   it("warns but does not block complex plan-ready when no OpenCode question was observed", async () => {

@@ -38,7 +38,10 @@ export async function runPilotGateTraceSmoke({
     sessionId: parsed.sessionId,
     fetchImpl
   });
-  const verdict = evaluatePilotGateEvidence(inspection.localTrace, { requireQuestion });
+  const verdict = evaluatePilotGateEvidence(inspection.localTrace, {
+    requireQuestion,
+    questions: collectQuestionItemsFromInspection(inspection)
+  });
   if (verdict.status === "passed") {
     return { ok: true, apiBaseUrl: baseUrl, taskId, verdict, localTrace: summarizeLocalTrace(inspection.localTrace) };
   }
@@ -61,7 +64,10 @@ export async function runLivePilotGateSmoke({
 
   while (Date.now() <= deadline) {
     lastInspection = await loadTraceInspection({ apiBaseUrl: baseUrl, taskId, fetchImpl });
-    const verdict = evaluatePilotGateEvidence(lastInspection.localTrace, { requireQuestion });
+    const verdict = evaluatePilotGateEvidence(lastInspection.localTrace, {
+      requireQuestion,
+      questions: collectQuestionItemsFromInspection(lastInspection)
+    });
     if (verdict.status === "passed") {
       return { ok: true, apiBaseUrl: baseUrl, taskId, verdict, localTrace: summarizeLocalTrace(lastInspection.localTrace) };
     }
@@ -72,7 +78,10 @@ export async function runLivePilotGateSmoke({
   }
 
   const finalInspection = await loadTraceInspection({ apiBaseUrl: baseUrl, taskId, fetchImpl });
-  const finalVerdict = evaluatePilotGateEvidence(finalInspection.localTrace, { requireQuestion });
+  const finalVerdict = evaluatePilotGateEvidence(finalInspection.localTrace, {
+    requireQuestion,
+    questions: collectQuestionItemsFromInspection(finalInspection)
+  });
   if (finalVerdict.status === "passed") {
     return { ok: true, apiBaseUrl: baseUrl, taskId, verdict: finalVerdict, localTrace: summarizeLocalTrace(finalInspection.localTrace) };
   }
@@ -90,7 +99,7 @@ export async function runLivePilotGateSmoke({
   );
 }
 
-export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false } = {}) {
+export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false, questions = [] } = {}) {
   if (!localTrace) {
     return { status: "pending", reason: "missing_trace" };
   }
@@ -101,7 +110,17 @@ export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false 
       detail: `expected vela-pilot, saw ${localTrace.agentStageDiagnostics.sessionCreatedAgent}`
     };
   }
-  if (localTrace.questionAskedEvidence?.length > 0) {
+  const questionQuality = evaluateQuestionQuality(questions);
+  if (questionQuality.nonPmFacing.length > 0) {
+    return {
+      status: "failed",
+      reason: "non_pm_facing_question",
+      detail: `Pilot asked implementation-owned questions: ${questionQuality.nonPmFacing.map(formatQuestionSummary).join(" | ")}`
+    };
+  }
+  const hasQuestionContent = Array.isArray(questions) && questions.length > 0;
+  const hasPmQuestion = questionQuality.pmFacingCount > 0;
+  if (hasPmQuestion || (!hasQuestionContent && localTrace.questionAskedEvidence?.length > 0)) {
     return { status: "passed", reason: "question_tool_called" };
   }
   if (requireQuestion && localTrace.plan?.exists) {
@@ -139,6 +158,41 @@ export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false 
   return { status: "pending", reason: "agent_still_working" };
 }
 
+export function collectQuestionItemsFromInspection(inspection = {}) {
+  const events = [
+    ...(Array.isArray(inspection.events?.events) ? inspection.events.events : []),
+    ...(Array.isArray(inspection.snapshot?.events) ? inspection.snapshot.events : [])
+  ];
+  const seen = new Set();
+  const questions = [];
+  for (const event of events) {
+    const payload = event?.payload ?? {};
+    const questionId = payload.questionId ?? event?.id ?? "";
+    const items = Array.isArray(payload.questions) ? payload.questions : [];
+    for (const [index, item] of items.entries()) {
+      const key = `${questionId}:${index}:${item?.header ?? ""}:${item?.question ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      questions.push({ ...item, questionId });
+    }
+  }
+  return questions;
+}
+
+export function evaluateQuestionQuality(questions = []) {
+  const nonPmFacing = [];
+  let pmFacingCount = 0;
+  for (const question of questions) {
+    if (isVelaControlQuestion(question)) continue;
+    if (isImplementationOwnedQuestion(question)) {
+      nonPmFacing.push(question);
+      continue;
+    }
+    pmFacingCount += 1;
+  }
+  return { pmFacingCount, nonPmFacing };
+}
+
 export function formatPilotGateSmokeSummary(summary) {
   return [
     "Vela live Pilot gate smoke",
@@ -165,6 +219,28 @@ function summarizeLocalTrace(localTrace) {
     blockingPlainText: Boolean(localTrace?.openCodeSession?.blockingPlainText),
     toolCounts: localTrace?.openCodeSession?.toolCounts ?? {}
   };
+}
+
+function isVelaControlQuestion(question) {
+  return question?.header === "Vela 下一步" || question?.question === "计划已生成，下一步怎么处理？";
+}
+
+function isImplementationOwnedQuestion(question) {
+  const text = [
+    question?.header,
+    question?.question,
+    ...(Array.isArray(question?.options)
+      ? question.options.flatMap((option) => [option?.label, option?.description])
+      : [])
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return /(?:路由风格|路由设计|后端路由|API\s*路由|接口路由|端点|endpoint|HTTP\s*方法|POST\s*\/|DELETE\s*\/|toggle\s*端点|单一\s*toggle|数据库|数据表|表\/字段|迁移形状|migration|controller|handler|service\s*组织|model\s*组织|测试实现方式|测试框架|mock\s*策略)/i.test(text);
+}
+
+function formatQuestionSummary(question) {
+  const header = question?.header ? `${question.header}: ` : "";
+  return `${header}${String(question?.question ?? "").replace(/\s+/g, " ").trim()}`.slice(0, 220);
 }
 
 function formatPilotGateFailure({ taskId, verdict, localTrace }) {

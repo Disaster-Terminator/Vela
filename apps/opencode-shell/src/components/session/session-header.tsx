@@ -200,7 +200,6 @@ export function SessionHeader() {
     const action = velaPrAction()
     return action.kind === "view" ? action : undefined
   })
-  const velaTaskLabel = createMemo(() => velaShell().velaTaskId?.trim().slice(0, 8))
   let velaSnapshotRequestSeq = 0
 
   async function refreshVelaPrAction() {
@@ -520,13 +519,6 @@ export function SessionHeader() {
                     class="flex h-6 min-w-0 items-center gap-1 rounded-md border border-border-weak-base bg-surface-panel px-1"
                     data-vela-task-topbar
                   >
-                    <Show when={velaTaskLabel()}>
-                      {(taskId) => (
-                        <span class="max-w-24 truncate px-1 text-11-regular text-text-weaker" data-vela-task-id={velaShell().velaTaskId}>
-                          {taskId()}
-                        </span>
-                      )}
-                    </Show>
                     <Show when={velaPrAction().kind !== "none"}>
                       <Tooltip value={velaPrAction().label ?? ""} placement="bottom">
                         <Show

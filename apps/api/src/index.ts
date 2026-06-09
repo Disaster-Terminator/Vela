@@ -891,6 +891,7 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
 
 function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   if (!["planning", "plan_ready", "executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
+  if (hasPendingRuntimeInteraction(storage, task)) return { synced: false, task };
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
   const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
@@ -908,6 +909,13 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
   finishCurrentExecutionRun(storage, updated, "completed", "pr_handoff_artifacts_ready");
   appendEvent(storage, task.id, "stage_transitioned", "pr_ready", { reason: "pr_handoff_artifacts_ready" });
   return { synced: true, task: updated };
+}
+
+function hasPendingRuntimeInteraction(storage: SqliteStorage, task: Task) {
+  return (
+    storage.listQuestionRequests(task.id).some((item) => item.status === "pending") ||
+    storage.listPermissionRequests(task.id).some((item) => item.status === "pending")
+  );
 }
 
 function parsePrHandoff(task: Task, content: string, headBranch: string, commitSha: string, verify: VerifyReport | undefined): PrHandoffArtifact | undefined {
@@ -1526,8 +1534,9 @@ function prReadyGateForTask(
   }
 ): PrReadyGate {
   const reasons: PrReadyGateReason[] = [];
-  const pendingQuestion = storage.listQuestionRequests(task.id).some((item) => item.status === "pending");
-  const pendingPermission = storage.listPermissionRequests(task.id).some((item) => item.status === "pending");
+  const deliveryAlreadyReady = task.stage === "pr_ready" || task.stage === "pr_created";
+  const pendingQuestion = !deliveryAlreadyReady && storage.listQuestionRequests(task.id).some((item) => item.status === "pending");
+  const pendingPermission = !deliveryAlreadyReady && storage.listPermissionRequests(task.id).some((item) => item.status === "pending");
   const commitSha = input.binding ? currentWorktreeHeadAfterBase(input.binding, options) : undefined;
   const testEvidence = input.binding ? trackedTestEvidenceForTask(input.binding, options, input.change, input.prHandoff) : { required: true, testFiles: [], noTestWaiver: false };
 

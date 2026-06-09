@@ -282,6 +282,84 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("keeps delivery blocked when a runtime interaction is pending before PR-ready", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-pending-question-before-pr-ready-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun: gitRunWithChangedFiles()
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePluginVerificationStatus(worktree, taskId);
+    writePrHandoff(
+      worktree,
+      [
+        "# 给文章页增加字数统计",
+        "",
+        "## 变更摘要",
+        "- 在文章详情页展示字数和预计阅读时间。",
+        "",
+        "## 验证",
+        "- `npx vitest run frontend/src/helpers/articleStats.test.js` 通过。"
+      ].join("\n")
+    );
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: questionAskedEvent(worktree, "需求确认", "是否展示预计阅读时间？")
+    });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/runtime-events`, payload: permissionAskedEvent(worktree) });
+
+    const sync = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(sync.json().task.stage).not.toBe("pr_ready");
+    expect(snapshot.json().prReadyGate.reasons).toEqual(expect.arrayContaining(["pending_question", "pending_permission"]));
+    expect(snapshot.json().controls.canCreatePr).toBe(false);
+    await app.close();
+  });
+
+  it("keeps PR creation available when a post-delivery skill question is pending", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-post-delivery-skill-question-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun: gitRunWithChangedFiles()
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "给文章页增加字数统计" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    writePluginVerificationStatus(worktree, taskId);
+    writePrHandoff(
+      worktree,
+      [
+        "# 给文章页增加字数统计",
+        "",
+        "## 变更摘要",
+        "- 在文章详情页展示字数和预计阅读时间。",
+        "",
+        "## 验证",
+        "- `npx vitest run frontend/src/helpers/articleStats.test.js` 通过。"
+      ].join("\n")
+    );
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: questionAskedEvent(worktree, "沉淀 skill", "是否将本次可复用经验沉淀为 skill？")
+    });
+
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+
+    expect(snapshot.json().task.stage).toBe("pr_ready");
+    expect(snapshot.json().prReadyGate.reasons).not.toContain("pending_question");
+    expect(snapshot.json().controls.canCreatePr).toBe(true);
+    expect(snapshot.json().blockingInteraction?.kind).toBe("question");
+    await app.close();
+  });
+
   it("promotes manual shell PR handoffs with English verification evidence to PR-ready", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-english-pr-ready-"));
     const app = buildApiApp({
@@ -1809,7 +1887,8 @@ describe("Vela OpenCode-native API", () => {
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/runtime-events`, payload: postPlanQuestionAskedEvent(worktree) });
     await app.inject({ method: "POST", url: `/api/tasks/${taskId}/runtime-events`, payload: permissionAskedEvent(worktree) });
     const pendingInteraction = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
-    expect(pendingInteraction.json().prReadyGate.reasons).toEqual(expect.arrayContaining(["pending_question", "pending_permission"]));
+    expect(pendingInteraction.json().prReadyGate.reasons).not.toContain("pending_question");
+    expect(pendingInteraction.json().prReadyGate.reasons).not.toContain("pending_permission");
 
     await app.close();
   });
@@ -2192,6 +2271,30 @@ function questionRepliedEvent(worktree: string, answers: string[][]) {
         requestID: "que_plan_decision",
         sessionID: "ses_task",
         answers
+      }
+    }
+  };
+}
+
+function questionAskedEvent(worktree: string, header: string, question: string, sessionId = "ses_task") {
+  return {
+    directory: worktree,
+    payload: {
+      type: "question.asked",
+      properties: {
+        id: `que_${header.replace(/\W+/g, "_")}`,
+        sessionID: sessionId,
+        questions: [
+          {
+            header,
+            question,
+            options: [
+              { label: "确认", description: "按这个方向继续。" },
+              { label: "调整", description: "先调整后再继续。" }
+            ],
+            custom: false
+          }
+        ]
       }
     }
   };

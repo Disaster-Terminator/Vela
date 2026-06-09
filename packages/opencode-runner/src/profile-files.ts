@@ -123,7 +123,9 @@ function velaBrainstormingSkill(): string {
     "`[仓库约束]` 只能用于当前仓库已有代码、测试、文档或配置明确证明的事实，并在说明中引用具体路径、符号或现有行为。`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束。",
     "",
     "提问必须面向 PM：只问用户拥有的产品语义、用户可见行为、验收标准、政策取舍、UX 文案/位置、权限/隐私/安全边界、兼容性和失败/空状态。",
+    "提问前先做 owner check：把候选问题分成 `user-owned` 和 `agent-owned`。只有 `user-owned` 可以进入 OpenCode `question`；`agent-owned` 必须由 agent 根据仓库约束推荐方案并记录证据。",
     "不要问 PM 选择后端路由名、数据库/表/字段/迁移形状、框架 API、controller/model/service 组织或测试实现方式。这些是 agent 拥有的工程决策，必须从仓库约束推断，并写入 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据。",
+    "例：可以问“是否需要在评论响应中看到自己的点赞状态”或“是否允许用户给自己的评论点赞”；不要问“POST/DELETE 还是 toggle 端点”或“点赞 API 路由风格”。",
     "如果 API/DB/路由选择确实会改变公开契约或用户可见行为，把它翻译成产品问题再问，例如问“用户是否需要在评论响应中看到自己的点赞状态”，而不是问“后端响应要不要加布尔字段”。",
     "不要把会改变产品语义的决策藏进假设。如果两个合理选择会产生不同用户可见行为、公开契约、迁移语义、校验方式、权限、成本或验收标准，必须在计划 ready 前提问。",
     "API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；agent 认为“保守”或“低风险”不等于用户已确认。",
@@ -372,7 +374,9 @@ function pilotPrompt(): string {
     "- OpenCode 工具名是 `question`；调用时传 `questions` 数组。每个 option 对象必须同时包含 `label` 和非空 `description`。",
     "- 只有歧义会改变安全、成本、迁移行为、用户可见语义、权限、验证、公开契约或成功标准，且这个决策属于用户/PM 时才提问；新功能、bug 修复、重构或行为变化必须先判断是否存在这类用户拥有未知。",
     "- 提问必须面向 PM：问产品语义、用户可见行为、验收标准、政策取舍、UX 文案/位置、权限/隐私/安全边界、兼容性和失败/空状态。",
+    "- 提问前先做 owner check：把候选问题分成 `user-owned` 和 `agent-owned`。只有 `user-owned` 可以进入 OpenCode `question`；`agent-owned` 必须由 agent 根据仓库约束推荐方案并记录证据。",
     "- 不要问 PM 选择后端路由名、数据库/表/字段/迁移形状、框架 API、controller/model/service 组织或测试实现方式。这些是 agent 拥有的工程决策，必须从仓库约束推断，并写入 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据。",
+    "- 例：可以问“是否需要在评论响应中看到自己的点赞状态”或“是否允许用户给自己的评论点赞”；不要问“POST/DELETE 还是 toggle 端点”或“点赞 API 路由风格”。",
     "- 如果 API/DB/路由选择确实会改变公开契约或用户可见行为，把它翻译成产品问题再问，例如问“用户是否需要在评论响应中看到自己的点赞状态”，而不是问“后端响应要不要加布尔字段”。",
     "- 不要把会改变产品语义的决策藏进假设。如果两个合理答案会产生不同用户可见行为、公开契约、迁移语义、权限或验收行为，必须提问。",
     "- API 默认值、权限可见性、状态互转、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准都属于产品语义；没有 `[需求原文]`、`[用户回答]` 或带具体仓库证据的 `[仓库约束]` 来源时，不能写成低风险假设后 plan-ready。",
@@ -817,7 +821,7 @@ function markdownSectionLines(markdown, headingPattern) {
 }
 
 function materialLowRiskAssumptions(planText) {
-  const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态)/i
+  const materialPattern = /(?:权限|可见|校验|跳转|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态|用户可见|公开契约|兼容|历史数据|数据保留|数据丢失|回填)/i
   const conventionalSourcePattern = /(?:常规|标准|自然|符合|保守|体验|语义|通常|默认体验)/i
   const assumptionSectionLines = markdownSectionLines(planText, /低风险假设|assumptions?/i)
     .map((line) => line.trim())
@@ -853,7 +857,7 @@ function planReadyQuestionHistoryWarnings(planText, sessionID, questionSessions)
   if (!text.includes(PLAN_READY_MARKER)) return []
   if (sessionID && questionSessions.has(sessionID)) return []
   if (/\\[用户回答\\]/.test(text)) return []
-  const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态|用户可见|公开契约)/i
+  const materialPattern = /(?:权限|可见|校验|跳转|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态|用户可见|公开契约|兼容|历史数据|数据保留|数据丢失|回填)/i
   if (!materialPattern.test(text)) return []
   return ["Vela warning: plan-ready 前本 session 未观察到 OpenCode question。若这是复杂产品任务，请先问一组 PM-facing 澄清问题；若无需提问，请在计划的澄清审计中说明哪些 [需求原文]/[仓库约束] 已覆盖全部产品语义、公开契约和验收决策。"]
 }
