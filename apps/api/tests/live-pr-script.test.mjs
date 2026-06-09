@@ -46,6 +46,8 @@ describe("live PR async runner script", () => {
       VELA_OPENCODE_APP_PORT: "19103",
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:19104",
       VELA_WEB_BASE_URL: "http://127.0.0.1:19102",
+      VELA_API_URL: "http://127.0.0.1:19101",
+      VELA_API_PUBLIC_URL: "http://127.0.0.1:19101",
       VELA_API_BASE_URL: "http://127.0.0.1:19101",
       VELA_OPENCODE_SHELL_URL: "http://127.0.0.1:19103",
       VELA_DATABASE_PATH: "/repo/.vela-live-runs/live-test/runtime/vela-api.db",

@@ -107,6 +107,8 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
       VELA_OPENCODE_SERVER_URL: opencodeServerUrl,
       VELA_OPENCODE_PORT_ATTEMPTS: "1",
       VELA_WEB_BASE_URL: webBaseUrl,
+      VELA_API_URL: apiBaseUrl,
+      VELA_API_PUBLIC_URL: apiBaseUrl,
       VELA_API_BASE_URL: apiBaseUrl,
       VELA_OPENCODE_SHELL_URL: shellBaseUrl,
       VELA_DATABASE_PATH: resolve(runtimeDir, "vela-api.db"),
