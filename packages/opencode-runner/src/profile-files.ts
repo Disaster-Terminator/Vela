@@ -1025,6 +1025,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
         ranVerificationBySession.set(input.sessionID, ran)
       }
     }
+    markDeliveryVerificationPassedIfReady(input, directory, plannedVerificationBySession, deliverySessions, verifiedSessions, committedSessions, ranVerificationBySession)
   },
   event: async ({ event }) => {
     if (event.type === "question.replied" && isExecutePlanQuestionReply(event)) {

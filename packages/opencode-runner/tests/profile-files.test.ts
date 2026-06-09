@@ -785,7 +785,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("does not mark delivery verification passed before the final session completion event", async () => {
+  it("marks delivery verification passed once commit, verification, and PR handoff are all present", async () => {
     const taskId = "task-for-final-pr-ready-verification";
     const sessionID = "ses_final_pr_ready_verification";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-final-pr-ready-"));
@@ -815,6 +815,17 @@ describe("Vela OpenCode profile files", () => {
         { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
+      await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_late_source_edit" }, { args: { filePath: "src/app.ts" } });
+      const flagPath = join(worktree, ".vela", "verification-status.json");
+      expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+        verified: false,
+        taskId,
+        reason: "Files changed after verification."
+      });
+      await hooks["tool.execute.after"](
+        { tool: "bash", sessionID, callID: "call_final_test", command: "pnpm test" },
+        { args: {}, state: { structured: { exitCode: 0 } } }
+      );
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
         { args: {}, state: { structured: { exitCode: 0 } } }
@@ -823,8 +834,11 @@ describe("Vela OpenCode profile files", () => {
       writePrHandoff(worktree);
       await hooks["tool.execute.after"]({ tool: "write", sessionID, callID: "call_pr_handoff" }, { args: { filePath: ".vela/pr.md" } });
 
-      const flagPath = join(worktree, ".vela", "verification-status.json");
-      expect(existsSync(flagPath)).toBe(false);
+      expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
+        verified: true,
+        taskId,
+        reason: "Delivery verification passed."
+      });
 
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
       expect(JSON.parse(readFileSync(flagPath, "utf8"))).toMatchObject({
