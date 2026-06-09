@@ -225,8 +225,10 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("label: `修改计划`");
     expect(pilot).toContain("调用计划后置 `question` 前必须重新读取 `.vela/plan.md`");
     expect(pilot).toContain("没有 marker 时继续澄清或修订计划");
-    expect(pilot).toContain("## 可选探索子代理");
+    expect(pilot).toContain("## Gate 1: 仓库探索前的探索策略");
     expect(pilot).toContain("label: `启用只读并行探索`");
+    expect(pilot).toContain("在任何仓库探索、读取、搜索或列目录前");
+    expect(pilot).toContain("不要先 read/search/ls/grep 后再问 Gate 1");
     expect(pilot).toContain('subagent_type: "vela-explorer"');
     expect(pilot).toContain("OpenCode 原生 `task` 工具开一个只读审查子代理");
     expect(pilot).toContain('subagent_type: "vela-reviewer"');
@@ -270,6 +272,8 @@ describe("Vela OpenCode profile files", () => {
     }
     expect(pilot).toContain('subagent_type: "vela-explorer"');
     expect(pilot).toContain('subagent_type: "vela-reviewer"');
+    expect(pilot).toContain("Gate 1 必须发生在任何仓库探索、读取、搜索或列目录前");
+    expect(pilot).toContain("不要先 read/search/ls/grep 后再问 Gate 1");
     expect(pilot).toContain("PM-facing");
     expect(pilot).toContain("普通 assistant 文本不能替代");
     expect(pilot).not.toContain("可以先用 OpenCode 原生 `question` 问用户是否启用只读并行探索");

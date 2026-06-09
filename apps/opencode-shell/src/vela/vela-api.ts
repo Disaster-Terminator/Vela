@@ -86,14 +86,14 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export const VELA_PILOT_AGENT = "vela-pilot"
 
-const VELA_INTERNAL_AGENTS = new Set(["plan", "build"])
+const VELA_INTERNAL_AGENTS = new Set(["plan", "build", "vela-plan"])
 
 export function isVelaInternalAgent(agentName: string | undefined) {
   return !!agentName && VELA_INTERNAL_AGENTS.has(agentName)
 }
 
 export function preferredVelaAgent<T extends { name: string }>(agents: readonly T[]): T | undefined {
-  return agents.find((agent) => agent.name === VELA_PILOT_AGENT) ?? agents[0]
+  return agents.find((agent) => agent.name === VELA_PILOT_AGENT) ?? agents.find((agent) => !isVelaInternalAgent(agent.name))
 }
 
 export async function fetchVelaArtifactGates(
