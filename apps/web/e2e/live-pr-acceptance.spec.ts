@@ -130,6 +130,19 @@ function patchLiveRunStatus(patch: Record<string, unknown>) {
   }
 }
 
+async function bringHeadedWindowToFront(page: import("@playwright/test").Page, rec: Recorder, context: string) {
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.bringToFront();
+    rec.push("headed_window_fronted", { context, url: page.url() });
+  } catch (error) {
+    rec.push("headed_window_front_failed", {
+      context,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
 async function openCodeSessionActivity(snapshot: Snapshot): Promise<OpenCodeSessionActivity | undefined> {
   const target = snapshot.shellTarget?.href;
   if (!target || !snapshot.shellTarget?.sessionBound) return undefined;
@@ -233,6 +246,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
   try {
     // 1. Submit task via Vela Web home
     await page.goto(webBaseUrl);
+    await bringHeadedWindowToFront(page, rec, "home_loaded");
     await expect(page.locator("[data-home-composer]")).toBeVisible({ timeout: 10_000 });
     const requirementInput = page.getByRole("textbox", { name: "描述任务" });
     await requirementInput.fill(requirement);
@@ -259,6 +273,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     console.log(`[E2E] taskId=${taskId}`);
 
     await page.waitForURL((url) => url.origin === new URL(shellBaseUrl).origin, { timeout: 60_000 });
+    await bringHeadedWindowToFront(page, rec, "opencode_shell_loaded");
     await expect(page.locator('[data-action="vela-home"]')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("[data-vela-task-metadata]")).toContainText(`trace ${taskId.slice(0, 8)}`);
     await expect(page.locator("[data-vela-task-metadata]")).toHaveAttribute("title", new RegExp(taskId));
@@ -481,6 +496,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     // 7. Navigate to Vela Web delivery report and create the PR from the visible button.
     if (await isPageAlive()) {
       await page.goto(`${webBaseUrl}/tasks/${taskId}`);
+      await bringHeadedWindowToFront(page, rec, "delivery_report_loaded");
       await expect(page.locator("[data-delivery-report]")).toBeVisible({ timeout: 15_000 });
       rec.push("delivery_report_visible");
       if (final.task?.stage === "pr_ready") {

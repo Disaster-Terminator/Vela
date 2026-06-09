@@ -160,6 +160,19 @@ async function start(args) {
       throw new Error(result.stderr || result.stdout || "git worktree add failed");
     }
   }
+  if (args.noInstall && !isLiveNoInstallReady(config.paths.repoDir)) {
+    const message =
+      `--no-install requires dependencies in the isolated live repo: ${config.paths.repoDir}. ` +
+      "Run `pnpm run live` without `-- --no-install`, or run `pnpm install --frozen-lockfile --prefer-offline` inside that repo first.";
+    writeStatus({
+      ...readStatus(config.runId),
+      status: "failed",
+      liveResult: { error: message },
+      completedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    throw new Error(message);
+  }
   copyOpenCodeProfileConfig({
     projectRoot,
     sourceProfileRoot: liveEnv.VELA_OPENCODE_PROFILE_ROOT,
@@ -230,6 +243,10 @@ export function buildLivePrStepEnv(env) {
   delete next.NO_COLOR;
   delete next.FORCE_COLOR;
   return next;
+}
+
+export function isLiveNoInstallReady(repoDir) {
+  return existsSync(resolve(repoDir, "node_modules/.modules.yaml"));
 }
 
 export function copyOpenCodeProfileConfig({ projectRoot: root = projectRoot, sourceProfileRoot, targetProfileRoot }) {

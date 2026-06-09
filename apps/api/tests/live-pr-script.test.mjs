@@ -7,6 +7,7 @@ import {
   buildLivePrRunConfig,
   buildLivePrStepEnv,
   copyOpenCodeProfileConfig,
+  isLiveNoInstallReady,
   loadLivePrStartEnv,
   parseLivePrArgs,
   summarizeStatus,
@@ -172,6 +173,17 @@ describe("live PR async runner script", () => {
     expect(env).toMatchObject({ PATH: "/usr/bin", VELA_E2E: "1" });
     expect(env).not.toHaveProperty("NO_COLOR");
     expect(env).not.toHaveProperty("FORCE_COLOR");
+  });
+
+  it("requires installed dependencies before a no-install live run can reuse an isolated repo", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-live-no-install-"));
+
+    expect(isLiveNoInstallReady(root)).toBe(false);
+
+    mkdirSync(join(root, "node_modules"), { recursive: true });
+    writeFileSync(join(root, "node_modules/.modules.yaml"), "layoutVersion: 5\n");
+
+    expect(isLiveNoInstallReady(root)).toBe(true);
   });
 
   it("summarizes runtime and PR acceptance result without requiring raw logs", () => {

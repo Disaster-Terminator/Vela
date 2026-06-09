@@ -26,7 +26,13 @@ export default defineConfig({
   projects: [
     {
       name: 'live-pr-chromium',
-      use: { ...devices['Desktop Chrome'] }
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        launchOptions: {
+          args: ['--window-position=40,40', '--window-size=1280,720']
+        }
+      }
     }
   ]
 });
