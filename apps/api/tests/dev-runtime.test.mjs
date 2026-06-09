@@ -24,6 +24,7 @@ import {
   shouldStartOpenCodeApp,
   stopVelaDevRuntime,
   stopRecordedDevRuntime,
+  isVelaDevProcessMetadata,
   waitForVelaApiReadiness
 } from "../../../scripts/dev-runtime.mjs";
 import {
@@ -31,6 +32,7 @@ import {
   formatOpenCodeDataSchemaInspection,
   repairOpenCodeDataSchema,
   inspectOpenCodeProfile,
+  inspectDevRuntimeProfileBinding,
   formatOpenCodeProfileInspection
 } from "../../../scripts/opencode-profile.mjs";
 import {
@@ -156,6 +158,21 @@ describe("runtime dev launcher", () => {
     expect(result.recorded.missing).toBe(true);
     expect(result.orphans.stopped.map((entry) => entry.pid)).toEqual([111]);
     expect(result.orphans.skipped.map((entry) => entry.pid)).toEqual([222]);
+  });
+
+  it("recognizes the dev-runtime parent process even when child-only profile env is absent", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-parent-owned-"));
+
+    expect(
+      isVelaDevProcessMetadata(
+        {
+          environ: "",
+          cmdline: "node\0scripts/dev-runtime.mjs\0--web",
+          cwd: root
+        },
+        root
+      )
+    ).toBe(true);
   });
 
   it("builds runtime-required API env without hardcoding a machine path", () => {
@@ -520,6 +537,42 @@ describe("runtime dev launcher", () => {
     expect(rendered).toContain("sha256=");
     expect(rendered).toContain("tail=cret");
     expect(rendered).not.toContain("metered-secret");
+  });
+
+  it("reports when the recorded dev runtime points at a stale OpenCode profile", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-profile-drift-"));
+    mkdirSync(join(root, ".vela/runtime"), { recursive: true });
+    writeFileSync(
+      devRuntimeStatePath(root),
+      JSON.stringify({
+        schemaVersion: 1,
+        parentPid: 999999,
+        opencodeProfileRoot: join(root, ".vela/opencode"),
+        children: []
+      })
+    );
+
+    const profileRoot = join(root, ".opencode/vela");
+    const binding = inspectDevRuntimeProfileBinding({ root, expectedProfileRoot: profileRoot });
+    const rendered = formatOpenCodeProfileInspection({
+      rootConfigPath: join(root, "opencode.json"),
+      rootConfigExists: false,
+      profileRoot,
+      configDir: join(profileRoot, "xdg/config/opencode"),
+      configPath: join(profileRoot, "xdg/config/opencode/opencode.json"),
+      exists: false,
+      configModel: undefined,
+      envModelOverride: undefined,
+      deprecatedFallbackModel: undefined,
+      browserModelSelectionRisk: "test",
+      devRuntime: binding,
+      providers: []
+    });
+
+    expect(binding.matchesExpected).toBe(false);
+    expect(rendered).toContain(`stateProfileRoot: ${join(root, ".vela/opencode")}`);
+    expect(rendered).toContain("profileMatchesCurrentConfig: no");
+    expect(rendered).toContain("warning: running dev runtime may still use a stale OpenCode profile");
   });
 
   it("keeps root OpenCode project config out of the Vela-managed profile", async () => {

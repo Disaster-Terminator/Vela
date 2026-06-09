@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
+import { devRuntimeStatePath, ensureVelaOpenCodeWorkflowProfile } from "./dev-runtime.mjs";
 import { DEFAULT_VELA_OPENCODE_PROFILE_ROOT } from "./vela-paths.mjs";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -47,6 +47,7 @@ export function inspectOpenCodeProfile(input = {}) {
       envModelOverride,
       deprecatedFallbackModel,
       browserModelSelectionRisk: browserModelSelectionRisk(),
+      devRuntime: inspectDevRuntimeProfileBinding({ root, expectedProfileRoot: profileRoot }),
       providers: []
     };
   }
@@ -70,6 +71,7 @@ export function inspectOpenCodeProfile(input = {}) {
     envModelOverride,
     deprecatedFallbackModel,
     browserModelSelectionRisk: browserModelSelectionRisk(),
+    devRuntime: inspectDevRuntimeProfileBinding({ root, expectedProfileRoot: profileRoot }),
     agents,
     commands,
     plugins,
@@ -94,6 +96,21 @@ export function formatOpenCodeProfileInspection(report) {
     `deprecatedFallbackModel: ${report.deprecatedFallbackModel ? `${report.deprecatedFallbackModel} (ignored)` : "(not set)"}`,
     `browserModelSelection: ${report.browserModelSelectionRisk}`
   ];
+  lines.push("");
+  lines.push("Vela dev runtime binding");
+  if (!report.devRuntime?.recorded) {
+    lines.push(`statePath: ${report.devRuntime?.statePath ?? "(unknown)"}`);
+    lines.push("recorded: no");
+  } else {
+    lines.push(`statePath: ${report.devRuntime.statePath}`);
+    lines.push("recorded: yes");
+    lines.push(`stateProfileRoot: ${report.devRuntime.stateProfileRoot ?? "(not recorded)"}`);
+    lines.push(`liveProfileRoots: ${report.devRuntime.liveProfileRoots.length > 0 ? report.devRuntime.liveProfileRoots.join(", ") : "(none)"}`);
+    lines.push(`profileMatchesCurrentConfig: ${report.devRuntime.matchesExpected ? "yes" : "no"}`);
+    if (!report.devRuntime.matchesExpected) {
+      lines.push("warning: running dev runtime may still use a stale OpenCode profile; restart Vela dev runtime");
+    }
+  }
   if (!report.exists) {
     return lines.join("\n");
   }
@@ -127,6 +144,60 @@ function nonEmptyString(value) {
 
 function browserModelSelectionRisk() {
   return "legacy entries without modelSource=user are ignored as model overrides";
+}
+
+/**
+ * @param {{ root: string; expectedProfileRoot: string }} input
+ */
+export function inspectDevRuntimeProfileBinding(input) {
+  const statePath = devRuntimeStatePath(input.root);
+  if (!existsSync(statePath)) {
+    return {
+      statePath,
+      recorded: false,
+      stateProfileRoot: undefined,
+      liveProfileRoots: [],
+      matchesExpected: true
+    };
+  }
+  const state = readJsonFile(statePath);
+  const pids = [
+    state.parentPid,
+    ...(Array.isArray(state.children) ? state.children.map((child) => child?.pid) : [])
+  ].filter((pid) => Number.isInteger(pid) && pid > 0);
+  const liveProfileRoots = uniqueStrings(pids.map((pid) => readProcessEnvValue(pid, "VELA_OPENCODE_PROFILE_ROOT")).filter(Boolean));
+  const stateProfileRoot = typeof state.opencodeProfileRoot === "string" && state.opencodeProfileRoot.trim()
+    ? state.opencodeProfileRoot.trim()
+    : undefined;
+  const candidates = [...liveProfileRoots, ...(stateProfileRoot ? [stateProfileRoot] : [])];
+  return {
+    statePath,
+    recorded: true,
+    stateProfileRoot,
+    liveProfileRoots,
+    matchesExpected: candidates.length === 0 || candidates.every((value) => resolvePath(value, input.root) === input.expectedProfileRoot)
+  };
+}
+
+function readJsonFile(filePath) {
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function readProcessEnvValue(pid, key) {
+  try {
+    const prefix = `${key}=`;
+    const entry = readFileSync(`/proc/${pid}/environ`, "utf8")
+      .split("\0")
+      .find((item) => item.startsWith(prefix));
+    return entry?.slice(prefix.length)?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

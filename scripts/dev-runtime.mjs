@@ -964,26 +964,47 @@ function tcpListenerInodes(path, port) {
  * @param {string} root
  */
 export function isLikelyVelaDevProcess(pid, root = projectRoot) {
+  let environ = "";
+  let cmdline = "";
+  let cwd;
   try {
-    const environ = readFileSync(`/proc/${pid}/environ`, "utf8");
-    const profileRoot = resolve(root, DEFAULT_VELA_OPENCODE_PROFILE_ROOT);
-    const opencodeConfigDir = resolve(profileRoot, "xdg/config/opencode");
-    if (
-      environ.includes(`VELA_PROJECT_ROOT=${root}\0`) ||
-      environ.includes(`VELA_OPENCODE_PROFILE_ROOT=${profileRoot}\0`) ||
-      environ.includes(`OPENCODE_CONFIG_DIR=${opencodeConfigDir}\0`)
-    ) {
-      return true;
-    }
+    environ = readFileSync(`/proc/${pid}/environ`, "utf8");
   } catch {
     // /proc may be unavailable or the process may have exited.
   }
-
   try {
-    return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(root);
+    cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8");
   } catch {
-    return false;
+    // /proc may be unavailable or the process may have exited.
   }
+  try {
+    cwd = readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    // /proc may be unavailable or the process may have exited.
+  }
+  return isVelaDevProcessMetadata({ environ, cmdline, cwd }, root);
+}
+
+/**
+ * @param {{ environ?: string; cmdline?: string; cwd?: string }} metadata
+ * @param {string} [root]
+ */
+export function isVelaDevProcessMetadata(metadata, root = projectRoot) {
+  const environ = metadata.environ ?? "";
+  const cmdline = metadata.cmdline ?? "";
+  const profileRoot = resolve(root, DEFAULT_VELA_OPENCODE_PROFILE_ROOT);
+  const opencodeConfigDir = resolve(profileRoot, "xdg/config/opencode");
+  if (
+    environ.includes(`VELA_PROJECT_ROOT=${root}\0`) ||
+    environ.includes(`VELA_OPENCODE_PROFILE_ROOT=${profileRoot}\0`) ||
+    environ.includes(`OPENCODE_CONFIG_DIR=${opencodeConfigDir}\0`)
+  ) {
+    return true;
+  }
+  if (metadata.cwd === root && cmdline.includes("scripts/dev-runtime.mjs")) {
+    return true;
+  }
+  return cmdline.includes(root);
 }
 
 /**
@@ -1187,6 +1208,10 @@ async function main(argv, env = process.env) {
       activeDatabasePath: runtimeEnv.VELA_DATABASE_PATH,
       webPort: args.web ? buildWebDevEnv(args, runtimeEnv).VELA_WEB_PORT ?? "5173" : undefined,
       opencodeServerUrl: runtimeEnv.VELA_OPENCODE_SERVER_URL,
+      opencodeProfileRoot: runtimeEnv.VELA_OPENCODE_PROFILE_ROOT,
+      opencodeConfigDir: runtimeEnv.OPENCODE_CONFIG_DIR,
+      opencodeDataHome: runtimeEnv.XDG_DATA_HOME,
+      opencodeModel: runtimeEnv.VELA_OPENCODE_MODEL,
       opencodeAppPort: shouldStartOpenCodeApp(args, runtimeEnv) ? buildOpenCodeAppDevProcess(args, runtimeEnv).port : undefined,
       children: children.map((child) => ({ pid: child.pid })).filter((child) => Number.isInteger(child.pid))
     },
