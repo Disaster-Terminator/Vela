@@ -1038,7 +1038,7 @@ describe("Vela OpenCode profile files", () => {
     }
   });
 
-  it("requires delivery sessions to update the Vela plan checklist before completion", async () => {
+  it("warns but does not block delivery completion when the Vela plan checklist was not updated", async () => {
     const taskId = "task-for-plan-checkbox";
     const sessionID = "ses_build_plan_checkbox";
     const root = mkdtempSync(join(tmpdir(), "vela-workflow-plan-checkbox-"));
@@ -1085,29 +1085,13 @@ describe("Vela OpenCode profile files", () => {
         { tool: "bash", sessionID, callID: "call_test", command: "pnpm test" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
-
-      await expect(hooks["event"]({ event: { type: "complete" } })).rejects.toThrow("Vela 计划 checklist 未更新");
-
-      writeFileSync(
-        planPath,
-        [
-          "# Plan",
-          "",
-          "- [x] Write test",
-          "- [ ] Implement feature",
-          "",
-          "Verification:",
-          "- `pnpm test`",
-          "",
-          "<!-- vela:plan-ready -->"
-        ].join("\n")
-      );
       await hooks["tool.execute.after"](
         { tool: "bash", sessionID, callID: "call_commit", command: "git commit -m task" },
         { args: {}, state: { structured: { exitCode: 0 } } }
       );
       writePrHandoff(worktree);
       await expect(hooks["event"]({ event: { type: "complete" } })).resolves.toBeUndefined();
+      expect(readFileSync(join(worktree, ".vela", "workflow-warnings.json"), "utf8")).toContain("Vela 计划 checklist 未更新");
     } finally {
       if (originalApiUrl === undefined) delete process.env.VELA_API_URL;
       else process.env.VELA_API_URL = originalApiUrl;

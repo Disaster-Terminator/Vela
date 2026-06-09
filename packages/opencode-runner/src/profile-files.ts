@@ -930,8 +930,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
           throw new Error("验证命令失败：" + failure.command + (failure.reason === "missing dependency" ? "（缺少依赖）" : "") + "。不要用语法检查替代失败测试；请修复/安装依赖，或用 Question 工具报告阻塞。")
         }
         if (deliverySessions.has(sid) && !hasPlanProgress(directory, { sessionID: sid })) {
-          writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Plan checklist was not updated during execution." })
-          throw new Error("Vela 计划 checklist 未更新。报告完成前，请在 .vela/plan.md 标记已完成步骤。")
+          recordWorkflowWarnings(directory, ["Vela 计划 checklist 未更新。建议在 .vela/plan.md 标记已完成步骤，便于回放和审计；这不是 PR-ready 硬门禁。"])
         }
         if (deliverySessions.has(sid) && !verifiedSessions.has(sid)) {
           writeVerificationStatus(directory, { taskId: currentTaskId({}, directory), reason: "Delivery session ended without running verification commands after code edits." })
