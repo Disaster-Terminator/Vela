@@ -382,7 +382,13 @@ function status(args) {
     }
     return;
   }
-  const current = readStatus(runId);
+  const current = refreshLiveRunStatus(readStatus(runId));
+  if (current.__refreshed) {
+    const { __refreshed, ...next } = current;
+    writeStatus(next);
+    console.log(JSON.stringify(summarizeStatus(next), null, 2));
+    return;
+  }
   console.log(JSON.stringify(summarizeStatus(current), null, 2));
 }
 
@@ -473,6 +479,37 @@ function listRuns() {
     .filter((entry) => existsSync(resolve(root, entry, "status.json")))
     .map((entry) => readStatus(entry))
     .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
+}
+
+export function refreshLiveRunStatus(value, deps = {}) {
+  if (value.status !== "running" || !value.runnerPid) return value;
+  if (isProcessAlive(value.runnerPid, deps)) return value;
+  const now = deps.now?.() ?? new Date().toISOString();
+  const liveResult = value.liveResult && typeof value.liveResult === "object" ? value.liveResult : {};
+  return {
+    ...value,
+    __refreshed: true,
+    status: "failed",
+    exitCode: value.exitCode ?? 130,
+    completedAt: value.completedAt ?? now,
+    updatedAt: now,
+    liveResult: {
+      ...liveResult,
+      error:
+        liveResult.error ??
+        `Live runner process ${value.runnerPid} is no longer running before updating status. The run was interrupted.`
+    }
+  };
+}
+
+function isProcessAlive(pid, deps = {}) {
+  const kill = deps.kill ?? process.kill;
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code !== "ESRCH";
+  }
 }
 
 export function summarizeStatus(value) {

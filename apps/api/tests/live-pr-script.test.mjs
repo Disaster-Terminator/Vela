@@ -10,6 +10,7 @@ import {
   isLiveNoInstallReady,
   loadLivePrStartEnv,
   parseLivePrArgs,
+  refreshLiveRunStatus,
   summarizeStatus,
   validateLiveOpenCodeProfileModel
 } from "../../../scripts/live-pr.mjs";
@@ -270,6 +271,37 @@ describe("live PR async runner script", () => {
         active: true
       },
       evidenceTimeline: "/repo/.vela-live-runs/live-test/evidence/e2e-task-1.json"
+    });
+  });
+
+  it("marks a running live run failed when the runner process disappeared", () => {
+    const status = refreshLiveRunStatus(
+      {
+        runId: "live-test",
+        status: "running",
+        runnerPid: 999999,
+        liveResult: { taskId: "task-1", stage: "executing" }
+      },
+      {
+        now: () => "2026-06-09T10:40:00.000Z",
+        kill: () => {
+          const error = new Error("not found");
+          error.code = "ESRCH";
+          throw error;
+        }
+      }
+    );
+
+    expect(status).toMatchObject({
+      __refreshed: true,
+      status: "failed",
+      exitCode: 130,
+      completedAt: "2026-06-09T10:40:00.000Z",
+      liveResult: {
+        taskId: "task-1",
+        stage: "executing",
+        error: expect.stringContaining("interrupted")
+      }
     });
   });
 
