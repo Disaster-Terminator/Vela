@@ -142,11 +142,12 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
     expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
-    expect(pilot).toContain("任务阅读、任务理解、决策来源清单");
+    expect(pilot).toContain("任务阅读、任务理解、澄清审计、决策来源清单");
+    expect(pilot).toContain("澄清审计必须说明");
     expect(pilot).toContain("每个已确认决策必须内联标注来源");
     expect(pilot).toContain("`[需求原文]` 必须能对应用户真实写出的词句");
     expect(pilot).toContain("不要把自己补出的产品策略贴成 `[需求原文]`");
-    expect(pilot).toContain("计划 ready 前逐条做来源审计");
+    expect(pilot).toContain("计划 ready 前逐条做澄清审计和来源审计");
     expect(pilot).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(pilot).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(pilot).toContain("纯内部代码形状、测试组织、DB/路由实现由 agent 根据仓库约束决定");
@@ -231,9 +232,10 @@ describe("Vela OpenCode profile files", () => {
     expect(writingPlans).toContain("# 编写计划");
     expect(writingPlans).toContain("在当前仓库 worktree cwd 下写唯一可执行 Vela 计划");
     expect(writingPlans).toContain("计划必须用中文");
-    expect(writingPlans).toContain("任务阅读、任务理解、决策来源清单、低风险假设");
+    expect(writingPlans).toContain("任务阅读、任务理解、澄清审计、决策来源清单、低风险假设");
+    expect(writingPlans).toContain("澄清审计必须说明");
     expect(writingPlans).toContain("`[需求原文]` 必须能对应用户真实写出的词句");
-    expect(writingPlans).toContain("逐条做来源审计");
+    expect(writingPlans).toContain("逐条做澄清审计和来源审计");
     expect(writingPlans).toContain("`已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`");
     expect(writingPlans).toContain("不能用“常规语义”“自然放置”“标准体验”冒充仓库事实");
     expect(writingPlans).toContain("精确文件、按顺序排列的 checkbox 步骤");
@@ -1256,5 +1258,113 @@ describe("Vela OpenCode profile files", () => {
     expect(readFileSync(warningFile, "utf8")).toContain("疑似会改变实现或用户可见语义的低风险假设");
     expect(readFileSync(warningFile, "utf8")).toContain("最后编辑时间");
     expect(readFileSync(warningFile, "utf8")).toContain("常规 draft 语义");
+  });
+
+  it("warns but does not block complex plan-ready when no OpenCode question was observed", async () => {
+    const taskId = "task-for-no-question-warning";
+    const sessionID = "ses_plan_no_question";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-no-question-test-"));
+    const worktree = join(root, taskId);
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-no-question.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    writeFileSync(
+      join(worktree, ".vela", "plan.md"),
+      [
+        "# Article 草稿计划",
+        "",
+        "## 澄清审计",
+        "",
+        "- 未提问：计划认为需求已覆盖。",
+        "",
+        "## 已确认决策",
+        "",
+        "- **[需求原文]** Article 增加 status 枚举。",
+        "- **[仓库约束]** 公开列表默认过滤草稿。",
+        "",
+        "## 验收行为",
+        "",
+        "- 草稿不出现在公开列表；作者可在页面查看草稿。",
+        "",
+        "<!-- vela:plan-ready -->",
+        ""
+      ].join("\n")
+    );
+
+    await expect(
+      hooks["tool.execute.after"](
+        { tool: "write", sessionID, callID: "call_plan_ready" },
+        { args: { filePath: ".vela/plan.md" } }
+      )
+    ).resolves.toBeUndefined();
+
+    const warningFile = join(worktree, ".vela", "workflow-warnings.json");
+    expect(existsSync(warningFile)).toBe(true);
+    expect(readFileSync(warningFile, "utf8")).toContain("未观察到 OpenCode question");
+  });
+
+  it("does not warn about missing clarification when an OpenCode question was observed", async () => {
+    const taskId = "task-for-question-observed";
+    const sessionID = "ses_plan_question_observed";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-question-observed-test-"));
+    const worktree = join(root, taskId);
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-question-observed.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    await hooks["tool.execute.before"](
+      { tool: "question", sessionID, callID: "call_question" },
+      {
+        args: {
+          questions: [
+            {
+              question: "草稿是否只允许作者本人查看？",
+              options: [{ label: "仅作者", description: "非作者不可见。" }]
+            }
+          ]
+        }
+      }
+    );
+    writeFileSync(
+      join(worktree, ".vela", "plan.md"),
+      [
+        "# Article 草稿计划",
+        "",
+        "## 澄清审计",
+        "",
+        "- 已提问：草稿是否只允许作者本人查看？",
+        "",
+        "## 已确认决策",
+        "",
+        "- **[用户回答]** 草稿仅作者可见。",
+        "",
+        "## 验收行为",
+        "",
+        "- 草稿不出现在公开列表；作者可在页面查看草稿。",
+        "",
+        "<!-- vela:plan-ready -->",
+        ""
+      ].join("\n")
+    );
+
+    await expect(
+      hooks["tool.execute.after"](
+        { tool: "write", sessionID, callID: "call_plan_ready" },
+        { args: { filePath: ".vela/plan.md" } }
+      )
+    ).resolves.toBeUndefined();
+
+    expect(existsSync(join(worktree, ".vela", "workflow-warnings.json"))).toBe(false);
   });
 });

@@ -157,7 +157,8 @@ function velaWritingPlansSkill(): string {
     "## 计划契约",
     "",
     "- 除非用户明确要求其他语言，否则计划必须用中文。",
-    "- 必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
+    "- 必须包含：任务阅读、任务理解、澄清审计、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
+    "- 澄清审计必须说明：已通过 OpenCode `question` 问过哪些 PM-facing 问题；如果未提问，列出为什么现有 `[需求原文]` 或 `[仓库约束]` 已覆盖所有会改变产品语义、公开契约和验收的决策。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。agent 偏好或推断不是已确认决策。",
     "- `[需求原文]` 必须能对应用户真实写出的词句；只能标注用户明确说过或直接等价改写的内容。不要把自己补出的产品策略贴成 `[需求原文]`。",
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
@@ -172,7 +173,7 @@ function velaWritingPlansSkill(): string {
     "## Ready 门禁",
     "",
     "- 写 marker 前自审计划：需求覆盖、占位符扫描、类型/命名一致性、测试覆盖、是否存在会改变实现的假设、是否有确认决策混入低风险假设。",
-    "- 逐条做来源审计：`[需求原文]` 是否真能对应用户词句，`[用户回答]` 是否来自 OpenCode question，`[仓库约束]` 是否有具体代码/测试/文档/配置证据。",
+    "- 逐条做澄清审计和来源审计：`[需求原文]` 是否真能对应用户词句，`[用户回答]` 是否来自 OpenCode question，`[仓库约束]` 是否有具体代码/测试/文档/配置证据；如果本 session 没有提问，计划必须明确为什么无需提问。",
     "- 如果还有阻塞歧义，使用 OpenCode 原生 `question`，得到回答后再修订计划。",
     "- 只有计划可执行时才追加 `<!-- vela:plan-ready -->`。",
     "- 追加 marker 后，立即发起 Vela 计划后置 `question`：`执行计划`、`请求高标准审查`、`修改计划`。"
@@ -385,14 +386,15 @@ function pilotPrompt(): string {
     "- 写或修订计划前，用 OpenCode 原生 skill 工具加载 compact `superpowers/writing-plans`。新功能、bug 修复、重构或行为变化，在写计划前加载 compact `superpowers/brainstorming`。",
     "- 按 Vela launch prompt 给出的精确路径写或更新 `.vela/plan.md`，路径相对当前仓库 worktree cwd。",
     "- 除非用户需求明确要求其他语言，否则计划必须用中文。",
-    "- 计划必须包含：任务阅读、任务理解、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
+    "- 计划必须包含：任务阅读、任务理解、澄清审计、决策来源清单、低风险假设、精确文件、按顺序排列的 checkbox 步骤、验证命令和预期结果、风险、非目标、验收行为。",
+    "- 澄清审计必须说明：已通过 OpenCode `question` 问过哪些 PM-facing 问题；如果未提问，列出为什么现有 `[需求原文]` 或 `[仓库约束]` 已覆盖所有会改变产品语义、公开契约和验收的决策。",
     "- 每个已确认决策必须内联标注来源：`[需求原文]`、`[用户回答]` 或 `[仓库约束]`。仓库推断可以支撑低风险假设，但不是已确认用户决策。",
     "- `[需求原文]` 必须能对应用户真实写出的词句；只能标注用户明确说过或直接等价改写的内容。不要把自己补出的产品策略贴成 `[需求原文]`。",
     "- `[仓库约束]` 必须指向当前仓库已有代码、测试、文档或配置的具体证据；不能用“常规语义”“自然放置”“标准体验”冒充仓库事实。",
     "- `已确认决策` 或 `决策来源清单` 里不得出现 `[低风险假设]`。这表示产品语义没有确认来源，必须用 OpenCode `question` 澄清，或保持计划未 ready。",
     "- 低风险假设只能覆盖不会改变产品契约或用户可见行为的细节。纯内部代码形状、测试组织、DB/路由实现由 agent 根据仓库约束决定并记录为技术假设；会改变公开契约、权限、用户可见跳转、状态流转、校验、迁移、展示位置、展示阈值、文案或验收的内容必须改成已确认决策或用 OpenCode `question` 澄清。",
     "- 行为变化、bug 修复或重构，计划必须为每个变化面写 RED/GREEN 测试优先步骤，并包含真实表面 QA 步骤；没有现成 controller/component 测试基础设施不等于没有可行测试面，必须先创建最小可跟踪测试文件或 test seam，例如 service/helper/纯函数/路由拼装/最小 driver，或拆出可测单元。只有尝试拆出 seam 后仍不可行，且用户通过 OpenCode 原生 `question` 明确豁免时，才允许无新增可回归测试文件。",
-    "- 计划 ready 前逐条做来源审计：删掉无法引用用户词句、用户回答或具体仓库证据的确认标签；剩下会改变实现或验收的决策必须用 OpenCode `question` 澄清。",
+    "- 计划 ready 前逐条做澄清审计和来源审计：删掉无法引用用户词句、用户回答或具体仓库证据的确认标签；剩下会改变实现或验收的决策必须用 OpenCode `question` 澄清；如果本 session 没有提问，计划必须明确为什么无需提问。",
     "- 规划阶段不要只回复计划正文。如果不需要提问，必须先创建或更新 `.vela/plan.md`；如果还没写入 `.vela/plan.md`，不要说计划已经生成。",
     "- 不要问是否写计划。如果仍有阻塞歧义，用 OpenCode 原生 `question` 提问；只有所有会改变实现或验收的决策都有来源时，才直接写 ready 计划。",
     "- 只有没有阻塞澄清且计划可执行时，才追加 `<!-- vela:plan-ready -->`。",
@@ -789,6 +791,23 @@ function planReadyClarificationWarnings(planText) {
   return ["Vela warning: plan-ready 中存在疑似会改变实现或用户可见语义的低风险假设：" + examples + "。建议用 OpenCode question 澄清，或改为带 [需求原文]/[用户回答]/[仓库约束] 来源的已确认决策。"]
 }
 
+function planReadyQuestionHistoryWarnings(planText, sessionID, questionSessions) {
+  const text = String(planText)
+  if (!text.includes(PLAN_READY_MARKER)) return []
+  if (sessionID && questionSessions.has(sessionID)) return []
+  if (/\\[用户回答\\]/.test(text)) return []
+  const materialPattern = /(?:权限|可见|校验|跳转|迁移|API|DB|数据库|状态机|互转|默认|过滤|公开|私有|作者|非作者|草稿|发布|保存|路由|错误|验收|展示|文案|阈值|时间|分钟|小时|页面|列表|详情|空状态|失败状态|用户可见|公开契约)/i
+  if (!materialPattern.test(text)) return []
+  return ["Vela warning: plan-ready 前本 session 未观察到 OpenCode question。若这是复杂产品任务，请先问一组 PM-facing 澄清问题；若无需提问，请在计划的澄清审计中说明哪些 [需求原文]/[仓库约束] 已覆盖全部产品语义、公开契约和验收决策。"]
+}
+
+function planReadyWorkflowWarnings(planText, sessionID, questionSessions) {
+  return [
+    ...planReadyClarificationWarnings(planText),
+    ...planReadyQuestionHistoryWarnings(planText, sessionID, questionSessions)
+  ]
+}
+
 function recordWorkflowWarnings(directory, warnings) {
   if (!warnings.length) return
   const flagDir = resolve(directory, ".vela")
@@ -832,6 +851,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const ranVerificationBySession = new Map()
   const failedVerificationBySession = new Map()
   const pilotSessions = new Set()
+  const questionSessions = new Set()
   return ({
   "tool.execute.before": async (input, output) => {
     const agent = currentAgent(input, directory)
@@ -843,6 +863,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
 
     const isDelivery = await isDeliverySession(input, directory, ctx, deliverySessions)
     if (input.tool === "question") {
+      if (input.sessionID) questionSessions.add(input.sessionID)
       if (isDelivery && isDeliveryHandoffQuestion(output)) {
         throw new Error("Vela 交付阶段不得询问用户是否 commit 或是否写 .vela/pr.md。验证可接受后，你必须自己创建本地 commit 并写 .vela/pr.md；Question 只用于真实阻塞。")
       }
@@ -906,7 +927,7 @@ export const VelaWorkflowPlugin = async (ctx) => {
     if ((input.tool === "edit" || input.tool === "write") && isPlanPathTarget(input, output, directory)) {
       const planPath = currentPlanPath(directory, input)
       if (planPath && existsSync(planPath)) {
-        recordWorkflowWarnings(directory, planReadyClarificationWarnings(readFileSync(planPath, "utf8")))
+        recordWorkflowWarnings(directory, planReadyWorkflowWarnings(readFileSync(planPath, "utf8"), input.sessionID, questionSessions))
       }
     }
     if (!input.sessionID) return

@@ -485,6 +485,7 @@ describe("API server environment", () => {
     expect(body.parts?.[0]?.text).toContain("如果需求仍有会改变产品语义、用户可见行为、公开契约或验收的歧义，必须调用 OpenCode 原生 `question` 工具");
     expect(body.parts?.[0]?.text).toContain("如果不需要提问，必须创建或更新 `.vela/plan.md`");
     expect(body.parts?.[0]?.text).toContain("不要只在 assistant 回复中输出计划");
+    expect(body.parts?.[0]?.text).toContain("澄清审计必须说明");
     expect(body.parts?.[0]?.text).toContain("不要问是否写计划");
     expect(body.parts?.[0]?.text).toContain("调用计划后置 `question` 前必须确认 `.vela/plan.md` 已包含 `<!-- vela:plan-ready -->`");
     expect(body.parts?.[0]?.text).toContain("提问必须面向 PM");
