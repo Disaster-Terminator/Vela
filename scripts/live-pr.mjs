@@ -28,7 +28,9 @@ export function parseLivePrArgs(argv = []) {
     repo: valueAfter("--repo"),
     headless: tokens.includes("--headless"),
     headed: tokens.includes("--headed"),
-    noInstall: tokens.includes("--no-install")
+    noInstall: tokens.includes("--no-install"),
+    foreground: tokens.includes("--foreground"),
+    help: tokens.includes("--help") || tokens.includes("-h")
   };
 }
 
@@ -82,6 +84,7 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
     runId,
     sha,
     mode,
+    executionMode: args.foreground ? "foreground" : "detached",
     startedAt: now,
     paths: {
       runDir,
@@ -201,6 +204,12 @@ async function start(args) {
     throw error;
   }
 
+  if (args.foreground) {
+    printStartInfo(config, sha);
+    run({ runId: config.runId });
+    return;
+  }
+
   const fd = openSync(config.paths.logPath, "a");
   const child = spawn(process.execPath, [scriptPath, "run", "--run-id", config.runId], {
     cwd: projectRoot,
@@ -212,13 +221,21 @@ async function start(args) {
   closeSync(fd);
 
   writeStatus({ ...readStatus(config.runId), status: "running", runnerPid: child.pid, updatedAt: new Date().toISOString() });
+  printStartInfo(config, sha);
+}
+
+function printStartInfo(config, sha) {
   console.log(`live PR run started: ${config.runId}`);
   console.log(`sha: ${sha}`);
   console.log(`mode: ${config.mode}`);
   console.log(
-    config.mode === "headed"
-      ? "frontend: detached headed Playwright runner; use live:status browserUrl for observation"
-      : "frontend: headless acceptance run"
+    config.executionMode === "foreground"
+      ? config.mode === "headed"
+        ? "frontend: foreground headed Playwright acceptance"
+        : "frontend: foreground headless acceptance"
+      : config.mode === "headed"
+        ? "frontend: detached headed Playwright runner; use live:status browserUrl for observation"
+        : "frontend: detached headless acceptance run"
   );
   console.log(`status: pnpm run live:status -- ${config.runId}`);
   console.log(`report: ${resolve(config.paths.reportDir, "index.html")}`);
@@ -476,6 +493,7 @@ export function summarizeStatus(value) {
     },
     runtime: {
       mode: value.env.VELA_FIXED_RUNTIME === "1" ? "fixed" : "dev",
+      execution: value.executionMode ?? "detached",
       database: value.env.VELA_ACTIVE_DATABASE_PATH ?? value.env.VELA_DATABASE_PATH,
       opencodeProfile: value.env.VELA_OPENCODE_PROFILE_ROOT,
       effectiveModel: value.opencode?.effectiveModel ?? value.env.VELA_OPENCODE_MODEL ?? null,
@@ -513,10 +531,12 @@ function printHelp() {
   console.log(`Usage:
   pnpm run live
   pnpm run live:headless
+  pnpm run live:detached
+  pnpm run live:detached:headless
   pnpm run live:status -- <runId>
   pnpm run live:stop -- <runId>
 
-  node scripts/live-pr.mjs start [--sha HEAD] [--run-id id] [--repo /path/to/sandbox] [--headless] [--no-install]
+  node scripts/live-pr.mjs start [--foreground] [--sha HEAD] [--run-id id] [--repo /path/to/sandbox] [--headless] [--no-install]
   node scripts/live-pr.mjs status [runId]
   node scripts/live-pr.mjs logs <runId>
   node scripts/live-pr.mjs stop <runId>`);
@@ -529,7 +549,7 @@ function defaultSandboxRepoPath() {
 
 async function main(argv) {
   const args = parseLivePrArgs(argv);
-  if (args.command === "--help" || args.command === "help") return printHelp();
+  if (args.command === "--help" || args.command === "help" || args.help) return printHelp();
   if (args.command === "start") return start(args);
   if (args.command === "run") return run(args);
   if (args.command === "status") return status(args);

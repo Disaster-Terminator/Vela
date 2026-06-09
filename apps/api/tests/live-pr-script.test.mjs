@@ -29,6 +29,7 @@ describe("live PR async runner script", () => {
     expect(config.runId).toBe("live-test");
     expect(config.sha).toBe("abc1234");
     expect(config.mode).toBe("headed");
+    expect(config.executionMode).toBe("detached");
     expect(config.paths.runDir).toBe("/repo/.vela-live-runs/live-test");
     expect(config.paths.repoDir).toBe("/repo/.vela-live-runs/live-test/repo");
     expect(config.paths.evidenceDir).toBe("/repo/.vela-live-runs/live-test/evidence");
@@ -99,6 +100,28 @@ describe("live PR async runner script", () => {
     expect(config.mode).toBe("headless");
     expect(config.playwrightArgs).toEqual(["acceptance:live-pr:fixed:headless"]);
     expect(config.steps.at(-1)).toEqual(["pnpm", ["run", "acceptance:live-pr:fixed:headless"]]);
+  });
+
+  it("marks foreground live runs distinctly from detached pinned runs", () => {
+    const parsed = parseLivePrArgs(["start", "--foreground", "--sha", "abc1234", "--run-id", "live-test"]);
+    const config = buildLivePrRunConfig({
+      projectRoot: "/repo",
+      args: parsed,
+      ports: { api: "19101", web: "19102", shell: "19103", opencode: "19104" },
+      now: "2026-06-08T12:00:00.000Z"
+    });
+
+    expect(parsed.foreground).toBe(true);
+    expect(config.mode).toBe("headed");
+    expect(config.executionMode).toBe("foreground");
+  });
+
+  it("prints help instead of starting a live run when --help is passed after start", () => {
+    expect(parseLivePrArgs(["start", "--foreground", "--help"])).toMatchObject({
+      command: "start",
+      foreground: true,
+      help: true
+    });
   });
 
   it("passes only the explicit OpenCode model override into the async live run status env", () => {
@@ -328,13 +351,13 @@ describe("live PR async runner script", () => {
     ).toThrow(/模型未写入 provider model map/);
   });
 
-  it("keeps live as the foreground headed gate and exposes pinned live explicitly", () => {
+  it("keeps live as the foreground headed gate and exposes detached live explicitly", () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
 
-    expect(pkg.scripts.live).toBe("pnpm run acceptance:live-pr:fixed");
-    expect(pkg.scripts["live:headless"]).toBe("pnpm run acceptance:live-pr:fixed:headless");
-    expect(pkg.scripts["live:pinned"]).toBe("node scripts/live-pr.mjs start");
-    expect(pkg.scripts["live:pinned:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts.live).toBe("node scripts/live-pr.mjs start --foreground");
+    expect(pkg.scripts["live:headless"]).toBe("node scripts/live-pr.mjs start --foreground --headless");
+    expect(pkg.scripts["live:detached"]).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["live:detached:headless"]).toBe("node scripts/live-pr.mjs start --headless");
     expect(pkg.scripts["live:current"]).toBe("pnpm run acceptance:live-pr:current");
     expect(pkg.scripts["live:current:headless"]).toBe("pnpm run acceptance:live-pr:current:headless");
     expect(pkg.scripts["live:isolated"]).toBeUndefined();
@@ -342,10 +365,10 @@ describe("live PR async runner script", () => {
     expect(pkg.scripts["live:status"]).toBe("node scripts/live-pr.mjs status");
     expect(pkg.scripts["live:stop"]).toBe("node scripts/live-pr.mjs stop");
     expect(pkg.scripts.live).not.toContain("--headless");
-    expect(pkg.scripts["acceptance:live-pr"]).toBe("pnpm run acceptance:live-pr:fixed");
-    expect(pkg.scripts["acceptance:live-pr:headless"]).toBe("pnpm run acceptance:live-pr:fixed:headless");
-    expect(pkg.scripts["acceptance:live-pr:pinned"]).toBe("node scripts/live-pr.mjs start");
-    expect(pkg.scripts["acceptance:live-pr:pinned:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts["acceptance:live-pr"]).toBe("node scripts/live-pr.mjs start --foreground");
+    expect(pkg.scripts["acceptance:live-pr:headless"]).toBe("node scripts/live-pr.mjs start --foreground --headless");
+    expect(pkg.scripts["acceptance:live-pr:detached"]).toBe("node scripts/live-pr.mjs start");
+    expect(pkg.scripts["acceptance:live-pr:detached:headless"]).toBe("node scripts/live-pr.mjs start --headless");
     expect(pkg.scripts["acceptance:live-pr:fixed"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:fixed:headless"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:async"]).toBeUndefined();
