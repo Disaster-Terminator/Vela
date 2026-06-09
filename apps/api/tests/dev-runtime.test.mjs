@@ -833,6 +833,27 @@ describe("runtime dev launcher", () => {
     });
   });
 
+  it("lets the local model setting override stale inherited shell state only for OpenCode model", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-model-env-"));
+    writeFileSync(
+      join(root, ".env"),
+      [
+        "VELA_OPENCODE_MODEL=litellm-cloud/openai/deepseek-v4-flash",
+        "VELA_API_PORT=8799"
+      ].join("\n")
+    );
+
+    const env = loadLocalDevEnv(root, {
+      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_API_PORT: "8787"
+    });
+
+    expect(env).toMatchObject({
+      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+      VELA_API_PORT: "8787"
+    });
+  });
+
   it("passes the host GitHub CLI config directory to the API when gh PR creation is enabled", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-gh-env-"));
     const repo = join(root, "conduit");

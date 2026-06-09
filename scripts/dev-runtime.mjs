@@ -277,12 +277,12 @@ export function loadLocalDevEnv(root = projectRoot, env = process.env) {
     }
     const key = line.slice(0, equals).trim();
     const value = unquoteEnvValue(line.slice(equals + 1).trim());
-    if (!key || Object.prototype.hasOwnProperty.call(env, key)) {
+    if (!key || (key !== "VELA_OPENCODE_MODEL" && Object.prototype.hasOwnProperty.call(env, key))) {
       continue;
     }
     parsed[key] = value;
   }
-  return { ...parsed, ...env };
+  return { ...env, ...parsed };
 }
 
 /**
