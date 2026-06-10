@@ -84,15 +84,31 @@ pnpm run build
 pnpm run test
 ```
 
-典型 `.env`：
+首次克隆后，先从模板创建本地配置：
+
+```bash
+cp .env.example .env
+```
+
+`.env` 至少需要指向一个已经存在的目标仓库，并显式提供 OpenCode provider / model / key 配置：
 
 ```txt
 VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
 VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096
 VELA_OPENCODE_PROFILE_ROOT=.opencode/vela
-# Optional explicit override. Leave empty to use .opencode/vela/.../opencode.json model.
-VELA_OPENCODE_MODEL=
+VELA_OPENCODE_PROVIDER=your-provider-id
+VELA_LITELLM_BASE_URL=http://127.0.0.1:4000/v1
+VELA_LITELLM_API_KEY=
+VELA_OPENCODE_MODEL=your-provider-id/your-model-id
+VELA_OPENCODE_MODELS=your-model-id
 VELA_GITHUB_PR_PROVIDER=gh
+```
+
+生成 Vela 隔离 OpenCode Profile，并检查当前生效配置：
+
+```bash
+pnpm run opencode:sync-env
+pnpm run opencode:doctor
 ```
 
 启动运行态：
