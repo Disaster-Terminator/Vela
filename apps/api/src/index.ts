@@ -460,6 +460,14 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       translated.type === "question_replied" ? matchedStoredQuestionRequestRecord(storage, task.id, translated.questionId) : undefined;
     const matchedQuestion = matchedQuestionRecord ? storedQuestionRequest(matchedQuestionRecord) : undefined;
     const result = appendTranslatedOpenCodeEvent(storage, task, translated, matchedQuestionRecord);
+    if (translated.type === "runtime_event" && translated.eventType === "runtime.session.error") {
+      const message = typeof translated.payload.message === "string" ? translated.payload.message : "OpenCode session error";
+      const reason = `opencode_session_error: ${message}`;
+      finishCurrentExecutionRun(storage, task, "failed", reason);
+      const repairedTask = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+      appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "opencode_session_error", message });
+      return reply.code(202).send({ accepted: true, action: "runtime_session_error", task: repairedTask });
+    }
     if (translated.type === "question_replied") {
       const decision = velaPlanDecisionAnswer(matchedQuestion, translated.answers);
       if (decision === "execute_plan") {

@@ -2303,6 +2303,58 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("moves executing tasks to repair when OpenCode reports a session error", async () => {
+    const databasePath = join(mkdtempSync(join(tmpdir(), "vela-session-error-db-")), "vela.db");
+    const worktree = mkdtempSync(join(tmpdir(), "vela-session-error-"));
+    const app = buildApiApp({
+      databasePath,
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun: gitRunWithChangedFiles()
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现草稿状态" } });
+    const taskId = created.json().task.id;
+    writePlan(worktree);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+
+    const execute = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    const sessionError = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${taskId}/runtime-events`,
+      payload: sessionErrorEvent(worktree, "Authentication Error, All connection attempts failed")
+    });
+    const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const store = createSqliteStorage({ databasePath });
+    const run = store.listExecutionRuns(taskId).at(-1);
+    store.close();
+
+    expect(execute.statusCode).toBe(202);
+    expect(sessionError.statusCode).toBe(202);
+    expect(sessionError.json()).toMatchObject({ action: "runtime_session_error", task: { stage: "needs_repair" } });
+    expect(snapshot.json().task.stage).toBe("needs_repair");
+    expect(snapshot.json().runtime.status).toBe("failed");
+    expect(run).toMatchObject({
+      status: "failed",
+      result: { reason: "opencode_session_error: Authentication Error, All connection attempts failed" }
+    });
+    expect(snapshot.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "runtime_event",
+          payload: expect.objectContaining({
+            subtype: "runtime.session.error",
+            message: "Authentication Error, All connection attempts failed"
+          })
+        }),
+        expect.objectContaining({
+          type: "stage_transitioned",
+          stage: "needs_repair",
+          payload: expect.objectContaining({ reason: "opencode_session_error" })
+        })
+      ])
+    );
+    await app.close();
+  });
+
   it("deletes archived tasks but rejects active task deletion", async () => {
     const app = buildApiApp({ databasePath: ":memory:" });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "清理归档任务" } });
@@ -2611,6 +2663,23 @@ function assistantTextEvent(worktree: string, message: string, sessionId = "ses_
           type: "text",
           sessionID: sessionId,
           text: message
+        }
+      }
+    }
+  };
+}
+
+function sessionErrorEvent(worktree: string, message: string, sessionId = "ses_task") {
+  return {
+    directory: worktree,
+    payload: {
+      type: "session.error",
+      properties: {
+        sessionID: sessionId,
+        error: {
+          message,
+          type: "auth_error",
+          code: "401"
         }
       }
     }

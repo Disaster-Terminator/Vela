@@ -656,6 +656,32 @@ describe("OpenCode runner adapter", () => {
         status: "idle"
       }
     });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "session.error",
+          properties: {
+            sessionID: "ses_1",
+            error: {
+              message: "Authentication Error, All connection attempts failed",
+              type: "auth_error",
+              code: "401"
+            }
+          }
+        }
+      })
+    ).toEqual({
+      type: "runtime_event",
+      eventType: "runtime.session.error",
+      sessionId: "ses_1",
+      payload: {
+        message: "Authentication Error, All connection attempts failed",
+        type: "auth_error",
+        code: "401"
+      }
+    });
   });
 
   it("translates real OpenCode session.next tool events into visible runtime tool events", () => {

@@ -638,6 +638,21 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
     };
   }
 
+  if (eventType === "session.error") {
+    const error = properties.error;
+    const errorRecord = isRecord(error) ? error : undefined;
+    return {
+      type: "runtime_event",
+      eventType: "runtime.session.error",
+      sessionId: requireString(properties.sessionID, "sessionID"),
+      payload: removeUndefined({
+        message: typeof error === "string" ? error : typeof errorRecord?.message === "string" ? errorRecord.message : undefined,
+        code: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
+        type: typeof errorRecord?.type === "string" ? errorRecord.type : undefined
+      })
+    };
+  }
+
   return { type: "raw_event", eventType, payload: event.payload };
 }
 
