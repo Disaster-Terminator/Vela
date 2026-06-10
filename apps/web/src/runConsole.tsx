@@ -664,8 +664,6 @@ export function HomePage({
           <span>Vela</span>
         </span>
         <nav aria-label="主导航">
-          <a aria-current="page" href="/">任务</a>
-          <a href="/api/workbench-target">工作台</a>
           <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
         </nav>
       </header>
