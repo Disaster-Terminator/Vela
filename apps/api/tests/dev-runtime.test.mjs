@@ -226,6 +226,8 @@ describe("runtime dev launcher", () => {
       XDG_CACHE_HOME: join(root, ".opencode/vela/xdg/cache"),
       OPENCODE_CONFIG_DIR: join(root, ".opencode/vela/xdg/config/opencode"),
       OPENCODE_DISABLE_PROJECT_CONFIG: "true",
+      OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "true",
+      OPENCODE_DISABLE_EXTERNAL_SKILLS: "true",
       OPENCODE_ENABLE_QUESTION_TOOL: "true"
     });
     expect(JSON.stringify(env)).not.toContain("/home/raystorm/gateway/litellm/.env");
@@ -1247,6 +1249,8 @@ describe("runtime dev launcher", () => {
           env: expect.objectContaining({
             OPENCODE_CONFIG_DIR: expect.stringContaining(".opencode/vela/xdg/config/opencode"),
             OPENCODE_DISABLE_PROJECT_CONFIG: "true",
+            OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "true",
+            OPENCODE_DISABLE_EXTERNAL_SKILLS: "true",
             OPENCODE_ENABLE_QUESTION_TOOL: "true"
           })
         })

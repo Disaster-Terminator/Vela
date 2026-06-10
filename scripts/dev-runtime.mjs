@@ -140,6 +140,8 @@ export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoo
     XDG_CACHE_HOME: resolve(xdgRoot, "cache"),
     OPENCODE_CONFIG_DIR: resolve(xdgConfigHome, "opencode"),
     OPENCODE_DISABLE_PROJECT_CONFIG: env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "true",
+    OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT ?? "true",
+    OPENCODE_DISABLE_EXTERNAL_SKILLS: env.OPENCODE_DISABLE_EXTERNAL_SKILLS ?? "true",
     OPENCODE_ENABLE_QUESTION_TOOL: env.OPENCODE_ENABLE_QUESTION_TOOL ?? "true",
     // The vela-workflow plugin (see packages/opencode-runner/src/profile-files.ts)
     // calls Vela API when the native post-plan question is answered with
