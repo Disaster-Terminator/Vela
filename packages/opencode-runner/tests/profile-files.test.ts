@@ -106,7 +106,8 @@ describe("Vela OpenCode profile files", () => {
         write: "deny",
         question: "deny",
         skill: "deny",
-        task: "deny"
+        task: "deny",
+        external_directory: "deny"
       }
     });
     expect(config.agent[VELA_EXPLORER_AGENT]).toMatchObject({
@@ -119,17 +120,20 @@ describe("Vela OpenCode profile files", () => {
         write: "deny",
         question: "deny",
         skill: "deny",
-        task: "deny"
+        task: "deny",
+        external_directory: "deny"
       }
     });
     expect(paths).toContain("agents/vela-reviewer.md");
     expect(paths).toContain("agents/vela-explorer.md");
     expect(reviewer).toContain("只读计划审查");
+    expect(reviewer).toContain("不要拼接或臆测绝对 worktree 路径");
     expect(reviewer).toContain("Critical / Important / Minor");
     expect(reviewer).toContain("OKAY");
     expect(reviewer).toContain("REJECTED");
     expect(reviewer).toContain("不能修改文件");
     expect(explorer).toContain("只读探索");
+    expect(explorer).toContain("不要拼接或臆测绝对 worktree 路径");
     expect(explorer).toContain("模块地图");
     expect(explorer).toContain("潜在测试入口");
     expect(`${reviewer}\n${explorer}`).not.toMatch(/Momus|Metis|Motis|OMO/i);

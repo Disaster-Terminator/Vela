@@ -52,7 +52,8 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
                 write: "deny",
                 question: "deny",
                 skill: "deny",
-                task: "deny"
+                task: "deny",
+                external_directory: "deny"
               }
             },
             [VELA_EXPLORER_AGENT]: {
@@ -65,7 +66,8 @@ export function buildVelaOpenCodeProfileFiles(): VelaOpenCodeProfileFile[] {
                 write: "deny",
                 question: "deny",
                 skill: "deny",
-                task: "deny"
+                task: "deny",
+                external_directory: "deny"
               }
             }
           },
@@ -555,6 +557,7 @@ function reviewerPrompt(): string {
     "",
     "- 不能修改文件、不能实现、不能创建 commit、不能写 `.vela/pr.md`、不能创建 PR。",
     "- 只读取 `.vela/plan.md`、用户需求上下文和必要仓库证据。",
+    "- 使用当前 worktree cwd 下的相对路径读取文件；不要拼接或臆测绝对 worktree 路径。",
     "- 不要问用户问题；把需要 Pilot 上浮的问题列为审查发现。",
     "- 不要输出参考框架名或方法论名，只输出当前计划的问题和改进建议。",
     "",
@@ -588,6 +591,7 @@ function explorerPrompt(): string {
     "## 边界",
     "",
     "- 只读探索；不能修改文件、不能实现、不能创建 commit、不能写 `.vela/plan.md` 或 `.vela/pr.md`。",
+    "- 使用当前 worktree cwd 下的相对路径读取、搜索和列目录；不要拼接或臆测绝对 worktree 路径。",
     "- 不要替 Pilot 做最终产品决策；发现用户拥有未知时，标记为需要 Pilot 用 `question` 上浮。",
     "- 不要输出参考框架名或方法论名。",
     "",
