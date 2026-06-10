@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import { Markdown } from "@opencode-ai/ui/markdown"
 import { ScrollView } from "@opencode-ai/ui/scroll-view"
 import {
@@ -40,7 +40,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
     () => visibleSkills().find((skill) => skillKey(skill) === selectedSkillKey()) ?? visibleSkills()[0],
   )
 
-  async function refreshWorkspace() {
+  async function refreshWorkspace(options: { showLoading?: boolean } = {}) {
     const input = source()
     if (!input) {
       requestSeq += 1
@@ -50,7 +50,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
       return
     }
     const seq = ++requestSeq
-    setLoading(true)
+    if (options.showLoading !== false) setLoading(true)
     const [nextWorkspace, nextSkillLibrary] = await Promise.all([
       fetchVelaArtifactWorkspace(input.apiUrl, input.taskId),
       fetchVelaSkillLibrary(input.apiUrl, input.taskId),
@@ -94,32 +94,34 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
 
   createEffect(() => {
     source()
-    void refreshWorkspace()
+    void refreshWorkspace({ showLoading: true })
   })
 
   createEffect(() => {
-    const file = selectedArtifact()
-    if (!file) {
-      if (selectedArtifactKey()) setSelectedArtifactKey(undefined)
+    if (activeTab() !== "skills" || !source()) return
+    void refreshWorkspace({ showLoading: false })
+    const timer = window.setInterval(() => void refreshWorkspace({ showLoading: false }), 5_000)
+    onCleanup(() => window.clearInterval(timer))
+  })
+
+  createEffect(() => {
+    const files = deliveryFiles()
+    const current = selectedArtifactKey()
+    if (current && files.some((file) => file.key === current)) {
       return
     }
-    if (selectedArtifactKey() !== file.key) setSelectedArtifactKey(file.key)
+    const next = files[0]?.key
+    if (current !== next) setSelectedArtifactKey(next)
   })
 
   createEffect(() => {
-    const library = skillLibrary()
-    if (!library) return
-    if (skillFilter() !== "builtIn" && visibleSkills().length === 0 && library.builtIn.length > 0) setSkillFilter("builtIn")
-  })
-
-  createEffect(() => {
-    const skill = selectedSkill()
-    if (!skill) {
-      if (selectedSkillKey()) setSelectedSkillKey(undefined)
+    const skills = visibleSkills()
+    const current = selectedSkillKey()
+    if (current && skills.some((skill) => skillKey(skill) === current)) {
       return
     }
-    const key = skillKey(skill)
-    if (selectedSkillKey() !== key) setSelectedSkillKey(key)
+    const next = skills[0] ? skillKey(skills[0]) : undefined
+    if (current !== next) setSelectedSkillKey(next)
   })
 
   return (
@@ -375,6 +377,8 @@ function SkillFilterButton(props: {
   return (
     <button
       type="button"
+      role="tab"
+      aria-selected={props.active === props.filter ? "true" : "false"}
       class="rounded-md px-3 py-1.5 text-12-medium text-text-weak transition-colors"
       classList={{
         "bg-surface-raised-base text-text-strong": props.active === props.filter,
