@@ -237,5 +237,5 @@ AI 过程留痕包括：
 | live 验收 | `pnpm run live` |
 | README | `README.md` |
 | 工程说明 | `docs/README.md` |
-| 提交材料 | `docs/submission-materials.md` |
-| 架构图源文件 | `docs/assets/vela-architecture.mmd` |
+| 提交材料 | `docs/submission-materials/README.md` |
+| 架构图源文件 | `docs/submission-materials/vela-architecture.mmd` |

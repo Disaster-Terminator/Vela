@@ -154,14 +154,14 @@ status.json
 
 | 材料 | 仓库位置或来源 | 当前状态 |
 | --- | --- | --- |
-| README / 运行说明 | `README.md`、`.env.example`、[`docs/submission-materials.md`](submission-materials.md) | 已补齐 |
-| 系统架构说明 | [`docs/submission-materials.md`](submission-materials.md)、[`docs/assets/vela-architecture.mmd`](assets/vela-architecture.mmd) | 已补齐 |
-| 端到端使用流程 | [`docs/submission-materials.md`](submission-materials.md) | 已补齐 |
+| README / 运行说明 | `README.md`、`.env.example`、[`docs/submission-materials/README.md`](submission-materials/README.md) | 已补齐 |
+| 系统架构说明 | [`docs/submission-materials/README.md`](submission-materials/README.md)、[`docs/submission-materials/vela-architecture.mmd`](submission-materials/vela-architecture.mmd) | 已补齐 |
+| 端到端使用流程 | [`docs/submission-materials/README.md`](submission-materials/README.md) | 已补齐 |
 | 在线 Demo / 本地 Demo | `pnpm dev`、`pnpm run live` | 已具备 |
 | 演示视频 | 录制 live run 的需求输入、计划批准、执行、验证、PR 创建 | 待提交链接 |
 | 源代码仓库链接 | Vela 主仓 + Conduit fork | 待提交链接 |
-| AI 使用说明 | [`docs/submission-materials.md`](submission-materials.md) | 已补齐 |
-| 工程难点说明 | [`docs/submission-materials.md`](submission-materials.md) | 已补齐 |
+| AI 使用说明 | [`docs/submission-materials/README.md`](submission-materials/README.md) | 已补齐 |
+| 工程难点说明 | [`docs/submission-materials/README.md`](submission-materials/README.md) | 已补齐 |
 | 性能指标 | `model_calls` schema、live run logs | 面板待补 |
 
 ## 文档维护
