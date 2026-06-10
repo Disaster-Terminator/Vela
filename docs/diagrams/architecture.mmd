@@ -1,0 +1,27 @@
+flowchart LR
+  PM[PM requirement] --> Web[Vela Web]
+  Web --> API[Vela API]
+  API --> DB[(SQLite task store)]
+  API --> Runner[Repo Runner]
+  Runner --> Worktree[Conduit task worktree]
+
+  API --> Runtime[OpenCode Runtime Adapter]
+  Runtime --> Profile[Vela-managed OpenCode Profile]
+  Profile --> Pilot[Vela Pilot]
+  Profile --> Explorer[Explorer subagent]
+  Profile --> Reviewer[Reviewer subagent]
+
+  Pilot --> Worktree
+  Explorer --> Worktree
+  Reviewer --> Worktree
+
+  Worktree --> Plan[.vela/plan.md]
+  Worktree --> Handoff[.vela/pr.md]
+  Worktree --> SkillProposal[.vela/skill-proposal.md]
+
+  API --> Sync[Artifact Sync]
+  Plan --> Sync
+  Handoff --> Sync
+  Sync --> Gate[PR-ready Gate]
+  Gate --> PRProvider[GitHub PR Provider]
+  PRProvider --> GitHub[GitHub Pull Request]
