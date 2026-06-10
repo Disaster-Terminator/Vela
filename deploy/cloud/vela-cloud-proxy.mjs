@@ -7,7 +7,7 @@ const listenPort = Number(process.env.VELA_PUBLIC_PORT ?? "8080");
 export const routes = [
   { prefix: "/api/", target: new URL(`http://127.0.0.1:${process.env.VELA_API_PORT ?? "8787"}`) },
   { prefix: "/opencode-server/", target: new URL(`http://127.0.0.1:${process.env.VELA_OPENCODE_PORT_START ?? "4096"}`), stripPrefix: "/opencode-server" },
-  { prefix: "/opencode/", target: new URL(`http://127.0.0.1:${process.env.VELA_OPENCODE_APP_PORT ?? "5174"}`), stripPrefix: "/opencode" },
+  { prefix: "/opencode/", target: new URL(`http://127.0.0.1:${process.env.VELA_OPENCODE_APP_PORT ?? "5174"}`) },
   { prefix: "/", target: new URL(`http://127.0.0.1:${process.env.VELA_WEB_PORT ?? "5173"}`) },
 ];
 

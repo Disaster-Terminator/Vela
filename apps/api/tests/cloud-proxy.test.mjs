@@ -15,6 +15,18 @@ describe("Vela cloud proxy routes", () => {
 
     expect(target.route.prefix).toBe("/opencode/");
     expect(target.route.target.toString()).toBe("http://127.0.0.1:5174/");
-    expect(target.targetPath).toBe("/workspace/session");
+    expect(target.targetPath).toBe("/opencode/workspace/session");
+  });
+
+  it("preserves the OpenCode app public base for task session URLs", () => {
+    const target = resolveProxyTarget(
+      "/opencode/L2RhdGEvd29ya3RyZWVzL3Rhc2s/session/ses_123?server_url=https%3A%2F%2Fvela.example.com%2Fopencode-server"
+    );
+
+    expect(target.route.prefix).toBe("/opencode/");
+    expect(target.route.target.toString()).toBe("http://127.0.0.1:5174/");
+    expect(target.targetPath).toBe(
+      "/opencode/L2RhdGEvd29ya3RyZWVzL3Rhc2s/session/ses_123?server_url=https%3A%2F%2Fvela.example.com%2Fopencode-server"
+    );
   });
 });
