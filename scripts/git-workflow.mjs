@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 
 export function committerHelpText() {
   return [
@@ -44,7 +45,8 @@ export function pusherHelpText() {
     "  3. git push [git push args]",
     "  4. git status --short --branch",
     "",
-    "The workflow fails if the repository is dirty or still ahead/behind after push.",
+    "The workflow fails if a step times out, the repository is dirty, or it is still ahead/behind after push.",
+    "Set VELA_GIT_WORKFLOW_TIMEOUT_MS to override the per-step timeout.",
     "",
     "Examples:",
     "  scripts/pusher origin main",
@@ -115,6 +117,7 @@ export function runPusherWorkflow(args, options = {}) {
     ["bd", ["dolt", "push"]],
     ["git", ["push", ...args]]
   ]) {
+    ctx.log(`[pusher] running ${command} ${commandArgs.join(" ")}`);
     const result = runCaptured(command, commandArgs, ctx);
     if (result.status !== 0) return result;
     ctx.log(`[pusher] ok ${command} ${commandArgs.join(" ")}`);
@@ -140,9 +143,16 @@ function workflowContext(options) {
     cwd: options.cwd ?? projectRoot,
     env: options.env ?? process.env,
     spawnSync: options.spawnSync ?? defaultSpawnSync,
+    timeoutMs: commandTimeoutMs(options),
     log: options.log ?? console.log,
     error: options.error ?? console.error
   };
+}
+
+function commandTimeoutMs(options) {
+  if (Number.isFinite(options.timeoutMs) && options.timeoutMs > 0) return options.timeoutMs;
+  const parsed = Number(options.env?.VELA_GIT_WORKFLOW_TIMEOUT_MS ?? process.env.VELA_GIT_WORKFLOW_TIMEOUT_MS);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_COMMAND_TIMEOUT_MS;
 }
 
 function runCaptured(command, args, ctx) {
@@ -151,11 +161,16 @@ function runCaptured(command, args, ctx) {
     env: ctx.env,
     shell: false,
     stdio: "pipe",
-    encoding: "utf8"
+    encoding: "utf8",
+    timeout: ctx.timeoutMs,
+    maxBuffer: 10 * 1024 * 1024
   });
   const status = result.status ?? (result.error ? 1 : 0);
   if (status !== 0) {
     ctx.error(`[workflow] failed ${command} ${args.join(" ")}`);
+    if (result.error?.code === "ETIMEDOUT") {
+      ctx.error(`[workflow] timed out after ${ctx.timeoutMs}ms`);
+    }
     printCapturedOutput(result, ctx.error);
   }
   return { ...result, status };

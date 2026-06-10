@@ -202,11 +202,37 @@ describe("workflow automation scripts", () => {
       ["git", ["status", "--short", "--branch"]]
     ]);
     expect(logs).toEqual([
+      "[pusher] running git pull --rebase",
       "[pusher] ok git pull --rebase",
+      "[pusher] running bd dolt push",
       "[pusher] ok bd dolt push",
+      "[pusher] running git push",
       "[pusher] ok git push",
       "[pusher] clean and up to date"
     ]);
+    expect(calls.every((call) => call.options.timeout === 120_000)).toBe(true);
+  });
+
+  it("fails the push workflow with a clear timeout error", () => {
+    const logs = [];
+    const errors = [];
+    const { calls, spawnSync } = spawnStub([
+      { status: null, stdout: "", stderr: "", error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) }
+    ]);
+
+    const result = runPusherWorkflow(["origin", "main"], {
+      spawnSync,
+      timeoutMs: 50,
+      log: (line) => logs.push(line),
+      error: (line) => errors.push(line)
+    });
+
+    expect(result.status).toBe(1);
+    expect(calls.map((call) => [call.command, call.args, call.options.timeout])).toEqual([
+      ["git", ["pull", "--rebase"], 50]
+    ]);
+    expect(logs).toEqual(["[pusher] running git pull --rebase"]);
+    expect(errors.join("\n")).toContain("[workflow] timed out after 50ms");
   });
 
   it("documents pusher ordering and clean-worktree checks in the help output", () => {
@@ -215,6 +241,7 @@ describe("workflow automation scripts", () => {
     expect(help).toContain("git pull --rebase");
     expect(help).toContain("bd dolt push");
     expect(help).toContain("git push [git push args]");
-    expect(help).toContain("fails if the repository is dirty");
+    expect(help).toContain("VELA_GIT_WORKFLOW_TIMEOUT_MS");
+    expect(help).toContain("repository is dirty");
   });
 });
