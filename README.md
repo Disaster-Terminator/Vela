@@ -1,63 +1,82 @@
 # Vela
 
-Vela is an OpenCode-native PM-to-PR workflow layer.
+Vela 是一个 **OpenCode-native 的 PM-to-PR 交付层**。
 
-The product boundary is intentionally thin:
-
-```txt
-OpenCode owns the agent session, tools, questions, permissions, and shell.
-Vela owns task state, runtime binding, profile generation, and product API.
-```
-
-Vela does not maintain a separate requirement DSL, static skill matcher, or
-custom agent runtime. Planning and execution run in one OpenCode primary
-session; Vela observes questions, permissions, artifact files, verification, and
-PR handoff state.
-
-## Workflow
+它不是第二套 Agent 框架，也不是只包一层 Chat UI。当前基线的产品边界是：
 
 ```txt
-planning
-  -> agent researches the repo and asks OpenCode-native questions
-  -> agent writes .vela/plan.md
-  -> user answers the post-plan question
-  -> same OpenCode session executes and verifies
-  -> agent writes .vela/pr.md
-  -> Vela API creates the PR
+OpenCode 负责：Agent 会话、工具调用、提问、权限、Shell、代码执行。
+Vela 负责：任务状态、worktree 绑定、OpenCode Profile 生成、产物同步、验证投影、PR 创建入口。
 ```
 
-The single planning artifact is:
+一句话理解：**一个 Vela Task 绑定一个 OpenCode primary session，由同一个 Pilot Agent 完成澄清、计划、执行、验证、提交与 PR 草稿；Vela 只做产品控制面和可信状态投影。**
+
+## 当前主线
+
+比赛要求的最小闭环是：
 
 ```txt
-.vela/plan.md
+PM 自然语言需求
+  -> 澄清
+  -> 方案
+  -> 模块定位
+  -> 代码生成
+  -> 写入 Conduit 实仓
+  -> Lint / 单测 / 验证
+  -> 提交 PR
 ```
 
-The ready marker is:
+Vela 当前采用更贴近“超级个体”的路线：
 
 ```txt
-<!-- vela:plan-ready -->
+PM 需求
+  -> 创建 Vela Task 和隔离 worktree
+  -> 启动 / 绑定一个 OpenCode primary session
+  -> Pilot 在同一会话内澄清、规划并写入 .vela/plan.md
+  -> 用户通过 OpenCode 原生 question 批准计划
+  -> Pilot 继续执行、验证、git commit，并写入 .vela/pr.md
+  -> Vela 同步产物和验证状态
+  -> 前端在 pr_ready 后展示 Create PR
+  -> Vela API 创建 GitHub PR
 ```
 
-Vela indexes the plan and records execution state as:
+当前事实以 `docs/current/` 为准：
+
+- [`docs/current/baseline.md`](docs/current/baseline.md)：当前产品和架构基线。
+- [`docs/current/delivery-loop.md`](docs/current/delivery-loop.md)：PM-to-PR 运行闭环与状态门槛。
+- [`docs/current/documentation-system.md`](docs/current/documentation-system.md)：仓内文档分层、旧文档处理规则。
+
+## 仓内文档入口
+
+从这里开始读：[`docs/README.md`](docs/README.md)。
+
+文档目录按信息寿命分层：
 
 ```txt
-plan -> execution_run -> change_summary -> verify_report -> pr_artifact
+docs/
+  README.md                 仓内文档入口
+  current/                  当前事实：产品边界、运行闭环、文档规则
+  architecture/             架构决策记录：稳定设计判断和边界说明
+  operations/               操作手册 / live trace / 验收记录
+  superpowers/plans/        历史计划与执行草稿，不自动代表当前事实
 ```
 
-## Workspace
+根目录中的比赛要求原文、历史计划、AI 生成计划和 live trace 不能直接当作当前设计结论；需要经过 `docs/current/` 或 `docs/architecture/` 消化后，才进入主线叙事。
+
+## 工作区
 
 ```txt
-apps/api
-apps/opencode-shell
-packages/core
-packages/storage
-packages/opencode-runner
-packages/repo-runner
-packages/verifier
-packages/pr
+apps/api                Vela API、任务状态、产物同步、PR 创建入口
+apps/opencode-shell     OpenCode shell 子应用和 Vela runtime surface
+packages/core           共享 schema / 领域类型
+packages/storage        任务状态与事件存储
+packages/opencode-runner OpenCode server/profile/session 适配
+packages/repo-runner    worktree / git 运行能力
+packages/verifier       独立验证能力
+packages/pr             PR provider 抽象
 ```
 
-## Setup
+## 本地启动
 
 ```bash
 pnpm install
@@ -65,24 +84,7 @@ pnpm run build
 pnpm run test
 ```
 
-## Runtime
-
-Local runtime uses an isolated OpenCode profile under `.opencode/vela`.
-`scripts/dev-runtime.mjs` generates Vela's OpenCode agents, command, and plugin
-into that profile before starting or reusing the OpenCode server.
-
-Vela keeps runtime paths separate:
-
-```txt
-.vela/runtime       Vela API database and control state
-.vela-worktrees     task repository worktrees used as OpenCode cwd
-.vela/plan.md       agent-authored plan inside each task worktree
-.vela/pr.md         agent-authored PR handoff inside each task worktree
-.opencode/vela      Vela-managed OpenCode profile
-.vela-live-runs     isolated live acceptance runs and evidence
-```
-
-Typical `.env`:
+典型 `.env`：
 
 ```txt
 VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
@@ -93,37 +95,39 @@ VELA_OPENCODE_MODEL=
 VELA_GITHUB_PR_PROVIDER=gh
 ```
 
-Start the runtime:
+启动运行态：
 
 ```bash
 pnpm dev
 ```
 
-Inspect generated OpenCode profile wiring:
+检查生成的 OpenCode Profile：
 
 ```bash
 pnpm run opencode:doctor
 ```
 
-Build just the OpenCode shell:
+只构建 OpenCode shell：
 
 ```bash
 pnpm run build:opencode-shell
 ```
 
-## Design Notes
+## 关键产物约定
 
-Useful architecture docs:
-
-```txt
-docs/architecture/vela-opencode-agent-command-orchestration.md
-docs/operations/opencode-omo-evidence.md
-docs/operations/opencode-profile-config.md
-docs/operations/runtime-event-mapping.md
-```
-
-Current execution plan:
+Pilot 在任务 worktree 内只使用两个稳定产物文件：
 
 ```txt
-docs/superpowers/plans/2026-06-01-vela-opencode-agent-command-reset.md
+.vela/plan.md   计划产物；包含 <!-- vela:plan-ready --> 后进入可批准状态
+.vela/pr.md     PR handoff；提交后由 Vela API 读取并创建 PR
 ```
+
+Vela 不再维护旧路线里的独立 DSL、静态 skill matcher、PlanAttempt/GateResult 主流程，也不再把 `context.md` / `questions.md` / `notepad.md` / `evidence.md` 当作 P0 当前产物协议。
+
+## 设计原则
+
+- **OpenCode 原生优先**：优先使用 OpenCode profile、agent、permission、question、plugin、session 能力。
+- **一个主会话到底**：计划和执行不拆成两个 Vela runtime，不靠后端伪造第二次执行提示。
+- **产物胜过口头声明**：状态推进依赖 `.vela/plan.md`、`.vela/pr.md`、git commit、验证记录和 plugin evidence，不信最终回答里的自述。
+- **前端保持产品控制面**：前端展示任务状态、问题、权限、计划、验证、PR 控制，不重新实现 IDE 或 Agent runtime。
+- **旧文档默认降级**：历史 plan 可以保留为考古材料，但不能覆盖 `docs/current/` 的当前事实。
