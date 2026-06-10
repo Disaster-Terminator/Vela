@@ -1,50 +1,45 @@
-# Vela Cloud Runtime Contract
+# Vela 云运行时合同
 
-Date: 2026-06-10
-Status: product-side handoff
-Tracking: `Vela-jpkl.29`
+日期：2026-06-10
 
-## Purpose
+## 目标
 
-This document defines what Vela must expose before an operations agent can safely host it outside a local workstation.
+Vela 不只是一个 Web 应用。它需要协调任务状态、目标仓库工作树、OpenCode 会话、工具调用、提问、权限、产物、验证和 PR 交付。把 Vela 部署到云上时，必须把这些运行时依赖显式化，不能继续依赖本机默认路径、个人 OpenCode 配置或运维侧脚本里的第二份逻辑。
 
-Vela is not just a web app. It coordinates task state, local repository worktrees, OpenCode sessions, prompts, questions, permissions, artifacts, verification, and PR handoff. Cloud hosting must make those runtime dependencies explicit instead of assuming they all live on `127.0.0.1`.
+本文是公开仓库内的产品/运行时合同。不要在本文中写入私人域名、私人路径、令牌、部署日志、个人模型选择或私有仓库名。
 
-This is a product/runtime contract only. Do not put personal cloud resource names, domains, tokens, private paths, provider secrets, or deployment logs in this document.
+## 推荐形态
 
-## Recommended First Cloud Shape
-
-Use a single-tenant runtime first:
+第一阶段采用单租户运行时：
 
 ```text
-authenticated owner
-  -> Vela web/API public origin
+已认证用户
+  -> Vela 公共入口
       -> Vela API
+      -> Vela Web
       -> OpenCode server/app
-      -> persistent volume
-          - SQLite runtime DB
-          - task artifacts
-          - OpenCode profile root
-          - task worktrees
+      -> 持久化卷
+          - Vela SQLite 数据库
+          - 任务产物
+          - OpenCode 隔离 profile
+          - 任务工作树
 ```
 
-Do not start with a distributed runner architecture, multi-user auth model, object storage, or cloud SQL migration unless the local PR delivery loop already works and the single-tenant contract is too small.
+暂不引入多租户权限、分布式 runner、对象存储或云数据库，除非本地 PR 交付闭环已经稳定且单租户形态不够用。
 
-## Required Product Decisions
+## 运行模式
 
-### 1. Runtime Mode
-
-Add or document a cloud runtime mode such as:
+云端运行必须显式设置：
 
 ```text
-VELA_RUNTIME_MODE=local | cloud-single-tenant
+VELA_RUNTIME_MODE=cloud-single-tenant
 ```
 
-In cloud mode, Vela must fail closed when required public URL, origin, storage, repository, or OpenCode settings are missing. It must not silently fall back to local-only defaults that expose partial behavior.
+云端模式下，缺少公共 URL、允许来源、存储根、目标仓库或 OpenCode 配置时，Vela 应失败关闭，而不是静默回退到本地默认值。
 
-### 2. Public URL and CORS Contract
+## 公共 URL 与 CORS
 
-Cloud mode needs explicit public URL and origin configuration:
+云端入口需要显式配置：
 
 ```text
 VELA_API_PUBLIC_URL
@@ -53,17 +48,17 @@ VELA_OPENCODE_PUBLIC_URL
 VELA_ALLOWED_ORIGINS
 ```
 
-Requirements:
+要求：
 
-- API links and shell links use configured public URLs, not hard-coded loopback URLs.
-- CORS allows only configured origins.
-- Local mode can keep localhost-only CORS.
-- Cloud mode must not use wildcard CORS.
-- Missing or invalid cloud origins should be visible in readiness.
+- API 链接和 OpenCode shell 链接使用公共 URL，不使用 loopback 地址。
+- 云端 CORS 只允许 `VELA_ALLOWED_ORIGINS`。
+- 本地开发可以保留 localhost-only CORS。
+- 云端不允许 wildcard CORS。
+- 缺失或非法 origin 必须在 readiness 中可见。
 
-### 3. Storage Roots
+## 持久化根
 
-Vela must document and validate every durable root:
+运行时需要显式配置并验证：
 
 ```text
 VELA_DATABASE_PATH
@@ -74,32 +69,21 @@ VELA_OPENCODE_PROFILE_ROOT
 VELA_LIVE_RUN_ROOT
 ```
 
-Requirements:
+要求：
 
-- DB path is writable.
-- sandbox repo exists.
-- worktree root exists, is writable, and does not overlap the sandbox repo.
-- artifact root exists and is writable.
-- profile root exists and is writable.
-- live run root, if enabled, is writable.
-- readiness reports each root without leaking secrets or private credential material.
+- 数据库路径可写。
+- sandbox repo 存在。
+- worktree root 可写，且不与 sandbox repo 重叠。
+- artifact root 可写。
+- OpenCode profile root 可写。
+- live run root 如启用则必须可写。
+- readiness 只能报告路径和低基数原因，不能输出密钥、cookie、认证 header 或带密钥的 remote URL。
 
-SQLite is acceptable for the first single-tenant cloud runtime if it is on a persistent volume and the backup story is explicit.
+第一阶段可以使用 SQLite，但必须放在持久化卷上，并由运维侧负责备份策略。
 
-## Readiness / Preflight Endpoint
+## Readiness / Preflight
 
-Vela needs a machine-readable preflight endpoint for rollout and monitoring. It may extend `/api/runtime/status` or add a dedicated cloud readiness endpoint.
-
-Implemented product hook:
-
-- `GET /api/runtime/status` is the cloud preflight endpoint.
-- In `VELA_RUNTIME_MODE=cloud-single-tenant`, the API reports `deploymentMode`, `ready`, `checks`, `missing`, public URLs, allowed origins, runtime roots, OpenCode server configuration, and PR provider mode.
-- Cloud mode implies runtime-required behavior. If preflight is not ready, `POST /api/tasks` fails closed with `RUNTIME_NOT_CONFIGURED`.
-- CORS in cloud mode allows only `VELA_ALLOWED_ORIGINS`; local mode keeps localhost-only CORS.
-- The API process defaults to `0.0.0.0` in cloud mode unless `VELA_API_HOST` is set explicitly.
-- `scripts/dev-runtime.mjs` remains a local development launcher. When reused with `VELA_RUNTIME_MODE=cloud-single-tenant`, it no longer invents loopback public URLs.
-
-Minimum response fields:
+`GET /api/runtime/status` 是云端预检端点。云端模式下应报告：
 
 ```json
 {
@@ -120,89 +104,124 @@ Minimum response fields:
 }
 ```
 
-Rules:
+规则：
 
-- Do not output tokens, full environment dumps, cookies, auth headers, or secret-bearing remote URLs.
-- Output low-cardinality reasons suitable for monitors.
-- Distinguish `chat_only`, `local`, `misconfigured`, `unreachable`, and `full_runtime` or equivalent states.
-- Runtime-required failures should block creating new tasks that need runtime binding.
+- 云端模式未 ready 时，创建需要 runtime binding 的任务应失败关闭。
+- 预检输出不能包含完整环境变量、令牌、cookie、认证 header 或 secret-bearing remote。
+- reason 应适合监控系统采集，例如 `missing`、`misconfigured`、`unreachable`、`disabled`。
 
-## OpenCode Process Contract
+## OpenCode Profile 唯一事实
 
-Vela must define how cloud runtime starts and observes OpenCode:
+Vela 使用隔离 OpenCode profile，默认位置由 `VELA_OPENCODE_PROFILE_ROOT` 控制。
 
-- Does Vela spawn OpenCode server/app, or does an external process manager do it?
-- Which URL does Vela use to call OpenCode?
-- Which public URL does the browser use for the shell/app?
-- Are WebSocket or terminal paths required?
-- What happens when OpenCode exits?
-- What is the health signal for OpenCode?
+公开仓库内唯一的 profile 生成入口是：
 
-The contract should preserve the current boundary:
+```bash
+pnpm run opencode:sync-env
+```
 
-- OpenCode owns sessions, tools, questions, permissions, shell, and terminal behavior.
-- Vela owns task state, runtime binding, profile generation, artifact sync, readiness, and product API.
-- Cloud support must not introduce a second Vela-owned agent control plane for the same session semantics.
+该命令等价于：
 
-## GitHub / PR Provider Contract
+```bash
+node scripts/sync-opencode-profile.mjs --from-env
+```
 
-Cloud runtime must not depend on host `~/.config/gh`.
+它读取以下显式配置：
 
-Supported cloud modes should be explicit:
+```text
+VELA_OPENCODE_PROVIDER
+VELA_LITELLM_BASE_URL
+VELA_LITELLM_API_KEY
+VELA_OPENCODE_MODEL
+VELA_OPENCODE_MODELS
+VELA_OPENCODE_PROFILE_ROOT
+```
+
+生成内容：
+
+- `opencode.json`：provider/model 元数据，以及 Vela workflow agents/plugins/skills。
+- profile 内本地 key file：`opencode.json` 只保存 `{file:...}` 引用，不保存明文 key。
+- workflow prompt、plugin、skill 文件：来自 `packages/opencode-runner`。
+
+fresh clone 后如果 `packages/*/dist` 不存在，脚本会先执行最小构建，再生成 profile。云端 entrypoint 必须调用这个脚本，不能手写第二份 `opencode.json` 模板。
+
+## OpenCode 进程边界
+
+边界如下：
+
+- OpenCode 拥有 session、tool、question、permission、shell 和 terminal 行为。
+- Vela 拥有任务状态、runtime binding、profile 生成、产物同步、readiness 和产品 API。
+- 云端支持不能新增第二套 Vela 自研 agent 控制层来替代 OpenCode 会话语义。
+
+## GitHub / PR Provider
+
+云端不能依赖宿主机 `~/.config/gh`。云端 PR provider 使用：
 
 ```text
 VELA_GITHUB_PR_PROVIDER=token | disabled
 VELA_GITHUB_TOKEN
+VELA_GITHUB_REPOSITORY
 VELA_GITHUB_OWNER
 VELA_GITHUB_REPO
 VELA_GITHUB_BASE_BRANCH
 ```
 
-Requirements:
+要求：
 
-- If PR creation is enabled, readiness verifies the provider is configured without printing the token.
-- If PR creation is disabled, the UI/API should show handoff-only behavior clearly.
-- Failures should happen at preflight or PR readiness time, not after a long execution path.
+- `token` 模式使用 `VELA_GITHUB_TOKEN` 调 GitHub API，并保证任务工作树的 `origin` 可 push。
+- `disabled` 模式明确表示只产出 handoff，不创建 PR。
+- readiness 只报告 provider 是否配置完整，不输出 token。
+- PR 失败不能泄露 token 或 token-auth remote。
 
-Implemented product hook:
+## 云端启动入口
 
-- `VELA_GITHUB_PR_PROVIDER=token` uses `VELA_GITHUB_TOKEN` for the GitHub Pulls API and does not depend on host `~/.config/gh`.
-- `VELA_GITHUB_PR_PROVIDER=disabled` is treated as an explicit handoff-only mode by preflight.
-- The local/default `gh` path remains available for workstation development and compatibility.
+Vela 仓库维护云端 wrapper：
 
-## Startup Contract
+```text
+deploy/cloud/Dockerfile
+deploy/cloud/Dockerfile.hotfix
+deploy/cloud/build-context.sh
+deploy/cloud/start-vela-cloud.sh
+deploy/cloud/vela-cloud-proxy.mjs
+```
 
-Provide one documented cloud startup path. It can be a script, container entrypoint, or process-manager contract, but it must state:
+构建上下文命令：
 
-- API host and port.
-- web host and port or static serving method.
-- OpenCode server/app startup responsibility.
-- required persistent volume mounts.
-- required environment variables.
-- health command or endpoint.
-- graceful shutdown expectations.
+```bash
+pnpm run cloud:build-context -- <vela-repo> <target-dir> <sandbox-repo>
+```
 
-If `scripts/dev-runtime.mjs` is reused, it needs a cloud mode. Cloud mode cannot hard-code every service to `127.0.0.1` or generate public links from loopback ports.
+约束：
 
-## Operations Handoff Criteria
+- `target-dir` 不能位于 Vela 仓库或 sandbox repo 内。
+- 构建上下文不能包含 `.git`、`.env*`、`.opencode`、`.beads`、`.vela*`、`node_modules`。
+- sandbox repo 的原始 `.git` 不进入镜像。
+- 容器启动时如 sandbox repo 没有 Git 仓库，可初始化一个本地 seed commit。
+- 如配置了 `VELA_GITHUB_TOKEN` 和 `VELA_GITHUB_REPOSITORY`，entrypoint 可在运行时配置 token-auth `origin`；该 token 只能存在于运行时环境或临时 `.git/config`，不能进入镜像层或 tracked 文件。
 
-The operations side can start deployment preflight only after Vela provides:
+## 本地恢复入口
 
-- a public URL and CORS contract,
-- a readiness/preflight endpoint with the checks above,
-- documented persistent roots and backup expectations,
-- documented OpenCode process ownership,
-- documented PR provider mode,
-- a startup path suitable for a single-tenant cloud runtime,
-- evidence that the local Pilot/OpenCode PR loop still works or a clear statement that cloud work is only a rehearsal.
+fresh clone 后的最低恢复路径：
 
-Until then, cloud deployment should remain blocked at the operations layer.
+```bash
+pnpm install --frozen-lockfile
+pnpm run opencode:sync-env
+pnpm run opencode:doctor
+pnpm run dev:runtime -- --repo <sandbox-repo> --web --fixed
+```
 
-## Explicit Non-Goals
+`opencode:doctor` 应能看到：
 
-- Multi-user workspace authorization.
-- Distributed runner scheduling.
-- Cloud SQL migration.
-- Object storage artifacts.
-- Replacing OpenCode session/tool/question/permission semantics.
-- Adding personal deployment resource names or secrets to the Vela repository.
+- `configExists: yes`
+- `configModel` 与 `VELA_OPENCODE_MODEL` 一致
+- provider model map 包含默认模型
+- key file 存在，但只输出指纹，不输出明文
+
+## 非目标
+
+- 多租户授权模型。
+- 分布式 runner 调度。
+- 云数据库迁移。
+- 对象存储产物系统。
+- 替换 OpenCode 的 session/tool/question/permission 语义。
+- 把私人部署资源名、私人路径、个人模型选择或密钥写入公开仓库。
