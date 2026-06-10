@@ -292,6 +292,12 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return { tasks, total: storage.countTasks(options) };
   });
 
+  app.get<{ Params: { id: string } }>("/api/tasks/:id", async (request, reply) => {
+    const task = storage.getTask(request.params.id);
+    if (!task) return taskNotFound(reply);
+    return { task: taskListItem(storage, task) };
+  });
+
   app.post<{ Params: { id: string } }>("/api/tasks/:id/archive", async (request, reply) => {
     const task = storage.getTask(request.params.id);
     if (!task) return taskNotFound(reply);

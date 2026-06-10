@@ -1030,10 +1030,18 @@ function recordWorkflowWarnings(directory, warnings) {
       previous = []
     }
   }
-  const next = warnings.map((message) => ({ message, createdAt: new Date().toISOString() }))
+  const seenMessages = new Set(previous.map((warning) => String(warning?.message ?? "")))
+  const now = new Date().toISOString()
+  const next = warnings
+    .filter((message) => {
+      if (seenMessages.has(message)) return false
+      seenMessages.add(message)
+      return true
+    })
+    .map((message) => ({ message, createdAt: now }))
   writeFileSync(warningPath, JSON.stringify({ warnings: [...previous, ...next] }, null, 2))
-  for (const message of warnings) {
-    console.warn(message)
+  for (const warning of next) {
+    console.warn(warning.message)
   }
 }
 

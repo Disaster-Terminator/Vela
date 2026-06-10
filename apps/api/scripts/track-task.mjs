@@ -26,6 +26,38 @@ function cleanUrl(value) {
   return String(value ?? "").trim().replace(/\/+$/, "");
 }
 
+function unquoteEnvValue(value) {
+  const trimmed = String(value ?? "").trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+export function loadTrackTaskEnv(root = defaultProjectRoot, env = process.env) {
+  const envPath = resolve(root, ".env");
+  if (!existsSync(envPath)) {
+    return { ...env };
+  }
+  const parsed = {};
+  for (const rawLine of readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    const equals = line.indexOf("=");
+    if (equals <= 0) {
+      continue;
+    }
+    const key = line.slice(0, equals).trim();
+    if (!key || Object.prototype.hasOwnProperty.call(env, key)) {
+      continue;
+    }
+    parsed[key] = unquoteEnvValue(line.slice(equals + 1));
+  }
+  return { ...parsed, ...env };
+}
+
 function cloudApiCandidate(argv = [], env = process.env) {
   const cliValue = argValue(argv, "--api");
   if (cliValue?.trim()) {
@@ -114,6 +146,10 @@ export function buildTaskReport(input) {
   const logs = logLines(input.logs, snapshot.logs).slice(-12);
   const artifacts = Array.isArray(snapshot.artifacts) ? snapshot.artifacts : [];
   const localTrace = input.localTrace;
+  const apiTaskUnavailable = errors.some((error) => error.name === "api");
+  const snapshotFindings = buildSnapshotDiagnosticFindings({ task, runtime, events });
+  const remoteOpenCodeSession = input.remoteOpenCodeSession;
+  const remoteOpenCodeErrors = remoteOpenCodeSession?.errors ?? [];
 
   const lines = [
     `task: ${task.id ?? "(unknown)"}`,
@@ -132,7 +168,9 @@ export function buildTaskReport(input) {
   for (const error of errors) {
     lines.push(`- ${error.name}: ${error.message}`);
   }
-  if (!runtime) {
+  if (apiTaskUnavailable) {
+    lines.push(localTrace ? "- API task unavailable; local trace evidence follows and may still prove task progress." : "- API task unavailable; no local trace fallback was requested for this target.");
+  } else if (!runtime) {
     lines.push("- This task cannot continue through OpenCode runtime controls until it is created with runtime binding.");
   }
 
@@ -177,10 +215,38 @@ export function buildTaskReport(input) {
     lines.push(`- ${line}`);
   }
 
+  if (remoteOpenCodeErrors.length > 0) {
+    lines.push("", "opencode runtime errors:");
+    for (const error of remoteOpenCodeErrors.slice(0, 6)) {
+      lines.push(`- ${formatRemoteOpenCodeError(error)}`);
+    }
+  }
+  if (remoteOpenCodeSession?.error) {
+    lines.push("", `opencode runtime evidence error: ${remoteOpenCodeSession.error}`);
+  }
+
+  if (snapshotFindings.length > 0) {
+    lines.push("", "diagnostic findings:");
+    for (const finding of snapshotFindings) {
+      lines.push(`- ${finding}`);
+    }
+  }
+
   if (localTrace) {
     lines.push("", "local trace:");
     lines.push(`task: ${localTrace.taskId ?? "(unknown)"}`);
     lines.push(`session: ${localTrace.sessionId ?? "(unknown)"}`);
+    if (localTrace.localTaskDb?.task) {
+      const taskDb = localTrace.localTaskDb;
+      lines.push("local task db:");
+      lines.push(`path: ${taskDb.dbPath}`);
+      lines.push(`title: ${taskDb.task.title ?? "(untitled)"}`);
+      lines.push(`stage: ${taskDb.task.stage ?? "(unknown)"}`);
+      lines.push(`updated: ${taskDb.task.updatedAt ?? "(unknown)"}`);
+      for (const event of taskDb.events.slice(-6)) {
+        lines.push(`- ${[event.createdAt, event.stage, event.type, event.url].filter(Boolean).join(" ")}`.trim());
+      }
+    }
     lines.push(`matched OpenCode logs: ${localTrace.matchedLogFiles.length}`);
     for (const file of localTrace.matchedLogFiles.slice(0, 6)) {
       lines.push(`- ${file}`);
@@ -243,6 +309,9 @@ export function buildTaskReport(input) {
         }
         if (timeline.firstBashVerification) {
           lines.push(`first bash verification: ${formatTimelineEntry(timeline.firstBashVerification)}`);
+        }
+        if (timeline.tddOrder) {
+          lines.push(`TDD order: ${formatTddOrder(timeline.tddOrder)}`);
         }
       }
       if (localTrace.openCodeSession.toolDetails?.length > 0) {
@@ -309,6 +378,41 @@ export function buildTaskReport(input) {
   }
 
   return lines.join("\n");
+}
+
+function buildSnapshotDiagnosticFindings({ task, runtime, events }) {
+  const findings = [];
+  if (hasPreparedShellPromptWithoutRuntimeActivity({ task, runtime, events })) {
+    findings.push("shell prompt prepared but no OpenCode runtime activity observed");
+  }
+  return findings;
+}
+
+function hasPreparedShellPromptWithoutRuntimeActivity({ task, runtime, events }) {
+  if (!runtime || task?.stage !== "planning") {
+    return false;
+  }
+  const preparedIndex = events.findIndex(
+    (event) =>
+      event?.type === "stage_transitioned" &&
+      event?.stage === "planning" &&
+      event?.payload?.reason === "opencode_planning_started" &&
+      event?.payload?.shellPromptPrepared === true
+  );
+  if (preparedIndex < 0) {
+    return false;
+  }
+  return !events.slice(preparedIndex + 1).some(isOpenCodeRuntimeProgressEvent);
+}
+
+function isOpenCodeRuntimeProgressEvent(event) {
+  if (!event) {
+    return false;
+  }
+  if (["runtime_event", "permission_requested", "question_requested", "artifact_written", "plan_ready", "verification_completed"].includes(event.type)) {
+    return true;
+  }
+  return event.payload?.subtype === "question_requested" || event.payload?.runtime === true;
 }
 
 export function parseTraceArg(value) {
@@ -391,6 +495,7 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
   const resolvedSessionId = sessionId ?? inferredSessionIds[0];
   finalizeAgentStageDiagnostics(agentStageDiagnostics);
   const openCodeSession = collectOpenCodeSessionEvidence({ sessionId: resolvedSessionId, projectRoot: root });
+  const localTaskDb = collectLocalTaskDbEvidence({ taskId, projectRoot: root });
   const diagnostics = buildLocalTraceDiagnostics({
     agentStageDiagnostics,
     planExists: Boolean(planText),
@@ -419,6 +524,7 @@ export function collectLocalTraceEvidence({ taskId, sessionId, projectRoot = def
     verificationCommandPermissions,
     verificationCommandDenials,
     relevantEvents,
+    localTaskDb,
     openCodeSession,
     agentStageDiagnostics,
     diagnostics
@@ -465,7 +571,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       if (messageData?.role !== "assistant") {
         continue;
       }
-      const parts = db.prepare("SELECT id, data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created ASC, id ASC").all(sessionId, message.id);
+      const parts = db.prepare("SELECT id, time_created, data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created ASC, id ASC").all(sessionId, message.id);
       for (const part of parts) {
         const partData = parseJsonValue(part.data);
         if (partData?.type === "tool") {
@@ -513,6 +619,70 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
   } finally {
     db?.close();
   }
+}
+
+function collectLocalTaskDbEvidence({ taskId, projectRoot = defaultProjectRoot } = {}) {
+  if (!taskId) {
+    return undefined;
+  }
+  const runtimeRoot = resolve(projectRoot, ".vela/runtime");
+  if (!existsSync(runtimeRoot)) {
+    return undefined;
+  }
+  const dbPaths = readdirSync(runtimeRoot, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".db"))
+    .map((entry) => join(runtimeRoot, entry.name))
+    .sort((left, right) => right.localeCompare(left));
+  if (dbPaths.length === 0) {
+    return undefined;
+  }
+
+  let Database;
+  try {
+    Database = require(require.resolve("better-sqlite3", { paths: [join(projectRoot, "packages/storage"), projectRoot] }));
+  } catch (error) {
+    return { error: `better-sqlite3 unavailable: ${error instanceof Error ? error.message : String(error)}` };
+  }
+
+  for (const dbPath of dbPaths) {
+    let db;
+    try {
+      db = new Database(dbPath, { readonly: true });
+      const row = db.prepare("SELECT id, title, stage, created_at, updated_at FROM tasks WHERE id = ?").get(taskId);
+      if (!row) {
+        continue;
+      }
+      const events = db
+        .prepare("SELECT type, stage, payload_json, created_at FROM task_events WHERE task_id = ? ORDER BY created_at ASC, id ASC")
+        .all(taskId)
+        .map((event) => {
+          const payload = parseJsonValue(event.payload_json) ?? {};
+          return {
+            type: event.type,
+            stage: event.stage,
+            createdAt: event.created_at,
+            url: typeof payload.url === "string" ? payload.url : undefined
+          };
+        });
+      return {
+        dbPath,
+        task: {
+          id: row.id,
+          title: row.title,
+          stage: row.stage,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at
+        },
+        events
+      };
+    } catch {
+      // Try the next runtime database. Old dev DBs may be partially migrated.
+    } finally {
+      db?.close();
+    }
+  }
+
+  return undefined;
 }
 
 function createExplorationGateEvidence() {
@@ -638,38 +808,41 @@ function eventDetail(event) {
 }
 
 export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch, requestHeaders = {} }) {
-  const task = taskId
-    ? await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodeURIComponent(taskId)}`, requestHeaders).then((body) => body.task)
-    : await loadLatestTask(apiBaseUrl, fetchImpl, requestHeaders);
+  const task = taskId ? { id: taskId } : await loadLatestTask(apiBaseUrl, fetchImpl, requestHeaders);
   if (!task) {
     throw new Error(taskId ? `Task not found: ${taskId}` : "No active tasks found");
   }
 
   const encodedTaskId = encodeURIComponent(task.id);
   const snapshot = await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/snapshot`, requestHeaders);
+  const resolvedTask = snapshot.task ?? task;
   const [events, logs, permissions, diff] = await Promise.all([
     fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/events`, "events", { events: [] }, requestHeaders),
     fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/logs`, "logs", { text: "", events: [] }, requestHeaders),
     fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/permissions`, "permissions", { permissions: [] }, requestHeaders),
     fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/diff`, "diff", snapshot.diff ?? { files: [], unifiedDiff: "" }, requestHeaders)
   ]);
-  const errors = [events, logs, permissions, diff].flatMap((result) => result.error ? [result.error] : []);
+  const remoteOpenCodeSession = await fetchRemoteOpenCodeSessionEvidence({ snapshot, fetchImpl, requestHeaders });
+  const errors = [events, logs, permissions, diff, remoteOpenCodeSession].flatMap((result) => result?.error ? [result.error] : []).filter((error) => !shouldSuppressOptionalEndpointError(error, snapshot));
 
   return {
-    task,
+    task: resolvedTask,
     snapshot,
     events: events.value,
     logs: logs.value,
     permissions: permissions.value,
     diff: diff.value,
+    remoteOpenCodeSession: remoteOpenCodeSession?.value,
     errors
   };
 }
 
-export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetchImpl = fetch, projectRoot = defaultProjectRoot, requestHeaders = {} }) {
+export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetchImpl = fetch, projectRoot = defaultProjectRoot, requestHeaders = {}, localEvidence = true }) {
   try {
     const inspection = await loadTaskInspection({ apiBaseUrl, taskId, fetchImpl, requestHeaders });
-    inspection.localTrace = collectLocalTraceEvidence({ taskId: inspection.task?.id ?? taskId, sessionId, projectRoot });
+    if (localEvidence) {
+      inspection.localTrace = collectLocalTraceEvidence({ taskId: inspection.task?.id ?? taskId, sessionId, projectRoot });
+    }
     return inspection;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -697,7 +870,7 @@ export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetch
       permissions: { permissions: [] },
       diff: { files: [], unifiedDiff: "" },
       errors: [{ name: "api", message }],
-      localTrace: collectLocalTraceEvidence({ taskId, sessionId, projectRoot })
+      ...(localEvidence ? { localTrace: collectLocalTraceEvidence({ taskId, sessionId, projectRoot }) } : {})
     };
   }
 }
@@ -708,7 +881,12 @@ async function loadLatestTask(apiBaseUrl, fetchImpl, requestHeaders = {}) {
 }
 
 async function fetchJson(fetchImpl, url, requestHeaders = {}) {
-  const response = await fetchImpl(url, Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : undefined);
+  let response;
+  try {
+    response = await fetchImpl(url, Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : undefined);
+  } catch (error) {
+    throw new Error(`${url} request failed before response: ${formatFetchError(error)}`);
+  }
   const text = await response.text();
   const body = text ? parseJson(text, url) : {};
   if (!response.ok) {
@@ -716,6 +894,14 @@ async function fetchJson(fetchImpl, url, requestHeaders = {}) {
     throw new Error(`${url} failed ${response.status}: ${message}`);
   }
   return body;
+}
+
+function formatFetchError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const cause = error?.cause && typeof error.cause === "object" ? error.cause : undefined;
+  const code = typeof cause?.code === "string" ? cause.code : undefined;
+  const causeMessage = typeof cause?.message === "string" ? cause.message : undefined;
+  return [message, code, causeMessage].filter(Boolean).join(" / ");
 }
 
 async function fetchOptionalJson(fetchImpl, url, name, fallback, requestHeaders = {}) {
@@ -730,6 +916,116 @@ async function fetchOptionalJson(fetchImpl, url, name, fallback, requestHeaders 
       }
     };
   }
+}
+
+async function fetchRemoteOpenCodeSessionEvidence({ snapshot, fetchImpl, requestHeaders = {} }) {
+  const target = parseOpenCodeShellTarget(snapshot?.shellTarget);
+  if (!target) {
+    return { value: undefined };
+  }
+  const url = new URL(`${target.serverUrl.replace(/\/+$/, "")}/session/${encodeURIComponent(target.sessionId)}/message`);
+  url.searchParams.set("directory", target.directory);
+  try {
+    const messages = await fetchJson(fetchImpl, url.toString(), requestHeaders);
+    return { value: { messageCount: Array.isArray(messages) ? messages.length : 0, errors: extractRemoteOpenCodeErrors(messages) } };
+  } catch (error) {
+    return {
+      value: { messageCount: 0, errors: [] },
+      error: {
+        name: "opencode_session",
+        message: error instanceof Error ? error.message : String(error)
+      }
+    };
+  }
+}
+
+function parseOpenCodeShellTarget(shellTarget) {
+  if (!shellTarget?.sessionBound || typeof shellTarget.href !== "string") {
+    return undefined;
+  }
+  let url;
+  try {
+    url = new URL(shellTarget.href);
+  } catch {
+    return undefined;
+  }
+  const serverUrl = url.searchParams.get("server_url")?.trim();
+  if (!serverUrl) {
+    return undefined;
+  }
+  const segments = url.pathname.split("/").filter(Boolean);
+  const sessionIndex = segments.indexOf("session");
+  if (sessionIndex <= 0 || sessionIndex + 1 >= segments.length) {
+    return undefined;
+  }
+  const directory = decodeBase64UrlSegment(segments[sessionIndex - 1]);
+  const sessionId = segments[sessionIndex + 1];
+  if (!directory || !sessionId) {
+    return undefined;
+  }
+  return { serverUrl: cleanUrl(serverUrl), directory, sessionId };
+}
+
+function decodeBase64UrlSegment(value) {
+  try {
+    return Buffer.from(value, "base64url").toString("utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function extractRemoteOpenCodeErrors(messages) {
+  if (!Array.isArray(messages)) {
+    return [];
+  }
+  const errors = [];
+  for (const message of messages) {
+    const info = message?.info ?? {};
+    if (info.role !== "assistant" || !info.error) {
+      continue;
+    }
+    const data = info.error.data ?? {};
+    errors.push({
+      name: info.error.name ?? "Error",
+      message: data.message ?? info.error.message ?? "unknown OpenCode assistant error",
+      statusCode: data.statusCode,
+      providerID: info.providerID,
+      modelID: info.modelID,
+      endpoint: data.metadata?.url
+    });
+  }
+  return errors;
+}
+
+function formatRemoteOpenCodeError(error) {
+  const model = [error.providerID, error.modelID].filter(Boolean).join("/");
+  return [
+    error.name ?? "Error",
+    error.statusCode ? `status=${error.statusCode}` : undefined,
+    model || undefined,
+    truncateEvidenceLine(error.message ?? ""),
+    error.endpoint ? `endpoint=${error.endpoint}` : undefined
+  ].filter(Boolean).join(" ");
+}
+
+function shouldSuppressOptionalEndpointError(error, snapshot) {
+  if (error.name === "logs" && error.message.includes("failed 404") && hasSnapshotLogs(snapshot?.logs)) {
+    return true;
+  }
+  return false;
+}
+
+function hasSnapshotLogs(logs) {
+  if (!logs) {
+    return false;
+  }
+  if (Array.isArray(logs.lines) && logs.lines.length > 0) {
+    return true;
+  }
+  if (typeof logs.text === "string" && logs.text.trim()) {
+    return true;
+  }
+  return Array.isArray(logs.events) && logs.events.length > 0;
 }
 
 function parseJson(text, url) {
@@ -843,9 +1139,12 @@ function recordOpenCodeToolEvidence(partData, evidence) {
     const entry = { tool, filePath: input.filePath };
     if (isTestFilePath(input.filePath)) {
       evidence.timeline.firstTestWrite ??= entry;
-    } else {
+      evidence.timeline.firstTddTrackedWrite ??= { ...entry, kind: "test" };
+    } else if (isTddGuardedEditFile(input.filePath)) {
       evidence.timeline.firstSourceWrite ??= entry;
+      evidence.timeline.firstTddTrackedWrite ??= { ...entry, kind: "production" };
     }
+    updateTddOrder(evidence.timeline);
     return;
   }
 
@@ -883,6 +1182,26 @@ function formatTimelineEntry(entry) {
     return entry.command;
   }
   return [entry.tool, entry.filePath ?? entry.command].filter(Boolean).join(" ");
+}
+
+function updateTddOrder(timeline) {
+  if (timeline.firstTddTrackedWrite?.kind === "production") {
+    timeline.tddOrder = "production_first";
+    return;
+  }
+  if (timeline.firstTddTrackedWrite?.kind === "test") {
+    timeline.tddOrder = "test_first";
+  }
+}
+
+function formatTddOrder(order) {
+  if (order === "production_first") {
+    return "production edit before tracked test edit";
+  }
+  if (order === "test_first") {
+    return "tracked test edit before production edit";
+  }
+  return String(order);
 }
 
 export function isBlockingPlainTextPrompt(text) {
@@ -1085,6 +1404,9 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
   if (openCodeSession?.tddGate?.firstTddGuardedEditBeforeTdd) {
     findings.push("code/test/config edit occurred before loading test-driven-development skill");
   }
+  if (openCodeSession?.timeline?.tddOrder === "production_first") {
+    findings.push("production code edit occurred before first tracked test edit");
+  }
   return {
     findings,
     stageSwitch: {
@@ -1189,16 +1511,17 @@ Cloud mode:
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {
-  const args = parseArgs(argv);
+  const effectiveEnv = loadTrackTaskEnv(defaultProjectRoot, env);
+  const args = parseArgs(argv, effectiveEnv);
   if (args.help) {
     printHelp();
     return;
   }
 
-  const apiTarget = resolveApiTarget(argv, env);
+  const apiTarget = resolveApiTarget(argv, effectiveEnv);
   do {
     const inspection = args.trace || args.sessionId
-      ? await loadTraceInspection({ apiBaseUrl: apiTarget.apiBaseUrl, taskId: args.taskId, sessionId: args.sessionId, requestHeaders: apiTarget.requestHeaders })
+      ? await loadTraceInspection({ apiBaseUrl: apiTarget.apiBaseUrl, taskId: args.taskId, sessionId: args.sessionId, requestHeaders: apiTarget.requestHeaders, localEvidence: !apiTarget.cloud })
       : await loadTaskInspection({ apiBaseUrl: apiTarget.apiBaseUrl, taskId: args.taskId, requestHeaders: apiTarget.requestHeaders });
     console.log(args.json ? JSON.stringify(inspection, null, 2) : buildTaskReport(inspection));
     if (!args.watch) {

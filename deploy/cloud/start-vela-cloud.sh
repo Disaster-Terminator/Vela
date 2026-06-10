@@ -73,7 +73,8 @@ prepare_sandbox_repo
 node /app/scripts/sync-opencode-profile.mjs \
   --from-env \
   --target-profile-root "$VELA_OPENCODE_PROFILE_ROOT" \
-  --env "$VELA_RUNTIME_ROOT/opencode.env"
+  --env "$VELA_RUNTIME_ROOT/opencode.env" \
+  --normalize-remote-http-base-url
 
 pnpm run dev:runtime -- \
   --repo "$VELA_SANDBOX_REPO_PATH" \

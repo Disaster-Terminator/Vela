@@ -8,6 +8,7 @@ import {
   collectOpenCodeSessionEvidence,
   collectLocalTraceEvidence,
   isBlockingPlainTextPrompt,
+  loadTrackTaskEnv,
   loadTraceInspection,
   loadTaskInspection,
   parseArgs,
@@ -40,6 +41,39 @@ describe("track-task operator helper", () => {
       "https://override.example.com"
     );
     expect(() => resolveApiBaseUrl(["--cloud"], {})).toThrow("Cloud task tracking requires --api, VELA_TASK_TRACE_API_BASE_URL, VELA_CLOUD_API_BASE_URL, VELA_API_PUBLIC_URL, or VELA_API_BASE_URL");
+  });
+
+  it("loads cloud trace credentials from the repository .env without overriding process env", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-track-task-env-"));
+    writeFileSync(
+      join(root, ".env"),
+      [
+        "VELA_API_PUBLIC_URL=https://vela.example.com",
+        "CF_ACCESS_CLIENT_ID=from-file.access",
+        "CF_ACCESS_CLIENT_SECRET=from-file-secret",
+        "VELA_CURRENT_TASK_ID=task-from-file",
+        ""
+      ].join("\n")
+    );
+
+    const env = loadTrackTaskEnv(root, {
+      CF_ACCESS_CLIENT_SECRET: "from-process-secret"
+    });
+
+    expect(env).toMatchObject({
+      VELA_API_PUBLIC_URL: "https://vela.example.com",
+      CF_ACCESS_CLIENT_ID: "from-file.access",
+      CF_ACCESS_CLIENT_SECRET: "from-process-secret",
+      VELA_CURRENT_TASK_ID: "task-from-file"
+    });
+    expect(resolveApiTarget(["--cloud"], env)).toMatchObject({
+      apiBaseUrl: "https://vela.example.com",
+      requestHeaders: {
+        "CF-Access-Client-Id": "from-file.access",
+        "CF-Access-Client-Secret": "from-process-secret"
+      }
+    });
+    expect(parseArgs(["--cloud"], env)).toMatchObject({ cloud: true, taskId: "task-from-file" });
   });
 
   it("adds Cloudflare Access service token headers only for direct cloud targets", () => {
@@ -203,6 +237,141 @@ describe("track-task operator helper", () => {
     expect(report).toContain("question registry only: 1");
     expect(report).toContain("plan ready: true");
     expect(report).toContain("permission denials: 1");
+  });
+
+  it("calls out tasks where the shell prompt was prepared but no runtime activity followed", () => {
+    const report = buildTaskReport({
+      task: {
+        id: "task-1",
+        title: "Search",
+        stage: "planning",
+        updatedAt: "2026-06-10T10:35:18.635Z"
+      },
+      snapshot: {
+        task: {
+          id: "task-1",
+          title: "Search",
+          stage: "planning",
+          updatedAt: "2026-06-10T10:35:18.635Z"
+        },
+        runtime: { status: "ready", worktree: { branch: "vela/task-1" } },
+        controls: { canAbort: true },
+        transcript: [],
+        artifacts: [],
+        permissions: [],
+        diff: { files: [], unifiedDiff: "" },
+        logs: { lines: [] }
+      },
+      events: {
+        events: [
+          { id: "e1", type: "message_received", stage: "created", createdAt: "2026-06-10T10:35:18.577Z" },
+          {
+            id: "e2",
+            type: "stage_transitioned",
+            stage: "planning",
+            createdAt: "2026-06-10T10:35:18.636Z",
+            payload: { reason: "opencode_planning_started", autoPrompt: false, shellPromptPrepared: true }
+          }
+        ]
+      }
+    });
+
+    expect(report).toContain("diagnostic findings:");
+    expect(report).toContain("shell prompt prepared but no OpenCode runtime activity observed");
+  });
+
+  it("does not warn when the optional logs endpoint is absent and snapshot logs are available", async () => {
+    const fetchImpl = async (url) => {
+      const path = new URL(String(url)).pathname + new URL(String(url)).search;
+      if (path === "/api/tasks/task-1/snapshot") {
+        return jsonResponse({
+          task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "2026-06-10T10:35:18.635Z" },
+          transcript: [],
+          permissions: [],
+          artifacts: [],
+          diff: { files: [], unifiedDiff: "" },
+          logs: { lines: ["snapshot event"] }
+        });
+      }
+      if (path === "/api/tasks/task-1/logs") {
+        return jsonResponse({ error: "Not Found" }, 404);
+      }
+      if (path === "/api/tasks/task-1/events") return jsonResponse({ events: [] });
+      if (path === "/api/tasks/task-1/permissions") return jsonResponse({ permissions: [] });
+      if (path === "/api/tasks/task-1/diff") return jsonResponse({ files: [], unifiedDiff: "" });
+      throw new Error(`unexpected fetch ${path}`);
+    };
+
+    const inspection = await loadTaskInspection({ apiBaseUrl: "http://api.test", taskId: "task-1", fetchImpl });
+    const report = buildTaskReport(inspection);
+
+    expect(inspection.errors).toEqual([]);
+    expect(report).toContain("data warnings: 0");
+    expect(report).toContain("snapshot event");
+  });
+
+  it("surfaces OpenCode assistant API errors from the bound cloud session", async () => {
+    const directory = "/data/worktrees/task-1";
+    const encodedDirectory = Buffer.from(directory, "utf8").toString("base64url");
+    const requests = [];
+    const fetchImpl = async (url, init) => {
+      requests.push({ url: String(url), headers: init?.headers ?? {} });
+      const parsed = new URL(String(url));
+      const path = parsed.pathname + parsed.search;
+      if (path === "/api/tasks/task-1/snapshot") {
+        return jsonResponse({
+          task: { id: "task-1", title: "Search", stage: "planning", updatedAt: "2026-06-10T10:35:18.635Z" },
+          runtime: { status: "ready", worktree: { branch: "vela/task-1", path: directory } },
+          transcript: [],
+          permissions: [],
+          artifacts: [],
+          diff: { files: [], unifiedDiff: "" },
+          logs: { lines: [] },
+          shellTarget: {
+            href: `https://vela.example.com/opencode/${encodedDirectory}/session/ses_1?server_url=https%3A%2F%2Fvela.example.com%2Fopencode-server`,
+            sessionBound: true
+          }
+        });
+      }
+      if (path === "/api/tasks/task-1/events") return jsonResponse({ events: [] });
+      if (path === "/api/tasks/task-1/logs") return jsonResponse({ text: "" });
+      if (path === "/api/tasks/task-1/permissions") return jsonResponse({ permissions: [] });
+      if (path === "/api/tasks/task-1/diff") return jsonResponse({ files: [], unifiedDiff: "" });
+      if (path === `/opencode-server/session/ses_1/message?directory=${encodeURIComponent(directory)}`) {
+        return jsonResponse([
+          {
+            info: {
+              role: "assistant",
+              providerID: "litellm-cloud",
+              modelID: "vela-v4-flash",
+              error: {
+                name: "APIError",
+                data: {
+                  message: 'Method Not Allowed: {"detail":"Method Not Allowed"}',
+                  statusCode: 405,
+                  metadata: { url: "https://llm.example.com/v1/chat/completions" }
+                }
+              }
+            },
+            parts: []
+          }
+        ]);
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    };
+
+    const inspection = await loadTaskInspection({
+      apiBaseUrl: "https://vela.example.com",
+      taskId: "task-1",
+      requestHeaders: { "CF-Access-Client-Id": "client-id", "CF-Access-Client-Secret": "client-secret" },
+      fetchImpl
+    });
+    const report = buildTaskReport(inspection);
+
+    expect(report).toContain("opencode runtime errors:");
+    expect(report).toContain("APIError status=405 litellm-cloud/vela-v4-flash Method Not Allowed");
+    expect(report).toContain("https://llm.example.com/v1/chat/completions");
+    expect(requests.at(-1).headers["CF-Access-Client-Id"]).toBe("client-id");
   });
 
   it("collects compact local evidence for a trace without dumping full OpenCode logs", () => {
@@ -490,6 +659,109 @@ describe("track-task operator helper", () => {
       firstTestWrite: { tool: "write", filePath: "src/article.test.ts" },
       firstBashVerification: { tool: "bash", command: "pnpm test src/article.test.ts" }
     });
+  });
+
+  it("flags production edits that happen before the first tracked test edit", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-tdd-order-"));
+    const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
+    mkdirSync(dbDir, { recursive: true });
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const dbPath = join(dbDir, "opencode.db");
+    const db = new Database(dbPath);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+    `);
+    db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)").run(
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ role: "assistant", finish: "tool-calls" })
+    );
+    const insertPart = db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)");
+    insertPart.run(
+      "part_1",
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ type: "tool", tool: "skill", state: { input: { name: "superpowers:test-driven-development" } } })
+    );
+    insertPart.run(
+      "part_2",
+      "msg_1",
+      "ses_1",
+      2,
+      JSON.stringify({ type: "tool", tool: "write", state: { input: { filePath: ".vela/plan.md" } } })
+    );
+    insertPart.run(
+      "part_3",
+      "msg_1",
+      "ses_1",
+      3,
+      JSON.stringify({ type: "tool", tool: "edit", state: { input: { filePath: "backend/models/Article.js" } } })
+    );
+    insertPart.run(
+      "part_4",
+      "msg_1",
+      "ses_1",
+      4,
+      JSON.stringify({ type: "tool", tool: "write", state: { input: { filePath: "backend/test/articles.test.js" } } })
+    );
+    db.close();
+
+    const localTrace = collectLocalTraceEvidence({ taskId: "task-1", sessionId: "ses_1", projectRoot: root });
+    const report = buildTaskReport({
+      task: { id: "task-1", title: "Task", stage: "executing", updatedAt: "unknown" },
+      snapshot: { task: { id: "task-1" }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      localTrace
+    });
+
+    expect(localTrace.openCodeSession.timeline).toMatchObject({
+      firstSourceWrite: { tool: "edit", filePath: "backend/models/Article.js" },
+      firstTestWrite: { tool: "write", filePath: "backend/test/articles.test.js" }
+    });
+    expect(localTrace.diagnostics.findings).toContain("production code edit occurred before first tracked test edit");
+    expect(report).toContain("TDD order: production edit before tracked test edit");
+  });
+
+  it("does not flag TDD order when the first tracked write is a test", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-red-first-"));
+    const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
+    mkdirSync(dbDir, { recursive: true });
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const dbPath = join(dbDir, "opencode.db");
+    const db = new Database(dbPath);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+    `);
+    db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)").run(
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ role: "assistant", finish: "tool-calls" })
+    );
+    const insertPart = db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)");
+    insertPart.run(
+      "part_1",
+      "msg_1",
+      "ses_1",
+      1,
+      JSON.stringify({ type: "tool", tool: "write", state: { input: { filePath: "backend/test/articles.test.js" } } })
+    );
+    insertPart.run(
+      "part_2",
+      "msg_1",
+      "ses_1",
+      2,
+      JSON.stringify({ type: "tool", tool: "edit", state: { input: { filePath: "backend/models/Article.js" } } })
+    );
+    db.close();
+
+    const localTrace = collectLocalTraceEvidence({ taskId: "task-1", sessionId: "ses_1", projectRoot: root });
+
+    expect(localTrace.openCodeSession.timeline.tddOrder).toBe("test_first");
+    expect(localTrace.diagnostics.findings).not.toContain("production code edit occurred before first tracked test edit");
   });
 
   it("summarizes Gate 1 subagent compliance without dumping the full session transcript", () => {
@@ -857,10 +1129,35 @@ describe("track-task operator helper", () => {
     const sessionId = "ses_1";
     const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
     const planDir = join(root, ".vela-worktrees", taskId, ".vela");
+    const runtimeDir = join(root, ".vela/runtime");
     mkdirSync(logRoot, { recursive: true });
     mkdirSync(planDir, { recursive: true });
+    mkdirSync(runtimeDir, { recursive: true });
     writeFileSync(join(logRoot, "trace.log"), `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan`);
     writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const db = new Database(join(runtimeDir, "dev-8787.db"));
+    db.exec(`
+      CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, stage TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT);
+      CREATE TABLE task_events (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, type TEXT NOT NULL, stage TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
+    `);
+    db.prepare("INSERT INTO tasks (id, title, stage, created_at, updated_at, archived_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      taskId,
+      "Local task",
+      "pr_created",
+      "2026-06-10T00:00:00.000Z",
+      "2026-06-10T00:10:00.000Z",
+      null
+    );
+    db.prepare("INSERT INTO task_events (id, task_id, type, stage, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      "event-pr",
+      taskId,
+      "pr_created",
+      "pr_created",
+      JSON.stringify({ url: "https://github.com/example/repo/pull/1" }),
+      "2026-06-10T00:10:00.000Z"
+    );
+    db.close();
 
     const inspection = await loadTraceInspection({
       apiBaseUrl: "http://api.test",
@@ -870,9 +1167,69 @@ describe("track-task operator helper", () => {
       fetchImpl: async () => jsonResponse({ error: "Not Found" }, 404)
     });
 
-    expect(inspection.errors).toMatchObject([{ name: "api", message: "http://api.test/api/tasks/task-1 failed 404: Not Found" }]);
+    expect(inspection.errors).toMatchObject([{ name: "api", message: "http://api.test/api/tasks/task-1/snapshot failed 404: Not Found" }]);
     expect(inspection.localTrace.plan).toMatchObject({ exists: true, ready: true });
-    expect(buildTaskReport(inspection)).toContain("local trace:");
+    const report = buildTaskReport(inspection);
+    expect(report).toContain("API task unavailable; local trace evidence follows and may still prove task progress.");
+    expect(report).toContain("local task db:");
+    expect(report).toContain("stage: pr_created");
+    expect(report).toContain("https://github.com/example/repo/pull/1");
+    expect(report).toContain("local trace:");
+    expect(report).not.toContain("This task cannot continue through OpenCode runtime controls");
+  });
+
+  it("does not mix local trace evidence into cloud task inspections", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-cloud-trace-no-local-"));
+    const taskId = "task-1";
+    const sessionId = "ses_1";
+    const logRoot = join(root, ".opencode/vela/xdg/data/opencode/log");
+    const planDir = join(root, ".vela-worktrees", taskId, ".vela");
+    mkdirSync(logRoot, { recursive: true });
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(logRoot, "trace.log"), `INFO service=session id=${sessionId} directory=${join(root, ".vela-worktrees", taskId)} agent=vela-plan`);
+    writeFileSync(join(planDir, "plan.md"), "# Plan\n\n<!-- vela:plan-ready -->\n");
+
+    const inspection = await loadTraceInspection({
+      apiBaseUrl: "https://vela.example.com",
+      taskId,
+      sessionId,
+      projectRoot: root,
+      localEvidence: false,
+      fetchImpl: async () => jsonResponse({ detail: "Method Not Allowed" }, 405)
+    });
+    const report = buildTaskReport(inspection);
+
+    expect(inspection.localTrace).toBeUndefined();
+    expect(report).toContain("API task unavailable; no local trace fallback was requested for this target.");
+    expect(report).not.toContain("local trace:");
+    expect(report).not.toContain("plan ready: true");
+    expect(report).not.toContain("This task cannot continue through OpenCode runtime controls");
+  });
+
+  it("keeps fetch failure causes visible in cloud task inspections", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-cloud-fetch-cause-"));
+    const taskId = "task-1";
+    const sessionId = "ses_1";
+    const fetchError = new TypeError("fetch failed");
+    fetchError.cause = { code: "UND_ERR_CONNECT_TIMEOUT", message: "Connect Timeout Error" };
+
+    const inspection = await loadTraceInspection({
+      apiBaseUrl: "https://vela.example.com",
+      taskId,
+      sessionId,
+      projectRoot: root,
+      localEvidence: false,
+      fetchImpl: async () => {
+        throw fetchError;
+      }
+    });
+    const report = buildTaskReport(inspection);
+
+    expect(inspection.errors[0].message).toContain("fetch failed");
+    expect(inspection.errors[0].message).toContain("UND_ERR_CONNECT_TIMEOUT");
+    expect(inspection.errors[0].message).toContain("Connect Timeout Error");
+    expect(report).toContain("UND_ERR_CONNECT_TIMEOUT");
+    expect(report).not.toContain("local trace:");
   });
 
   it("calls out tasks that have no runtime binding", () => {
@@ -965,9 +1322,6 @@ describe("track-task operator helper", () => {
   it("keeps a partial task inspection when a noncritical endpoint fails", async () => {
     const fetchImpl = async (url) => {
       const path = new URL(String(url)).pathname + new URL(String(url)).search;
-      if (path === "/api/tasks/task-1") {
-        return jsonResponse({ task: { id: "task-1", title: "Task", updatedAt: "2026-05-25T00:00:00.000Z" } });
-      }
       if (path === "/api/tasks/task-1/snapshot") {
         return jsonResponse({
           task: { id: "task-1", title: "Task", stage: "executing", updatedAt: "2026-05-25T00:00:00.000Z" },
@@ -1035,7 +1389,7 @@ describe("track-task operator helper", () => {
 
     await loadTaskInspection({ apiBaseUrl: target.apiBaseUrl, taskId: "task-1", requestHeaders: target.requestHeaders, fetchImpl });
 
-    expect(requests).toHaveLength(6);
+    expect(requests).toHaveLength(5);
     expect(requests.every((request) => request.headers["CF-Access-Client-Id"] === "client-id")).toBe(true);
     expect(requests.every((request) => request.headers["CF-Access-Client-Secret"] === "client-secret")).toBe(true);
   });

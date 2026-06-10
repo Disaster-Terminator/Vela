@@ -20,6 +20,7 @@ let cachedProfileFiles;
  *   defaultModel?: string;
  *   hostConfigDir?: string;
  *   fromEnv?: boolean;
+ *   normalizeRemoteHttpBaseURL?: boolean;
  *   help?: boolean;
  * }} SyncArgs
  */
@@ -45,7 +46,8 @@ export function parseSyncArgs(argv) {
     directProvider: valueAfter("--direct-provider"),
     defaultModel: valueAfter("--default-model"),
     hostConfigDir: valueAfter("--host-config-dir"),
-    fromEnv: tokens.includes("--from-env")
+    fromEnv: tokens.includes("--from-env"),
+    normalizeRemoteHttpBaseURL: tokens.includes("--normalize-remote-http-base-url")
   };
 }
 
@@ -155,12 +157,15 @@ export function syncOpenCodeProfile(input) {
  *   defaultModel: string;
  *   models?: string[];
  *   keyFile?: string;
+ *   normalizeRemoteHttpBaseURL?: boolean;
  * }} input
  */
 export function configureOpenCodeProfileFromEnv(input) {
   const root = input.root ?? projectRoot;
   const providerID = requireString(input.provider, "Missing provider");
-  const baseURL = requireString(input.baseURL, "Missing baseURL");
+  const baseURL = normalizeProviderBaseURL(requireString(input.baseURL, "Missing baseURL"), {
+    normalizeRemoteHttp: input.normalizeRemoteHttpBaseURL === true
+  });
   const apiKey = requireString(input.apiKey, "Missing apiKey");
   const defaultModel = normalizeDefaultModel(requireString(input.defaultModel, "Missing defaultModel"), providerID);
   const keyFile = input.keyFile?.trim() || ".litellm_api_key";
@@ -443,12 +448,13 @@ function usage() {
     "    [--default-model <provider/model>] \\",
     `    [--target-profile-root ${DEFAULT_VELA_OPENCODE_PROFILE_ROOT}] [--env .env] [--host-config-dir <opencode-config-dir>]`,
     "",
-    "  node scripts/sync-opencode-profile.mjs --from-env [--target-profile-root <path>] [--env <path>]",
+    "  node scripts/sync-opencode-profile.mjs --from-env [--target-profile-root <path>] [--env <path>] [--normalize-remote-http-base-url]",
     "",
     "If --default-model is omitted, the source opencode.json model field is preserved.",
     "If --authority-env is omitted, provider key files are copied from the source OpenCode config directory.",
     "If --authority-env is provided, it explicitly overrides the direct provider key.",
     "--from-env reads VELA_OPENCODE_PROVIDER, VELA_LITELLM_BASE_URL, VELA_LITELLM_API_KEY, VELA_OPENCODE_MODEL, and VELA_OPENCODE_MODELS.",
+    "--normalize-remote-http-base-url upgrades non-loopback http:// provider base URLs to https:// for cloud entrypoints that front LiteLLM with TLS redirects.",
     "This is an explicit import/refresh helper. OpenCode still owns provider/model/key config at runtime.",
     "Run `pnpm run opencode:doctor` to inspect the effective Vela-owned OpenCode profile."
   ].join("\n");
@@ -471,7 +477,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         baseURL: effectiveEnv.VELA_LITELLM_BASE_URL,
         apiKey: effectiveEnv.VELA_LITELLM_API_KEY,
         defaultModel: effectiveEnv.VELA_OPENCODE_MODEL,
-        models: splitCsv(effectiveEnv.VELA_OPENCODE_MODELS)
+        models: splitCsv(effectiveEnv.VELA_OPENCODE_MODELS),
+        normalizeRemoteHttpBaseURL: args.normalizeRemoteHttpBaseURL
       })
     : syncOpenCodeProfile(args);
   console.log(`Synced Vela OpenCode profile: ${result.targetConfigPath}`);
@@ -484,4 +491,27 @@ function providerFromModel(value) {
   }
   const slash = value.indexOf("/");
   return slash > 0 ? value.slice(0, slash) : undefined;
+}
+
+export function normalizeProviderBaseURL(value, { normalizeRemoteHttp = false } = {}) {
+  const trimmed = requireString(value, "Missing baseURL").replace(/\/+$/, "");
+  if (!normalizeRemoteHttp || !trimmed.startsWith("http://")) {
+    return trimmed;
+  }
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return trimmed;
+  }
+  if (isLoopbackHost(url.hostname)) {
+    return trimmed;
+  }
+  url.protocol = "https:";
+  return url.toString().replace(/\/+$/, "");
+}
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname ?? "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1" || host.startsWith("127.");
 }

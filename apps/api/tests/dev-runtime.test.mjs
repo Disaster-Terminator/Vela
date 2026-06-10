@@ -43,7 +43,7 @@ import {
   refreshOpenCodeDev,
   resolveOpenCodeRefreshPlan
 } from "../../../scripts/opencode-refresh.mjs";
-import { buildProfileConfig, configureOpenCodeProfileFromEnv, syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
+import { buildProfileConfig, configureOpenCodeProfileFromEnv, normalizeProviderBaseURL, syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -490,9 +490,33 @@ describe("runtime dev launcher", () => {
     expect(JSON.stringify(config)).not.toContain("cloud-secret");
   });
 
+  it("normalizes only remote http provider base URLs when the cloud entrypoint requests it", () => {
+    expect(normalizeProviderBaseURL("http://127.0.0.1:4010/v1/", { normalizeRemoteHttp: true })).toBe("http://127.0.0.1:4010/v1");
+    expect(normalizeProviderBaseURL("http://localhost:4010/v1", { normalizeRemoteHttp: true })).toBe("http://localhost:4010/v1");
+    expect(normalizeProviderBaseURL("https://llm.example.com/v1/", { normalizeRemoteHttp: true })).toBe("https://llm.example.com/v1");
+    expect(normalizeProviderBaseURL("http://llm.example.com/v1/", { normalizeRemoteHttp: true })).toBe("https://llm.example.com/v1");
+
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-cloud-profile-env-"));
+    const targetProfileRoot = join(root, "opencode-profile");
+    const result = configureOpenCodeProfileFromEnv({
+      root,
+      targetProfileRoot,
+      provider: "test-provider",
+      baseURL: "http://llm.example.com/v1/",
+      apiKey: "cloud-secret",
+      defaultModel: "test-provider/fast-model",
+      models: ["fast-model"],
+      normalizeRemoteHttpBaseURL: true
+    });
+
+    const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
+    expect(config.provider["test-provider"].options.baseURL).toBe("https://llm.example.com/v1");
+  });
+
   it("keeps cloud entrypoint on the shared OpenCode profile generator", () => {
     const script = readFileSync(join(projectRoot, "deploy/cloud/start-vela-cloud.sh"), "utf8");
     expect(script).toContain("scripts/sync-opencode-profile.mjs");
+    expect(script).toContain("--normalize-remote-http-base-url");
     expect(script).not.toContain("OPENCODE_CONFIG_PATH");
     expect(script).not.toContain("fs.writeFileSync(process.env.OPENCODE_CONFIG_PATH");
     expect(script).not.toContain("Disaster-Terminator");

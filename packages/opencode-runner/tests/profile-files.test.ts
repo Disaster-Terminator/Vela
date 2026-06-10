@@ -1675,6 +1675,50 @@ describe("Vela OpenCode profile files", () => {
     expect(readFileSync(warningFile, "utf8")).toContain("常规 draft 语义");
   });
 
+  it("deduplicates repeated workflow warnings by message", async () => {
+    const taskId = "task-for-duplicate-workflow-warning";
+    const sessionID = "ses_plan_duplicate_warning";
+    const root = mkdtempSync(join(tmpdir(), "vela-workflow-warning-dedupe-test-"));
+    const worktree = join(root, taskId);
+    mkdirSync(join(worktree, ".vela"), { recursive: true });
+
+    const files = buildVelaOpenCodeProfileFiles();
+    const pluginFile = join(root, "vela-workflow-warning-dedupe.mjs");
+    writeFileSync(pluginFile, files.find((file) => file.path === "plugins/vela-workflow.mjs")!.content);
+
+    const plugin = await import(`${pathToFileURL(pluginFile).href}?t=${Date.now()}`);
+    const hooks = await plugin.default({ directory: worktree });
+
+    writeFileSync(
+      join(worktree, ".vela", "plan.md"),
+      [
+        "# 草稿文章计划",
+        "",
+        "## 已确认决策",
+        "",
+        "- 单篇草稿仅作者可访问。[仓库约束] 符合常规 draft 语义。",
+        "- 仅在 updatedAt 与 createdAt 差异超过 60 秒时才展示最后编辑时间。[低风险假设]",
+        "",
+        "<!-- vela:plan-ready -->",
+        ""
+      ].join("\n")
+    );
+
+    await hooks["tool.execute.after"](
+      { tool: "write", sessionID, callID: "call_plan_ready_1" },
+      { args: { filePath: ".vela/plan.md" } }
+    );
+    await hooks["tool.execute.after"](
+      { tool: "write", sessionID, callID: "call_plan_ready_2" },
+      { args: { filePath: ".vela/plan.md" } }
+    );
+
+    const warningFile = join(worktree, ".vela", "workflow-warnings.json");
+    const warningPayload = JSON.parse(readFileSync(warningFile, "utf8"));
+
+    expect(warningPayload.warnings.filter((warning: { message: string }) => warning.message.includes("低风险假设"))).toHaveLength(1);
+  });
+
   it("does not warn on pure agent-owned route or DB implementation assumptions", async () => {
     const taskId = "task-for-agent-owned-implementation-assumption";
     const sessionID = "ses_plan_agent_owned_assumption";

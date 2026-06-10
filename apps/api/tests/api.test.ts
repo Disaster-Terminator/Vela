@@ -2499,6 +2499,25 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("returns a single task projection by id", async () => {
+    const app = buildApiApp({ databasePath: ":memory:" });
+
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "Inspect one task" } });
+    const taskId = created.json().task.id;
+    const response = await app.inject({ method: "GET", url: `/api/tasks/${taskId}` });
+    const missing = await app.inject({ method: "GET", url: "/api/tasks/missing-task" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      task: expect.objectContaining({
+        id: taskId,
+        title: "Inspect one task"
+      })
+    });
+    expect(missing.statusCode).toBe(404);
+    await app.close();
+  });
+
   it("calls cleanupDeletedTask with the recorded worktree path after successfully deleting an archived task", async () => {
     const cleaned: Array<{ taskId: string; worktreePath?: string }> = [];
     const worktree = mkdtempSync(join(tmpdir(), "vela-delete-cleanup-"));
