@@ -58,10 +58,9 @@ docs/
   current/                  当前事实：产品边界、运行闭环、文档规则
   architecture/             架构决策记录：稳定设计判断和边界说明
   operations/               操作手册 / live trace / 验收记录
-  superpowers/plans/        历史计划与执行草稿，不自动代表当前事实
 ```
 
-根目录中的比赛要求原文、历史计划、AI 生成计划和 live trace 不能直接当作当前设计结论；需要经过 `docs/current/` 或 `docs/architecture/` 消化后，才进入主线叙事。
+根目录只保留项目入口、Agent 协作规则和必要参考资料。旧计划、私人交接、AI 生成执行草稿和过时 live trace 不在仓内长期保留；仍有效的结论必须先被消化进 `docs/current/` 或 `docs/architecture/`。
 
 ## 工作区
 
@@ -146,4 +145,4 @@ Vela 不再维护旧路线里的独立 DSL、静态 skill matcher、PlanAttempt/
 - **一个主会话到底**：计划和执行不拆成两个 Vela runtime，不靠后端伪造第二次执行提示。
 - **产物胜过口头声明**：状态推进依赖 `.vela/plan.md`、`.vela/pr.md`、git commit、验证记录和 plugin evidence，不信最终回答里的自述。
 - **前端保持产品控制面**：前端展示任务状态、问题、权限、计划、验证、PR 控制，不重新实现 IDE 或 Agent runtime。
-- **旧文档默认降级**：历史 plan 可以保留为考古材料，但不能覆盖 `docs/current/` 的当前事实。
+- **旧文档吸收后删除**：历史计划和 handoff 不能继续作为仓内事实入口；仍有效结论进入 `docs/current/` 或 `docs/architecture/`，原文删除。

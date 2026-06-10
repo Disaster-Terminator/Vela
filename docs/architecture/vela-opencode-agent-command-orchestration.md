@@ -107,18 +107,20 @@ P0 UI 应保持薄控制面：
 
 应移除或废弃那些暗示 Vela 拥有独立 planning runtime 的产品控件，尤其是 plan revision buttons 和陈旧的 plan-decision docks。
 
-## 清理范围
+## 清理原则
 
-应归档或删除会把旧基线伪装成当前事实的文档和代码路径：
+会把旧基线伪装成当前事实的文档和代码路径不在仓内长期保留。仍有效的结论已经吸收到 `docs/current/`、本架构决策和运行手册中；原旧计划、旧 handoff、过时执行草稿应删除。
+
+持续避免重新引入：
 
 - 把 `context.md` / `questions.md` / `notepad.md` / `evidence.md` 当作 P0 产物；
 - `/plan/revise` 产品流；
 - 根据陈旧事件历史推断当前能力的前端 plan-decision dock；
 - 让同一个 `build` agent 修弱计划的 API prompt repair loops；
 - 把模型声明当证据的 prose-heavy plan gates；
-- 把 PlanAttempt / GateResult 描述成产品级编排核心的文档。
+- 把 PlanAttempt / GateResult 描述成产品级编排核心。
 
-应保留的证据：
+当前仍可引用的证据：
 
 - 比赛要求；
 - OpenCode extension-surface research；
@@ -131,7 +133,7 @@ reset 只有在 live task 能证明完整路径时才成立：
 
 ```txt
 requirement
-  -> planner session starts
+  -> Vela Task binds one OpenCode primary session
   -> Pilot asks question if needed
   -> Pilot writes .vela/plan.md
   -> post-plan OpenCode question is answered by user

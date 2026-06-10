@@ -22,8 +22,9 @@ audit views.
 
 ## Operation Types
 
-- Workflow: planner started, plan file ready, plan-to-build command accepted or
-  rejected, builder started. Show the task-level meaning, not raw command ids.
+- Workflow: task created, question asked, plan file ready, execution started,
+  verification updated, PR handoff ready, PR created, or repair requested. Show
+  the task-level meaning, not raw command ids.
 - Shell: command execution. Show a sanitized command, output excerpt, exit code
   when present, and failure text. Do not show provider event subtype or call id.
 - Edit: file mutation from edit/write/patch tools. Show relative target files and
@@ -47,8 +48,7 @@ audit views.
   Active or failed operations may show human labels such as "running" or
   "failed"; raw state strings are never the primary content.
 - Thinking and internal execution prompts are hidden from default Activity.
-- Planner and builder prompts are OpenCode profile content, not timeline
-  content.
+- Pilot prompts are OpenCode profile content, not timeline content.
 - Raw event subtype, provider, session id, call id, and unfiltered input JSON are
   debug-only.
 

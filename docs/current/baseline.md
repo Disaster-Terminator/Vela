@@ -166,7 +166,7 @@ planning / waiting_question
 2. **状态可解释性**：用户知道现在卡在问题、计划、执行、验证、修复还是 PR。
 3. **自研边界可解释**：Vela 不是简单启动 OpenCode，而是提供 task binding、artifact gate、verification projection 和 PR handoff。
 4. **测试不过度自欺**：mock-heavy 单测不能证明 Agent 效果，必须保留 live / headed / end-to-end 验收证据。
-5. **旧文档不误导新实现**：历史计划只能作为背景，不能覆盖当前基线。
+5. **旧文档不误导新实现**：历史计划、旧 handoff 和私人交接在结论吸收后删除，不能继续占据仓内入口。
 
 ## 非目标
 
