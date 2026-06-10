@@ -2299,6 +2299,7 @@ textarea {
 :root[data-theme="light"] .evidence-summary,
 :root[data-theme="light"] .inline-task-actions,
 :root[data-theme="light"] .delivery-files-card,
+:root[data-theme="light"] .home-example-card,
 :root[data-theme="light"] .ai-event-card,
 :root[data-theme="light"] .question-request,
 :root[data-theme="light"] .permission-request,
@@ -2309,6 +2310,11 @@ textarea {
   border-color: var(--border);
   background: #ffffff;
   color: var(--text);
+}
+
+:root[data-theme="light"] .home-example-card:hover {
+  border-color: #b7c0cf;
+  background: var(--surface-panel-muted);
 }
 
 :root[data-theme="light"] .question-option,
