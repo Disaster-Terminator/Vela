@@ -1,5 +1,19 @@
 # Vela
 
+<p>
+  <img alt="OpenCode native" src="https://img.shields.io/badge/OpenCode-native-111827">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.8-3178c6">
+  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-22-339933">
+  <img alt="pnpm" src="https://img.shields.io/badge/pnpm-10.11-f69220">
+  <img alt="React" src="https://img.shields.io/badge/React-19-61dafb">
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-7-646cff">
+  <img alt="Fastify" src="https://img.shields.io/badge/Fastify-5-000000">
+  <img alt="Drizzle ORM" src="https://img.shields.io/badge/Drizzle-ORM-c5f74f">
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-better--sqlite3-003b57">
+  <img alt="Vitest" src="https://img.shields.io/badge/Vitest-tested-6e9f18">
+  <img alt="Playwright" src="https://img.shields.io/badge/Playwright-e2e-2ead33">
+</p>
+
 Vela 是一个 OpenCode-native 的 PM-to-PR 交付层。
 
 它面向真实 Conduit 仓库，把产品经理的自然语言需求推进为可验证、可审计、可创建 PR 的代码变更。OpenCode 负责 coding-agent runtime，Vela 负责任务、worktree、交付协议、artifact、验证门槛和 PR 出口。

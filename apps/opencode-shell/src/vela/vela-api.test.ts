@@ -353,11 +353,11 @@ describe("Vela artifact gate API", () => {
     ).toBeUndefined()
   })
 
-  it("hides native OpenCode plan/build agents and legacy Vela plan agents", () => {
+  it("hides native OpenCode plan/build agents while keeping Vela agents visible", () => {
     expect(isVelaInternalAgent("plan")).toBe(true)
     expect(isVelaInternalAgent("build")).toBe(true)
     expect(isVelaInternalAgent("vela-pilot")).toBe(false)
-    expect(isVelaInternalAgent("vela-plan")).toBe(true)
+    expect(isVelaInternalAgent("vela-plan")).toBe(false)
     expect(isVelaInternalAgent("general")).toBe(false)
   })
 
@@ -365,7 +365,7 @@ describe("Vela artifact gate API", () => {
     expect(preferredVelaAgent([{ name: "vela-plan" }, { name: "vela-pilot" }])).toEqual({
       name: "vela-pilot",
     })
-    expect(preferredVelaAgent([{ name: "vela-plan" }])).toBeUndefined()
+    expect(preferredVelaAgent([{ name: "vela-plan" }])).toEqual({ name: "vela-plan" })
     expect(preferredVelaAgent([])).toBeUndefined()
   })
 

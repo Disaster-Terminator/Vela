@@ -117,7 +117,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 export const VELA_PILOT_AGENT = "vela-pilot"
 
-const VELA_INTERNAL_AGENTS = new Set(["plan", "build", "vela-plan"])
+const VELA_INTERNAL_AGENTS = new Set(["plan", "build"])
 
 export function isVelaInternalAgent(agentName: string | undefined) {
   return !!agentName && VELA_INTERNAL_AGENTS.has(agentName)
