@@ -44,7 +44,6 @@ export type VelaArtifactWorkspace = {
 export type VelaTaskSnapshot = {
   task: {
     stage: string
-    [key: string]: unknown
   }
   controls?: {
     canCreatePr?: boolean
@@ -246,7 +245,7 @@ export async function createVelaPullRequest(
   velaApiUrl: string,
   taskId: string,
   fetchImpl: FetchLike = fetch,
-): Promise<{ pr?: { url?: string | null; status?: string }; task?: VelaTaskSnapshot["task"] } | undefined> {
+): Promise<{ pr?: { url?: string | null; status?: string } } | undefined> {
   const base = velaApiUrl.replace(/\/+$/, "")
   const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/pr`, {
     method: "POST",
@@ -254,14 +253,14 @@ export async function createVelaPullRequest(
     body: "{}",
   })
   if (!response.ok) return undefined
-  return (await response.json()) as { pr?: { url?: string | null; status?: string }; task?: VelaTaskSnapshot["task"] }
+  return (await response.json()) as { pr?: { url?: string | null; status?: string } }
 }
 
 export async function repairVelaPullRequest(
   velaApiUrl: string,
   taskId: string,
   fetchImpl: FetchLike = fetch,
-): Promise<{ accepted?: boolean; forwardedToExecution?: boolean; task?: VelaTaskSnapshot["task"] } | undefined> {
+): Promise<{ accepted?: boolean; forwardedToExecution?: boolean } | undefined> {
   const base = velaApiUrl.replace(/\/+$/, "")
   const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/pr/repair`, {
     method: "POST",
@@ -269,14 +268,14 @@ export async function repairVelaPullRequest(
     body: "{}",
   })
   if (!response.ok) return undefined
-  return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean; task?: VelaTaskSnapshot["task"] }
+  return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean }
 }
 
 export async function repairVelaTask(
   velaApiUrl: string,
   taskId: string,
   fetchImpl: FetchLike = fetch,
-): Promise<{ accepted?: boolean; forwardedToExecution?: boolean; task?: VelaTaskSnapshot["task"] } | undefined> {
+): Promise<{ accepted?: boolean; forwardedToExecution?: boolean } | undefined> {
   const base = velaApiUrl.replace(/\/+$/, "")
   const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/repair`, {
     method: "POST",
@@ -284,7 +283,7 @@ export async function repairVelaTask(
     body: "{}",
   })
   if (!response.ok) return undefined
-  return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean; task?: VelaTaskSnapshot["task"] }
+  return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean }
 }
 
 export async function postVelaRuntimeEvent(
