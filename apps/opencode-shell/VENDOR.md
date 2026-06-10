@@ -1,51 +1,47 @@
-# OpenCode App Vendor Record
+# OpenCode App Vendor 记录
 
-Source checkout: `/home/raystorm/projects/opencode`
-Upstream repository: `https://github.com/anomalyco/opencode`
-Fork source used locally: `https://github.com/Disaster-Terminator/opencode`
-Upstream commit: `2e3e8b6d04d39660ec7d70cc0bfcdb44eccbfabe`
-License: MIT, copied to `apps/opencode-shell/LICENSE-opencode`
+来源：
 
-## Copied Source
+- 上游仓库：`https://github.com/anomalyco/opencode`
+- 本地参考 fork：`https://github.com/Disaster-Terminator/opencode`
+- 当前上游 commit：`2e3e8b6d04d39660ec7d70cc0bfcdb44eccbfabe`
+- License：MIT，副本位于 `apps/opencode-shell/LICENSE-opencode`
 
-- `packages/app/src` -> `apps/opencode-shell/src`
-- `packages/app/public` -> `apps/opencode-shell/public`
-- `packages/app/index.html` -> `apps/opencode-shell/index.html`
-- `packages/app/vite.config.ts` -> `apps/opencode-shell/vite.config.ts`
-- `packages/app/vite.js` -> `apps/opencode-shell/vite.js`
-- `packages/ui` -> `apps/opencode-shell/vendor/opencode/packages/ui`
-- `packages/core/src/util` -> `apps/opencode-shell/vendor/opencode/packages/core/src/util`
+## 复制范围
 
-The vendored `@opencode-ai/core` package is intentionally narrowed to the real
-OpenCode frontend utilities imported by app/ui. Do not replace it with stubs;
-expand it from upstream source when the app imports more core modules.
+```txt
+packages/app/src         -> apps/opencode-shell/src
+packages/app/public      -> apps/opencode-shell/public
+packages/app/index.html  -> apps/opencode-shell/index.html
+packages/app/vite.config.ts -> apps/opencode-shell/vite.config.ts
+packages/app/vite.js     -> apps/opencode-shell/vite.js
+packages/ui              -> apps/opencode-shell/vendor/opencode/packages/ui
+packages/core/src/util   -> apps/opencode-shell/vendor/opencode/packages/core/src/util
+```
 
-## Local Packaging Changes
+`@opencode-ai/core` 只复制当前前端实际 import 的工具代码。后续如果 shell 引入更多 core 模块，应从上游补齐真实源码，不要写 stub。
 
-- `packages/app/package.json` was rewritten as private `@vela/opencode-shell`.
-- OpenCode `catalog:` dependencies were pinned to concrete versions compatible
-  with this pnpm workspace.
-- Unpublished `@opencode-ai/ui` and the narrowed `@opencode-ai/core` are local
-  workspace packages under `apps/opencode-shell/vendor/opencode/packages`.
-- OpenCode public symlinked assets were copied as regular files so the package
-  remains portable outside the upstream monorepo layout.
-- `vite.config.ts` adds Solid JSX esbuild options required by pnpm/Vite when
-  transforming `virtua/solid`.
-- `tsconfig.json` excludes upstream Bun test files from the shell package
-  typecheck. Vela can wire those tests separately if it chooses to run upstream
-  app tests.
-- `patches/virtua@0.49.1.patch` is copied from upstream OpenCode and registered
-  in `pnpm-workspace.yaml`.
+## 本地改动
 
-## Refresh Procedure
+- `package.json` 改为私有包 `@vela/opencode-shell`。
+- OpenCode `catalog:` 依赖固定为当前 workspace 可安装版本。
+- 未发布的 `@opencode-ai/ui` 和裁剪后的 `@opencode-ai/core` 放在本包 vendor 目录。
+- 上游 public symlink 资产复制为普通文件，避免依赖上游 monorepo 布局。
+- `vite.config.ts` 保留 pnpm/Vite 转换 `virtua/solid` 所需的 Solid JSX 配置。
+- `tsconfig.json` 排除上游 Bun 测试文件；Vela 不在 shell 包内直接跑上游 app 测试。
+- `patches/virtua@0.49.1.patch` 来自上游，并注册在 `pnpm-workspace.yaml`。
 
-1. Sync `/home/raystorm/projects/opencode` to the desired upstream commit.
-2. Copy the source paths above into `apps/opencode-shell`.
-3. Re-apply the package metadata changes and keep dependency versions aligned
-   with the upstream root catalog.
-4. Copy any upstream patches used by the app, especially package patches.
-5. Run:
-   - `pnpm install`
-   - `pnpm --filter @vela/opencode-shell typecheck`
-   - `pnpm --filter @vela/opencode-shell build`
-   - `pnpm run build`
+## 更新流程
+
+1. 将本地 OpenCode 源码切到目标上游 commit。
+2. 按“复制范围”覆盖 `apps/opencode-shell`。
+3. 重新应用“本地改动”。
+4. 同步上游 app 依赖的 patch。
+5. 运行：
+
+```bash
+pnpm install
+pnpm --filter @vela/opencode-shell typecheck
+pnpm --filter @vela/opencode-shell build
+pnpm run build
+```

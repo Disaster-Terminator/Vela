@@ -1,114 +1,68 @@
 # Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+@/home/raystorm/.codex/RTK.md
 
-> **Architecture in one line:** Issues live in a local Dolt database
-> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
-> git-compatible protocol), stored under `refs/dolt/data` on your git
-> remote — separate from `refs/heads/*` where your code lives.
-> `.beads/issues.jsonl` is a passive export, not the wire protocol.
->
-> See [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
-> for the one-screen overview and anti-patterns (don't treat JSONL as the
-> source of truth; don't `bd import` during normal operation; don't
-> reach for third-party Dolt hosting before trying the default).
+## 工作原则
 
-## Quick Reference
+- 格局打开，改之前先想清楚正确抽象，避免在错误抽象上缝补。
+- 如果用户中途插入新任务，先记录旧任务，避免遗忘。
+- 用 Serena 帮助理解项目。
+- 子代理默认只读；代码修改、架构判断、commit 由主代理负责。
+- 低级并行脏活可以用 Retinue；复杂规划、架构和抽象决策不要交给低成本模型拍板。
+- 除非用户主动提出，原则上不调用 Codex 子代理；确实需要高阶代理介入时先上浮确认。
+- 大多数改动完成后应组织 commit 并推送，避免本地丢失。
+- Python 默认用 `uv`，Node 默认用 `pnpm`。
+- 优先使用 `rtk`、`rg`、`git`、`mv -f`、`cp -f`、`rm -rf` 等工具完成机械操作，避免手动重复劳动。
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-bd dolt remote list   # Check whether beads database sync is configured
-bd dolt pull          # Pull teammates' bead changes before claiming
-bd dolt push          # Push beads data only when a Dolt remote exists
-```
+## bd
 
-## Codex Project Budget
-
-- 本项目的 Codex goal 默认不设置 `token_budget`；除非用户明确给出数字上限，按无限预算推进。
-- 当用户明确授权 Codex 子代理时，子代理调用额度不设限；子代理默认只读，用于审查、定位和风险校验。
-- 预算无限不改变责任边界：代码修改、架构判断、commit 仍由主代理负责；每个可独立交付改动仍需 bd 记录、targeted tests，必要时跑 headed live 验收。
-
-## Non-Interactive Shell Commands
-
-**ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
-
-Shell commands like `cp`, `mv`, and `rm` may be aliased to include `-i` (interactive) mode on some systems, causing the agent to hang indefinitely waiting for y/n input.
-
-**Use these forms instead:**
-```bash
-# Force overwrite without prompting
-cp -f source dest           # NOT: cp source dest
-mv -f source dest           # NOT: mv source dest
-rm -f file                  # NOT: rm file
-
-# For recursive operations
-rm -rf directory            # NOT: rm -r directory
-cp -rf source dest          # NOT: cp -r source dest
-```
-
-**Other commands that may prompt:**
-- `scp` - use `-o BatchMode=yes` for non-interactive
-- `ssh` - use `-o BatchMode=yes` to fail instead of prompting
-- `apt-get` - use `-y` flag
-- `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
-## Beads Issue Tracker
-
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
+本项目用 **bd / beads** 做 issue 跟踪。开始处理正式事项前运行：
 
 ```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
+bd prime
 ```
 
-### Rules
+常用命令：
 
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
-- Before claiming work in a shared branch, sync first to avoid claiming stale issues:
-  ```bash
-  git pull --rebase
-  bd dolt pull
-  bd ready
-  bd show <id>
-  bd update <id> --claim
-  bd dolt push
-  ```
-- `bd dolt remote list` should show `origin` for this project. `.beads/issues.jsonl` is ignored and must not be committed; it is only a local export, not the collaboration channel.
-- Claiming before pull is prohibited; claiming without promptly pushing the claim is treated as unclaimed work and can cause teammate collisions.
+```bash
+bd ready
+bd show <id>
+bd update <id> --claim
+bd close <id>
+bd dolt pull
+bd dolt push
+```
 
-## Session Completion
+规则：
 
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
+- 用 `bd` 跟踪任务；不要用长期 markdown TODO 替代。
+- 共享分支认领前先同步：`git pull --rebase`、`bd dolt pull`。
+- 认领后及时 `bd dolt push`，避免多人碰撞。
+- `.beads/issues.jsonl` 是被动导出，不是协作协议，不要提交。
 
-**MANDATORY WORKFLOW:**
+## 收尾
 
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   bd dolt push
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
+结束一个可交付改动前：
 
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
-<!-- END BEADS INTEGRATION -->
+1. 记录剩余问题到 bd。
+2. 跑与改动匹配的质量门槛。
+3. 更新或关闭 bd issue。
+4. commit。
+5. `git pull --rebase`。
+6. `bd dolt push`。
+7. `git push`。
+8. 确认 `git status` 干净且分支已同步远端。
+
+不要说“等你确认再推”；除非用户明确要求暂停，否则完成后直接推送。
+
+## 非交互命令
+
+避免会卡住的交互式文件操作：
+
+```bash
+cp -f source dest
+mv -f source dest
+rm -f file
+rm -rf directory
+cp -rf source dest
+```

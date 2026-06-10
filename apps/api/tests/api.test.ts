@@ -1929,7 +1929,7 @@ describe("Vela OpenCode-native API", () => {
     });
     await tracked.app.close();
 
-    const waived = createApp({ changedFiles: ["docs/operations/handoff.md"] });
+    const waived = createApp({ changedFiles: ["docs/README.md"] });
     const waivedCreated = await waived.app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "更新文档" } });
     const waivedTaskId = waivedCreated.json().task.id;
     writePlan(waived.worktree);
