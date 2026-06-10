@@ -5,6 +5,7 @@ ENV PNPM_HOME=/pnpm
 ENV PNPM_STORE_PATH=/pnpm/store
 ENV PATH=/pnpm:/app/node_modules/.bin:$PATH
 ENV NODE_ENV=production
+ENV VITE_OPENCODE_BASE_PATH=/opencode
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ca-certificates python3 make g++ \

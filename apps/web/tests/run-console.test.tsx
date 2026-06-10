@@ -23,6 +23,7 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("接下来我们需要编写什么代码？");
     expect(html).toContain("data-home-composer=\"vela-task-composer\"");
+    expect(html).toContain("aria-current=\"page\" href=\"/\">任务</a>");
     expect(html).toContain("href=\"/api/workbench-target\"");
     expect(html).toContain("工作台");
     expect(html).toContain("data-recent-tasks");
@@ -254,6 +255,8 @@ describe("Vela React run console", () => {
 
     expect(html).toContain("aria-current=\"page\">归档");
     expect(html).toContain("归档 · 33");
+    expect(html).toContain('href="/tasks/task-1"');
+    expect(html).not.toContain('href="/tasks/task-1/run"');
     expect(html).toContain("data-action=\"unarchive-task\"");
     expect(html).toContain("data-action=\"delete-task\"");
     expect(html).toContain("aria-label=\"取消归档\"");

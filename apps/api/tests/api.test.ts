@@ -180,7 +180,12 @@ describe("Vela OpenCode-native API", () => {
     const app = buildApiApp({
       databasePath: ":memory:",
       opencodeAppUrl: "http://127.0.0.1:5174",
-      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" }
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://opencode.test",
+        VELA_SANDBOX_REPO_PATH: "/tmp/vela-demo-repo",
+        VELA_API_URL: "http://127.0.0.1:8787",
+        VELA_WEB_PORT: "5173"
+      }
     });
 
     const response = await app.inject({ method: "GET", url: "/api/workbench-target" });
@@ -189,11 +194,12 @@ describe("Vela OpenCode-native API", () => {
 
     expect(response.statusCode).toBe(302);
     expect(href.origin).toBe("http://127.0.0.1:5174");
-    expect(href.pathname).toBe(`/${base64UrlEncode(process.cwd())}/session`);
+    expect(href.pathname).toBe(`/${base64UrlEncode("/tmp/vela-demo-repo")}/session`);
     expect(href.searchParams.get("prompt")).toBe("vela:");
     expect(href.searchParams.get("server_url")).toBe("http://opencode.test");
+    expect(href.searchParams.get("vela_api_url")).toBe("http://127.0.0.1:8787");
+    expect(href.searchParams.get("vela_home_url")).toBe("http://127.0.0.1:5173");
     expect(href.searchParams.has("vela_task_id")).toBe(false);
-    expect(href.searchParams.has("vela_home_url")).toBe(false);
     await app.close();
   });
 
@@ -203,7 +209,10 @@ describe("Vela OpenCode-native API", () => {
       opencodeAppUrl: "https://vela.example.com/opencode",
       githubEnv: {
         VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
-        VELA_OPENCODE_SERVER_PUBLIC_URL: "https://vela.example.com/opencode-server"
+        VELA_OPENCODE_SERVER_PUBLIC_URL: "https://vela.example.com/opencode-server",
+        VELA_SANDBOX_REPO_PATH: "/app/repos/conduit-realworld-example-app",
+        VELA_API_PUBLIC_URL: "https://vela.example.com",
+        VELA_WEB_PUBLIC_URL: "https://vela.example.com"
       }
     });
 
@@ -213,8 +222,11 @@ describe("Vela OpenCode-native API", () => {
 
     expect(response.statusCode).toBe(302);
     expect(href.origin + href.pathname.split("/").slice(0, 2).join("/")).toBe("https://vela.example.com/opencode");
+    expect(href.pathname).toBe(`/opencode/${base64UrlEncode("/app/repos/conduit-realworld-example-app")}/session`);
     expect(href.searchParams.get("server_url")).toBe("https://vela.example.com/opencode-server");
     expect(href.searchParams.get("server_url")).not.toBe("http://127.0.0.1:4096");
+    expect(href.searchParams.get("vela_api_url")).toBe("https://vela.example.com");
+    expect(href.searchParams.get("vela_home_url")).toBe("https://vela.example.com");
     expect(href.searchParams.get("prompt")).toBe("vela:");
     await app.close();
   });

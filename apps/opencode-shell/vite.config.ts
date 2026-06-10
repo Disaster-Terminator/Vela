@@ -16,10 +16,14 @@ const sentry =
           assets: "./dist/**",
           filesToDeleteAfterUpload: "./dist/**/*.map",
         },
-      })
+    })
     : false
 
+const opencodeBasePath = process.env.VITE_OPENCODE_BASE_PATH?.trim()
+const base = opencodeBasePath ? `/${opencodeBasePath.replace(/^\/+/, "").replace(/\/+$/, "")}/` : "/"
+
 export default defineConfig({
+  base,
   plugins: [desktopPlugin, sentry] as any,
   esbuild: {
     jsx: "automatic",

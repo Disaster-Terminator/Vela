@@ -2067,11 +2067,20 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
 
 function workbenchShellHref(options: BuildApiAppOptions): string {
   const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "http://127.0.0.1:5174";
-  const url = new URL(`${base64UrlEncode(process.cwd())}/session`, `${base}/`);
+  const url = new URL(`${base64UrlEncode(workbenchDirectory(options))}/session`, `${base}/`);
   url.searchParams.set("prompt", "vela:");
   const serverUrl = options.githubEnv?.VELA_OPENCODE_SERVER_PUBLIC_URL?.trim() || options.githubEnv?.VELA_OPENCODE_SERVER_URL?.trim();
   if (serverUrl) url.searchParams.set("server_url", serverUrl);
+  const apiUrl = options.githubEnv?.VELA_API_PUBLIC_URL?.trim() || options.githubEnv?.VELA_API_URL?.trim();
+  if (apiUrl) url.searchParams.set("vela_api_url", apiUrl);
+  const homeUrl = velaHomeUrlFromOptions(options);
+  if (homeUrl) url.searchParams.set("vela_home_url", homeUrl);
+  if (options.exposeOpenCodeShellChrome) url.searchParams.set("vela_debug_chrome", "1");
   return url.toString();
+}
+
+function workbenchDirectory(options: BuildApiAppOptions): string {
+  return options.githubEnv?.VELA_SANDBOX_REPO_PATH?.trim() || process.cwd();
 }
 
 function requirementForTask(storage: SqliteStorage, task: Task): string {

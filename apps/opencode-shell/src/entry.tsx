@@ -7,6 +7,7 @@ import { type Platform, PlatformProvider } from "@/context/platform"
 import { dict as en } from "@/i18n/en"
 import { dict as zh } from "@/i18n/zh"
 import { handleNotificationClick } from "@/utils/notification-click"
+import { opencodeRouterBasePath } from "@/utils/router-base"
 import { authFromToken } from "@/utils/server"
 import { rememberVelaLaunch, resolveVelaLaunch } from "@/utils/vela-launch"
 import pkg from "../package.json"
@@ -179,6 +180,10 @@ if (root instanceof HTMLElement) {
           <AppInterface
             defaultServer={ServerConnection.Key.make(launch.defaultServerUrl)}
             servers={[server]}
+            routerBase={opencodeRouterBasePath({
+              explicitBase: import.meta.env.VITE_OPENCODE_BASE_PATH,
+              pathname: location.pathname,
+            })}
             disableHealthCheck
           />
         </AppBaseProviders>
