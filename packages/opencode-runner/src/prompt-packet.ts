@@ -60,6 +60,8 @@ export function buildPilotPrompt(task: { id: string; stage?: string }, requireme
     "- 如果需求仍有会改变产品语义、用户可见行为、公开契约或验收的歧义，必须调用 OpenCode 原生 `question` 工具。多个已知阻塞决策可以一次问一组短而聚焦的问题。",
     "- 提问必须面向 PM：问产品语义、验收标准、政策取舍、UX 文案/位置、权限/隐私/安全边界、兼容性和失败/空状态。",
     "- 提问前先做 owner check：只有用户/PM 拥有的决策可以进入 `question`；agent 拥有的实现决策必须按仓库约束推断、推荐并记录证据。",
+    "- 一个产品歧义对应 `questions` 数组里的一个 question item；同一 item 的 options 必须是这个歧义下互斥、可选的答案。不要把多个决策打包进一个“推荐方案”选项，再用“其他方案”兜底。",
+    "- 如果同一轮有多个 PM-owned 决策，用一次 OpenCode `question` 调用传多个 question item。每个 item 都要说明具体模糊点、给 2-3 个互斥选项，并把推荐项放在第一位且在 label 中标注 `(Recommended)`。",
     "- 不要问 PM 选择后端路由名、数据库/表/字段/迁移形状、框架 API、controller/model/service 组织或测试实现方式；这些工程决策由 agent 根据仓库约束推断，并记录到 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据。",
     "- 例：可以问“是否需要在评论响应中看到自己的点赞状态”或“是否允许用户给自己的评论点赞”；不要问“POST/DELETE 还是 toggle 端点”或“点赞 API 路由风格”。",
     "- 如果 API/DB/路由选择确实会改变公开契约或用户可见行为，把它翻译成产品问题再问，不要直接问实现细节。",

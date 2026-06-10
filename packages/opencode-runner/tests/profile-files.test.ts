@@ -181,6 +181,9 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("每个 option 对象必须同时包含 `label` 和非空 `description`");
     expect(pilot).toContain("普通 assistant 文本不是合法等待状态");
     expect(pilot).toContain("问一组短而聚焦的问题");
+    expect(pilot).toContain("一个产品歧义对应 `questions` 数组里的一个 question item");
+    expect(pilot).toContain("不要把多个决策打包进一个“推荐方案”选项");
+    expect(pilot).toContain("把推荐项放在第一位且在 label 中标注 `(Recommended)`");
     expect(pilot).toContain("允许继续问下一批");
     expect(pilot).toContain("提问必须面向 PM");
     expect(pilot).toContain("提问前先做 owner check");
@@ -345,6 +348,9 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束");
     expect(brainstorming).toContain("提问必须面向 PM");
     expect(brainstorming).toContain("提问前先做 owner check");
+    expect(brainstorming).toContain("一个产品歧义对应 `questions` 数组里的一个 question item");
+    expect(brainstorming).toContain("不要把多个决策打包进一个“推荐方案”选项");
+    expect(brainstorming).toContain("用一次 OpenCode 原生 `question` 工具传多个 question item");
     expect(brainstorming).toContain("`user-owned` 和 `agent-owned`");
     expect(brainstorming).toContain("不要问“POST/DELETE 还是 toggle 端点”");
     expect(brainstorming).toContain("点赞 API 路由风格");
@@ -358,7 +364,7 @@ describe("Vela OpenCode profile files", () => {
     expect(brainstorming).toContain("API 默认值、权限可见性、跳转目的地、必填校验、迁移语义、展示位置、展示阈值、文案和验收标准");
     expect(brainstorming).toContain("不等于用户已确认");
     expect(brainstorming).toContain("写出任务阅读");
-    expect(brainstorming).toContain("用 OpenCode 原生 `question` 工具一次问一组短而聚焦的问题");
+    expect(brainstorming).toContain("用一次 OpenCode 原生 `question` 工具传多个 question item");
     expect(brainstorming).toContain("可以继续问下一批");
     expect(brainstorming).toContain("不要通过这个 skill 写独立设计文档或 spec");
     expect(brainstorming).toContain("把已解决决策记录进 `.vela/plan.md`");

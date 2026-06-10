@@ -133,7 +133,80 @@ describe("live Pilot gate smoke", () => {
     });
 
     expect(questions).toHaveLength(1);
-    expect(evaluateQuestionQuality(questions)).toEqual({ pmFacingCount: 1, nonPmFacing: [] });
+    expect(evaluateQuestionQuality(questions)).toEqual({ pmFacingCount: 1, nonPmFacing: [], lowQuality: [] });
+  });
+
+  it("fails when Pilot bundles several product decisions into one solution-approval option", () => {
+    expect(
+      evaluatePilotGateEvidence(
+        {
+          agentStageDiagnostics: { sessionCreatedAgent: "vela-pilot" },
+          questionAskedEvidence: ["question.asked"],
+          plan: { exists: false }
+        },
+        {
+          requireQuestion: true,
+          questions: [
+            {
+              header: "需求澄清",
+              question: "关于 Article 新增 coverImage 字段的几个产品决策问题：",
+              options: [
+                {
+                  label: "封面图位置与行为",
+                  description: "详情页封面图放在标题上方，列表卡片封面图放在标题上方。URL 加载失败时不显示/无占位图，coverImage 可选填。"
+                },
+                { label: "其他方案", description: "我有不同的布局或边界处理想法，详细说明。" }
+              ]
+            }
+          ]
+        }
+      )
+    ).toMatchObject({
+      status: "failed",
+      reason: "low_quality_question",
+      detail: expect.stringContaining("几个产品决策")
+    });
+  });
+
+  it("passes when Pilot splits the same Article ambiguity into focused PM-facing questions", () => {
+    expect(
+      evaluatePilotGateEvidence(
+        {
+          agentStageDiagnostics: { sessionCreatedAgent: "vela-pilot" },
+          questionAskedEvidence: ["question.asked"],
+          plan: { exists: false }
+        },
+        {
+          requireQuestion: true,
+          questions: [
+            {
+              header: "字段必填性",
+              question: "文章封面图 URL 是否必须填写？",
+              options: [
+                { label: "可选填 (Recommended)", description: "兼容历史文章；无封面图时不展示图片区域。" },
+                { label: "必填", description: "新建和编辑文章都必须提供封面图 URL。" }
+              ]
+            },
+            {
+              header: "展示位置",
+              question: "详情页和列表卡片的封面图应该放在哪里？",
+              options: [
+                { label: "标题上方 (Recommended)", description: "封面图作为文章视觉入口，标题仍保持主要信息。" },
+                { label: "摘要下方", description: "先展示文字信息，再展示图片。" }
+              ]
+            },
+            {
+              header: "加载失败",
+              question: "封面图 URL 加载失败时应该如何处理？",
+              options: [
+                { label: "隐藏图片 (Recommended)", description: "不显示破图或占位图，保持页面简洁。" },
+                { label: "显示占位", description: "保留图片区域并显示占位提示。" }
+              ]
+            }
+          ]
+        }
+      )
+    ).toEqual({ status: "passed", reason: "question_tool_called" });
   });
 
   it("fails by default when a non-trivial Pilot task writes a plan before asking the user", () => {
@@ -266,5 +339,72 @@ describe("live Pilot gate smoke", () => {
       verdict: { reason: "plan_ready" },
       localTrace: { sessionId: "ses_1", planReady: true }
     });
+  });
+
+  it("fails trace smoke when question payloads are unavailable despite local question evidence", async () => {
+    await expect(
+      runPilotGateTraceSmoke({
+        apiBaseUrl: "http://stale-api.test",
+        trace: "vela_trace=task-1:ses_1",
+        requireQuestion: true,
+        loadInspection: async ({ taskId, sessionId }) => ({
+          errors: [{ name: "api", message: "Task not found" }],
+          events: { events: [] },
+          snapshot: { events: [] },
+          localTrace: {
+            taskId,
+            sessionId,
+            agentStageDiagnostics: { sessionCreatedAgent: "vela-pilot" },
+            questionAskedEvidence: ["question.asked"],
+            plan: { exists: false },
+            openCodeSession: { assistantTextStop: false }
+          }
+        })
+      })
+    ).rejects.toThrow(/question_payload_unavailable/);
+  });
+
+  it("fails trace smoke when the task event payload contains a bundled solution approval question", async () => {
+    await expect(
+      runPilotGateTraceSmoke({
+        apiBaseUrl: "http://api.test",
+        trace: "vela_trace=task-1:ses_1",
+        requireQuestion: true,
+        loadInspection: async ({ taskId, sessionId }) => ({
+          events: {
+            events: [
+              {
+                payload: {
+                  subtype: "question_requested",
+                  questionId: "que_cover",
+                  questions: [
+                    {
+                      header: "需求澄清",
+                      question: "关于 Article 新增 coverImage 字段的几个产品决策问题：",
+                      options: [
+                        {
+                          label: "封面图位置与行为",
+                          description: "详情页封面图放在标题上方，列表卡片封面图放在标题上方。URL 加载失败时不显示/无占位图，coverImage 可选填。"
+                        },
+                        { label: "其他方案", description: "我有不同的布局或边界处理想法，详细说明。" }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          snapshot: { events: [] },
+          localTrace: {
+            taskId,
+            sessionId,
+            agentStageDiagnostics: { sessionCreatedAgent: "vela-pilot" },
+            questionAskedEvidence: ["question.asked"],
+            plan: { exists: false },
+            openCodeSession: { assistantTextStop: false }
+          }
+        })
+      })
+    ).rejects.toThrow(/low_quality_question/);
   });
 });

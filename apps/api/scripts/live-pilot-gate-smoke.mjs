@@ -38,9 +38,23 @@ export async function runPilotGateTraceSmoke({
     sessionId: parsed.sessionId,
     fetchImpl
   });
+  const questions = collectQuestionItemsFromInspection(inspection);
+  if (requireQuestion && questions.length === 0 && hasApiInspectionErrors(inspection) && (inspection.localTrace?.questionAskedEvidence?.length ?? 0) > 0) {
+    throw new Error(
+      formatPilotGateFailure({
+        taskId,
+        verdict: {
+          status: "failed",
+          reason: "question_payload_unavailable",
+          detail: `Trace smoke observed a question tool call locally, but could not load task question payloads from ${baseUrl}. Pass the active Vela API with --api or VELA_API_BASE_URL.`
+        },
+        localTrace: inspection.localTrace
+      })
+    );
+  }
   const verdict = evaluatePilotGateEvidence(inspection.localTrace, {
     requireQuestion,
-    questions: collectQuestionItemsFromInspection(inspection)
+    questions
   });
   if (verdict.status === "passed") {
     return { ok: true, apiBaseUrl: baseUrl, taskId, verdict, localTrace: summarizeLocalTrace(inspection.localTrace) };
@@ -118,6 +132,13 @@ export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false,
       detail: `Pilot asked implementation-owned questions: ${questionQuality.nonPmFacing.map(formatQuestionSummary).join(" | ")}`
     };
   }
+  if (questionQuality.lowQuality.length > 0) {
+    return {
+      status: "failed",
+      reason: "low_quality_question",
+      detail: `Pilot bundled product decisions instead of asking focused questions: ${questionQuality.lowQuality.map(formatQuestionSummary).join(" | ")}`
+    };
+  }
   const hasQuestionContent = Array.isArray(questions) && questions.length > 0;
   const hasPmQuestion = questionQuality.pmFacingCount > 0;
   if (hasPmQuestion || (!hasQuestionContent && localTrace.questionAskedEvidence?.length > 0)) {
@@ -181,6 +202,7 @@ export function collectQuestionItemsFromInspection(inspection = {}) {
 
 export function evaluateQuestionQuality(questions = []) {
   const nonPmFacing = [];
+  const lowQuality = [];
   let pmFacingCount = 0;
   for (const question of questions) {
     if (isVelaControlQuestion(question)) continue;
@@ -188,9 +210,13 @@ export function evaluateQuestionQuality(questions = []) {
       nonPmFacing.push(question);
       continue;
     }
+    if (isBundledSolutionApprovalQuestion(question)) {
+      lowQuality.push(question);
+      continue;
+    }
     pmFacingCount += 1;
   }
-  return { pmFacingCount, nonPmFacing };
+  return { pmFacingCount, nonPmFacing, lowQuality };
 }
 
 export function formatPilotGateSmokeSummary(summary) {
@@ -221,6 +247,10 @@ function summarizeLocalTrace(localTrace) {
   };
 }
 
+function hasApiInspectionErrors(inspection) {
+  return Array.isArray(inspection?.errors) && inspection.errors.some((error) => error?.name === "api");
+}
+
 function isVelaControlQuestion(question) {
   return question?.header === "Vela 下一步" || question?.question === "计划已生成，下一步怎么处理？";
 }
@@ -236,6 +266,22 @@ function isImplementationOwnedQuestion(question) {
     .filter(Boolean)
     .join(" ");
   return /(?:路由风格|路由设计|后端路由|API\s*路由|接口路由|端点|endpoint|HTTP\s*方法|POST\s*\/|DELETE\s*\/|toggle\s*端点|单一\s*toggle|数据库|数据表|表\/字段|迁移形状|migration|controller|handler|service\s*组织|model\s*组织|测试实现方式|测试框架|mock\s*策略)/i.test(text);
+}
+
+function isBundledSolutionApprovalQuestion(question) {
+  const options = Array.isArray(question?.options) ? question.options : [];
+  if (options.length === 0 || options.length > 2) return false;
+  const hasCatchAllOption = options.some((option) => /(?:其他方案|不同.*想法|另行说明|自定义|详细说明)/i.test(`${option?.label ?? ""} ${option?.description ?? ""}`));
+  if (!hasCatchAllOption) return false;
+  const promptText = `${question?.header ?? ""} ${question?.question ?? ""}`;
+  const promptSaysMany = /(?:几个|多个|一组|若干|以下).{0,12}(?:问题|决策|取舍)|(?:问题|决策|取舍).{0,12}(?:几个|多个|一组|若干)/.test(promptText);
+  const denseOptionDescriptions = options.some((option) => {
+    const description = String(option?.description ?? "");
+    const sentenceCount = (description.match(/[。；;.!?]/g) ?? []).length;
+    const commaCount = (description.match(/[，,]/g) ?? []).length;
+    return sentenceCount >= 2 || commaCount >= 3;
+  });
+  return promptSaysMany || denseOptionDescriptions;
 }
 
 function formatQuestionSummary(question) {
