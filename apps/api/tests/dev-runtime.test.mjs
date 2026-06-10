@@ -201,12 +201,15 @@ describe("runtime dev launcher", () => {
       VELA_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_ACTIVE_DATABASE_PATH: join(root, ".vela/runtime/dev-8788.db"),
       VELA_SANDBOX_REPO_PATH: repo,
-      VELA_WORKTREE_ROOT: ".vela-worktrees",
-      VELA_TASK_ARTIFACT_ROOT: ".vela",
+      VELA_WORKTREE_ROOT: join(root, ".vela-worktrees"),
+      VELA_TASK_ARTIFACT_ROOT: join(root, ".vela"),
       VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
       VELA_API_PORT: "8788",
       VELA_API_PUBLIC_URL: "http://127.0.0.1:8788"
     });
+    expect(existsSync(join(root, ".vela-worktrees"))).toBe(true);
+    expect(existsSync(join(root, ".vela"))).toBe(true);
+    expect(existsSync(join(root, ".opencode/vela"))).toBe(true);
   });
 
   it("does not invent loopback public URLs in cloud runtime mode", () => {
@@ -274,9 +277,10 @@ describe("runtime dev launcher", () => {
     );
 
     expect(env).toMatchObject({
-      VELA_WORKTREE_ROOT: ".custom-worktrees"
+      VELA_WORKTREE_ROOT: join(root, ".custom-worktrees")
     });
     expect(env.VELA_WORKTREE_LAYOUT).toBeUndefined();
+    expect(existsSync(join(root, ".custom-worktrees"))).toBe(true);
   });
 
   it("allows explicit task-root layout for custom worktree roots", () => {
@@ -294,9 +298,10 @@ describe("runtime dev launcher", () => {
     );
 
     expect(env).toMatchObject({
-      VELA_WORKTREE_ROOT: ".vela/custom-tasks",
+      VELA_WORKTREE_ROOT: join(root, ".vela/custom-tasks"),
       VELA_WORKTREE_LAYOUT: "task-root"
     });
+    expect(existsSync(join(root, ".vela/custom-tasks"))).toBe(true);
   });
 
   it("bootstraps a Vela-owned OpenCode profile without persisting source secret names", () => {

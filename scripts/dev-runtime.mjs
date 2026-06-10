@@ -81,9 +81,19 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
   const apiPort = runtimeArgs.port ?? env.VELA_API_PORT ?? "8787";
   const exposeOpenCodeShell = shouldExposeOpenCodeApp(runtimeArgs, env);
   const velaRuntimeRoot = resolvePath(env.VELA_RUNTIME_ROOT ?? DEFAULT_VELA_RUNTIME_ROOT, root);
-  const worktreeRoot = runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? DEFAULT_VELA_TASK_WORKTREE_ROOT;
+  const worktreeRoot = resolvePath(runtimeArgs.worktrees ?? env.VELA_WORKTREE_ROOT ?? DEFAULT_VELA_TASK_WORKTREE_ROOT, root);
+  const taskArtifactRoot = resolvePath(env.VELA_TASK_ARTIFACT_ROOT ?? DEFAULT_VELA_TASK_ARTIFACT_ROOT, root);
+  const opencodeProfileRoot = resolvePath(env.VELA_OPENCODE_PROFILE_ROOT ?? DEFAULT_VELA_OPENCODE_PROFILE_ROOT, root);
+  ensureRuntimeDirectories({
+    runtimeRoot: velaRuntimeRoot,
+    databasePath: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
+    worktreeRoot,
+    taskArtifactRoot,
+    opencodeProfileRoot
+  });
   const worktreeLayout = env.VELA_WORKTREE_LAYOUT;
   const ghConfigDir = githubCliConfigDirForRuntime(env);
+  const databasePath = resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root);
 
   return buildVelaOpenCodeProfileEnv({
     ...env,
@@ -92,11 +102,12 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     ...(env.VELA_RUNTIME_MODE ? { VELA_RUNTIME_MODE: env.VELA_RUNTIME_MODE } : {}),
     VELA_REQUIRE_RUNTIME: "1",
     VELA_RUNTIME_ROOT: velaRuntimeRoot,
-    VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
-    VELA_ACTIVE_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
+    VELA_DATABASE_PATH: databasePath,
+    VELA_ACTIVE_DATABASE_PATH: databasePath,
     VELA_SANDBOX_REPO_PATH: repoPath,
     VELA_WORKTREE_ROOT: worktreeRoot,
-    VELA_TASK_ARTIFACT_ROOT: env.VELA_TASK_ARTIFACT_ROOT ?? DEFAULT_VELA_TASK_ARTIFACT_ROOT,
+    VELA_TASK_ARTIFACT_ROOT: taskArtifactRoot,
+    VELA_OPENCODE_PROFILE_ROOT: opencodeProfileRoot,
     ...(worktreeLayout ? { VELA_WORKTREE_LAYOUT: worktreeLayout } : {}),
     ...(runtimeArgs.opencode || env.VELA_OPENCODE_SERVER_URL || !cloudMode
       ? { VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096" }
@@ -121,6 +132,14 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
       ? { VELA_OPENCODE_AGENT: runtimeArgs.agent ?? env.VELA_OPENCODE_AGENT }
       : {})
   }, root);
+}
+
+function ensureRuntimeDirectories(input) {
+  mkdirSync(input.runtimeRoot, { recursive: true });
+  mkdirSync(dirname(input.databasePath), { recursive: true });
+  mkdirSync(input.worktreeRoot, { recursive: true });
+  mkdirSync(input.taskArtifactRoot, { recursive: true });
+  mkdirSync(input.opencodeProfileRoot, { recursive: true });
 }
 
 function githubCliConfigDirForRuntime(env) {
