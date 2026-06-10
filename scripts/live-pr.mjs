@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,7 @@ export function parseLivePrArgs(argv = []) {
     headed: tokens.includes("--headed"),
     noInstall: tokens.includes("--no-install"),
     foreground: tokens.includes("--foreground"),
+    keep: valueAfter("--keep"),
     help: tokens.includes("--help") || tokens.includes("-h")
   };
 }
@@ -135,6 +136,10 @@ export function buildLivePrRunConfig({ projectRoot: root = projectRoot, args, po
 
 async function start(args) {
   const liveEnv = loadLivePrStartEnv(projectRoot, process.env);
+  pruneLiveRuns({
+    projectRoot,
+    keep: liveRunRetainCount(liveEnv)
+  });
   const sha = resolveGitSha(args.sha ?? "HEAD");
   const repo = args.repo ?? liveEnv.VELA_SANDBOX_REPO_PATH ?? defaultSandboxRepoPath();
   if (!repo) {
@@ -475,12 +480,85 @@ function readStatus(runId) {
 }
 
 function listRuns() {
-  const root = resolve(projectRoot, DEFAULT_VELA_LIVE_RUN_ROOT);
-  if (!existsSync(root)) return [];
-  return readdirSync(root)
-    .filter((entry) => existsSync(resolve(root, entry, "status.json")))
-    .map((entry) => readStatus(entry))
-    .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
+  return listRunsForRoot(projectRoot);
+}
+
+function listRunsForRoot(root = projectRoot) {
+  const liveRoot = resolve(root, DEFAULT_VELA_LIVE_RUN_ROOT);
+  if (!existsSync(liveRoot)) return [];
+  return readdirSync(liveRoot)
+    .filter((entry) => existsSync(resolve(liveRoot, entry, "status.json")))
+    .map((entry) => readStatusForRoot(root, entry))
+    .sort(compareRunsNewestFirst);
+}
+
+function compareRunsNewestFirst(a, b) {
+  return String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? ""));
+}
+
+export function pruneLiveRuns({ projectRoot: root = projectRoot, keep = 3, runGit = runGitCommand } = {}) {
+  const retain = Math.max(0, Number.isFinite(Number(keep)) ? Number(keep) : 3);
+  const runs = listRunsForRoot(root);
+  const terminalRuns = runs.filter((run) => isTerminalLiveRunStatus(run.status));
+  const terminalKeep = new Set(terminalRuns.slice(0, retain).map((run) => run.runId));
+  const activeRuns = runs.filter((run) => !isTerminalLiveRunStatus(run.status));
+  const removable = terminalRuns.filter((run) => !terminalKeep.has(run.runId));
+  const removed = [];
+
+  for (const run of removable) {
+    if (run.paths?.repoDir && existsSync(run.paths.repoDir)) {
+      try {
+        runGit(["worktree", "remove", "--force", run.paths.repoDir], { cwd: root });
+      } catch {
+        // The run directory is disposable; stale git metadata is pruned below.
+      }
+    }
+    if (run.paths?.runDir) {
+      rmSync(run.paths.runDir, { recursive: true, force: true });
+    }
+    removed.push(run);
+  }
+
+  runGit(["worktree", "prune"], { cwd: root });
+
+  return {
+    removed,
+    kept: [...activeRuns, ...terminalRuns.filter((run) => terminalKeep.has(run.runId))].sort(compareRunsNewestFirst)
+  };
+}
+
+function isTerminalLiveRunStatus(status) {
+  return ["failed", "passed", "stopped"].includes(status);
+}
+
+function liveRunRetainCount(env) {
+  const parsed = Number.parseInt(env.VELA_LIVE_RUN_RETAIN_COUNT ?? "3", 10);
+  return Math.max(0, Number.isFinite(parsed) ? parsed : 3);
+}
+
+function runGitCommand(args, options = {}) {
+  const result = spawnSync("git", args, {
+    cwd: options.cwd ?? projectRoot,
+    encoding: "utf8"
+  });
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || `git ${args.join(" ")} failed`);
+  }
+  return { stdout: result.stdout };
+}
+
+function prune(args) {
+  const result = pruneLiveRuns({
+    projectRoot,
+    keep: args.keep ?? liveRunRetainCount(process.env)
+  });
+  console.log(`pruned ${result.removed.length} live PR run(s); kept ${result.kept.length}`);
+  for (const run of result.removed) console.log(`removed ${run.runId}`);
+}
+
+function readStatusForRoot(root, runId) {
+  const path = resolve(root, DEFAULT_VELA_LIVE_RUN_ROOT, runId, "status.json");
+  return JSON.parse(readFileSync(path, "utf8"));
 }
 
 export function refreshLiveRunStatus(value, deps = {}) {
@@ -578,7 +656,8 @@ function printHelp() {
   node scripts/live-pr.mjs start [--foreground] [--sha HEAD] [--run-id id] [--repo /path/to/sandbox] [--headless] [--no-install]
   node scripts/live-pr.mjs status [runId]
   node scripts/live-pr.mjs logs <runId>
-  node scripts/live-pr.mjs stop <runId>`);
+  node scripts/live-pr.mjs stop <runId>
+  node scripts/live-pr.mjs prune [--keep 3]`);
 }
 
 function defaultSandboxRepoPath() {
@@ -594,6 +673,7 @@ async function main(argv) {
   if (args.command === "status") return status(args);
   if (args.command === "logs") return logs(args);
   if (args.command === "stop") return stop(args);
+  if (args.command === "prune") return prune(args);
   throw new Error(`unknown command: ${args.command}`);
 }
 

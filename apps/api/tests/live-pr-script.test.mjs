@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import {
   isLiveNoInstallReady,
   loadLivePrStartEnv,
   parseLivePrArgs,
+  pruneLiveRuns,
   refreshLiveRunStatus,
   summarizeStatus,
   validateLiveOpenCodeProfileModel
@@ -307,6 +308,37 @@ describe("live PR async runner script", () => {
     });
   });
 
+  it("prunes only old terminal live runs and removes their git worktrees", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-live-prune-"));
+    const liveRoot = join(root, ".vela-live-runs");
+    writeLiveStatus(root, "old-failed", "failed", "2026-06-09T09:00:00.000Z");
+    writeLiveStatus(root, "old-stopped", "stopped", "2026-06-09T10:00:00.000Z");
+    writeLiveStatus(root, "new-passed", "passed", "2026-06-09T11:00:00.000Z");
+    writeLiveStatus(root, "active-running", "running", "2026-06-09T12:00:00.000Z");
+    const gitCalls = [];
+
+    const result = pruneLiveRuns({
+      projectRoot: root,
+      keep: 1,
+      runGit(args) {
+        gitCalls.push(args);
+        return { stdout: "" };
+      }
+    });
+
+    expect(result.removed.map((run) => run.runId)).toEqual(["old-stopped", "old-failed"]);
+    expect(result.kept.map((run) => run.runId)).toEqual(["active-running", "new-passed"]);
+    expect(existsSync(join(liveRoot, "old-failed"))).toBe(false);
+    expect(existsSync(join(liveRoot, "old-stopped"))).toBe(false);
+    expect(existsSync(join(liveRoot, "new-passed"))).toBe(true);
+    expect(existsSync(join(liveRoot, "active-running"))).toBe(true);
+    expect(gitCalls).toEqual([
+      ["worktree", "remove", "--force", join(liveRoot, "old-stopped", "repo")],
+      ["worktree", "remove", "--force", join(liveRoot, "old-failed", "repo")],
+      ["worktree", "prune"]
+    ]);
+  });
+
   it("copies the configured OpenCode provider profile into the isolated live profile", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-live-profile-"));
     const sourceProfileRoot = join(root, ".opencode/vela");
@@ -398,13 +430,38 @@ describe("live PR async runner script", () => {
     expect(pkg.scripts["live:isolated:headless"]).toBeUndefined();
     expect(pkg.scripts["live:status"]).toBe("node scripts/live-pr.mjs status");
     expect(pkg.scripts["live:stop"]).toBe("node scripts/live-pr.mjs stop");
+    expect(pkg.scripts["live:prune"]).toBe("node scripts/live-pr.mjs prune");
     expect(pkg.scripts.live).not.toContain("--headless");
     expect(pkg.scripts["acceptance:live-pr"]).toBe("node scripts/live-pr.mjs start --foreground");
     expect(pkg.scripts["acceptance:live-pr:headless"]).toBe("node scripts/live-pr.mjs start --foreground --headless");
     expect(pkg.scripts["acceptance:live-pr:detached"]).toBe("node scripts/live-pr.mjs start");
     expect(pkg.scripts["acceptance:live-pr:detached:headless"]).toBe("node scripts/live-pr.mjs start --headless");
+    expect(pkg.scripts["acceptance:live-pr:prune"]).toBe("node scripts/live-pr.mjs prune");
     expect(pkg.scripts["acceptance:live-pr:fixed"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:fixed:headless"]).toContain("VELA_FIXED_RUNTIME=1");
     expect(pkg.scripts["acceptance:live-pr:async"]).toBeUndefined();
   });
 });
+
+function writeLiveStatus(root, runId, status, startedAt) {
+  const runDir = join(root, ".vela-live-runs", runId);
+  const repoDir = join(runDir, "repo");
+  mkdirSync(repoDir, { recursive: true });
+  writeFileSync(
+    join(runDir, "status.json"),
+    JSON.stringify(
+      {
+        runId,
+        status,
+        startedAt,
+        paths: {
+          runDir,
+          repoDir,
+          statusPath: join(runDir, "status.json")
+        }
+      },
+      null,
+      2
+    )
+  );
+}
