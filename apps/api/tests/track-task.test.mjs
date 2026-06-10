@@ -12,6 +12,7 @@ import {
   loadTaskInspection,
   parseArgs,
   parseTraceArg,
+  resolveApiTarget,
   resolveApiBaseUrl,
   selectTask
 } from "../scripts/track-task.mjs";
@@ -24,6 +25,46 @@ describe("track-task operator helper", () => {
     expect(resolveApiBaseUrl([], { VELA_API_BASE_URL: "http://vela.local/" })).toBe("http://vela.local");
     expect(resolveApiBaseUrl([], { VELA_API_HOST: "0.0.0.0", VELA_API_PORT: "7777" })).toBe("http://0.0.0.0:7777");
     expect(resolveApiBaseUrl([], {})).toBe("http://127.0.0.1:8787");
+  });
+
+  it("resolves cloud API targets explicitly without falling back to local dev", () => {
+    expect(resolveApiBaseUrl(["--cloud"], { VELA_TASK_TRACE_API_BASE_URL: "https://trace-worker.example.com/" })).toBe("https://trace-worker.example.com");
+    expect(
+      resolveApiBaseUrl(["--cloud"], {
+        VELA_CLOUD_API_BASE_URL: "https://cloud-api.example.com/",
+        CF_ACCESS_CLIENT_ID: "client-id",
+        CF_ACCESS_CLIENT_SECRET: "client-secret"
+      })
+    ).toBe("https://cloud-api.example.com");
+    expect(resolveApiBaseUrl(["--cloud", "--api", "https://override.example.com"], { VELA_API_PUBLIC_URL: "https://vela.example.com" })).toBe(
+      "https://override.example.com"
+    );
+    expect(() => resolveApiBaseUrl(["--cloud"], {})).toThrow("Cloud task tracking requires --api, VELA_TASK_TRACE_API_BASE_URL, VELA_CLOUD_API_BASE_URL, VELA_API_PUBLIC_URL, or VELA_API_BASE_URL");
+  });
+
+  it("adds Cloudflare Access service token headers only for direct cloud targets", () => {
+    expect(
+      resolveApiTarget(["--cloud"], {
+        VELA_API_PUBLIC_URL: "https://vela.example.com/",
+        CF_ACCESS_CLIENT_ID: "client-id",
+        CF_ACCESS_CLIENT_SECRET: "client-secret"
+      })
+    ).toMatchObject({
+      apiBaseUrl: "https://vela.example.com",
+      requestHeaders: {
+        "CF-Access-Client-Id": "client-id",
+        "CF-Access-Client-Secret": "client-secret"
+      }
+    });
+
+    expect(resolveApiTarget(["--cloud"], { VELA_TASK_TRACE_API_BASE_URL: "https://trace-worker.example.com/" })).toMatchObject({
+      apiBaseUrl: "https://trace-worker.example.com",
+      requestHeaders: {}
+    });
+
+    expect(() => resolveApiTarget(["--cloud"], { VELA_API_PUBLIC_URL: "https://vela.example.com/" })).toThrow(
+      "Direct cloud task tracking requires Cloudflare Access service token env or a token-wrapping worker URL"
+    );
   });
 
   it("selects an explicit task id before falling back to the most recently updated task", () => {
@@ -40,6 +81,8 @@ describe("track-task operator helper", () => {
   it("recognizes latest and json CLI flags explicitly", () => {
     expect(parseArgs(["--latest", "--json"])).toMatchObject({ latest: true, json: true, taskId: undefined });
     expect(parseArgs(["--task", "task-1", "--latest"])).toMatchObject({ latest: true, taskId: "task-1" });
+    expect(parseArgs(["--cloud", "cloud-task-1"])).toMatchObject({ cloud: true, taskId: "cloud-task-1" });
+    expect(parseArgs(["--cloud"], { VELA_CURRENT_TASK_ID: "cloud-task-from-env" })).toMatchObject({ cloud: true, taskId: "cloud-task-from-env" });
     expect(parseArgs(["--trace", "task-1:ses_1"])).toMatchObject({ trace: "task-1:ses_1", taskId: "task-1", sessionId: "ses_1" });
     expect(parseArgs(["vela_trace=task-2:ses_2"])).toMatchObject({ trace: "vela_trace=task-2:ses_2", taskId: "task-2", sessionId: "ses_2" });
     expect(parseArgs(["d36ed315-f4e4-47c2-b3b3-a316c617b768:ses_17example"])).toMatchObject({
@@ -958,6 +1001,43 @@ describe("track-task operator helper", () => {
     expect(report).toContain("logs unavailable");
     expect(report).toContain("src/app.ts");
     expect(report).toContain("snapshot log");
+  });
+
+  it("sends Cloudflare Access headers to every direct cloud task inspection request", async () => {
+    const target = resolveApiTarget(["--cloud"], {
+      VELA_API_PUBLIC_URL: "https://vela.example.com/",
+      CF_ACCESS_CLIENT_ID: "client-id",
+      CF_ACCESS_CLIENT_SECRET: "client-secret"
+    });
+    const requests = [];
+    const fetchImpl = async (url, init) => {
+      requests.push({ url: String(url), headers: init?.headers ?? {} });
+      const path = new URL(String(url)).pathname + new URL(String(url)).search;
+      if (path === "/api/tasks/task-1") {
+        return jsonResponse({ task: { id: "task-1", title: "Task", updatedAt: "2026-05-25T00:00:00.000Z" } });
+      }
+      if (path === "/api/tasks/task-1/snapshot") {
+        return jsonResponse({
+          task: { id: "task-1", title: "Task", stage: "executing", updatedAt: "2026-05-25T00:00:00.000Z" },
+          transcript: [],
+          permissions: [],
+          artifacts: [],
+          diff: { files: [], unifiedDiff: "" },
+          logs: { lines: [] }
+        });
+      }
+      if (path === "/api/tasks/task-1/events") return jsonResponse({ events: [] });
+      if (path === "/api/tasks/task-1/logs") return jsonResponse({ text: "" });
+      if (path === "/api/tasks/task-1/permissions") return jsonResponse({ permissions: [] });
+      if (path === "/api/tasks/task-1/diff") return jsonResponse({ files: [], unifiedDiff: "" });
+      throw new Error(`unexpected fetch ${path}`);
+    };
+
+    await loadTaskInspection({ apiBaseUrl: target.apiBaseUrl, taskId: "task-1", requestHeaders: target.requestHeaders, fetchImpl });
+
+    expect(requests).toHaveLength(6);
+    expect(requests.every((request) => request.headers["CF-Access-Client-Id"] === "client-id")).toBe(true);
+    expect(requests.every((request) => request.headers["CF-Access-Client-Secret"] === "client-secret")).toBe(true);
   });
 });
 

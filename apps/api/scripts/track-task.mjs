@@ -17,14 +17,78 @@ const maxEvidenceLineLength = 260;
 const maxSessionTextLength = 600;
 const require = createRequire(import.meta.url);
 
+function argValue(argv, name) {
+  const index = argv.indexOf(name);
+  return index >= 0 ? argv[index + 1] : undefined;
+}
+
+function cleanUrl(value) {
+  return String(value ?? "").trim().replace(/\/+$/, "");
+}
+
+function cloudApiCandidate(argv = [], env = process.env) {
+  const cliValue = argValue(argv, "--api");
+  if (cliValue?.trim()) {
+    return { value: cliValue, source: "cli" };
+  }
+  if (env.VELA_TASK_TRACE_API_BASE_URL?.trim()) {
+    return { value: env.VELA_TASK_TRACE_API_BASE_URL, source: "trace_worker" };
+  }
+  if (env.VELA_CLOUD_API_BASE_URL?.trim()) {
+    return { value: env.VELA_CLOUD_API_BASE_URL, source: "direct" };
+  }
+  if (env.VELA_API_PUBLIC_URL?.trim()) {
+    return { value: env.VELA_API_PUBLIC_URL, source: "direct" };
+  }
+  if (env.VELA_API_BASE_URL?.trim()) {
+    return { value: env.VELA_API_BASE_URL, source: "direct" };
+  }
+  return { value: undefined, source: "missing" };
+}
+
+function cloudflareAccessHeaders(env = process.env) {
+  const clientId = env.CF_ACCESS_CLIENT_ID?.trim() || env.CLOUDFLARE_ACCESS_CLIENT_ID?.trim();
+  const clientSecret = env.CF_ACCESS_CLIENT_SECRET?.trim() || env.CLOUDFLARE_ACCESS_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) {
+    return {};
+  }
+  return {
+    "CF-Access-Client-Id": clientId,
+    "CF-Access-Client-Secret": clientSecret
+  };
+}
+
+export function resolveApiTarget(argv = [], env = process.env) {
+  const cloud = argv.includes("--cloud");
+  if (!cloud) {
+    return { apiBaseUrl: resolveApiBaseUrl(argv, env), requestHeaders: {}, cloud: false, source: "local" };
+  }
+
+  const candidate = cloudApiCandidate(argv, env);
+  if (!candidate.value) {
+    throw new Error("Cloud task tracking requires --api, VELA_TASK_TRACE_API_BASE_URL, VELA_CLOUD_API_BASE_URL, VELA_API_PUBLIC_URL, or VELA_API_BASE_URL");
+  }
+
+  const requestHeaders = candidate.source === "trace_worker" ? {} : cloudflareAccessHeaders(env);
+  if (candidate.source === "direct" && Object.keys(requestHeaders).length === 0) {
+    throw new Error("Direct cloud task tracking requires Cloudflare Access service token env or a token-wrapping worker URL");
+  }
+
+  return {
+    apiBaseUrl: cleanUrl(candidate.value),
+    requestHeaders,
+    cloud: true,
+    source: candidate.source
+  };
+}
+
 export function resolveApiBaseUrl(argv = [], env = process.env) {
-  const apiIndex = argv.indexOf("--api");
-  const cliValue = apiIndex >= 0 ? argv[apiIndex + 1] : undefined;
-  const raw =
-    cliValue?.trim() ||
-    env.VELA_API_BASE_URL?.trim() ||
-    `http://${env.VELA_API_HOST?.trim() || defaultHost}:${env.VELA_API_PORT?.trim() || defaultPort}`;
-  return raw.replace(/\/+$/, "");
+  if (argv.includes("--cloud")) {
+    return resolveApiTarget(argv, env).apiBaseUrl;
+  }
+  const cliValue = argValue(argv, "--api");
+  const raw = cliValue?.trim() || env.VELA_API_BASE_URL?.trim() || `http://${env.VELA_API_HOST?.trim() || defaultHost}:${env.VELA_API_PORT?.trim() || defaultPort}`;
+  return cleanUrl(raw);
 }
 
 export function selectTask(tasks, explicitTaskId) {
@@ -573,19 +637,21 @@ function eventDetail(event) {
   return [detail, message].filter(Boolean).join(": ");
 }
 
-export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch }) {
-  const task = taskId ? await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodeURIComponent(taskId)}`).then((body) => body.task) : await loadLatestTask(apiBaseUrl, fetchImpl);
+export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch, requestHeaders = {} }) {
+  const task = taskId
+    ? await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodeURIComponent(taskId)}`, requestHeaders).then((body) => body.task)
+    : await loadLatestTask(apiBaseUrl, fetchImpl, requestHeaders);
   if (!task) {
     throw new Error(taskId ? `Task not found: ${taskId}` : "No active tasks found");
   }
 
   const encodedTaskId = encodeURIComponent(task.id);
-  const snapshot = await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/snapshot`);
+  const snapshot = await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/snapshot`, requestHeaders);
   const [events, logs, permissions, diff] = await Promise.all([
-    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/events`, "events", { events: [] }),
-    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/logs`, "logs", { text: "", events: [] }),
-    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/permissions`, "permissions", { permissions: [] }),
-    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/diff`, "diff", snapshot.diff ?? { files: [], unifiedDiff: "" })
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/events`, "events", { events: [] }, requestHeaders),
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/logs`, "logs", { text: "", events: [] }, requestHeaders),
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/permissions`, "permissions", { permissions: [] }, requestHeaders),
+    fetchOptionalJson(fetchImpl, `${apiBaseUrl}/api/tasks/${encodedTaskId}/diff`, "diff", snapshot.diff ?? { files: [], unifiedDiff: "" }, requestHeaders)
   ]);
   const errors = [events, logs, permissions, diff].flatMap((result) => result.error ? [result.error] : []);
 
@@ -600,9 +666,9 @@ export async function loadTaskInspection({ apiBaseUrl, taskId, fetchImpl = fetch
   };
 }
 
-export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetchImpl = fetch, projectRoot = defaultProjectRoot }) {
+export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetchImpl = fetch, projectRoot = defaultProjectRoot, requestHeaders = {} }) {
   try {
-    const inspection = await loadTaskInspection({ apiBaseUrl, taskId, fetchImpl });
+    const inspection = await loadTaskInspection({ apiBaseUrl, taskId, fetchImpl, requestHeaders });
     inspection.localTrace = collectLocalTraceEvidence({ taskId: inspection.task?.id ?? taskId, sessionId, projectRoot });
     return inspection;
   } catch (error) {
@@ -636,13 +702,13 @@ export async function loadTraceInspection({ apiBaseUrl, taskId, sessionId, fetch
   }
 }
 
-async function loadLatestTask(apiBaseUrl, fetchImpl) {
-  const body = await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks?view=active`);
+async function loadLatestTask(apiBaseUrl, fetchImpl, requestHeaders = {}) {
+  const body = await fetchJson(fetchImpl, `${apiBaseUrl}/api/tasks?view=active`, requestHeaders);
   return selectTask(body.tasks);
 }
 
-async function fetchJson(fetchImpl, url) {
-  const response = await fetchImpl(url);
+async function fetchJson(fetchImpl, url, requestHeaders = {}) {
+  const response = await fetchImpl(url, Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : undefined);
   const text = await response.text();
   const body = text ? parseJson(text, url) : {};
   if (!response.ok) {
@@ -652,9 +718,9 @@ async function fetchJson(fetchImpl, url) {
   return body;
 }
 
-async function fetchOptionalJson(fetchImpl, url, name, fallback) {
+async function fetchOptionalJson(fetchImpl, url, name, fallback, requestHeaders = {}) {
   try {
-    return { value: await fetchJson(fetchImpl, url) };
+    return { value: await fetchJson(fetchImpl, url, requestHeaders) };
   } catch (error) {
     return {
       value: fallback,
@@ -831,10 +897,16 @@ export function parseArgs(argv, env = process.env) {
   const watch = argv.includes("--watch");
   const json = argv.includes("--json");
   const help = argv.includes("--help") || argv.includes("-h");
+  const cloud = argv.includes("--cloud");
   const intervalIndex = argv.indexOf("--interval");
   const positionalTrace = argv.find((value) => {
     const text = String(value);
     return text.startsWith("vela_trace=") || (/^[0-9a-f-]{8,}:ses_/.test(text) && !text.startsWith("--"));
+  });
+  const positionalTask = argv.find((value, index) => {
+    const text = String(value);
+    const previous = argv[index - 1];
+    return !text.startsWith("--") && !["--api", "--task", "--trace", "--session", "--interval"].includes(previous) && text !== positionalTrace;
   });
   const trace = traceIndex >= 0 ? argv[traceIndex + 1] : positionalTrace ?? env.VELA_TRACE;
   const parsedTrace = parseTraceArg(trace);
@@ -843,9 +915,10 @@ export function parseArgs(argv, env = process.env) {
     latest,
     watch,
     json,
+    cloud,
     intervalMs: Math.max(500, Number.parseInt(argv[intervalIndex + 1] ?? "2000", 10) || 2000),
     trace,
-    taskId: taskIndex >= 0 ? argv[taskIndex + 1] : parsedTrace.taskId,
+    taskId: taskIndex >= 0 ? argv[taskIndex + 1] : parsedTrace.taskId ?? positionalTask ?? env.VELA_CURRENT_TASK_ID ?? env.VELA_TASK_ID,
     sessionId: sessionIndex >= 0 ? argv[sessionIndex + 1] : parsedTrace.sessionId
   };
 }
@@ -1096,16 +1169,22 @@ function timestamp(value) {
 }
 
 function printHelp() {
-  console.log(`Usage: pnpm run track-task -- [--latest] [--task <id>] [--trace <task:session>] [--api <base-url>] [--json] [--watch] [--interval <ms>]
+  console.log(`Usage: pnpm run track-task -- [--latest] [--task <id>] [--trace <task:session>] [--api <base-url>] [--cloud] [--json] [--watch] [--interval <ms>]
 
 Examples:
   pnpm run track-task -- --latest
   pnpm run track-task -- --task 075ba644-21ee-487b-9a56-43e65ded55f5
+  pnpm run track-task -- --cloud 075ba644-21ee-487b-9a56-43e65ded55f5
   pnpm run track-task -- --trace vela_trace=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
   pnpm run track-task -- vela_trace=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
   pnpm run track-task -- 075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
   VELA_TRACE=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example pnpm run track-task
   VELA_API_BASE_URL=http://127.0.0.1:8787 pnpm run track-task -- --watch
+  VELA_TASK_TRACE_API_BASE_URL=https://trace-worker.example.com pnpm run track-task -- --cloud --task 075ba644-21ee-487b-9a56-43e65ded55f5
+
+Cloud mode:
+  Prefer VELA_TASK_TRACE_API_BASE_URL for a gateway/Worker proxy that injects Cloudflare Access service token headers.
+  Direct VELA_API_PUBLIC_URL or VELA_CLOUD_API_BASE_URL requires CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET.
 `);
 }
 
@@ -1116,11 +1195,11 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     return;
   }
 
-  const apiBaseUrl = resolveApiBaseUrl(argv, env);
+  const apiTarget = resolveApiTarget(argv, env);
   do {
     const inspection = args.trace || args.sessionId
-      ? await loadTraceInspection({ apiBaseUrl, taskId: args.taskId, sessionId: args.sessionId })
-      : await loadTaskInspection({ apiBaseUrl, taskId: args.taskId });
+      ? await loadTraceInspection({ apiBaseUrl: apiTarget.apiBaseUrl, taskId: args.taskId, sessionId: args.sessionId, requestHeaders: apiTarget.requestHeaders })
+      : await loadTaskInspection({ apiBaseUrl: apiTarget.apiBaseUrl, taskId: args.taskId, requestHeaders: apiTarget.requestHeaders });
     console.log(args.json ? JSON.stringify(inspection, null, 2) : buildTaskReport(inspection));
     if (!args.watch) {
       return;
