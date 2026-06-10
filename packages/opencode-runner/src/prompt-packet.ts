@@ -65,6 +65,7 @@ export function buildPilotPrompt(task: { id: string; stage?: string }, requireme
     "- 不要问 PM 选择后端路由名、数据库/表/字段/迁移形状、框架 API、controller/model/service 组织或测试实现方式；这些工程决策由 agent 根据仓库约束推断，并记录到 `.vela/plan.md` 的技术假设或 `[仓库约束]` 证据。",
     "- 例：可以问“是否需要在评论响应中看到自己的点赞状态”或“是否允许用户给自己的评论点赞”；不要问“POST/DELETE 还是 toggle 端点”或“点赞 API 路由风格”。",
     "- 如果 API/DB/路由选择确实会改变公开契约或用户可见行为，把它翻译成产品问题再问，不要直接问实现细节。",
+    "- 用户给出的技术约束可能和产品目标冲突时，不能顺从式推荐不可交付方案。草稿、定时发布、发布状态、权限、跨用户可见性、跨设备一致性、审计或恢复这类能力通常需要后端持久化/服务端调度/公开契约；不要把 `localStorage`、`setTimeout`、纯前端缓存或仅本机状态作为 Recommended 交付方案。必须把风险翻译成 PM-facing 取舍：完整后端持久化交付，还是只做本机原型且明确不满足跨设备/可靠定时触发。",
     "- 会改变公开契约、权限、默认值、展示或验收的假设不能作为 plan-ready；必须继续用 `question` 澄清，或把计划保持为未 ready 草案。",
     `- 如果不需要提问，必须创建或更新 \`${workspace.files.plan}\`。不要只在 assistant 回复中输出计划。`,
     `- 只使用相对路径 \`${workspace.files.plan}\` 写计划；不要使用绝对路径。`,

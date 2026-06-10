@@ -81,6 +81,41 @@ describe("live Pilot gate smoke", () => {
     });
   });
 
+  it("fails when Pilot recommends client-only state for product persistence", () => {
+    expect(
+      evaluatePilotGateEvidence(
+        {
+          agentStageDiagnostics: { sessionCreatedAgent: "vela-pilot" },
+          questionAskedEvidence: ["question.asked"],
+          plan: { exists: false }
+        },
+        {
+          requireQuestion: true,
+          questions: [
+            {
+              header: "数据库改动边界",
+              question: "你说「最好不要改数据库」——你希望的是哪种程度？",
+              options: [
+                {
+                  label: "纯前端 + 零后端改动 (Recommended)",
+                  description: "草稿完全存在 localStorage 里，定时发布用前端的 setTimeout 触发。后端不做任何改动。"
+                },
+                {
+                  label: "最小后端字段调整",
+                  description: "后端 Article 模型增加发布状态和定时发布时间。"
+                }
+              ]
+            }
+          ]
+        }
+      )
+    ).toMatchObject({
+      status: "failed",
+      reason: "unsafe_client_only_persistence_question",
+      detail: expect.stringContaining("client-only state")
+    });
+  });
+
   it("does not count the Vela post-plan control question as requirement clarification", () => {
     expect(
       evaluatePilotGateEvidence(
@@ -133,7 +168,7 @@ describe("live Pilot gate smoke", () => {
     });
 
     expect(questions).toHaveLength(1);
-    expect(evaluateQuestionQuality(questions)).toEqual({ pmFacingCount: 1, nonPmFacing: [], lowQuality: [] });
+    expect(evaluateQuestionQuality(questions)).toMatchObject({ pmFacingCount: 1, nonPmFacing: [], lowQuality: [] });
   });
 
   it("fails when Pilot bundles several product decisions into one solution-approval option", () => {

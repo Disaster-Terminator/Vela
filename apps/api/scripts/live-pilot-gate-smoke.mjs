@@ -125,6 +125,13 @@ export function evaluatePilotGateEvidence(localTrace, { requireQuestion = false,
     };
   }
   const questionQuality = evaluateQuestionQuality(questions);
+  if (questionQuality.unsafeClientOnlyPersistence.length > 0) {
+    return {
+      status: "failed",
+      reason: "unsafe_client_only_persistence_question",
+      detail: `Pilot recommended client-only state for product persistence: ${questionQuality.unsafeClientOnlyPersistence.map(formatQuestionSummary).join(" | ")}`
+    };
+  }
   if (questionQuality.nonPmFacing.length > 0) {
     return {
       status: "failed",
@@ -201,11 +208,16 @@ export function collectQuestionItemsFromInspection(inspection = {}) {
 }
 
 export function evaluateQuestionQuality(questions = []) {
+  const unsafeClientOnlyPersistence = [];
   const nonPmFacing = [];
   const lowQuality = [];
   let pmFacingCount = 0;
   for (const question of questions) {
     if (isVelaControlQuestion(question)) continue;
+    if (isUnsafeClientOnlyPersistenceQuestion(question)) {
+      unsafeClientOnlyPersistence.push(question);
+      continue;
+    }
     if (isImplementationOwnedQuestion(question)) {
       nonPmFacing.push(question);
       continue;
@@ -216,7 +228,7 @@ export function evaluateQuestionQuality(questions = []) {
     }
     pmFacingCount += 1;
   }
-  return { pmFacingCount, nonPmFacing, lowQuality };
+  return { pmFacingCount, nonPmFacing, lowQuality, unsafeClientOnlyPersistence };
 }
 
 export function formatPilotGateSmokeSummary(summary) {
@@ -282,6 +294,21 @@ function isBundledSolutionApprovalQuestion(question) {
     return sentenceCount >= 2 || commaCount >= 3;
   });
   return promptSaysMany || denseOptionDescriptions;
+}
+
+function isUnsafeClientOnlyPersistenceQuestion(question) {
+  const text = [
+    question?.header,
+    question?.question,
+    ...(Array.isArray(question?.options)
+      ? question.options.flatMap((option) => [option?.label, option?.description])
+      : [])
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const recommendsClientOnly = /(?:Recommended|推荐).{0,80}(?:localStorage|setTimeout|纯前端|零后端|仅本机|本机原型|客户端缓存)|(?:localStorage|setTimeout|纯前端|零后端|仅本机|客户端缓存).{0,80}(?:Recommended|推荐)/i.test(text);
+  if (!recommendsClientOnly) return false;
+  return /(?:草稿|定时发布|发布状态|权限|可见性|跨用户|跨设备|持久化|审计|恢复|刷新后|可靠|服务端调度)/i.test(text);
 }
 
 function formatQuestionSummary(question) {
