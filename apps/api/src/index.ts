@@ -1045,7 +1045,7 @@ function syncFailedPluginVerificationStatus(storage: SqliteStorage, task: Task) 
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding || !hasFailedPluginVerificationStatus(binding.worktree.path)) return { synced: false, task };
   if (["executing", "verifying"].includes(task.stage) && hasRunningExecutionRun(storage, task)) return { synced: false, task };
-  if (!["planning", "plan_ready", "executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
+  if (!["executing", "verifying", "verified", "pr_ready"].includes(task.stage)) return { synced: false, task };
   if (task.stage === "needs_repair") return { synced: false, task };
   const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
   finishCurrentExecutionRun(storage, updated, "failed", "plugin_verification_failed");
@@ -1237,7 +1237,7 @@ function isTaskRepairable(task: Task, repair: ReturnType<typeof taskRepair>) {
 function isPrRepairable(task: Task, gate: PrReadyGate, repair: ReturnType<typeof taskRepair>) {
   if (task.stage !== "needs_repair" || gate.ready) return false;
   if (repair?.reason === "opencode_session_error" || repair?.reason === "post_plan_decision_before_plan_ready") return false;
-  return true;
+  return repair?.reason === "pr_delivery_gate_failed" || Boolean(gate.handoffCommitSha);
 }
 
 function startPrRepairExecution(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding) {
@@ -1541,7 +1541,7 @@ function summarizeVerifyReport(verify: VerifyReport | undefined) {
 function velaPlanDecisionAnswer(question: OpenCodeQuestionRequest | undefined, answers: string[][]) {
   const prompt = question?.questions?.[0];
   if (!prompt) return undefined;
-  if (prompt.header !== "Vela 下一步" || prompt.question !== "计划已生成，下一步怎么处理？") return undefined;
+  if (prompt.header !== "Vela 下一步") return undefined;
   const labels = prompt.options.map((option) => option.label);
   if (!["执行计划", "请求高标准审查", "修改计划"].every((label) => labels.includes(label))) return undefined;
   return velaPlanDecisionFromAnswers(answers);

@@ -32,10 +32,19 @@ export function createSdkForServer({
 
   return createOpencodeClient({
     ...config,
+    fetch: fetchWithCredentialsForOpenCode(config.fetch),
     headers: {
       ...(config.headers instanceof Headers ? Object.fromEntries(config.headers.entries()) : config.headers),
       ...auth,
     },
     baseUrl: server.url,
   })
+}
+
+export function fetchWithCredentialsForOpenCode(fetcher: typeof fetch | undefined): typeof fetch {
+  const baseFetch = fetcher ?? globalThis.fetch.bind(globalThis)
+  return (input, init) => {
+    const request = input instanceof Request ? new Request(input, { ...init, credentials: "include" }) : input
+    return baseFetch(request, input instanceof Request ? undefined : { ...init, credentials: "include" })
+  }
 }

@@ -118,7 +118,7 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
     }
 
     const respond: PermissionRespondFn = (input) => {
-      serverSDK.client.permission.respond(input).catch(() => {
+      serverSDK.client.permission.reply({ requestID: input.permissionID, reply: input.response, directory: input.directory }).catch(() => {
         responded.delete(input.permissionID)
       })
     }
