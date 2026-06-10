@@ -187,6 +187,23 @@ export function buildTaskReport(input) {
           lines.push(`- ${detail}`);
         }
       }
+      if (localTrace.openCodeSession.toolErrors?.length > 0) {
+        lines.push("tool errors:");
+        for (const error of localTrace.openCodeSession.toolErrors) {
+          lines.push(`- ${error}`);
+        }
+      }
+      if (localTrace.openCodeSession.subagentResults?.length > 0) {
+        lines.push("subagent results:");
+        for (const result of localTrace.openCodeSession.subagentResults) {
+          const flags = [];
+          if (result.emptyResult) flags.push("empty_result");
+          if (result.childToolErrors > 0) flags.push(`child_tool_errors=${result.childToolErrors}`);
+          lines.push(
+            `- ${result.subagentType ?? "(unknown)"} ${result.sessionId ?? "(no-session)"} status=${result.status ?? "(unknown)"} resultChars=${result.resultChars}${flags.length ? ` ${flags.join(" ")}` : ""} description=${result.description ?? ""}`.trim()
+          );
+        }
+      }
       if (localTrace.openCodeSession.explorationGate) {
         const gate = localTrace.openCodeSession.explorationGate;
         lines.push("Gate 1 exploration:");
@@ -194,9 +211,18 @@ export function buildTaskReport(input) {
         lines.push(`selected parallel: ${gate.selectedParallel ? "yes" : "no"}`);
         lines.push(`task calls after answer: ${gate.taskCallsAfterAnswer}`);
         lines.push(`vela-explorer task calls after answer: ${gate.explorerTaskCallsAfterAnswer}`);
+        lines.push(`empty vela-explorer results after answer: ${gate.emptyExplorerTaskResultsAfterAnswer}`);
         lines.push(`vela-reviewer task calls after answer: ${gate.reviewerTaskCallsAfterAnswer}`);
+        lines.push(`empty vela-reviewer results after answer: ${gate.emptyReviewerTaskResultsAfterAnswer}`);
         lines.push(`first tool after answer: ${gate.firstToolAfterAnswer ?? "(none)"}`);
         lines.push(`assistant reported task unavailable: ${gate.assistantReportedTaskUnavailable ? "yes" : "no"}`);
+      }
+      if (localTrace.openCodeSession.tddGate) {
+        const gate = localTrace.openCodeSession.tddGate;
+        lines.push("TDD gate:");
+        lines.push(`executing-plans loaded: ${gate.executingPlansLoaded ? "yes" : "no"}`);
+        lines.push(`test-driven-development loaded: ${gate.tddLoaded ? "yes" : "no"}`);
+        lines.push(`first production edit before TDD: ${gate.firstProductionEditBeforeTdd ?? "(none)"}`);
       }
       if (localTrace.openCodeSession.blockingPlainText) {
         lines.push("blocking plain-text prompt: yes");
@@ -361,9 +387,12 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
     const messages = db.prepare("SELECT id, data FROM message WHERE session_id = ? ORDER BY time_created ASC, id ASC").all(sessionId);
     const toolCounts = {};
     const toolDetails = [];
+    const toolErrors = [];
+    const subagentResults = [];
     const skills = [];
     const timeline = {};
     const explorationGate = createExplorationGateEvidence();
+    const tddGate = createTddGateEvidence();
     let finalAssistantText = "";
     let assistantTextStop = false;
 
@@ -372,13 +401,20 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       if (messageData?.role !== "assistant") {
         continue;
       }
-      const parts = db.prepare("SELECT data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created ASC, id ASC").all(sessionId, message.id);
+      const parts = db.prepare("SELECT id, data FROM part WHERE session_id = ? AND message_id = ? ORDER BY time_created ASC, id ASC").all(sessionId, message.id);
       for (const part of parts) {
         const partData = parseJsonValue(part.data);
         if (partData?.type === "tool") {
           toolCounts[partData.tool] = (toolCounts[partData.tool] ?? 0) + 1;
           recordExplorationGateTool(partData, explorationGate);
+          recordTddGateTool(partData, tddGate);
           recordOpenCodeToolEvidence(partData, { skills, timeline });
+          if (partData.tool === "task") {
+            subagentResults.push(summarizeSubagentResult(partData, db));
+          }
+          if (partData.state?.status === "error" && toolErrors.length < 12) {
+            toolErrors.push(summarizeToolPart(partData));
+          }
           if (["invalid", "write", "edit", "question", "task"].includes(String(partData.tool)) && toolDetails.length < 12) {
             toolDetails.push(summarizeToolPart(partData));
           }
@@ -398,9 +434,12 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       messageCount: messages.length,
       toolCounts,
       toolDetails,
+      toolErrors,
+      subagentResults,
       skills,
       timeline,
       explorationGate: explorationGate.asked ? explorationGate : undefined,
+      tddGate: tddGate.executingPlansLoaded || tddGate.tddLoaded || tddGate.firstProductionEditBeforeTdd ? tddGate : undefined,
       finalAssistantText,
       assistantTextStop,
       blockingPlainText: Boolean(finalAssistantText && assistantTextStop && isBlockingPlainTextPrompt(finalAssistantText))
@@ -419,11 +458,35 @@ function createExplorationGateEvidence() {
     answered: false,
     taskCallsAfterAnswer: 0,
     explorerTaskCallsAfterAnswer: 0,
+    emptyExplorerTaskResultsAfterAnswer: 0,
     reviewerTaskCallsAfterAnswer: 0,
+    emptyReviewerTaskResultsAfterAnswer: 0,
     otherTaskCallsAfterAnswer: 0,
     firstToolAfterAnswer: undefined,
     assistantReportedTaskUnavailable: false
   };
+}
+
+function createTddGateEvidence() {
+  return {
+    executingPlansLoaded: false,
+    tddLoaded: false,
+    firstProductionEditBeforeTdd: undefined
+  };
+}
+
+function recordTddGateTool(partData, gate) {
+  const tool = String(partData.tool ?? "");
+  const input = toolInput(partData);
+  if (tool === "skill") {
+    const name = String(input.name ?? input.skill ?? input.skillName ?? "");
+    if (/(^|\/)executing-plans$/.test(name)) gate.executingPlansLoaded = true;
+    if (/(^|\/)test-driven-development$/.test(name)) gate.tddLoaded = true;
+    return;
+  }
+  if ((tool === "edit" || tool === "write") && gate.executingPlansLoaded && !gate.tddLoaded && typeof input.filePath === "string" && isProductionBehaviorFile(input.filePath)) {
+    gate.firstProductionEditBeforeTdd ??= input.filePath;
+  }
 }
 
 function recordExplorationGateTool(partData, gate) {
@@ -449,8 +512,14 @@ function recordExplorationGateTool(partData, gate) {
     const subagentType = toolInput(partData).subagent_type;
     if (subagentType === "vela-explorer") {
       gate.explorerTaskCallsAfterAnswer += 1;
+      if (isEmptyTaskResult(partData)) {
+        gate.emptyExplorerTaskResultsAfterAnswer += 1;
+      }
     } else if (subagentType === "vela-reviewer") {
       gate.reviewerTaskCallsAfterAnswer += 1;
+      if (isEmptyTaskResult(partData)) {
+        gate.emptyReviewerTaskResultsAfterAnswer += 1;
+      }
     } else {
       gate.otherTaskCallsAfterAnswer += 1;
     }
@@ -651,6 +720,51 @@ function summarizeToolPart(partData) {
   return pieces.join(" ");
 }
 
+function summarizeSubagentResult(partData, db) {
+  const input = toolInput(partData);
+  const output = String(partData.state?.output ?? partData.output ?? "");
+  const resultText = extractTaskResult(output);
+  const sessionId = String(partData.state?.metadata?.sessionId ?? partData.metadata?.sessionId ?? extractTaskSessionId(output) ?? "");
+  const childToolErrors = sessionId ? countChildToolErrors(db, sessionId) : 0;
+  return {
+    sessionId: sessionId || undefined,
+    subagentType: input.subagent_type,
+    description: input.description,
+    status: partData.state?.status ?? partData.status,
+    resultChars: resultText.length,
+    emptyResult: resultText.length === 0,
+    childToolErrors
+  };
+}
+
+function extractTaskResult(output) {
+  const match = String(output ?? "").match(/<task_result>\s*([\s\S]*?)\s*<\/task_result>/);
+  return (match?.[1] ?? "").trim();
+}
+
+function extractTaskSessionId(output) {
+  return String(output ?? "").match(/<task id="([^"]+)"/)?.[1];
+}
+
+function isEmptyTaskResult(partData) {
+  if ((partData.state?.status ?? partData.status) !== "completed") {
+    return false;
+  }
+  const output = partData.state?.output ?? partData.output;
+  if (typeof output !== "string") {
+    return false;
+  }
+  return extractTaskResult(output).length === 0;
+}
+
+function countChildToolErrors(db, sessionId) {
+  try {
+    return db.prepare("SELECT count(*) AS count FROM part WHERE session_id = ? AND json_extract(data, '$.type') = 'tool' AND json_extract(data, '$.state.status') = 'error'").get(sessionId)?.count ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
 function recordOpenCodeToolEvidence(partData, evidence) {
   const tool = String(partData.tool ?? "");
   const input = toolInput(partData);
@@ -683,6 +797,12 @@ function toolInput(partData) {
 
 function isTestFilePath(filePath) {
   return /(?:^|[/.\\_-])(test|spec)s?(?:[/.\\_-]|$)|(?:^|[/.\\])__tests__(?:[/.\\]|$)/i.test(filePath);
+}
+
+function isProductionBehaviorFile(filePath) {
+  const normalized = String(filePath).replace(/\\/g, "/");
+  if (normalized.includes("/.vela/") || normalized.includes("/docs/") || isTestFilePath(normalized)) return false;
+  return /\.(?:cjs|mjs|js|jsx|ts|tsx|css|scss|sass|less|vue|svelte|py|rb|go|rs|java|kt|cs|php|swift)$/i.test(normalized);
 }
 
 function isVerificationCommand(command) {
@@ -871,6 +991,23 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
   const explorationGate = openCodeSession?.explorationGate;
   if (explorationGate?.selectedParallel && explorationGate.explorerTaskCallsAfterAnswer < 2) {
     findings.push(`parallel exploration selected but only ${explorationGate.explorerTaskCallsAfterAnswer} vela-explorer task call(s) observed`);
+  }
+  if (explorationGate?.selectedParallel && explorationGate.emptyExplorerTaskResultsAfterAnswer > 0) {
+    findings.push(`parallel exploration had ${explorationGate.emptyExplorerTaskResultsAfterAnswer} empty vela-explorer task result(s)`);
+  }
+  const emptyReviewerResults = openCodeSession?.subagentResults?.filter((result) => result.subagentType === "vela-reviewer" && result.emptyResult).length ?? 0;
+  if (emptyReviewerResults > 0) {
+    findings.push(`review had ${emptyReviewerResults} empty vela-reviewer task result(s)`);
+  }
+  const childToolErrorResults = openCodeSession?.subagentResults?.filter((result) => result.childToolErrors > 0) ?? [];
+  if (childToolErrorResults.length > 0) {
+    findings.push(`subagent child sessions had tool errors: ${childToolErrorResults.length}`);
+  }
+  if ((openCodeSession?.toolErrors?.length ?? 0) > 0) {
+    findings.push(`opencode tool errors observed: ${openCodeSession.toolErrors.length}`);
+  }
+  if (openCodeSession?.tddGate?.firstProductionEditBeforeTdd) {
+    findings.push("production behavior edit occurred before loading test-driven-development skill");
   }
   return {
     findings,

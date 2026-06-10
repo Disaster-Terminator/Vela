@@ -652,6 +652,10 @@ textarea {
   color: inherit;
 }
 
+.recent-task-link > span:first-child {
+  min-width: 0;
+}
+
 .recent-task-archive {
   width: 38px;
   height: 38px;
@@ -735,6 +739,8 @@ textarea {
 .recent-task-row strong,
 .recent-task-row small {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .recent-task-row strong {
@@ -750,8 +756,15 @@ textarea {
 
 .recent-task-diff {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 14px;
+  white-space: nowrap;
+}
+
+.recent-task-diff [data-slot="badge"] {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .home-actions {

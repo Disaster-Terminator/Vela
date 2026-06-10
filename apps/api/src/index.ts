@@ -934,6 +934,9 @@ function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppO
   const failedHandoffVerification = syncFailedPrHandoffVerificationStatus(storage, prSynced.task);
   if (failedHandoffVerification.synced) return { synced: true, task: failedHandoffVerification.task };
   const promoted = promotePrReadyWhenArtifactsComplete(storage, failedHandoffVerification.task, options);
+  if (promoted.synced) return { synced: true, task: promoted.task };
+  const incompletePrDelivery = syncIncompletePrDeliveryAttempt(storage, promoted.task, options);
+  if (incompletePrDelivery.synced) return { synced: true, task: incompletePrDelivery.task };
   return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
 }
 
@@ -1036,6 +1039,32 @@ function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task,
   return { synced: true, task: updated };
 }
 
+function syncIncompletePrDeliveryAttempt(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
+  if (!["executing", "verifying", "verified"].includes(task.stage)) return { synced: false, task };
+  const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+  if (!handoff) return { synced: false, task };
+  const binding = storage.getRuntimeBinding(task.id);
+  const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
+  const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  const gate = prReadyGateForTask(storage, task, options, {
+    binding,
+    prHandoff: handoff,
+    verify,
+    change,
+    failedPluginVerification: Boolean(binding && hasFailedPluginVerificationStatus(binding.worktree.path)),
+    failedPrHandoffVerification: Boolean(prHandoffVerificationFailureReason(handoff)),
+    hasVerificationEvidence: verify?.status === "passed" || (binding ? hasPassedPluginVerificationStatus(binding.worktree.path) : false)
+  });
+  if (gate.ready) return { synced: false, task };
+  const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+  finishCurrentExecutionRun(storage, updated, "failed", "pr_delivery_gate_failed");
+  appendEvent(storage, task.id, "stage_transitioned", "needs_repair", {
+    reason: "pr_delivery_gate_failed",
+    gateReasons: gate.reasons
+  });
+  return { synced: true, task: updated };
+}
+
 function hasPendingRuntimeInteraction(storage: SqliteStorage, task: Task) {
   return (
     storage.listQuestionRequests(task.id).some((item) => item.status === "pending") ||
@@ -1100,6 +1129,12 @@ function taskRepair(task: Task, events: TaskEvent[], runtimeBinding: TaskRuntime
       message: "已收到“执行计划”，但计划文件还没有 ready marker，已阻止进入执行。"
     };
   }
+  if (repairReason === "pr_delivery_gate_failed") {
+    return {
+      reason: repairReason,
+      message: "已检测到 PR handoff，但 PR-ready gate 未通过；请用修复 PR 继续补齐测试、验证或 handoff。"
+    };
+  }
   return undefined;
 }
 
@@ -1140,8 +1175,9 @@ function prRepairPrompt(gate: PrReadyGate | undefined) {
     "请按以下顺序处理:",
     "1. 重新检查当前 worktree 的代码、测试、commit 和 .vela/pr.md。",
     "2. 修复缺失或过期的验证证据、测试文件、commit mismatch、PR handoff 或运行时绑定问题。",
-    "3. 必须运行相关测试/构建/类型检查，并确保测试证据写入可跟踪文件或 .vela/pr.md。",
-    "4. 修复后提交必要改动，更新 .vela/pr.md，报告已达到 PR-ready。",
+    "3. 如果原因包含 test_evidence_missing，必须先加载并遵循 `superpowers/test-driven-development`，补可跟踪测试文件或 test seam；除非用户已通过 OpenCode question 明确豁免，否则不要再写 PR handoff。",
+    "4. 必须运行相关测试/构建/类型检查，并确保测试证据写入可跟踪文件和 .vela/pr.md。",
+    "5. 修复后提交必要改动，更新 .vela/pr.md，重新触发 artifact sync 并读取 snapshot；只有 snapshot 到 pr_ready/pr_created 后才报告完成或进入 Gate 4。",
     "",
     "不要新开任务或新 session。只有遇到真正 blocking 的用户决策时，才使用 OpenCode question 上浮。"
   ].join("\n");

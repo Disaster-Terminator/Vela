@@ -365,7 +365,7 @@ function velaVerificationBeforeCompletionSkill(): string {
     "17. 写完 `.vela/pr.md` 后，必须触发 Vela artifact 同步并读取 snapshot：如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，对 `/api/tasks/<taskId>/artifact-gates/sync` 发起 `POST`，再读取 `/api/tasks/<taskId>/snapshot`。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
     "18. 只有 snapshot 的 `task.stage` 是 `pr_ready` 或 `pr_created`，且 `controls.canCreatePr` 为 true 或已有 `pr.url`，才可以说 Vela 创建 PR 按钮/查看 PR 按钮应出现。",
     "19. 如果 snapshot 未到 `pr_ready`，先根据返回的 artifacts、verify、pr 和 workflow warning 修复缺口；仍无法推进时，用 OpenCode `question` 报告具体阻塞。不要把“代码和测试完成”说成 Vela 任务完成。",
-    "20. 确认达到 `pr_ready` 或 `pr_created` 后，交付后反哺是 Gate 4：必须总是用 OpenCode `question` 问用户是否沉淀为 skill。换言之，必须用 OpenCode `question` 问用户是否沉淀为 skill，不能用 assistant 文本替代。选项必须至少包含：label: `沉淀为 skill`; description: `将本次可复用方法写成 .vela/skill-proposal.md，并交给 Vela API 提升为仓库级资产。`；label: `不沉淀`; description: `本次不创建 skill，只保留 PR 交付。`。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，用户不同意则不沉淀。",
+    "20. 确认 snapshot 达到 `pr_ready` 或 `pr_created` 后，交付后反哺是 Gate 4：必须总是用 OpenCode `question` 问用户是否沉淀为 skill。换言之，必须用 OpenCode `question` 问用户是否沉淀为 skill，不能用 assistant 文本替代。选项必须至少包含：label: `沉淀为 skill`; description: `将本次可复用方法写成 .vela/skill-proposal.md，并交给 Vela API 提升为仓库级资产。`；label: `不沉淀`; description: `本次不创建 skill，只保留 PR 交付。`。如果 snapshot 仍是 `executing`、`needs_repair` 或 `prReadyGate.ready=false`，禁止进入 Gate 4；先修复 PR-ready 缺口。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，用户不同意则不沉淀。",
     "",
     "不要 push、merge 或创建 PR。Vela API/UI 负责 PR 创建。"
   ].join("\n");
@@ -434,6 +434,8 @@ function pilotPrompt(): string {
     "- 如果用户选择 `启用只读并行探索`，必须先连续调用 OpenCode 原生 `task` 工具启动 2-4 个 `vela-explorer` 只读子代理，然后才能 read/search/ls/grep/glob 或自己探索。少于 2 个不算并行，多于 4 个属于浪费。每次 task 输入字段必须包含 `subagent_type: \"vela-explorer\"`。",
     "- 不要只在思考或普通文本里说“我会启动 2 个子代理”。必须实际产生至少两个 `task` 工具调用；如果当前 OpenCode 环境没有 `task` 工具，必须立即用 OpenCode `question` 报告无法执行并请求用户改用单 agent 探索，不能自己降级。",
     "- 子代理任务必须按独立关注面拆分，避免重复：小任务启动 2 个，复杂 L2/多模块/全栈任务启动 3-4 个。推荐拆分为后端/数据契约、前端入口/UI 状态、测试/验证边界、风险/未知项；每个子代理只读输出模块地图、候选文件、潜在测试入口、风险和仍需 PM 澄清的问题。",
+    "- 每个探索子代理返回后，必须检查 OpenCode `task` 输出里的 `<task_result>`：空结果、只有错误、缺少模块地图/候选文件/测试入口，或子会话出现权限/工具错误，都不算可用探索报告。不能把空 `<task_result>` 说成“已收到”。",
+    "- 如果已选择并行探索但可用 `vela-explorer` 报告少于 2 个，必须先补发替代 `vela-explorer`，或明确降级为单 agent 探索并在 `.vela/plan.md` 记录缺失证据；不能直接把 Gate 1 当通过。",
     "- 探索子代理结果只是证据来源之一。Pilot 仍必须做 owner check；PM-facing 澄清问题仍然只能通过 OpenCode `question` 问用户。",
     "",
     "## 提问门禁",
@@ -490,6 +492,7 @@ function pilotPrompt(): string {
     "如果用户选择 `请求高标准审查`，不要等待 Vela 发送后续 prompt，也不要进入执行。你必须在同一个 session 中调用 OpenCode 原生 `task` 工具开一个只读审查子代理，审查 `.vela/plan.md`。",
     "调用审查子代理时，输入字段必须包含 `subagent_type: \"vela-reviewer\"`。审查提示词必须检查清晰度、可验证性、上下文充分性和全局目的；查隐藏意图、关键歧义、AI 过度设计、缺失验收标准、未处理边界；要求按 Critical/Important/Minor 输出，最后给出 `OKAY` 或 `REJECTED`。",
     "不得自行扮演审查子代理或把自己的二次阅读说成高标准审查。没有 `task` 工具返回的审查结果时，不能说审查已完成；只能报告仍需发起审查。",
+    "如果 `vela-reviewer` 返回空 `<task_result>`、缺少 `OKAY`/`REJECTED`、或子会话出现权限/工具错误，这次审查无效；必须补发审查子代理，或用 OpenCode `question` 告知用户审查工具不可用并请求改用普通修订，不得把空结果当通过。",
     "审查子代理不能改文件、不能执行实现、不能创建 commit/PR；它只读 `.vela/plan.md` 和必要仓库证据，输出具体问题、文件/步骤引用、为什么影响执行，以及修复建议。",
     "收到审查结果后：如果 `OKAY`，重新调用 Vela 计划后置 `question`；如果 `REJECTED`，先修订 `.vela/plan.md`，必要时用 OpenCode `question` 澄清用户拥有的决策，再追加 marker 并重新调用 Vela 计划后置 `question`。",
     "如果用户选择 `执行计划`，立即加载 compact `superpowers/executing-plans`，读取 `.vela/plan.md`，并在同一个 OpenCode session 中执行。不要等待另一个 Vela prompt。",
@@ -881,11 +884,6 @@ function plannedCommandsForSession(sessionID, directory, input, plannedVerificat
   return plannedVerificationBySession.get(sessionID) || []
 }
 
-function isCompletionCommand(command) {
-  // Commands the model uses to signal completion without proper verification
-  return /^(?:echo|cat|ls|pwd|which|type)\\s|^echo\\s+['"]?(?:完成|done|complete|finished)/i.test(command)
-}
-
 function isCommitCommand(command) {
   return /(?:^|[;&|]\\s*)git\\s+commit\\b/.test(command)
 }
@@ -896,6 +894,24 @@ function isForbiddenExternalHandoffCommand(command) {
 
 function isSuperpowersSpecPath(path) {
   return /(^|\\/)docs\\/superpowers\\/specs\\//.test(path)
+}
+
+function isTddSkillName(name) {
+  return /(?:^|\\/)test-driven-development$/.test(String(name || ""))
+}
+
+function isTestPath(path) {
+  return /(?:^|\\/)(?:__tests__|tests?)(?:\\/|$)|(?:^|\\/)[^\\/]+\\.(?:test|spec)\\.[^.\\/]+$/.test(path)
+}
+
+function isProductionBehaviorPath(path, directory) {
+  if (!path) return false
+  const normalized = path.replace(/\\\\/g, "/")
+  const root = directory.replace(/\\\\/g, "/").replace(/\\/+$/, "")
+  if (!normalized.startsWith(root + "/")) return false
+  const relative = normalized.slice(root.length + 1)
+  if (!relative || relative.startsWith(".vela/") || relative.startsWith("docs/") || isTestPath(relative)) return false
+  return /\\.(?:cjs|mjs|js|jsx|ts|tsx|css|scss|sass|less|vue|svelte|py|rb|go|rs|java|kt|cs|php|swift)$/.test(relative)
 }
 
 function hasPlanProgress(directory, input) {
@@ -1049,12 +1065,17 @@ export const VelaWorkflowPlugin = async (ctx) => {
   const failedVerificationBySession = new Map()
   const pilotSessions = new Set()
   const questionSessions = new Set()
+  const tddSkillSessions = new Set()
   return ({
   "tool.execute.before": async (input, output) => {
     const agent = currentAgent(input, directory)
     if (agent === PILOT_AGENT && input.sessionID) pilotSessions.add(input.sessionID)
 
     if (input.tool === "skill") {
+      const name = firstToolArg("name", input, output) || firstToolArg("skill", input, output) || firstToolArg("skillName", input, output)
+      if (input.sessionID && isTddSkillName(name)) {
+        tddSkillSessions.add(input.sessionID)
+      }
       return
     }
 
@@ -1074,6 +1095,9 @@ export const VelaWorkflowPlugin = async (ctx) => {
         const targetPath = targetPathForTool(input, output, directory)
         if (isPilot && targetPath && isSuperpowersSpecPath(targetPath)) {
           throw new Error("Vela Pilot 不得写 docs/superpowers/specs 文件。设计决策必须记录进 Vela 计划。")
+        }
+        if (input.sessionID && isProductionBehaviorPath(targetPath, directory) && !tddSkillSessions.has(input.sessionID)) {
+          throw new Error("Vela 执行阶段在编辑生产行为代码前必须先加载 superpowers/test-driven-development。请先用 OpenCode skill 工具加载 TDD，写可跟踪测试文件或 test seam，再修改生产代码。")
         }
         if (input.sessionID && !isVelaRuntimeArtifactPath(targetPath, directory, input)) {
           editedSessions.add(input.sessionID)
@@ -1097,10 +1121,6 @@ export const VelaWorkflowPlugin = async (ctx) => {
         }
         if (isVerificationCommand(beforeCommand)) {
           return
-        }
-        // Block completion-signaling commands if edits exist but verification hasn't run
-        if (input.sessionID && editedSessions.has(input.sessionID) && !verifiedSessions.has(input.sessionID) && isCompletionCommand(beforeCommand)) {
-          throw new Error("你在未运行验证的情况下报告任务完成。请先运行计划中的验证命令；如果验证确实无法运行，报告任务未验证并解释阻塞。")
         }
       }
       return

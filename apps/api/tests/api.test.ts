@@ -1895,7 +1895,11 @@ describe("Vela OpenCode-native API", () => {
     await missing.app.inject({ method: "POST", url: `/api/tasks/${missingTaskId}/artifact-gates/sync` });
     const missingSnapshot = await missing.app.inject({ method: "GET", url: `/api/tasks/${missingTaskId}/snapshot` });
 
-    expect(missingSnapshot.json().task.stage).toBe("executing");
+    expect(missingSnapshot.json().task.stage).toBe("needs_repair");
+    expect(missingSnapshot.json().controls.canRepairPr).toBe(true);
+    expect(missingSnapshot.json().repair).toMatchObject({
+      reason: "pr_delivery_gate_failed"
+    });
     expect(missingSnapshot.json().prReadyGate).toMatchObject({
       ready: false,
       reasons: ["test_evidence_missing"],

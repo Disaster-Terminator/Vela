@@ -32,6 +32,14 @@ async function markDeliveryFromQuestion(hooks: Record<string, (input: unknown) =
       }
     }
   });
+  await hooks["tool.execute.before"](
+    { tool: "skill", sessionID, callID: "call_executing_plans_skill" },
+    { args: { name: "superpowers/executing-plans" } }
+  );
+  await hooks["tool.execute.before"](
+    { tool: "skill", sessionID, callID: "call_tdd_skill" },
+    { args: { name: "superpowers/test-driven-development" } }
+  );
 }
 
 describe("Vela OpenCode profile files", () => {
@@ -240,11 +248,14 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("不要先 read/search/ls/grep 后再问 Gate 1");
     expect(pilot).toContain('subagent_type: "vela-explorer"');
     expect(pilot).toContain("少于 2 个不算并行，多于 4 个属于浪费");
+    expect(pilot).toContain("空结果、只有错误、缺少模块地图/候选文件/测试入口，或子会话出现权限/工具错误，都不算可用探索报告");
+    expect(pilot).toContain("可用 `vela-explorer` 报告少于 2 个");
     expect(pilot).toContain("后端/数据契约、前端入口/UI 状态、测试/验证边界、风险/未知项");
     expect(pilot).toContain("OpenCode 原生 `task` 工具开一个只读审查子代理");
     expect(pilot).toContain('subagent_type: "vela-reviewer"');
     expect(pilot).toContain("不得自行扮演审查子代理");
     expect(pilot).toContain("没有 `task` 工具返回的审查结果");
+    expect(pilot).toContain("返回空 `<task_result>`、缺少 `OKAY`/`REJECTED`");
     expect(pilot).not.toMatch(/Momus|Metis|Motis|OMO/i);
     expect(pilot).toContain("`OKAY` 或 `REJECTED`");
     expect(pilot).toContain("立即加载 compact `superpowers/executing-plans`");
@@ -530,6 +541,14 @@ describe("Vela OpenCode profile files", () => {
         }
       }
     });
+    await hooks["tool.execute.before"](
+      { tool: "skill", sessionID, callID: "call_executing_plans_skill" },
+      { args: { name: "superpowers/executing-plans" } }
+    );
+    await hooks["tool.execute.before"](
+      { tool: "skill", sessionID, callID: "call_tdd_skill" },
+      { args: { name: "superpowers/test-driven-development" } }
+    );
 
     await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_source_edit" }, { args: { filePath: "src/app.ts" } });
     await hooks["tool.execute.before"]({ tool: "bash", sessionID, callID: "call_build", command: "pnpm build" }, { args: {} });
@@ -594,7 +613,7 @@ describe("Vela OpenCode profile files", () => {
     ).rejects.toThrow("Vela Pilot 不得写 docs/superpowers/specs 文件");
   });
 
-  it("allows Vela Pilot execution sessions to edit source without TDD write-time gates", async () => {
+  it("requires TDD skill before production behavior edits in delivery sessions", async () => {
     const taskId = "task-pilot-tdd";
     const sessionID = "ses_pilot_tdd";
     const root = mkdtempSync(join(tmpdir(), "vela-pilot-tdd-gate-"));
@@ -620,8 +639,12 @@ describe("Vela OpenCode profile files", () => {
       });
 
       await expect(
-        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit" }, { args: { filePath: "src/app.ts" } })
+        hooks["tool.execute.before"]({ tool: "write", sessionID, callID: "call_test_before_tdd" }, { args: { filePath: "src/app.test.ts" } })
       ).resolves.toBeUndefined();
+
+      await expect(
+        hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit" }, { args: { filePath: "src/app.ts" } })
+      ).rejects.toThrow("编辑生产行为代码前必须先加载 superpowers/test-driven-development");
 
       await hooks["tool.execute.before"](
         { tool: "skill", sessionID, callID: "call_exec_skill" },
@@ -629,7 +652,7 @@ describe("Vela OpenCode profile files", () => {
       );
       await expect(
         hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_pilot_edit_without_tdd" }, { args: { filePath: "src/app.ts" } })
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow("编辑生产行为代码前必须先加载 superpowers/test-driven-development");
 
       await hooks["tool.execute.before"](
         { tool: "skill", sessionID, callID: "call_tdd_skill" },
@@ -679,6 +702,10 @@ describe("Vela OpenCode profile files", () => {
           });
         }
       });
+      await hooks["tool.execute.before"](
+        { tool: "skill", sessionID, callID: "call_tdd_skill" },
+        { args: { name: "superpowers/test-driven-development" } }
+      );
 
       await expect(
         hooks["tool.execute.before"]({ tool: "write", sessionID, callID: "call_build" }, { args: { filePath: "src/app.ts" } })
@@ -719,8 +746,10 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("不要问用户是否 commit、是否拆分 commit、是否写 `.vela/pr.md`");
 
     expect(plugin).toContain("isVerificationCommand");
-    expect(plugin).toContain("isCompletionCommand");
-    expect(plugin).toContain("你在未运行验证的情况下报告任务完成");
+    expect(plugin).toContain("isProductionBehaviorPath");
+    expect(plugin).toContain("编辑生产行为代码前必须先加载 superpowers/test-driven-development");
+    expect(plugin).not.toContain("isCompletionCommand");
+    expect(plugin).not.toContain("你在未运行验证的情况下报告任务完成");
     expect(plugin).toContain("Vela 交付 session 在没有验证的情况下结束");
   });
 

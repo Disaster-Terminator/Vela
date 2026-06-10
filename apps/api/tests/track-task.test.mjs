@@ -599,6 +599,161 @@ describe("track-task operator helper", () => {
     expect(report).toContain("parallel exploration selected but only 1 vela-explorer task call(s) observed");
   });
 
+  it("flags empty subagent task results and child tool errors", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-opencode-empty-subagent-"));
+    const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
+    mkdirSync(dbDir, { recursive: true });
+    const Database = require(require.resolve("better-sqlite3", { paths: [join(process.cwd(), "packages/storage"), process.cwd()] }));
+    const dbPath = join(dbDir, "opencode.db");
+    const db = new Database(dbPath);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+    `);
+    const insertMessage = db.prepare("INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)");
+    const insertPart = db.prepare("INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)");
+    insertMessage.run("msg_1", "ses_parent", 1, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run(
+      "part_1",
+      "msg_1",
+      "ses_parent",
+      1,
+      JSON.stringify({
+        type: "tool",
+        tool: "question",
+        state: {
+          status: "completed",
+          input: {
+            questions: [
+              {
+                header: "探索策略",
+                question: "是否启用只读并行探索？",
+                options: [{ label: "启用只读并行探索" }, { label: "单 agent 探索" }]
+              }
+            ]
+          },
+          output: "User has answered your questions: \"是否启用只读并行探索？\"=\"启用只读并行探索\"."
+        }
+      })
+    );
+    insertMessage.run("msg_2", "ses_parent", 2, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run(
+      "part_2",
+      "msg_2",
+      "ses_parent",
+      2,
+      JSON.stringify({
+        type: "tool",
+        tool: "task",
+        state: {
+          status: "completed",
+          input: { description: "后端探索", subagent_type: "vela-explorer" },
+          metadata: { sessionId: "ses_child" },
+          output: "<task id=\"ses_child\" state=\"completed\">\n<task_result>\n\n</task_result>\n</task>"
+        }
+      })
+    );
+    insertPart.run(
+      "part_skill",
+      "msg_2",
+      "ses_parent",
+      3,
+      JSON.stringify({
+        type: "tool",
+        tool: "skill",
+        state: {
+          status: "completed",
+          input: { name: "superpowers/executing-plans" },
+          output: "loaded"
+        }
+      })
+    );
+    insertPart.run(
+      "part_edit",
+      "msg_2",
+      "ses_parent",
+      4,
+      JSON.stringify({
+        type: "tool",
+        tool: "edit",
+        state: {
+          status: "completed",
+          input: { filePath: "src/app.ts" },
+          output: "edited"
+        }
+      })
+    );
+    insertPart.run(
+      "part_3",
+      "msg_2",
+      "ses_parent",
+      5,
+      JSON.stringify({
+        type: "tool",
+        tool: "bash",
+        state: {
+          status: "error",
+          input: { command: "echo done" },
+          error: "Vela delivery verification is missing."
+        }
+      })
+    );
+    insertMessage.run("msg_child", "ses_child", 3, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run(
+      "part_child",
+      "msg_child",
+      "ses_child",
+      3,
+      JSON.stringify({
+        type: "tool",
+        tool: "read",
+        state: {
+          status: "error",
+          input: { filePath: "/outside/project" },
+          error: "The user rejected permission to use this specific tool call."
+        }
+      })
+    );
+    db.close();
+
+    const localTrace = collectLocalTraceEvidence({ taskId: "task-1", sessionId: "ses_parent", projectRoot: root });
+    const report = buildTaskReport({
+      task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },
+      snapshot: { task: { id: "task-1" }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      localTrace
+    });
+
+    expect(localTrace.openCodeSession.subagentResults).toEqual([
+      expect.objectContaining({
+        sessionId: "ses_child",
+        subagentType: "vela-explorer",
+        emptyResult: true,
+        resultChars: 0,
+        childToolErrors: 1
+      })
+    ]);
+    expect(localTrace.openCodeSession.toolErrors).toEqual([
+      expect.stringContaining("tool=bash"),
+    ]);
+    expect(localTrace.openCodeSession.explorationGate).toMatchObject({
+      emptyExplorerTaskResultsAfterAnswer: 1
+    });
+    expect(localTrace.openCodeSession.tddGate).toMatchObject({
+      executingPlansLoaded: true,
+      tddLoaded: false,
+      firstProductionEditBeforeTdd: "src/app.ts"
+    });
+    expect(localTrace.diagnostics.findings).toContain("parallel exploration had 1 empty vela-explorer task result(s)");
+    expect(localTrace.diagnostics.findings).toContain("subagent child sessions had tool errors: 1");
+    expect(localTrace.diagnostics.findings).toContain("opencode tool errors observed: 1");
+    expect(localTrace.diagnostics.findings).toContain("production behavior edit occurred before loading test-driven-development skill");
+    expect(report).toContain("subagent results:");
+    expect(report).toContain("tool errors:");
+    expect(report).toContain("TDD gate:");
+    expect(report).toContain("empty_result");
+    expect(report).toContain("child_tool_errors=1");
+  });
+
   it("reports blocking plain-text prompts in the compact task report", () => {
     const report = buildTaskReport({
       task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "unknown" },

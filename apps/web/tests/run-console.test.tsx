@@ -55,6 +55,18 @@ describe("Vela React run console", () => {
     expect(iconButtonBlock).toContain("padding: 0;");
   });
 
+  it("keeps recent task status badges from wrapping inside the home row", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const textColumnBlock = css.match(/\.recent-task-link > span:first-child\s*\{[^}]+\}/s)?.[0] ?? "";
+    const statusBlock = css.match(/\.recent-task-diff\s*\{[^}]+\}/s)?.[0] ?? "";
+    const statusBadgeBlock = css.match(/\.recent-task-diff \[data-slot="badge"\]\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(textColumnBlock).toContain("min-width: 0;");
+    expect(statusBlock).toContain("flex: 0 0 auto;");
+    expect(statusBlock).toContain("white-space: nowrap;");
+    expect(statusBadgeBlock).toContain("white-space: nowrap;");
+  });
+
   it("maps voice button states to clear labels, tooltips, and variants", () => {
     expect(voiceButtonProps("idle")).toMatchObject({ ariaLabel: "开始语音输入", tooltip: "语音输入", disabled: false, variant: "default" });
     expect(voiceButtonProps("starting")).toMatchObject({ ariaLabel: "正在启动语音识别", tooltip: "正在启动...", disabled: false, variant: "default" });
