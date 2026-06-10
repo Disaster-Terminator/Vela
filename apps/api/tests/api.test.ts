@@ -2281,6 +2281,71 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("auto-promotes a post-delivery skill proposal during artifact sync", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-auto-skill-proposal-"));
+    const worktree = join(root, "worktree");
+    const skillRoot = join(root, "delivery-skills");
+    mkdirSync(worktree);
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      deliverySkillRoot: skillRoot,
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
+      gitRun: gitRunWithChangedFiles()
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "修复测试豁免判断" } });
+    const taskId = created.json().task.id;
+
+    writePlan(worktree);
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    await app.inject({ method: "POST", url: `/api/tasks/${taskId}/execute-plan` });
+    writePrHandoff(
+      worktree,
+      [
+        "# 修复测试豁免判断",
+        "",
+        "## 变更摘要",
+        "- 修复测试豁免判断。",
+        "",
+        "## 验证",
+        "- pnpm test 通过。"
+      ].join("\n")
+    );
+    writePluginVerificationStatus(worktree, taskId);
+    const ready = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    expect(ready.json().task.stage).toBe("pr_ready");
+
+    writeSkillProposal(
+      worktree,
+      [
+        "---",
+        "name: test-waiver-triage",
+        "description: 判断测试豁免是否成立时使用",
+        "---",
+        "",
+        "# 测试豁免判断",
+        "",
+        "先找可跟踪测试面，再判断是否允许豁免。"
+      ].join("\n")
+    );
+    const synced = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/artifact-gates/sync` });
+    const skillPath = join(skillRoot, "测试豁免判断.md");
+    const events = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/events` });
+
+    expect(synced.json().task.stage).toBe("pr_ready");
+    expect(existsSync(skillPath)).toBe(true);
+    expect(readFileSync(skillPath, "utf8")).toContain("# 测试豁免判断");
+    expect(events.json().events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "skill_proposal_promoted",
+          payload: expect.objectContaining({ path: skillPath, slug: "测试豁免判断" })
+        })
+      ])
+    );
+    await app.close();
+  });
+
   it("reports concrete PR-ready gate reasons in task snapshots", async () => {
     const unbound = buildApiApp({ databasePath: ":memory:" });
     const unboundCreated = await unbound.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现导航修复" } });

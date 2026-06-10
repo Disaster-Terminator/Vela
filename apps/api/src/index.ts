@@ -629,33 +629,18 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     if (currentTask.stage !== "pr_ready" && currentTask.stage !== "pr_created") {
       return reply.code(409).send({ error: "task is not ready for skill promotion", task: currentTask });
     }
-    const binding = storage.getRuntimeBinding(currentTask.id);
-    if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
-    const sourcePath = ".vela/skill-proposal.md";
-    const content = readWorkspaceArtifactText(binding.worktree.path, sourcePath);
-    if (!content?.trim()) return reply.code(404).send({ error: "skill proposal is missing", sourcePath });
-
-    const title = firstMarkdownHeading(content) ?? currentTask.title;
-    const slug = sanitizeSkillSlug(request.body?.slug ?? title, currentTask.id);
-    const root = resolveDeliverySkillRoot(options);
-    const targetPath = resolvePath(root, `${slug}.md`);
-    if (!isSameOrInside(root, targetPath)) return reply.code(400).send({ error: "invalid skill target path" });
-    mkdirSync(root, { recursive: true });
-    writeFileSync(targetPath, content);
-    appendEvent(storage, currentTask.id, "skill_proposal_promoted", currentTask.stage, {
-      sourcePath,
-      path: targetPath,
-      slug,
-      title
-    });
+    const promoted = promoteSkillProposalFromWorktree(storage, currentTask, options, request.body?.slug);
+    if (!promoted.binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    if (!promoted.content) return reply.code(404).send({ error: "skill proposal is missing", sourcePath: promoted.sourcePath });
+    if (!promoted.validTarget) return reply.code(400).send({ error: "invalid skill target path" });
 
     return {
       promoted: true,
       skill: {
-        sourcePath,
-        path: targetPath,
-        slug,
-        title
+        sourcePath: promoted.sourcePath,
+        path: promoted.path,
+        slug: promoted.slug,
+        title: promoted.title
       }
     };
   });
@@ -1021,7 +1006,56 @@ function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppO
   if (promoted.synced) return { synced: true, task: promoted.task };
   const incompletePrDelivery = syncIncompletePrDeliveryAttempt(storage, promoted.task, options);
   if (incompletePrDelivery.synced) return { synced: true, task: incompletePrDelivery.task };
-  return { synced: planSynced.synced || prSynced.synced || promoted.synced, task: promoted.task };
+  const skillProposal = syncSkillProposalPromotion(storage, promoted.task, options);
+  return { synced: planSynced.synced || prSynced.synced || promoted.synced || skillProposal.synced, task: promoted.task };
+}
+
+function syncSkillProposalPromotion(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
+  if (task.stage !== "pr_ready" && task.stage !== "pr_created") return { synced: false, task };
+  const promoted = promoteSkillProposalFromWorktree(storage, task, options);
+  return { synced: Boolean(promoted.promoted), task };
+}
+
+function promoteSkillProposalFromWorktree(
+  storage: SqliteStorage,
+  task: Task,
+  options: BuildApiAppOptions,
+  requestedSlug?: string
+): {
+  binding: boolean;
+  content: boolean;
+  validTarget: boolean;
+  promoted: boolean;
+  sourcePath: string;
+  path?: string;
+  slug?: string;
+  title?: string;
+} {
+  const sourcePath = ".vela/skill-proposal.md";
+  const binding = storage.getRuntimeBinding(task.id);
+  if (!binding) return { binding: false, content: false, validTarget: true, promoted: false, sourcePath };
+  const content = readWorkspaceArtifactText(binding.worktree.path, sourcePath);
+  if (!content?.trim()) return { binding: true, content: false, validTarget: true, promoted: false, sourcePath };
+
+  const title = firstMarkdownHeading(content) ?? task.title;
+  const slug = sanitizeSkillSlug(requestedSlug ?? title, task.id);
+  const root = resolveDeliverySkillRoot(options);
+  const targetPath = resolvePath(root, `${slug}.md`);
+  if (!isSameOrInside(root, targetPath)) {
+    return { binding: true, content: true, validTarget: false, promoted: false, sourcePath, path: targetPath, slug, title };
+  }
+  if (existsSync(targetPath) && readFileSync(targetPath, "utf8") === content) {
+    return { binding: true, content: true, validTarget: true, promoted: false, sourcePath, path: targetPath, slug, title };
+  }
+  mkdirSync(root, { recursive: true });
+  writeFileSync(targetPath, content);
+  appendEvent(storage, task.id, "skill_proposal_promoted", task.stage, {
+    sourcePath,
+    path: targetPath,
+    slug,
+    title
+  });
+  return { binding: true, content: true, validTarget: true, promoted: true, sourcePath, path: targetPath, slug, title };
 }
 
 function syncExecutionWithoutOpenCodeSession(storage: SqliteStorage, task: Task) {

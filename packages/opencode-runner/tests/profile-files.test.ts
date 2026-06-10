@@ -494,7 +494,8 @@ describe("Vela OpenCode profile files", () => {
     expect(writingSkills).toContain("不是交付总结");
     expect(writingSkills).toContain("description` 只写触发条件");
     expect(writingSkills).toContain("`.vela/skill-proposal.md`");
-    expect(writingSkills).toContain("/api/tasks/<taskId>/skill-proposals/promote");
+    expect(writingSkills).toContain("/api/tasks/<taskId>/artifact-gates/sync");
+    expect(writingSkills).toContain("不要直接调用 `/api/tasks/<taskId>/skill-proposals/promote`");
     expect(writingSkills).toContain("不要直接写工作树外目录");
     expect(writingSkills).toContain("不要把 `.vela/plan.md`");
   });

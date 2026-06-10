@@ -284,8 +284,9 @@ function velaWritingSkillsSkill(): string {
     "- 使用 OpenCode 原生 skill 工具加载该 skill 后再动笔。",
     "- 只在当前 worktree 内写一次性 skill 提案：`.vela/skill-proposal.md`。",
     "- 不要直接写工作树外目录、全局 skill 目录或仓库级资产目录；这些位置由 Vela API 负责提升和落盘。",
-    "- 提案写完后，如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，调用 `POST /api/tasks/<taskId>/skill-proposals/promote` 提升为 Vela 仓库级 skill 资产。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
-    "- 如果 Vela API 不可用，报告 `.vela/skill-proposal.md` 已写好但未提升，不要声称已沉淀为仓库级 skill。",
+    "- 提案写完后，如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，只调用 `POST /api/tasks/<taskId>/artifact-gates/sync`；Vela 会在 sync 中把 `.vela/skill-proposal.md` 提升为仓库级 skill 资产。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
+    "- 不要直接调用 `/api/tasks/<taskId>/skill-proposals/promote`。云端 API 可能受 Cloudflare Access 保护，跨边界提升由 Vela sync 负责。",
+    "- 如果 Vela API 不可用，报告 `.vela/skill-proposal.md` 已写好但尚未同步提升，不要声称已沉淀为仓库级 skill。",
     "- 不要把 `.vela/plan.md`、`.vela/pr.md`、Vela task id、session id 或绝对 worktree 路径写进可复用 skill。",
     "- 如果无法验证新 skill 是否真的改进行为，明确标注为未验证提案，不要声称已验证。"
   ].join("\n");
@@ -369,7 +370,7 @@ function velaVerificationBeforeCompletionSkill(): string {
     "17. 写完 `.vela/pr.md` 后，必须触发 Vela artifact 同步并读取 snapshot：如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，对 `/api/tasks/<taskId>/artifact-gates/sync` 发起 `POST`，再读取 `/api/tasks/<taskId>/snapshot`。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
     "18. 只有 snapshot 的 `task.stage` 是 `pr_ready` 或 `pr_created`，且 `controls.canCreatePr` 为 true 或已有 `pr.url`，才可以说 Vela 创建 PR 按钮/查看 PR 按钮应出现。",
     "19. 如果 snapshot 未到 `pr_ready`，先根据返回的 artifacts、verify、pr 和 workflow warning 修复缺口；仍无法推进时，用 OpenCode `question` 报告具体阻塞。不要把“代码和测试完成”说成 Vela 任务完成。",
-    "20. 确认 snapshot 达到 `pr_ready` 或 `pr_created` 后，交付后反哺是 Gate 4：必须总是用 OpenCode `question` 问用户是否沉淀为 skill。换言之，必须用 OpenCode `question` 问用户是否沉淀为 skill，不能用 assistant 文本替代。选项必须至少包含：label: `沉淀为 skill`; description: `将本次可复用方法写成 .vela/skill-proposal.md，并交给 Vela API 提升为仓库级资产。`；label: `不沉淀`; description: `本次不创建 skill，只保留 PR 交付。`。如果 snapshot 仍是 `executing`、`needs_repair` 或 `prReadyGate.ready=false`，禁止进入 Gate 4；先修复 PR-ready 缺口。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，用户不同意则不沉淀。",
+    "20. 确认 snapshot 达到 `pr_ready` 或 `pr_created` 后，交付后反哺是 Gate 4：必须总是用 OpenCode `question` 问用户是否沉淀为 skill。换言之，必须用 OpenCode `question` 问用户是否沉淀为 skill，不能用 assistant 文本替代。选项必须至少包含：label: `沉淀为 skill`; description: `将本次可复用方法写成 .vela/skill-proposal.md，并通过 artifact sync 交给 Vela 提升为仓库级资产。`；label: `不沉淀`; description: `本次不创建 skill，只保留 PR 交付。`。如果 snapshot 仍是 `executing`、`needs_repair` 或 `prReadyGate.ready=false`，禁止进入 Gate 4；先修复 PR-ready 缺口。这个问题不阻塞 PR-ready 或 PR 创建；用户同意后加载 `superpowers/writing-skills` 并写 `.vela/skill-proposal.md`，随后调用 artifact sync；用户不同意则不沉淀。",
     "",
     "不要 push、merge 或创建 PR。Vela API/UI 负责 PR 创建。"
   ].join("\n");
