@@ -486,6 +486,23 @@ describe("OpenCode runner adapter", () => {
       always: ["git push *"],
       metadata: { command: "git push" }
     });
+
+    expect(
+      translateOpenCodeEvent({
+        directory: "/tmp/worktree",
+        payload: {
+          type: "permission.replied",
+          properties: {
+            requestID: "perm_1",
+            sessionID: "ses_1"
+          }
+        }
+      })
+    ).toEqual({
+      type: "permission_replied",
+      sessionId: "ses_1",
+      permissionId: "perm_1"
+    });
   });
 
   it("translates OpenCode tool, question, and session status events into Vela runtime events", () => {

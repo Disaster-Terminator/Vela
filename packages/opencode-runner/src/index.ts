@@ -497,6 +497,11 @@ export type VelaOpenCodeEvent =
       metadata: Record<string, unknown>;
     }
   | {
+      type: "permission_replied";
+      sessionId: string;
+      permissionId: string;
+    }
+  | {
       type: "runtime_event";
       eventType: string;
       sessionId: string;
@@ -543,6 +548,15 @@ export function translateOpenCodeEvent(event: OpenCodeGlobalEvent): VelaOpenCode
       patterns: Array.isArray(properties.patterns) ? properties.patterns.map(String) : [],
       always: Array.isArray(properties.always) ? properties.always.map(String) : [],
       metadata: isRecord(properties.metadata) ? properties.metadata : {}
+    };
+  }
+
+  if (eventType === "permission.replied") {
+    const permissionId = typeof properties.requestID === "string" ? properties.requestID : requireString(properties.id, "id");
+    return {
+      type: "permission_replied",
+      sessionId: requireString(properties.sessionID, "sessionID"),
+      permissionId
     };
   }
 

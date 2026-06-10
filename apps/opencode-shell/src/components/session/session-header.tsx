@@ -220,6 +220,24 @@ export function SessionHeader() {
     setVelaSnapshotStatus(snapshot ? "ready" : "error")
   }
 
+  function applyVelaTaskActionResult(task: VelaTaskSnapshot["task"] | undefined) {
+    if (!task) return
+    setVelaSnapshot((snapshot) =>
+      snapshot
+        ? {
+            ...snapshot,
+            task,
+            controls: {
+              ...snapshot.controls,
+              canCreatePr: false,
+              canRepairPr: false,
+              canRepairTask: false,
+            },
+          }
+        : snapshot,
+    )
+  }
+
   async function runVelaTaskActionFromTitlebar() {
     const source = velaPrSource()
     const action = velaTaskAction()
@@ -229,6 +247,7 @@ export function SessionHeader() {
       if (action.kind === "create") {
         const result = await createVelaPullRequest(source.apiUrl, source.taskId)
         if (!result?.pr) throw new Error("PR 创建失败")
+        applyVelaTaskActionResult(result.task)
         await refreshVelaTaskAction()
         showToast({
           variant: "success",
@@ -242,6 +261,7 @@ export function SessionHeader() {
           ? await repairVelaPullRequest(source.apiUrl, source.taskId)
           : await repairVelaTask(source.apiUrl, source.taskId)
         if (!result?.accepted) throw new Error(`${action.label}请求失败`)
+        applyVelaTaskActionResult(result.task)
         await refreshVelaTaskAction()
         showToast({
           variant: "success",

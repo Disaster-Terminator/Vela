@@ -24,7 +24,7 @@ import {
   prHandoffSourceMarkdown,
   runtimeTimelineFromEvents
 } from "@vela/core";
-import { createSqliteStorage, type QuestionRequestRecord, type SqliteStorage } from "@vela/storage";
+import { createSqliteStorage, type PermissionRequestRecord, type QuestionRequestRecord, type SqliteStorage } from "@vela/storage";
 import {
   buildVelaArtifactWorkspace,
   buildVelaOpenCodeProfileFiles,
@@ -531,9 +531,37 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
       if (!task) return taskNotFound(reply);
       const binding = storage.getRuntimeBinding(task.id);
       if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
-      await options.runtimeAdapter?.respondPermission(binding, request.params.permissionId, request.body);
-      appendEvent(storage, task.id, "permission_resolved", task.stage, { permissionId: request.params.permissionId, reply: request.body.reply });
-      return { accepted: true };
+      const record = matchedStoredPermissionRequestRecord(storage, task.id, request.params.permissionId);
+      let runtimeResponded = false;
+      let stale = false;
+      let runtimeError: string | undefined;
+      try {
+        await options.runtimeAdapter?.respondPermission(binding, request.params.permissionId, request.body);
+        runtimeResponded = true;
+      } catch (error) {
+        runtimeError = formatUnknownError(error);
+        appendEvent(storage, task.id, "runtime_event", task.stage, {
+          subtype: "permission_reply_failed",
+          permissionId: request.params.permissionId,
+          error: runtimeError
+        });
+        if (!isStalePermissionNotFoundError(error)) {
+          return reply.code(502).send({ error: runtimeError, code: "PERMISSION_REPLY_FAILED" });
+        }
+        stale = true;
+      }
+      resolveStoredPermissionRequest(storage, record, {
+        status: request.body.reply === "reject" ? "rejected" : "approved",
+        response: request.body.reply
+      });
+      appendEvent(storage, task.id, "permission_resolved", task.stage, {
+        permissionId: request.params.permissionId,
+        reply: request.body.reply,
+        runtimeResponded,
+        stale,
+        ...(runtimeError ? { runtimeError } : {})
+      });
+      return { accepted: true, runtimeResponded, ...(stale ? { stale } : {}), ...(runtimeError ? { runtimeError } : {}) };
     }
   );
 
@@ -701,21 +729,47 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
     const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
-    if (task.stage !== "pr_ready" && task.stage !== "pr_created") return reply.code(409).send({ error: "task is not ready for PR" });
-    const existing = latestArtifactPayload<PrArtifact>(storage, task.id, "pr_artifact");
+    const synced = syncArtifacts(storage, task, options);
+    const currentTask = synced.task;
+    const existing = latestArtifactPayload<PrArtifact>(storage, currentTask.id, "pr_artifact");
     if (existing) return { pr: existing };
-    const binding = storage.getRuntimeBinding(task.id);
+    if (currentTask.stage !== "pr_ready" && currentTask.stage !== "pr_created") {
+      const snapshot = taskSnapshot(storage, options, currentTask);
+      const repairReason = latestRepairReason(storage.listEvents(currentTask.id));
+      const code =
+        repairReason === "plugin_verification_failed"
+          ? "TASK_VERIFICATION_FAILED"
+          : currentTask.stage === "needs_repair" && snapshot.controls.canRepairPr
+            ? "PR_READY_GATE_FAILED"
+            : "TASK_NOT_PR_READY";
+      return reply.code(409).send({
+        error: "task is not ready for PR",
+        code,
+        task: currentTask,
+        prReadyGate: snapshot.prReadyGate
+      });
+    }
+    const snapshot = taskSnapshot(storage, options, currentTask);
+    if (!snapshot.controls.canCreatePr) {
+      const updated = storage.updateTaskStage(currentTask.id, "needs_repair", new Date().toISOString());
+      appendEvent(storage, currentTask.id, "stage_transitioned", "needs_repair", {
+        reason: "pr_ready_gate_failed_before_pr",
+        gateReasons: snapshot.prReadyGate.reasons
+      });
+      return reply.code(409).send({ error: "task is not ready for PR", code: "PR_READY_GATE_FAILED", task: updated, prReadyGate: snapshot.prReadyGate });
+    }
+    const binding = storage.getRuntimeBinding(currentTask.id);
     if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
     if (hasFailedPluginVerificationStatus(binding.worktree.path)) {
-      const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed_before_pr" });
+      const updated = storage.updateTaskStage(currentTask.id, "needs_repair", new Date().toISOString());
+      appendEvent(storage, currentTask.id, "stage_transitioned", "needs_repair", { reason: "plugin_verification_failed_before_pr" });
       return reply.code(409).send({ error: "task verification failed", code: "TASK_VERIFICATION_FAILED", task: updated });
     }
-    const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+    const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, currentTask.id, "pr_handoff");
     const handoffFailure = prHandoffVerificationFailureReason(handoff);
     if (handoffFailure) {
-      const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
-      appendEvent(storage, task.id, "stage_transitioned", "needs_repair", { reason: "pr_handoff_verification_failed_before_pr", detail: handoffFailure });
+      const updated = storage.updateTaskStage(currentTask.id, "needs_repair", new Date().toISOString());
+      appendEvent(storage, currentTask.id, "stage_transitioned", "needs_repair", { reason: "pr_handoff_verification_failed_before_pr", detail: handoffFailure });
       return reply.code(409).send({ error: "task verification failed", code: "TASK_VERIFICATION_FAILED", task: updated });
     }
     if (!options.createPr) return reply.code(501).send({ error: "PR provider is not configured", code: "PR_PROVIDER_NOT_CONFIGURED" });
@@ -728,16 +782,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     };
     try {
       const pr = await options.createPr({
-        task,
+        task: currentTask,
         binding,
         prHandoff: handoff,
-        changeArtifact: latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary") ?? emptyChangeArtifact(binding.worktree.baseSha),
-        verifyReport: latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report") ?? emptyVerifyReport(binding.worktree.path),
+        changeArtifact: latestArtifactPayload<ChangeArtifact>(storage, currentTask.id, "change_summary") ?? emptyChangeArtifact(binding.worktree.baseSha),
+        verifyReport: latestArtifactPayload<VerifyReport>(storage, currentTask.id, "verify_report") ?? emptyVerifyReport(binding.worktree.path),
         request: prRequest
       });
-      storage.saveArtifact({ taskId: task.id, kind: "pr_artifact", payload: pr });
-      const updated = storage.updateTaskStage(task.id, "pr_created", new Date().toISOString());
-      appendEvent(storage, task.id, "pr_created", updated.stage, pr);
+      storage.saveArtifact({ taskId: currentTask.id, kind: "pr_artifact", payload: pr });
+      const updated = storage.updateTaskStage(currentTask.id, "pr_created", new Date().toISOString());
+      appendEvent(storage, currentTask.id, "pr_created", updated.stage, pr);
       return { pr, task: updated };
     } catch (error) {
       return reply.code(502).send({ error: formatUnknownError(error), code: "PR_CREATE_FAILED" });
@@ -1017,6 +1071,8 @@ function syncArtifacts(storage: SqliteStorage, task: Task, options: BuildApiAppO
   const prSynced = syncPrHandoffArtifact(storage, latestTask, options);
   const failedHandoffVerification = syncFailedPrHandoffVerificationStatus(storage, prSynced.task);
   if (failedHandoffVerification.synced) return { synced: true, task: failedHandoffVerification.task };
+  const prReadyRegression = syncPrReadyGateRegression(storage, failedHandoffVerification.task, options);
+  if (prReadyRegression.synced) return { synced: true, task: prReadyRegression.task };
   const promoted = promotePrReadyWhenArtifactsComplete(storage, failedHandoffVerification.task, options);
   if (promoted.synced) return { synced: true, task: promoted.task };
   const incompletePrDelivery = syncIncompletePrDeliveryAttempt(storage, promoted.task, options);
@@ -1074,6 +1130,8 @@ function syncFailedPrHandoffVerificationStatus(storage: SqliteStorage, task: Tas
 }
 
 function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
+  if (task.stage === "pr_ready" || task.stage === "pr_created") return { synced: false, task };
+  if (requiresExplicitPrRepair(storage, task)) return { synced: false, task };
   const binding = storage.getRuntimeBinding(task.id);
   if (!binding) return { synced: false, task };
   const workspace = buildVelaArtifactWorkspace(task.id);
@@ -1100,8 +1158,40 @@ function syncPrHandoffArtifact(storage: SqliteStorage, task: Task, options: Buil
   return { synced: true, task };
 }
 
+function syncPrReadyGateRegression(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
+  if (task.stage !== "pr_ready") return { synced: false, task };
+  const binding = storage.getRuntimeBinding(task.id);
+  const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
+  const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
+  const handoff = latestArtifactPayload<PrHandoffArtifact>(storage, task.id, "pr_handoff");
+  const gate = prReadyGateForTask(storage, task, options, {
+    binding,
+    prHandoff: handoff,
+    verify,
+    change,
+    failedPluginVerification: Boolean(binding && hasFailedPluginVerificationStatus(binding.worktree.path)),
+    failedPrHandoffVerification: Boolean(prHandoffVerificationFailureReason(handoff)),
+    hasVerificationEvidence: verify?.status === "passed" || (binding ? hasPassedPluginVerificationStatus(binding.worktree.path) : false)
+  });
+  if (gate.ready) return { synced: false, task };
+  const updated = storage.updateTaskStage(task.id, "needs_repair", new Date().toISOString());
+  finishCurrentExecutionRun(storage, updated, "failed", "pr_ready_gate_regressed");
+  appendEvent(storage, task.id, "stage_transitioned", "needs_repair", {
+    reason: "pr_ready_gate_regressed",
+    gateReasons: gate.reasons
+  });
+  return { synced: true, task: updated };
+}
+
+function requiresExplicitPrRepair(storage: SqliteStorage, task: Task) {
+  if (task.stage !== "needs_repair") return false;
+  const reason = latestRepairReason(storage.listEvents(task.id));
+  return reason === "pr_ready_gate_regressed" || reason === "pr_ready_gate_failed_before_pr";
+}
+
 function promotePrReadyWhenArtifactsComplete(storage: SqliteStorage, task: Task, options: BuildApiAppOptions) {
   if (!["planning", "plan_ready", "executing", "verifying", "verified", "needs_repair"].includes(task.stage)) return { synced: false, task };
+  if (requiresExplicitPrRepair(storage, task)) return { synced: false, task };
   if (hasPendingRuntimeInteraction(storage, task)) return { synced: false, task };
   const change = latestArtifactPayload<ChangeArtifact>(storage, task.id, "change_summary");
   const verify = latestArtifactPayload<VerifyReport>(storage, task.id, "verify_report");
@@ -1221,7 +1311,7 @@ function taskRepair(task: Task, events: TaskEvent[], runtimeBinding: TaskRuntime
       message: `OpenCode 会话发生异常，当前执行已停止并进入修复态：${message}`
     };
   }
-  if (repairReason === "pr_delivery_gate_failed") {
+  if (repairReason === "pr_delivery_gate_failed" || repairReason === "pr_ready_gate_regressed" || repairReason === "pr_ready_gate_failed_before_pr") {
     return {
       reason: repairReason,
       message: "已检测到 PR handoff，但 PR-ready gate 未通过；请用修复 PR 继续补齐测试、验证或 handoff。"
@@ -1287,7 +1377,12 @@ function startTaskRepairExecution(storage: SqliteStorage, task: Task, binding: T
 }
 
 function taskRepairPrompt(repair: { reason: string; message: string }, gate: PrReadyGate | undefined) {
-  if (repair.reason === "pr_delivery_gate_failed" || repair.reason === "plugin_verification_failed") {
+  if (
+    repair.reason === "pr_delivery_gate_failed" ||
+    repair.reason === "pr_ready_gate_regressed" ||
+    repair.reason === "pr_ready_gate_failed_before_pr" ||
+    repair.reason === "plugin_verification_failed"
+  ) {
     return prRepairPrompt(gate);
   }
   return [
@@ -1576,6 +1671,29 @@ function resolveStoredQuestionReject(storage: SqliteStorage, record: QuestionReq
   });
 }
 
+function matchedStoredPermissionRequestRecord(storage: SqliteStorage, taskId: string, backendPermissionId: string): PermissionRequestRecord | undefined {
+  return [...storage.listPermissionRequests(taskId)]
+    .reverse()
+    .find((permission) => permission.backendPermissionId === backendPermissionId && permission.status === "pending");
+}
+
+function resolveStoredPermissionRequest(
+  storage: SqliteStorage,
+  record: PermissionRequestRecord | undefined,
+  input: { status: "approved" | "rejected"; response: string; resolvedAt?: string }
+): void {
+  if (!record) return;
+  storage.resolvePermissionRequest(record.id, {
+    status: input.status,
+    response: input.response,
+    resolvedAt: input.resolvedAt ?? new Date().toISOString()
+  });
+}
+
+function isStalePermissionNotFoundError(error: unknown) {
+  return /Permission request not found|permission request not found|permission.*not found/i.test(formatUnknownError(error));
+}
+
 function syncStoredQuestionRepliesFromEvents(storage: SqliteStorage, task: Task): void {
   const repliesByQuestionId = new Map<string, { answers: string[][]; createdAt: string }>();
   for (const event of storage.listEvents(task.id)) {
@@ -1716,6 +1834,8 @@ async function acceptPilotPlanExecution(storage: SqliteStorage, options: BuildAp
 
 function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event: VelaOpenCodeEvent, matchedQuestionRecord?: QuestionRequestRecord) {
   if (event.type === "permission_requested") {
+    const existing = matchedStoredPermissionRequestRecord(storage, task.id, event.permissionId);
+    if (existing) return { permissionId: event.permissionId };
     storage.createPermissionRequest({
       id: randomUUID(),
       taskId: task.id,
@@ -1732,6 +1852,17 @@ function appendTranslatedOpenCodeEvent(storage: SqliteStorage, task: Task, event
       permission: event.permission,
       patterns: event.patterns,
       metadata: event.metadata
+    });
+    return { permissionId: event.permissionId };
+  }
+  if (event.type === "permission_replied") {
+    resolveStoredPermissionRequest(storage, matchedStoredPermissionRequestRecord(storage, task.id, event.permissionId), {
+      status: "approved",
+      response: "resolved"
+    });
+    appendEvent(storage, task.id, "permission_resolved", task.stage, {
+      permissionId: event.permissionId,
+      source: "opencode_runtime"
     });
     return { permissionId: event.permissionId };
   }
@@ -1942,7 +2073,7 @@ function prReadyGateForTask(
   }
 ): PrReadyGate {
   const reasons: PrReadyGateReason[] = [];
-  const deliveryAlreadyReady = task.stage === "pr_ready" || task.stage === "pr_created";
+  const deliveryAlreadyReady = task.stage === "pr_ready" || task.stage === "pr_created" || isPostDeliveryRepairState(storage, task);
   const pendingQuestion = !deliveryAlreadyReady && storage.listQuestionRequests(task.id).some((item) => item.status === "pending");
   const pendingPermission = !deliveryAlreadyReady && storage.listPermissionRequests(task.id).some((item) => item.status === "pending");
   const commitSha = input.binding ? currentWorktreeHeadAfterBase(input.binding, options) : undefined;
@@ -1969,6 +2100,12 @@ function prReadyGateForTask(
     ...(commitSha ? { commitSha } : {}),
     ...(input.prHandoff?.commitSha ? { handoffCommitSha: input.prHandoff.commitSha } : {})
   };
+}
+
+function isPostDeliveryRepairState(storage: SqliteStorage, task: Task) {
+  if (task.stage !== "needs_repair") return false;
+  const reason = latestRepairReason(storage.listEvents(task.id));
+  return reason === "pr_ready_gate_regressed" || reason === "pr_ready_gate_failed_before_pr";
 }
 
 function trackedTestEvidenceForTask(
