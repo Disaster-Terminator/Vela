@@ -1,22 +1,25 @@
-# Vela OpenCode Profile Configuration
+# Vela OpenCode Profile 配置
 
-## Boundary
+## 边界
 
-Vela owns the OpenCode profile root and runtime lifecycle. OpenCode owns the
-provider, model, and credential format inside that profile.
+Vela 拥有隔离的 OpenCode profile root 和运行时生命周期。OpenCode 拥有该 profile 内的 provider、model、credential 格式和 session 语义。
 
-Vela's OpenCode profile owns only OpenCode-native workflow configuration:
-agents, commands, permissions, plugins, providers, and model defaults.
+Vela 只把工作流配置写成 OpenCode 原生能力：
 
-If a workflow rule can be represented as OpenCode agent, command, permission,
-or plugin behavior, represent it there instead of in Vela API prompt packets.
+- agents
+- commands
+- permissions
+- plugins
+- provider / model 元数据
+
+如果一个工作流规则可以表达为 OpenCode agent、command、permission 或 plugin 行为，就优先放在那里，而不是塞进 Vela API 拼接的 prompt 包。
 
 ```txt
 Vela:
   .opencode/vela profile root
-  managed vs attached server lifecycle
+  managed / attached OpenCode server lifecycle
   task -> worktree -> OpenCode session binding
-  generated agents, commands, permissions, and plugins
+  generated agents, commands, permissions, plugins
   verification and PR gates
 
 OpenCode:
@@ -28,34 +31,30 @@ OpenCode:
   provider connection and custom provider UI
 ```
 
-Do not add another Vela-specific provider credential format. If a provider can
-be represented by OpenCode's `opencode.json`, represent it there.
+不要新增 Vela 专属 provider credential 格式。只要 OpenCode 的 `opencode.json` 能表达，就沿用 OpenCode 的格式。
 
-## Effective Local Paths
+## 本地路径含义
 
-Vela keeps five path meanings separate:
+Vela 把几类路径分开处理：
 
 ```txt
-velaRuntimeRoot      Vela API database and control-state files
-taskWorktreeRoot     task repository checkouts used as OpenCode cwd
-taskArtifactRoot     worktree-local .vela directory for agent artifacts
+velaRuntimeRoot      Vela API 数据库和控制状态文件
+taskWorktreeRoot     任务仓库 checkout，用作 OpenCode cwd
+taskArtifactRoot     agent 产物根；任务内稳定产物仍是 cwd-relative .vela/*
 opencodeProfileRoot  OpenCode XDG config/data/state/cache
-liveRunRoot          isolated headed/headless acceptance evidence
+liveRunRoot          live 验收运行证据
 ```
 
-The agent-facing artifact contract is cwd-relative only:
+Agent 面向的产物合约只使用工作树相对路径：
 
 ```txt
 .vela/plan.md
 .vela/pr.md
 ```
 
-Do not write or read task artifacts from nested `.vela/tasks/<taskId>/...`
-paths inside the worktree. The task id is already expressed by the task binding
-and OpenCode cwd.
+不要让 Agent 读写 worktree 内部的嵌套 `.vela/tasks/<taskId>/...` 路径。任务 ID 已经由 Vela task binding 和 OpenCode cwd 表达。
 
-`pnpm run dev:runtime` calls `buildVelaOpenCodeProfileEnv()` and redirects
-OpenCode into the Vela-owned profile:
+`pnpm run dev:runtime` 会调用 `buildVelaOpenCodeProfileEnv()`，把 Vela 启动的 OpenCode 进程重定向到隔离 profile：
 
 ```txt
 VELA_OPENCODE_PROFILE_ROOT=.opencode/vela
@@ -67,80 +66,102 @@ OPENCODE_CONFIG_DIR=.opencode/vela/xdg/config/opencode
 OPENCODE_DISABLE_PROJECT_CONFIG=true
 ```
 
-The default provider config is therefore:
+默认 provider 配置文件是：
 
 ```txt
 .opencode/vela/xdg/config/opencode/opencode.json
 ```
 
-Provider key files referenced with `{file:...}` are resolved from that same
-directory unless OpenCode is given an absolute path.
+`{file:...}` 形式的 provider key file 相对于这个 OpenCode config 目录解析，除非 OpenCode 收到的是绝对路径。
 
-## Diagnostics
+## fresh clone 恢复
 
-Use the read-only doctor:
+fresh clone 后，推荐路径是：
+
+```bash
+pnpm install --frozen-lockfile
+cp .env.example .env
+pnpm run opencode:sync-env
+pnpm run opencode:doctor
+pnpm run smoke:dev-runtime:start -- --timeout-ms 60000
+```
+
+`.env` 中至少需要设置：
+
+```txt
+VELA_SANDBOX_REPO_PATH
+VELA_OPENCODE_PROVIDER
+VELA_LITELLM_BASE_URL
+VELA_LITELLM_API_KEY
+VELA_OPENCODE_MODEL
+VELA_OPENCODE_MODELS
+```
+
+`pnpm run opencode:sync-env` 是公开仓库内唯一的 fresh-clone profile 生成入口。它会读取 `.env`，生成 Vela-owned OpenCode profile，并把 provider key 写成 profile 内的本地 key file。`opencode.json` 只保存 `{file:...}` 引用，不保存明文 key。
+
+如果 `packages/core/dist` 或 `packages/opencode-runner/dist` 不存在，生成脚本会先执行最小构建，再写入 workflow agents/plugins/skills。
+
+## 模型配置规则
+
+Vela 不维护模型 fallback chain，也不读取其他产品或个人机器上的模型环境变量作为隐式默认值。
+
+模型来源只有两类：
+
+1. `opencode.json` 中的 `model` 字段。
+2. 显式设置的 `VELA_OPENCODE_MODEL` runtime override。
+
+`pnpm run opencode:sync-env` 生成 fresh profile 时要求 `.env` 中存在 `VELA_OPENCODE_MODEL`。生成完成后，该模型会写入 `.opencode/vela/xdg/config/opencode/opencode.json`。
+
+运行时如果继续保留 `VELA_OPENCODE_MODEL`，它是显式覆盖；如果移除该变量，则 Vela API 会读取 profile 里的 `opencode.json` model。浏览器内模型选择只应该作为当前 shell 的用户操作，不应该被 Vela 当作任务默认模型。
+
+## 诊断
+
+只读检查当前 profile：
 
 ```bash
 pnpm run opencode:doctor
 ```
 
-The doctor prints the effective profile path, config path, provider IDs, model
-IDs, base URLs, and key fingerprints. It never prints full secret values.
-It must not generate or refresh the profile by default. To explicitly refresh
-the Vela workflow files in the local profile, use:
+doctor 会输出：
+
+- profile path
+- config path
+- provider IDs
+- model IDs
+- base URLs
+- key file 指纹
+- 是否存在浏览器模型选择风险
+
+doctor 不能默认生成或刷新 profile，也不能输出完整密钥。
+
+显式刷新 Vela workflow 文件：
 
 ```bash
 pnpm run opencode:refresh -- --skip-dispose
 ```
 
-## Development Shell UI
+## 开发 Shell UI
 
-The Vela task shell runs the vendored OpenCode app with `OPENCODE_CHANNEL=prod`
-by default so the stable Desktop chrome is visible in task mode. Do not hide
-large parts of the OpenCode UI by default; remove or proxy individual controls
-only after they are selected as Vela policy decisions.
+Vela task shell 默认以 `OPENCODE_CHANNEL=prod` 运行 vendored OpenCode app，让稳定 Desktop chrome 在 task mode 下可见。不要默认隐藏大块 OpenCode UI；只有在明确成为 Vela 产品策略后，才移除或代理单个控件。
 
-For local diagnostics that need the explicit debug launch flag, use either:
+需要显式打开 debug chrome 时，可以用：
 
 ```bash
 pnpm run dev:runtime -- --repo <target-repo> --web --opencode-shell-chrome
 ```
 
-or:
+或：
 
 ```bash
 VELA_OPENCODE_SHELL_CHROME=1 pnpm run dev:runtime -- --repo <target-repo> --web
 ```
 
-When enabled, Vela shell links include `vela_debug_chrome=1` and the vendored
-OpenCode app receives `VITE_VELA_SHOW_OPENCODE_CHROME=true`.
+启用后，Vela shell 链接会包含 `vela_debug_chrome=1`，vendored OpenCode app 会收到 `VITE_VELA_SHOW_OPENCODE_CHROME=true`。
 
-## Import And Refresh
+## 不要做什么
 
-`scripts/sync-opencode-profile.mjs` is an explicit import/refresh helper, not a
-runtime configuration dependency. It may copy provider definitions and key file
-contents from an existing OpenCode profile into Vela's isolated profile, but
-after import the source profile is not read at runtime.
-
-The effective model is OpenCode's model selection. In Vela's normal runtime,
-leave `VELA_OPENCODE_MODEL` empty and configure the desired model in the
-Vela-owned OpenCode profile's `opencode.json` `model` field. `VELA_OPENCODE_MODEL`
-is only an explicit runtime override; Vela does not own a model fallback chain
-and does not read ARK or DSL model environment variables at runtime. Runtime
-overrides are not written back into `opencode.json`.
-
-The 5174 Vela task shell treats browser model selection as a user override only
-after the current task shell explicitly changes it. Historical workspace
-selection stored in browser local state is not a Vela task default.
-
-For local demos, pin the model by updating the ignored profile file:
-
-```json
-{
-  "model": "litellm-cloud/openai/deepseek-v4-flash"
-}
-```
-
-If a key rotates, refresh the Vela profile or update it through the OpenCode
-configuration surface. Do not hardcode source machine paths or source key names
-into Vela runtime code.
+- 不要把个人机器的 OpenCode 配置路径写进公开仓库。
+- 不要把 provider key、token、cookie、认证 header 或带密钥的 remote URL 写进文档。
+- 不要在云端 wrapper 里手写第二份 `opencode.json` 模板。
+- 不要新增 Vela 自定义 provider credential 格式。
+- 不要让 `.env` 中的过期模型值静默覆盖用户以为正在使用的 OpenCode profile model。
