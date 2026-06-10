@@ -15,6 +15,9 @@ import {
 
 type WorkspaceTab = "task" | "delivery" | "skills"
 type SkillFilter = "custom" | "builtIn"
+type SaveStatus =
+  | { kind: "artifact"; key: string; message: string }
+  | { kind: "skill"; key: string; message: string }
 
 export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   const source = createMemo(() => {
@@ -28,7 +31,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   const [selectedArtifactKey, setSelectedArtifactKey] = createSignal<string>()
   const [skillFilter, setSkillFilter] = createSignal<SkillFilter>("custom")
   const [selectedSkillKey, setSelectedSkillKey] = createSignal<string>()
-  const [saveMessage, setSaveMessage] = createSignal<string>()
+  const [saveStatus, setSaveStatus] = createSignal<SaveStatus>()
   let requestSeq = 0
 
   const deliveryFiles = createMemo(() => workspace()?.files.filter((file) => file.key === "plan" || file.key === "pr") ?? [])
@@ -39,6 +42,16 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   const selectedSkill = createMemo(
     () => visibleSkills().find((skill) => skillKey(skill) === selectedSkillKey()) ?? visibleSkills()[0],
   )
+  const artifactSaveMessage = createMemo(() => {
+    const status = saveStatus()
+    const key = selectedArtifact()?.key
+    return status?.kind === "artifact" && status.key === key ? status.message : undefined
+  })
+  const skillSaveMessage = createMemo(() => {
+    const status = saveStatus()
+    const skill = selectedSkill()
+    return status?.kind === "skill" && skill && status.key === skillKey(skill) ? status.message : undefined
+  })
 
   async function refreshWorkspace(options: { showLoading?: boolean } = {}) {
     const input = source()
@@ -64,32 +77,33 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   async function saveArtifact(file: VelaArtifactWorkspaceFile, content: string) {
     const input = source()
     if (!input) return
-    setSaveMessage("正在保存...")
+    setSaveStatus({ kind: "artifact", key: file.key, message: "正在保存..." })
     await saveVelaArtifactWorkspaceFile(input.apiUrl, input.taskId, file.key, content)
     await refreshWorkspace()
-    setSaveMessage("已保存")
+    setSaveStatus({ kind: "artifact", key: file.key, message: "已保存" })
   }
 
   async function saveSkill(skill: VelaSkillEntry, content: string) {
     const input = source()
     if (!input || !skill.editable) return
-    setSaveMessage("正在保存...")
+    const key = skillKey(skill)
+    setSaveStatus({ kind: "skill", key, message: "正在保存..." })
     if (skill.scope === "custom") {
       await saveVelaCustomSkill(input.apiUrl, skill.slug, content)
     }
     await refreshWorkspace()
-    setSaveMessage("已保存")
+    setSaveStatus({ kind: "skill", key, message: "已保存" })
   }
 
   async function deleteSkill(skill: VelaSkillEntry) {
     const input = source()
     if (!input || skill.scope !== "custom") return
     if (!window.confirm(`删除自定义 skill「${skill.title}」？`)) return
-    setSaveMessage("正在删除...")
+    setSaveStatus({ kind: "skill", key: skillKey(skill), message: "正在删除..." })
     await deleteVelaCustomSkill(input.apiUrl, skill.slug)
     setSelectedSkillKey(undefined)
     await refreshWorkspace()
-    setSaveMessage("已删除")
+    setSaveStatus(undefined)
   }
 
   createEffect(() => {
@@ -169,7 +183,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
                   files={deliveryFiles()}
                   selected={selectedArtifact()}
                   selectedKey={selectedArtifactKey()}
-                  saveMessage={saveMessage()}
+                  saveMessage={artifactSaveMessage()}
                   onSelect={setSelectedArtifactKey}
                   onSave={saveArtifact}
                 />
@@ -180,7 +194,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
                   library={skillLibrary()}
                   selected={selectedSkill()}
                   selectedKey={selectedSkillKey()}
-                  saveMessage={saveMessage()}
+                  saveMessage={skillSaveMessage()}
                   visibleSkills={visibleSkills()}
                   onFilter={setSkillFilter}
                   onSelect={setSelectedSkillKey}

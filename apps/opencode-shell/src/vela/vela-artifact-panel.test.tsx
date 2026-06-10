@@ -39,11 +39,18 @@ function skillLibraryResponse(custom: unknown[] = []) {
   }
 }
 
-function installFetch(customSkills: () => unknown[]) {
+function installFetch(customSkills: () => unknown[], options: { onDelete?: () => void } = {}) {
   const calls: string[] = []
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push(url)
+    if (init?.method === "DELETE" && url.includes("/api/skills/custom/")) {
+      options.onDelete?.()
+      return new Response(JSON.stringify({ deleted: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    }
     if (url.includes("/api/skills")) {
       return new Response(JSON.stringify(skillLibraryResponse(customSkills())), {
         status: 200,
@@ -146,6 +153,46 @@ describe("VelaArtifactPanel skills", () => {
     await waitFor(() => {
       expect(host.textContent).toContain("自定义 1")
       expect(host.textContent).toContain("New Skill")
+    })
+  })
+
+  it("does not leak deleted status into the built-in skill preview", async () => {
+    installResizeObserver()
+    vi.stubGlobal("confirm", vi.fn(() => true))
+    let customSkills: unknown[] = [
+      {
+        scope: "custom",
+        slug: "old-skill",
+        title: "Old Skill",
+        path: "/repo/delivery-skills/old-skill.md",
+        editable: true,
+        content: "# Old Skill",
+      },
+    ]
+    installFetch(() => customSkills, {
+      onDelete: () => {
+        customSkills = []
+      },
+    })
+    const host = document.createElement("div")
+    document.body.append(host)
+    render(() => <VelaArtifactPanel apiUrl="http://vela.test" taskId="task-1" />, host)
+
+    await waitFor(() => expect(host.textContent).toContain("Skills"))
+    const skillsTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => button.textContent?.includes("Skills"))
+    skillsTab?.click()
+    await waitFor(() => expect(host.textContent).toContain("Old Skill"))
+
+    const deleteButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("删除"))
+    deleteButton?.click()
+    await waitFor(() => expect(host.textContent).toContain("当前分类暂无 skill"))
+
+    const builtInTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => button.textContent?.includes("内置"))
+    builtInTab?.click()
+
+    await waitFor(() => {
+      expect(host.textContent).toContain("需求澄清")
+      expect(host.textContent).not.toContain("已删除")
     })
   })
 })
