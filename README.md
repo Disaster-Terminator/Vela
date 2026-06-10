@@ -164,5 +164,5 @@ packages/verifier        验证命令发现和执行
 packages/pr              GitHub PR provider
 
 scripts/                 dev runtime、live run、quality gate、OpenCode profile 工具
-docs/                    仓库工程文档
+docs/                    文档
 ```
