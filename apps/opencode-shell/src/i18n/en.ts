@@ -394,6 +394,9 @@ export const dict = {
   "context.stats.totalCost": "Total Cost",
   "context.stats.sessionCreated": "Session Created",
   "context.stats.lastActivity": "Last Activity",
+  "context.stats.latestLatency": "Latest Latency",
+  "context.stats.averageLatency": "Average Latency",
+  "context.stats.completedTurns": "Completed Turns",
 
   "context.usage.tokens": "Tokens",
   "context.usage.usage": "Usage",

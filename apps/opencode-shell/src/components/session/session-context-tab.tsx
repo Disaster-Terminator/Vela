@@ -218,8 +218,8 @@ export function SessionContextTab() {
       },
       {
         icon: "status-active",
-        label: language.t("context.stats.lastActivity"),
-        value: formatter().time(ctx()?.message.time.created),
+        label: language.t("context.stats.latestLatency"),
+        value: formatter().duration(metrics().latency.latestMs),
         accent: "warm" as const,
       },
     ],
@@ -474,6 +474,21 @@ export function SessionContextTab() {
               value={counts().assistant.toLocaleString(language.intl())}
             />
             <MetricRow icon="task" label={language.t("context.stats.sessionCreated")} value={formatter().time(info()?.time.created)} />
+            <MetricRow
+              icon="status-active"
+              label={language.t("context.stats.averageLatency")}
+              value={formatter().duration(metrics().latency.averageMs)}
+            />
+            <MetricRow
+              icon="review"
+              label={language.t("context.stats.completedTurns")}
+              value={metrics().latency.completedTurns.toLocaleString(language.intl())}
+            />
+            <MetricRow
+              icon="status-active"
+              label={language.t("context.stats.lastActivity")}
+              value={formatter().time(ctx()?.message.time.created)}
+            />
           </div>
         </div>
 

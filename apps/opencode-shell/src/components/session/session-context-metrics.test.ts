@@ -8,10 +8,13 @@ const assistant = (
   cost: number,
   providerID = "openai",
   modelID = "gpt-4.1",
+  parentID?: string,
+  time?: { created: number; completed?: number },
 ) => {
   return {
     id,
     role: "assistant",
+    parentID,
     providerID,
     modelID,
     cost,
@@ -24,16 +27,16 @@ const assistant = (
         write: tokens.write,
       },
     },
-    time: { created: 1 },
+    time: time ?? { created: 1 },
   } as unknown as Message
 }
 
-const user = (id: string) => {
+const user = (id: string, created = 1) => {
   return {
     id,
     role: "user",
     cost: 0,
-    time: { created: 1 },
+    time: { created },
   } as unknown as Message
 }
 
@@ -97,5 +100,30 @@ describe("getSessionContextMetrics", () => {
 
     expect(metrics.totalCost).toBe(0)
     expect(metrics.context).toBeUndefined()
+  })
+
+  test("computes latest and average completed response latency", () => {
+    const messages = [
+      user("u1", 1_000),
+      assistant("a1", { input: 20, output: 10, reasoning: 0, read: 0, write: 0 }, 0.1, "openai", "gpt-4.1", "u1", {
+        created: 1_100,
+        completed: 3_500,
+      }),
+      user("u2", 10_000),
+      assistant("a2", { input: 30, output: 20, reasoning: 0, read: 0, write: 0 }, 0.2, "openai", "gpt-4.1", "u2", {
+        created: 10_100,
+        completed: 11_000,
+      }),
+      user("u3", 20_000),
+      assistant("a3", { input: 40, output: 20, reasoning: 0, read: 0, write: 0 }, 0.3, "openai", "gpt-4.1", "u3", {
+        created: 20_100,
+      }),
+    ]
+
+    const metrics = getSessionContextMetrics(messages, [{ id: "openai", models: {} }])
+
+    expect(metrics.latency.completedTurns).toBe(2)
+    expect(metrics.latency.latestMs).toBe(1_000)
+    expect(metrics.latency.averageMs).toBe(1_750)
   })
 })

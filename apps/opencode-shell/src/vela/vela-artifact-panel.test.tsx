@@ -77,7 +77,7 @@ async function waitFor(assertion: () => void) {
       return
     } catch (error) {
       lastError = error
-      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
     }
   }
   throw lastError

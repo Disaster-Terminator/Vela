@@ -32,6 +32,11 @@ type Context = {
 type Metrics = {
   totalCost: number
   context: Context | undefined
+  latency: {
+    latestMs: number | undefined
+    averageMs: number | undefined
+    completedTurns: number
+  }
 }
 
 const tokenTotal = (msg: AssistantMessage) => {
@@ -47,10 +52,44 @@ const lastAssistantWithTokens = (messages: Message[]) => {
   }
 }
 
+const responseLatencies = (messages: Message[]) => {
+  const users = new Map<string, number>()
+  for (const msg of messages) {
+    if (msg.role !== "user") continue
+    users.set(msg.id, msg.time.created)
+  }
+
+  const byUser = new Map<string, { completed: number; duration: number }>()
+  for (const msg of messages) {
+    if (msg.role !== "assistant") continue
+
+    const parentID = msg.parentID
+    const started = parentID ? users.get(parentID) : undefined
+    const completed = msg.time.completed
+    if (started === undefined || typeof completed !== "number") continue
+    if (completed < started) continue
+
+    const previous = byUser.get(parentID)
+    if (previous && previous.completed >= completed) continue
+    byUser.set(parentID, { completed, duration: completed - started })
+  }
+
+  const completed = Array.from(byUser.values()).sort((left, right) => left.completed - right.completed)
+  const total = completed.reduce((sum, item) => sum + item.duration, 0)
+  const latest = completed.at(-1)
+
+  return {
+    latestMs: latest?.duration,
+    averageMs: completed.length ? Math.round(total / completed.length) : undefined,
+    completedTurns: completed.length,
+  }
+}
+
 const build = (messages: Message[] = [], providers: Provider[] = []): Metrics => {
   const totalCost = messages.reduce((sum, msg) => sum + (msg.role === "assistant" ? msg.cost : 0), 0)
+  const latency = responseLatencies(messages)
   const message = lastAssistantWithTokens(messages)
-  if (!message) return { totalCost, context: undefined }
+  if (!message) return { totalCost, context: undefined, latency }
 
   const provider = providers.find((item) => item.id === message.providerID)
   const model = provider?.models[message.modelID]
@@ -59,6 +98,7 @@ const build = (messages: Message[] = [], providers: Provider[] = []): Metrics =>
 
   return {
     totalCost,
+    latency,
     context: {
       message,
       provider,
