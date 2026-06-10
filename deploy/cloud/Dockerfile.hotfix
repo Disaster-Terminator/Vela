@@ -1,0 +1,8 @@
+FROM ghcr.io/disaster-terminator/vela-cloud:rehearsal-20260610
+
+RUN rm -rf /app/repos/conduit-realworld-example-app
+COPY conduit-realworld-example-app /app/repos/conduit-realworld-example-app
+COPY deploy/cloud/start-vela-cloud.sh /usr/local/bin/start-vela-cloud
+COPY deploy/cloud/vela-cloud-proxy.mjs /usr/local/bin/vela-cloud-proxy.mjs
+
+RUN chmod +x /usr/local/bin/start-vela-cloud

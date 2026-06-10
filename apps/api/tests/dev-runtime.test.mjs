@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   assertLoopbackPortAvailable,
@@ -41,7 +43,9 @@ import {
   refreshOpenCodeDev,
   resolveOpenCodeRefreshPlan
 } from "../../../scripts/opencode-refresh.mjs";
-import { buildProfileConfig, syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
+import { buildProfileConfig, configureOpenCodeProfileFromEnv, syncOpenCodeProfile } from "../../../scripts/sync-opencode-profile.mjs";
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const compatibleOpenCodeDataSchema = async () => ({
   dbPath: "/tmp/opencode.db",
@@ -251,7 +255,7 @@ describe("runtime dev launcher", () => {
       OPENCODE_DISABLE_EXTERNAL_SKILLS: "true",
       OPENCODE_ENABLE_QUESTION_TOOL: "true"
     });
-    expect(JSON.stringify(env)).not.toContain("/home/raystorm/gateway/litellm/.env");
+    expect(JSON.stringify(env)).not.toContain("/home/example/gateway/litellm/.env");
     expect(JSON.stringify(env)).not.toContain("UPSTREAM_API_KEY");
   });
 
@@ -396,12 +400,12 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(sourceConfigDir, "opencode.json"),
       JSON.stringify({
-        model: "litellm-cloud/openai/deepseek-v4-flash",
+        model: "metered/fast-model",
         provider: {
-          "litellm-cloud": {
-            name: "LiteLLM Cloud",
+          "metered": {
+            name: "Metered",
             options: { apiKey: "{file:.litellm_api_key}" },
-            models: { "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" } }
+            models: { "fast-model": { name: "fast-model" } }
           }
         }
       })
@@ -413,12 +417,12 @@ describe("runtime dev launcher", () => {
       sourceConfigDir,
       targetProfileRoot,
       hostConfigDir,
-      providers: ["litellm-cloud"],
-      directProvider: "litellm-cloud"
+      providers: ["metered"],
+      directProvider: "metered"
     });
 
     const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
-    expect(config.model).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(config.model).toBe("metered/fast-model");
     expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("source-profile-secret\n");
     expect(readFileSync(join(hostConfigDir, ".litellm_api_key"), "utf8")).toBe("source-profile-secret\n");
   });
@@ -427,8 +431,8 @@ describe("runtime dev launcher", () => {
     const config = buildProfileConfig(
       {
         provider: {
-          "litellm-cloud": {
-            name: "LiteLLM Cloud",
+          "metered": {
+            name: "Metered",
             options: { apiKey: "{file:.litellm_api_key}", baseURL: "http://localhost:4010/v1" },
             models: {
               deep: { name: "deep" }
@@ -436,15 +440,125 @@ describe("runtime dev launcher", () => {
           }
         }
       },
-      ["litellm-cloud"],
-      "litellm-cloud/openai/deepseek-v4-flash"
+      ["metered"],
+      "metered/fast-model"
     );
 
-    expect(config.model).toBe("litellm-cloud/openai/deepseek-v4-flash");
-    expect(config.provider["litellm-cloud"].models.deep.name).toBe("deep");
-    expect(config.provider["litellm-cloud"].models["openai/deepseek-v4-flash"]).toEqual({
-      name: "openai/deepseek-v4-flash"
+    expect(config.model).toBe("metered/fast-model");
+    expect(config.provider["metered"].models.deep.name).toBe("deep");
+    expect(config.provider["metered"].models["fast-model"]).toEqual({
+      name: "fast-model"
     });
+  });
+
+  it("builds the Vela OpenCode profile directly from runtime environment", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-env-"));
+    const targetProfileRoot = join(root, ".opencode/vela");
+    const envPath = join(root, ".env");
+
+    const result = configureOpenCodeProfileFromEnv({
+      root,
+      targetProfileRoot,
+      envPath,
+      provider: "test-provider",
+      baseURL: "http://127.0.0.1:4010/v1",
+      apiKey: "cloud-secret",
+      defaultModel: "test-provider/fast-model",
+      models: ["fast-model", "deep", "intentmux"]
+    });
+
+    const config = JSON.parse(readFileSync(result.targetConfigPath, "utf8"));
+    expect(config.model).toBe("test-provider/fast-model");
+    expect(config.provider["test-provider"].options).toMatchObject({
+      baseURL: "http://127.0.0.1:4010/v1",
+      apiKey: "{file:.litellm_api_key}"
+    });
+    expect(Object.keys(config.provider["test-provider"].models)).toEqual([
+      "fast-model",
+      "deep",
+      "intentmux"
+    ]);
+    expect(config.agent["vela-pilot"].mode).toBe("primary");
+    expect(config.plugin).toContain("./plugins/vela-workflow.mjs");
+    expect(readFileSync(join(targetProfileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("cloud-secret\n");
+    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_PROFILE_ROOT=.opencode/vela");
+    expect(JSON.stringify(config)).not.toContain("cloud-secret");
+  });
+
+  it("keeps cloud entrypoint on the shared OpenCode profile generator", () => {
+    const script = readFileSync(join(projectRoot, "deploy/cloud/start-vela-cloud.sh"), "utf8");
+    expect(script).toContain("scripts/sync-opencode-profile.mjs");
+    expect(script).not.toContain("OPENCODE_CONFIG_PATH");
+    expect(script).not.toContain("fs.writeFileSync(process.env.OPENCODE_CONFIG_PATH");
+    expect(script).not.toContain("Disaster-Terminator");
+    expect(script).not.toContain("raystorm.me");
+    expect(script).not.toContain("deepseek-v4-flash");
+  });
+
+  it("loads .env when syncing the OpenCode profile from runtime environment", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-cli-env-"));
+    const profileRoot = join(root, ".opencode/vela");
+    const envPath = join(root, ".env");
+    writeFileSync(
+      envPath,
+      [
+        "VELA_OPENCODE_PROVIDER=test-provider",
+        "VELA_LITELLM_BASE_URL=http://127.0.0.1:4010/v1",
+        "VELA_LITELLM_API_KEY=env-file-secret",
+        "VELA_OPENCODE_MODEL=test-provider/fast-model",
+        "VELA_OPENCODE_MODELS=fast-model,deep"
+      ].join("\n")
+    );
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        join(projectRoot, "scripts/sync-opencode-profile.mjs"),
+        "--from-env",
+        "--target-profile-root",
+        profileRoot,
+        "--env",
+        envPath
+      ],
+      {
+        cwd: projectRoot,
+        env: { ...process.env, VELA_OPENCODE_MODEL: "test-provider/wrong-inherited-model" },
+        encoding: "utf8"
+      }
+    );
+
+    expect(result.status).toBe(0);
+    const config = JSON.parse(readFileSync(join(profileRoot, "xdg/config/opencode/opencode.json"), "utf8"));
+    expect(config.model).toBe("test-provider/fast-model");
+    expect(config.provider["test-provider"].models).toHaveProperty("deep");
+    expect(readFileSync(join(profileRoot, "xdg/config/opencode/.litellm_api_key"), "utf8")).toBe("env-file-secret\n");
+    expect(readFileSync(envPath, "utf8")).toContain("VELA_OPENCODE_MODEL=test-provider/fast-model");
+  });
+
+  it("requires an explicit model when syncing the OpenCode profile from env", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-cli-env-missing-model-"));
+    const envPath = join(root, ".env");
+    writeFileSync(
+      envPath,
+      [
+        "VELA_OPENCODE_PROVIDER=test-provider",
+        "VELA_LITELLM_BASE_URL=http://127.0.0.1:4010/v1",
+        "VELA_LITELLM_API_KEY=env-file-secret"
+      ].join("\n")
+    );
+
+    const result = spawnSync(
+      process.execPath,
+      [join(projectRoot, "scripts/sync-opencode-profile.mjs"), "--from-env", "--env", envPath],
+      {
+        cwd: projectRoot,
+        env: { ...process.env, VELA_OPENCODE_MODEL: "" },
+        encoding: "utf8"
+      }
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("Missing defaultModel");
   });
 
   it("rejects imported OpenCode key file references that escape the config directory", () => {
@@ -520,7 +634,7 @@ describe("runtime dev launcher", () => {
     const report = inspectOpenCodeProfile({
       root,
       env: {
-        VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+        VELA_OPENCODE_MODEL: "metered/fast-model",
         VELA_OPENCODE_FALLBACK_MODEL: "volcano/legacy-fallback-model"
       }
     });
@@ -528,7 +642,7 @@ describe("runtime dev launcher", () => {
 
     expect(report.configDir).toBe(configDir);
     expect(report.configModel).toBe("metered/fast-model");
-    expect(report.envModelOverride).toBe("litellm-cloud/openai/deepseek-v4-flash");
+    expect(report.envModelOverride).toBe("metered/fast-model");
     expect(report.deprecatedFallbackModel).toBe("volcano/legacy-fallback-model");
     expect(report.providers).toEqual([
       expect.objectContaining({
@@ -552,7 +666,7 @@ describe("runtime dev launcher", () => {
     ]);
     expect(rendered).toContain("provider metered");
     expect(rendered).toContain("configModel: metered/fast-model");
-    expect(rendered).toContain("envModelOverride: litellm-cloud/openai/deepseek-v4-flash");
+    expect(rendered).toContain("envModelOverride: metered/fast-model");
     expect(rendered).toContain("deprecatedFallbackModel: volcano/legacy-fallback-model (ignored)");
     expect(rendered).toContain("browserModelSelection: legacy entries without modelSource=user are ignored as model overrides");
     expect(rendered).toContain(`rootConfigPath: ${join(root, "opencode.json")}`);
@@ -718,13 +832,13 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(configDir, "opencode.json"),
       JSON.stringify({
-        model: "litellm-cloud/profile-default",
+        model: "metered/profile-default",
         provider: {
-          "litellm-cloud": {
-            name: "LiteLLM Cloud",
+          "metered": {
+            name: "Metered",
             models: {
               "profile-default": { name: "profile-default" },
-              "openai/deepseek-v4-flash": { name: "openai/deepseek-v4-flash" }
+              "fast-model": { name: "fast-model" }
             }
           }
         }
@@ -734,14 +848,14 @@ describe("runtime dev launcher", () => {
     const env = await ensureVelaOpenCodeWorkflowProfile(
       {
         VELA_OPENCODE_PROFILE_ROOT: profileRoot,
-        VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash"
+        VELA_OPENCODE_MODEL: "metered/fast-model"
       },
       root
     );
     const config = JSON.parse(readFileSync(join(env.OPENCODE_CONFIG_DIR, "opencode.json"), "utf8"));
 
-    expect(config.model).toBe("litellm-cloud/profile-default");
-    expect(config.provider["litellm-cloud"].models["openai/deepseek-v4-flash"].name).toBe("openai/deepseek-v4-flash");
+    expect(config.model).toBe("metered/profile-default");
+    expect(config.provider["metered"].models["fast-model"].name).toBe("fast-model");
     expect(config.agent["vela-pilot"].mode).toBe("primary");
   });
 
@@ -974,18 +1088,18 @@ describe("runtime dev launcher", () => {
     writeFileSync(
       join(root, ".env"),
       [
-        "VELA_OPENCODE_MODEL=litellm-cloud/openai/deepseek-v4-flash",
+        "VELA_OPENCODE_MODEL=metered/fast-model",
         "VELA_API_PORT=8799"
       ].join("\n")
     );
 
     const env = loadLocalDevEnv(root, {
-      VELA_OPENCODE_MODEL: "litellm-cloud/doubao-seed-2.0-lite",
+      VELA_OPENCODE_MODEL: "metered/stale-model",
       VELA_API_PORT: "8787"
     });
 
     expect(env).toMatchObject({
-      VELA_OPENCODE_MODEL: "litellm-cloud/openai/deepseek-v4-flash",
+      VELA_OPENCODE_MODEL: "metered/fast-model",
       VELA_API_PORT: "8787"
     });
   });
@@ -998,14 +1112,14 @@ describe("runtime dev launcher", () => {
     const env = buildRuntimeDevEnv(
       {},
       {
-        HOME: "/home/raystorm",
+        HOME: "/home/example",
         VELA_SANDBOX_REPO_PATH: repo,
         VELA_GITHUB_PR_PROVIDER: "gh"
       },
       root
     );
 
-    expect(env.GH_CONFIG_DIR).toBe("/home/raystorm/.config/gh");
+    expect(env.GH_CONFIG_DIR).toBe("/home/example/.config/gh");
   });
 
   it("builds a web dev env that points the Vite proxy at the runtime API", () => {
