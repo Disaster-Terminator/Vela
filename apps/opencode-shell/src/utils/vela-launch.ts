@@ -163,6 +163,14 @@ export function resolveVelaShell(input: { params: URLSearchParams; showOpenCodeC
   }
 }
 
+export function resolveVelaArtifactContext(input: { params: URLSearchParams }) {
+  const shell = resolveVelaShell(input)
+  return {
+    taskId: shell.velaTaskId,
+    apiUrl: shell.velaApiUrl,
+  }
+}
+
 export function resolveVelaLaunch(input: {
   fallbackServerUrl: string
   params: URLSearchParams

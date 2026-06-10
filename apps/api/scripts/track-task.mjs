@@ -193,6 +193,8 @@ export function buildTaskReport(input) {
         lines.push(`asked: ${gate.asked ? "yes" : "no"}`);
         lines.push(`selected parallel: ${gate.selectedParallel ? "yes" : "no"}`);
         lines.push(`task calls after answer: ${gate.taskCallsAfterAnswer}`);
+        lines.push(`vela-explorer task calls after answer: ${gate.explorerTaskCallsAfterAnswer}`);
+        lines.push(`vela-reviewer task calls after answer: ${gate.reviewerTaskCallsAfterAnswer}`);
         lines.push(`first tool after answer: ${gate.firstToolAfterAnswer ?? "(none)"}`);
         lines.push(`assistant reported task unavailable: ${gate.assistantReportedTaskUnavailable ? "yes" : "no"}`);
       }
@@ -377,7 +379,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
           toolCounts[partData.tool] = (toolCounts[partData.tool] ?? 0) + 1;
           recordExplorationGateTool(partData, explorationGate);
           recordOpenCodeToolEvidence(partData, { skills, timeline });
-          if (["invalid", "write", "edit", "question"].includes(String(partData.tool)) && toolDetails.length < 8) {
+          if (["invalid", "write", "edit", "question", "task"].includes(String(partData.tool)) && toolDetails.length < 12) {
             toolDetails.push(summarizeToolPart(partData));
           }
         }
@@ -416,6 +418,9 @@ function createExplorationGateEvidence() {
     selectedParallel: false,
     answered: false,
     taskCallsAfterAnswer: 0,
+    explorerTaskCallsAfterAnswer: 0,
+    reviewerTaskCallsAfterAnswer: 0,
+    otherTaskCallsAfterAnswer: 0,
     firstToolAfterAnswer: undefined,
     assistantReportedTaskUnavailable: false
   };
@@ -441,6 +446,14 @@ function recordExplorationGateTool(partData, gate) {
   }
   if (tool === "task") {
     gate.taskCallsAfterAnswer += 1;
+    const subagentType = toolInput(partData).subagent_type;
+    if (subagentType === "vela-explorer") {
+      gate.explorerTaskCallsAfterAnswer += 1;
+    } else if (subagentType === "vela-reviewer") {
+      gate.reviewerTaskCallsAfterAnswer += 1;
+    } else {
+      gate.otherTaskCallsAfterAnswer += 1;
+    }
   }
 }
 
@@ -620,13 +633,19 @@ function summarizeToolPart(partData) {
   if (status) {
     pieces.push(`status=${status}`);
   }
+  if (input.subagent_type) {
+    pieces.push(`subagent_type=${input.subagent_type}`);
+  }
+  if (input.description) {
+    pieces.push(`description=${truncateSessionText(input.description)}`);
+  }
   if (filePath) {
     pieces.push(`file=${filePath}`);
   }
   if (error) {
     pieces.push(`error=${truncateSessionText(typeof error === "string" ? error : JSON.stringify(error))}`);
   }
-  if (!filePath && !error) {
+  if (!filePath && !error && !input.subagent_type && !input.description) {
     pieces.push(`data=${truncateSessionText(JSON.stringify(partData))}`);
   }
   return pieces.join(" ");
@@ -850,8 +869,8 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
     findings.push(`provider retry errors: ${agentStageDiagnostics.providerRetryErrors.length}`);
   }
   const explorationGate = openCodeSession?.explorationGate;
-  if (explorationGate?.selectedParallel && explorationGate.taskCallsAfterAnswer < 2) {
-    findings.push(`parallel exploration selected but only ${explorationGate.taskCallsAfterAnswer} task call(s) observed`);
+  if (explorationGate?.selectedParallel && explorationGate.explorerTaskCallsAfterAnswer < 2) {
+    findings.push(`parallel exploration selected but only ${explorationGate.explorerTaskCallsAfterAnswer} vela-explorer task call(s) observed`);
   }
   return {
     findings,

@@ -67,6 +67,7 @@ import { Persist, persisted } from "@/utils/persist"
 import { extractPromptFromParts } from "@/utils/prompt"
 import { same } from "@/utils/same"
 import { formatServerError } from "@/utils/server-errors"
+import { resolveVelaArtifactContext } from "@/utils/vela-launch"
 import { useUsageExceededDialogs } from "./session/usage-exceeded-dialogs"
 
 const emptyUserMessages: UserMessage[] = []
@@ -207,8 +208,7 @@ export default function Page() {
   }>()
   const location = useLocation()
   const { params, sessionKey, tabs, view } = useSessionLayout()
-  const velaTaskId = createMemo(() => searchParams.vela_task_id || searchParams.task)
-  const velaApiUrl = createMemo(() => searchParams.vela_api_url)
+  const velaArtifact = createMemo(() => resolveVelaArtifactContext({ params: new URLSearchParams(location.search) }))
 
   createEffect(() => {
     if (!prompt.ready()) return
@@ -1847,7 +1847,7 @@ export default function Page() {
           focusReviewDiff={focusReviewDiff}
           reviewSnap={ui.reviewSnap}
           size={size}
-          velaArtifact={{ taskId: velaTaskId(), apiUrl: velaApiUrl() }}
+          velaArtifact={velaArtifact()}
         />
       </div>
 

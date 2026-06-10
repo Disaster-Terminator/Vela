@@ -518,6 +518,8 @@ describe("track-task operator helper", () => {
       asked: true,
       selectedParallel: true,
       taskCallsAfterAnswer: 0,
+      explorerTaskCallsAfterAnswer: 0,
+      reviewerTaskCallsAfterAnswer: 0,
       firstToolAfterAnswer: "read",
       assistantReportedTaskUnavailable: true
     });
@@ -528,7 +530,7 @@ describe("track-task operator helper", () => {
     expect(report).toContain("assistant reported task unavailable: yes");
   });
 
-  it("flags selected Gate 1 parallel exploration when fewer than two task calls are observed", () => {
+  it("flags selected Gate 1 parallel exploration when fewer than two vela-explorer task calls are observed", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-opencode-gate1-single-task-"));
     const dbDir = join(root, ".opencode/vela/xdg/data/opencode");
     mkdirSync(dbDir, { recursive: true });
@@ -566,7 +568,11 @@ describe("track-task operator helper", () => {
       })
     );
     insertMessage.run("msg_2", "ses_1", 2, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
-    insertPart.run("part_2", "msg_2", "ses_1", 2, JSON.stringify({ type: "tool", tool: "task", state: { input: { subagent_type: "vela-explorer" } } }));
+    insertPart.run("part_2", "msg_2", "ses_1", 2, JSON.stringify({ type: "tool", tool: "task", state: { input: { description: "后端探索", subagent_type: "vela-explorer" } } }));
+    insertMessage.run("msg_3", "ses_1", 3, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run("part_3", "msg_3", "ses_1", 3, JSON.stringify({ type: "tool", tool: "task", state: { input: { description: "计划审查", subagent_type: "vela-reviewer" } } }));
+    insertMessage.run("msg_4", "ses_1", 4, JSON.stringify({ role: "assistant", finish: "tool-calls" }));
+    insertPart.run("part_4", "msg_4", "ses_1", 4, JSON.stringify({ type: "tool", tool: "task", state: { input: { description: "二次计划审查", subagent_type: "vela-reviewer" } } }));
     db.close();
 
     const localTrace = collectLocalTraceEvidence({ taskId: "task-1", sessionId: "ses_1", projectRoot: root });
@@ -579,11 +585,18 @@ describe("track-task operator helper", () => {
     expect(localTrace.openCodeSession.explorationGate).toMatchObject({
       asked: true,
       selectedParallel: true,
-      taskCallsAfterAnswer: 1,
+      taskCallsAfterAnswer: 3,
+      explorerTaskCallsAfterAnswer: 1,
+      reviewerTaskCallsAfterAnswer: 2,
       firstToolAfterAnswer: "task"
     });
-    expect(localTrace.diagnostics.findings).toContain("parallel exploration selected but only 1 task call(s) observed");
-    expect(report).toContain("parallel exploration selected but only 1 task call(s) observed");
+    expect(localTrace.diagnostics.findings).toContain("parallel exploration selected but only 1 vela-explorer task call(s) observed");
+    expect(report).toContain("task calls after answer: 3");
+    expect(report).toContain("vela-explorer task calls after answer: 1");
+    expect(report).toContain("vela-reviewer task calls after answer: 2");
+    expect(report).toContain("tool=task");
+    expect(report).toContain("subagent_type=vela-explorer");
+    expect(report).toContain("parallel exploration selected but only 1 vela-explorer task call(s) observed");
   });
 
   it("reports blocking plain-text prompts in the compact task report", () => {

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { consumeVelaLaunchPromptOnce, rememberVelaLaunch, resolveVelaLaunch, resolveVelaShell } from "./vela-launch"
+import {
+  consumeVelaLaunchPromptOnce,
+  rememberVelaLaunch,
+  resolveVelaArtifactContext,
+  resolveVelaLaunch,
+  resolveVelaShell,
+} from "./vela-launch"
 
 function installSessionStorage() {
   const values = new Map<string, string>()
@@ -106,6 +112,23 @@ describe("resolveVelaLaunch", () => {
     expect(shell.velaApiUrl).toBe("http://127.0.0.1:8787")
     expect(shell.velaHomeUrl).toBe("http://127.0.0.1:5173")
     expect(shell.showOpenCodeChrome).toBe(false)
+  })
+
+  it("keeps Vela artifact context across internal OpenCode navigation without query params", () => {
+    const launch = resolveVelaLaunch({
+      fallbackServerUrl: "http://localhost:4096",
+      params: new URLSearchParams(
+        "server_url=http%3A%2F%2F127.0.0.1%3A4097&vela_task_id=task-1&vela_api_url=http%3A%2F%2F127.0.0.1%3A8787&vela_home_url=http%3A%2F%2F127.0.0.1%3A5173"
+      ),
+      storedDefaultServerUrl: null,
+    })
+
+    rememberVelaLaunch(launch)
+
+    expect(resolveVelaArtifactContext({ params: new URLSearchParams() })).toEqual({
+      taskId: "task-1",
+      apiUrl: "http://127.0.0.1:8787",
+    })
   })
 
   it("lets launch params disable a cached debug chrome flag", () => {
