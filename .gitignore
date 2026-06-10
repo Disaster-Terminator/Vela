@@ -34,3 +34,4 @@ third_party/
 
 # Local developer helpers
 dev.fullstack.local.sh
+.serena/

@@ -195,6 +195,7 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
   const apiPublicUrl = env.VELA_API_PUBLIC_URL?.trim();
   const webPublicUrl = env.VELA_WEB_PUBLIC_URL?.trim();
   const opencodePublicUrl = env.VELA_OPENCODE_PUBLIC_URL?.trim();
+  const opencodeServerPublicUrl = env.VELA_OPENCODE_SERVER_PUBLIC_URL?.trim();
   const allowedOrigins = parseCsv(env.VELA_ALLOWED_ORIGINS);
   const prProvider = prProviderStatusFromEnv(env);
   const sandboxRepoConfigured = Boolean(sandboxRepoPath);
@@ -244,6 +245,7 @@ export function runtimeStatusFromEnv(env: ApiServerEnv = process.env): RuntimeSt
     ...(velaRuntimeRoot ? { velaRuntimeRoot } : {}),
     ...(liveRunRoot ? { liveRunRoot } : {}),
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
+    ...(opencodeServerPublicUrl ? { opencodeServerPublicUrl } : {}),
     ...(apiPublicUrl ? { apiPublicUrl } : {}),
     ...(webPublicUrl ? { webPublicUrl } : {}),
     ...(opencodePublicUrl ? { opencodePublicUrl } : {}),
@@ -275,6 +277,7 @@ export function renderRuntimeStatusReport(report: RuntimeStatusReport): string {
     `OpenCode profile root: ${report.opencodeProfileRoot ?? "(default)"}`,
     ...(report.liveRunRoot ? [`Live run root: ${report.liveRunRoot}`] : []),
     `OpenCode server: ${report.opencodeServerUrl ?? "(not configured)"}`,
+    ...(report.opencodeServerPublicUrl ? [`OpenCode server public URL: ${report.opencodeServerPublicUrl}`] : []),
     ...(report.apiPublicUrl ? [`API public URL: ${report.apiPublicUrl}`] : []),
     ...(report.webPublicUrl ? [`Web public URL: ${report.webPublicUrl}`] : []),
     ...(report.opencodePublicUrl ? [`OpenCode public URL: ${report.opencodePublicUrl}`] : []),

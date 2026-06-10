@@ -176,6 +176,83 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
+  it("redirects the generic workbench button to an OpenCode session with only the Vela prefix prefilled", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      opencodeAppUrl: "http://127.0.0.1:5174",
+      githubEnv: { VELA_OPENCODE_SERVER_URL: "http://opencode.test" }
+    });
+
+    const response = await app.inject({ method: "GET", url: "/api/workbench-target" });
+    const location = response.headers.location;
+    const href = new URL(Array.isArray(location) ? location[0] : location ?? "");
+
+    expect(response.statusCode).toBe(302);
+    expect(href.origin).toBe("http://127.0.0.1:5174");
+    expect(href.pathname).toBe(`/${base64UrlEncode(process.cwd())}/session`);
+    expect(href.searchParams.get("prompt")).toBe("vela:");
+    expect(href.searchParams.get("server_url")).toBe("http://opencode.test");
+    expect(href.searchParams.has("vela_task_id")).toBe(false);
+    expect(href.searchParams.has("vela_home_url")).toBe(false);
+    await app.close();
+  });
+
+  it("uses the public OpenCode server URL for cloud workbench launches", async () => {
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      opencodeAppUrl: "https://vela.example.com/opencode",
+      githubEnv: {
+        VELA_OPENCODE_SERVER_URL: "http://127.0.0.1:4096",
+        VELA_OPENCODE_SERVER_PUBLIC_URL: "https://vela.example.com/opencode-server"
+      }
+    });
+
+    const response = await app.inject({ method: "GET", url: "/api/workbench-target" });
+    const location = response.headers.location;
+    const href = new URL(Array.isArray(location) ? location[0] : location ?? "");
+
+    expect(response.statusCode).toBe(302);
+    expect(href.origin + href.pathname.split("/").slice(0, 2).join("/")).toBe("https://vela.example.com/opencode");
+    expect(href.searchParams.get("server_url")).toBe("https://vela.example.com/opencode-server");
+    expect(href.searchParams.get("server_url")).not.toBe("http://127.0.0.1:4096");
+    expect(href.searchParams.get("prompt")).toBe("vela:");
+    await app.close();
+  });
+
+  it("uses the public OpenCode server URL for cloud shell launches", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-cloud-shell-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      exposeOpenCodeShell: true,
+      opencodeAppUrl: "https://vela.example.com/opencode",
+      githubEnv: {
+        VELA_OPENCODE_SERVER_PUBLIC_URL: "https://vela.example.com/opencode-server",
+        VELA_API_PUBLIC_URL: "https://vela.example.com",
+        VELA_WEB_PUBLIC_URL: "https://vela.example.com"
+      },
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree, `pending-${task.id}`),
+      runtimeAdapter: {
+        async startPlanning() {
+          return { primarySessionRef: { provider: "opencode", rawId: "ses_cloud", serverUrl: "http://127.0.0.1:4096" } };
+        },
+        async steer() {},
+        async abort() {},
+        async respondPermission() {}
+      }
+    });
+
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现云端 shell 跳转" } });
+    await waitFor(() => created.json().task.stage === "planning");
+    const shellTarget = await app.inject({ method: "GET", url: `/api/tasks/${created.json().task.id}/shell-target` });
+    const href = new URL(shellTarget.json().href);
+
+    expect(created.statusCode).toBe(202);
+    expect(href.origin + href.pathname.split("/").slice(0, 2).join("/")).toBe("https://vela.example.com/opencode");
+    expect(href.searchParams.get("server_url")).toBe("https://vela.example.com/opencode-server");
+    expect(href.searchParams.get("server_url")).not.toBe("http://127.0.0.1:4096");
+    await app.close();
+  });
+
   it("does not keep pre-filling the manual-send prompt after runtime progress", async () => {
     const calls: string[] = [];
     const worktree = mkdtempSync(join(tmpdir(), "vela-manual-shell-progress-"));

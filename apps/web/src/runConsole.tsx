@@ -665,7 +665,7 @@ export function HomePage({
         </span>
         <nav aria-label="主导航">
           <a aria-current="page" href="/">代码</a>
-          <a href="/docs">文档</a>
+          <a href="/api/workbench-target">工作台</a>
           <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
         </nav>
       </header>

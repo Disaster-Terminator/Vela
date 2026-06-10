@@ -96,6 +96,7 @@ export type RuntimeStatusReport = {
   velaRuntimeRoot?: string;
   liveRunRoot?: string;
   opencodeServerUrl?: string;
+  opencodeServerPublicUrl?: string;
   apiPublicUrl?: string;
   webPublicUrl?: string;
   opencodePublicUrl?: string;
@@ -244,6 +245,8 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   app.addHook("onClose", async () => storage.close());
 
   app.get("/api/runtime/status", async () => runtimeStatusForOptions(options));
+
+  app.get("/api/workbench-target", async (_request, reply) => reply.redirect(workbenchShellHref(options)));
 
   app.post<{ Body: { requirement?: string } }>("/api/tasks", async (request, reply) => {
     const requirement = request.body.requirement?.trim();
@@ -761,6 +764,7 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
   const requireRuntime = options.requireRuntime === true;
   const sandboxRepoPath = env.VELA_SANDBOX_REPO_PATH?.trim();
   const opencodeServerUrl = env.VELA_OPENCODE_SERVER_URL?.trim();
+  const opencodeServerPublicUrl = env.VELA_OPENCODE_SERVER_PUBLIC_URL?.trim();
   const taskWorktreeRoot = env.VELA_WORKTREE_ROOT?.trim() || DEFAULT_VELA_TASK_WORKTREE_ROOT;
   const taskArtifactRoot = env.VELA_TASK_ARTIFACT_ROOT?.trim() || DEFAULT_VELA_TASK_ARTIFACT_ROOT;
   const opencodeProfileRoot = env.VELA_OPENCODE_PROFILE_ROOT?.trim() || DEFAULT_VELA_OPENCODE_PROFILE_ROOT;
@@ -786,6 +790,7 @@ async function runtimeStatusForOptions(options: BuildApiAppOptions): Promise<Run
     ...(velaRuntimeRoot ? { velaRuntimeRoot } : {}),
     ...(liveRunRoot ? { liveRunRoot } : {}),
     ...(opencodeServerUrl ? { opencodeServerUrl } : {}),
+    ...(opencodeServerPublicUrl ? { opencodeServerPublicUrl } : {}),
     missing
   };
 
@@ -2060,6 +2065,15 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
   };
 }
 
+function workbenchShellHref(options: BuildApiAppOptions): string {
+  const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "http://127.0.0.1:5174";
+  const url = new URL(`${base64UrlEncode(process.cwd())}/session`, `${base}/`);
+  url.searchParams.set("prompt", "vela:");
+  const serverUrl = options.githubEnv?.VELA_OPENCODE_SERVER_PUBLIC_URL?.trim() || options.githubEnv?.VELA_OPENCODE_SERVER_URL?.trim();
+  if (serverUrl) url.searchParams.set("server_url", serverUrl);
+  return url.toString();
+}
+
 function requirementForTask(storage: SqliteStorage, task: Task): string {
   const event = storage.listEvents(task.id).find((item) => item.type === "message_received");
   return typeof event?.payload.requirement === "string" ? event.payload.requirement : task.title;
@@ -2119,7 +2133,10 @@ function setOpenCodeAppLaunchParams(
   options: BuildApiAppOptions,
   launchPrompt?: string
 ): void {
-  const serverUrl = binding.runtime.primarySessionRef.serverUrl || options.githubEnv?.VELA_OPENCODE_SERVER_URL;
+  const serverUrl =
+    options.githubEnv?.VELA_OPENCODE_SERVER_PUBLIC_URL?.trim() ||
+    binding.runtime.primarySessionRef.serverUrl ||
+    options.githubEnv?.VELA_OPENCODE_SERVER_URL;
   if (serverUrl) url.searchParams.set("server_url", serverUrl);
   url.searchParams.set("vela_task_id", task.id);
   if (launchPrompt) url.searchParams.set("prompt", launchPrompt);

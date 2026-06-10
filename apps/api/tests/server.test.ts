@@ -153,6 +153,7 @@ describe("API server environment", () => {
       VELA_TASK_ARTIFACT_ROOT: join(root, "artifacts"),
       VELA_OPENCODE_PROFILE_ROOT: join(root, "opencode-profile"),
       VELA_OPENCODE_SERVER_URL: "http://opencode.internal:4096",
+      VELA_OPENCODE_SERVER_PUBLIC_URL: "https://vela.example.com/opencode-server",
       VELA_API_PUBLIC_URL: "https://vela.example.com",
       VELA_WEB_PUBLIC_URL: "https://vela.example.com",
       VELA_OPENCODE_PUBLIC_URL: "https://opencode.example.com",
@@ -164,6 +165,8 @@ describe("API server environment", () => {
       deploymentMode: "cloud-single-tenant",
       ready: true,
       mode: "full_runtime",
+      opencodeServerUrl: "http://opencode.internal:4096",
+      opencodeServerPublicUrl: "https://vela.example.com/opencode-server",
       checks: {
         database: { ok: true },
         sandboxRepo: { ok: true },
