@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
@@ -193,6 +194,7 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
     deps.profileFiles ??
     (await import("../packages/opencode-runner/dist/index.js")).buildVelaOpenCodeProfileFiles();
   removeRetiredVelaProfileFiles(profileEnv.OPENCODE_CONFIG_DIR);
+  projectDeliverySkills(profileEnv.OPENCODE_CONFIG_DIR, resolveDeliverySkillRoot(profileEnv, root));
   for (const file of files) {
     const target = resolve(profileEnv.OPENCODE_CONFIG_DIR, file.path);
     mkdirSync(dirname(target), { recursive: true });
@@ -203,6 +205,110 @@ export async function ensureVelaOpenCodeWorkflowProfile(env = process.env, root 
     writeFileSync(target, content, "utf8");
   }
   return profileEnv;
+}
+
+function resolveDeliverySkillRoot(env, root = projectRoot) {
+  const configured = env.VELA_DELIVERY_SKILL_ROOT?.trim();
+  return configured ? resolvePath(configured, root) : resolve(root, "delivery-skills");
+}
+
+function projectDeliverySkills(configDir, deliverySkillRoot) {
+  const customSkillDir = resolve(configDir, "skills/vela-custom");
+  rmSync(customSkillDir, { force: true, recursive: true });
+  if (!deliverySkillRoot || !existsSync(deliverySkillRoot)) return;
+  const seen = new Set();
+  for (const entry of readdirSync(deliverySkillRoot, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+    const slug = uniqueCustomSkillSlug(entry.name.replace(/\.md$/, ""), seen);
+    if (!slug) continue;
+    seen.add(slug);
+    const sourcePath = resolve(deliverySkillRoot, entry.name);
+    const content = readFileSync(sourcePath, "utf8");
+    const target = resolve(customSkillDir, slug, "SKILL.md");
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, renderCustomSkill(slug, content), "utf8");
+  }
+}
+
+function renderCustomSkill(slug, content) {
+  const body = stripMarkdownFrontmatter(content).trim();
+  const title = firstMarkdownHeading(body) ?? slug;
+  const descriptionSource = firstNonHeadingParagraph(body) ?? title;
+  const description = singleLine(
+    `仅当当前任务与这个 Vela 沉淀模式实质相似时使用：${descriptionSource}。不相关任务不要加载。`
+  );
+  return [
+    "---",
+    `name: vela-custom-${slug}`,
+    `description: "${escapeYamlDoubleQuoted(description)}"`,
+    "---",
+    "",
+    body,
+    ""
+  ].join("\n");
+}
+
+function stripMarkdownFrontmatter(content) {
+  const text = String(content ?? "").replace(/^\uFEFF/, "");
+  if (!text.startsWith("---\n")) return text;
+  const end = text.indexOf("\n---", 4);
+  if (end < 0) return text;
+  const after = text.slice(end + 4);
+  return after.startsWith("\n") ? after.slice(1) : after;
+}
+
+function firstMarkdownHeading(content) {
+  for (const line of String(content ?? "").split(/\r?\n/)) {
+    const match = /^#\s+(.+?)\s*$/.exec(line);
+    if (match) return match[1];
+  }
+  return undefined;
+}
+
+function firstNonHeadingParagraph(content) {
+  const lines = String(content ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => !line.startsWith("#") && !line.startsWith("---"))
+    .map((line) => line.replace(/^[-*]\s+/, "").trim())
+    .filter((line) => line && !/^(触发条件|适用场景|使用场景|when to use|use when)\s*[：:]?$/i.test(line))
+    .filter((line) => !/(以下场景|如下场景|these cases)/.test(line));
+  return lines[0];
+}
+
+function uniqueCustomSkillSlug(value, seen) {
+  const original = String(value ?? "").normalize("NFKC").trim();
+  const base = sanitizeCustomSkillSlug(original) || "skill";
+  const needsHash = /[^\x00-\x7F]/.test(original) || seen.has(base);
+  if (!needsHash) return base;
+  const hash = createHash("sha1").update(original).digest("hex").slice(0, 8);
+  const candidate = `${base.slice(0, Math.max(1, 80 - hash.length - 1))}-${hash}`;
+  if (!seen.has(candidate)) return candidate;
+  for (let index = 2; index < 100; index += 1) {
+    const next = `${candidate}-${index}`;
+    if (!seen.has(next)) return next.slice(0, 90);
+  }
+  return candidate;
+}
+
+function sanitizeCustomSkillSlug(value) {
+  return String(value ?? "")
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/[\\/]+/g, "-")
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+function singleLine(value) {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 280);
+}
+
+function escapeYamlDoubleQuoted(value) {
+  return String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 function mergeOpenCodeWorkflowConfig(existingContent, workflowContent) {

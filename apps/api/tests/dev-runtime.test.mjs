@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { spawnSync } from "node:child_process";
@@ -827,6 +827,51 @@ describe("runtime dev launcher", () => {
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
     expect(usingSuperpowersSkill).toContain("# Vela 阶段方法索引");
     expect(usingSuperpowersSkill).toContain("不要默认加载完整方法链路");
+  });
+
+  it("projects delivery skills into the Vela-managed OpenCode skill directory", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-custom-skills-"));
+    const profileRoot = join(root, ".opencode/vela");
+    const configDir = join(profileRoot, "xdg/config/opencode");
+    const deliverySkillRoot = join(root, "delivery-skills");
+    mkdirSync(join(configDir, "skills/vela-custom/old-skill"), { recursive: true });
+    mkdirSync(deliverySkillRoot, { recursive: true });
+    writeFileSync(join(configDir, "skills/vela-custom/old-skill/SKILL.md"), "stale skill\n");
+    writeFileSync(
+      join(deliverySkillRoot, "tag-counts.md"),
+      [
+        "# 列表数据排序截断计数展示模式",
+        "",
+        "当任务要求列表按聚合指标排序、展示 Top N 并显示计数时，先抽出纯函数覆盖排序和截断边界。",
+        "",
+        "## 步骤",
+        "",
+        "- 先写可跟踪测试文件。",
+        "- 再实现聚合查询和前端展示。"
+      ].join("\n")
+    );
+    writeFileSync(
+      join(deliverySkillRoot, "Skill-Proposal-列表数据排序-截断-计数展示模式.md"),
+      "# 中文文件名 Skill\n\n当任务涉及中文命名沉淀资产时，投影 slug 也必须保持唯一。"
+    );
+
+    const env = await ensureVelaOpenCodeWorkflowProfile(
+      { VELA_OPENCODE_PROFILE_ROOT: profileRoot, VELA_DELIVERY_SKILL_ROOT: deliverySkillRoot },
+      root
+    );
+    const projected = readFileSync(join(env.OPENCODE_CONFIG_DIR, "skills/vela-custom/tag-counts/SKILL.md"), "utf8");
+
+    expect(projected).toContain("name: vela-custom-tag-counts");
+    expect(projected).toContain("description: ");
+    expect(projected).toContain("仅当当前任务与这个 Vela 沉淀模式实质相似时使用");
+    expect(projected).toContain("# 列表数据排序截断计数展示模式");
+    const customSkillFiles = readdirSync(join(env.OPENCODE_CONFIG_DIR, "skills/vela-custom"));
+    expect(customSkillFiles).toContain("tag-counts");
+    const unicodeSkillSlug = customSkillFiles.find((name) => /^skill-proposal-[a-f0-9]{8}$/.test(name));
+    expect(unicodeSkillSlug).toBeTruthy();
+    const unicodeProjected = readFileSync(join(env.OPENCODE_CONFIG_DIR, "skills/vela-custom", unicodeSkillSlug, "SKILL.md"), "utf8");
+    expect(unicodeProjected).toContain("中文命名沉淀资产");
+    expect(existsSync(join(env.OPENCODE_CONFIG_DIR, "skills/vela-custom/old-skill/SKILL.md"))).toBe(false);
   });
 
   it("preserves the OpenCode profile model when an explicit runtime model override is configured", async () => {

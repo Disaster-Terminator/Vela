@@ -24,6 +24,7 @@ npm-debug.log*
 .vela-worktrees/
 .vela-live-runs/
 .opencode/
+delivery-skills/
 
 # Vendored third-party source snapshots — kept locally for e2e debugging
 # and to match the pinned opencode-ai@1.15.11 binary. Regenerate with
