@@ -1756,7 +1756,7 @@ function skillLibraryForTask(storage: SqliteStorage, options: BuildApiAppOptions
         title,
         path: file.path,
         editable: false,
-        content: publicBuiltInSkillPreview({ title, slug, path: file.path, markdown: file.content })
+        content: file.content
       };
     });
   return {
@@ -2231,30 +2231,6 @@ function firstMarkdownHeading(markdown: string) {
 function skillTitle(markdown: string): string | undefined {
   const frontmatterName = markdown.match(/^---\s*[\s\S]*?\nname:\s*["']?([^"'\n]+)["']?\s*[\s\S]*?\n---/m)?.[1]?.trim();
   return frontmatterName || firstMarkdownHeading(markdown);
-}
-
-function skillDescription(markdown: string): string | undefined {
-  return markdown.match(/^---\s*[\s\S]*?\ndescription:\s*["']?([^"'\n]+)["']?\s*[\s\S]*?\n---/m)?.[1]?.trim();
-}
-
-function publicBuiltInSkillPreview(input: { title: string; slug: string; path: string; markdown: string }) {
-  const description = skillDescription(input.markdown) ?? "Vela 内置方法论。";
-  return [
-    `# ${input.title}`,
-    "",
-    "## 触发条件",
-    description,
-    "",
-    "## 使用方式",
-    "这是 Vela 随运行时注入的内置方法论，页面仅展示用户可读摘要。实际执行时由 OpenCode skill 工具加载完整内容。",
-    "",
-    "## 可编辑性",
-    "内置 skill 只读。需要调整交付方法时，应修改 Vela 内置运行时方法论或新增自定义 skill。",
-    "",
-    "## 来源",
-    `- slug: \`${input.slug}\``,
-    `- path: \`${input.path}\``
-  ].join("\n");
 }
 
 function extractVerifyCommands(markdown: string): string[] {

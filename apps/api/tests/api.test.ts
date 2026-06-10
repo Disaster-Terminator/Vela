@@ -85,10 +85,11 @@ describe("Vela OpenCode-native API", () => {
 
     expect(skills.statusCode).toBe(200);
     expect(skills.json().builtIn.some((skill: { slug: string }) => skill.slug === "superpowers/brainstorming")).toBe(true);
-    const builtInPreview = skills.json().builtIn.find((skill: { slug: string }) => skill.slug === "superpowers/brainstorming")?.content;
-    expect(builtInPreview).not.toContain("Claude Code");
-    expect(builtInPreview).not.toContain("Gemini");
-    expect(builtInPreview).not.toContain("profile");
+    const builtInContent = skills.json().builtIn.find((skill: { slug: string }) => skill.slug === "superpowers/brainstorming")?.content;
+    expect(builtInContent).toContain("# 需求澄清");
+    expect(builtInContent).not.toContain("Vela 适配版");
+    expect(builtInContent).not.toContain("SP hard gate");
+    expect(builtInContent).not.toContain("借鉴 OMO");
     expect(skills.json().custom).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

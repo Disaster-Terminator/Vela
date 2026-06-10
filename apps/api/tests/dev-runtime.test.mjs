@@ -825,8 +825,8 @@ describe("runtime dev launcher", () => {
     expect(existsSync(join(configDir, "plugins/vela-workflow.mjs"))).toBe(true);
     const usingSuperpowersSkill = readFileSync(join(configDir, "skills/superpowers/using-superpowers/SKILL.md"), "utf8");
     expect(usingSuperpowersSkill).toContain("name: using-superpowers");
-    expect(usingSuperpowersSkill).toContain("# 在 Vela 中使用 Superpowers");
-    expect(usingSuperpowersSkill).toContain("不要默认加载完整 Superpowers 链路");
+    expect(usingSuperpowersSkill).toContain("# Vela 阶段方法索引");
+    expect(usingSuperpowersSkill).toContain("不要默认加载完整方法链路");
   });
 
   it("preserves the OpenCode profile model when an explicit runtime model override is configured", async () => {

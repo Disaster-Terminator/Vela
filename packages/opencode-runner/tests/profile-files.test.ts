@@ -342,8 +342,11 @@ describe("Vela OpenCode profile files", () => {
     const brainstorming = files.find((file) => file.path === "skills/superpowers/brainstorming/SKILL.md")!.content;
 
     expect(brainstorming).toContain("# 需求澄清");
-    expect(brainstorming).toContain("SP hard gate 在 Vela 中仍然有效");
-    expect(brainstorming).toContain("借鉴 OMO 的边界");
+    expect(brainstorming).toContain("硬性门禁：新功能、bug 修复、重构或行为变化");
+    expect(brainstorming).toContain("问题归属边界：仓库/系统事实");
+    expect(brainstorming).not.toContain("Vela 适配版");
+    expect(brainstorming).not.toContain("SP hard gate");
+    expect(brainstorming).not.toContain("借鉴 OMO");
     expect(brainstorming).toContain("用户意图、产品语义、取舍、验收标准、默认行为、文案、展示位置、阈值");
     expect(brainstorming).toContain("`常规`、`标准`、`自然`、`符合语义`、`保守`、`体验更好` 都不是仓库约束");
     expect(brainstorming).toContain("提问必须面向 PM");
