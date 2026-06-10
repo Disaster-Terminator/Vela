@@ -15,7 +15,8 @@ import {
   parseTraceArg,
   resolveApiTarget,
   resolveApiBaseUrl,
-  selectTask
+  selectTask,
+  summarizeRemoteOpenCodeMessages
 } from "../scripts/track-task.mjs";
 
 const require = createRequire(import.meta.url);
@@ -403,6 +404,103 @@ describe("track-task operator helper", () => {
     expect(evidence.questionAskedEvidence).toHaveLength(0);
     expect(evidence.planWritePermissions).toHaveLength(1);
     expect(evidence.permissionDenials).toHaveLength(1);
+  });
+
+  it("summarizes remote OpenCode subagent calls without dumping full messages", () => {
+    const messages = [
+      {
+        info: { role: "assistant" },
+        parts: [
+          {
+            type: "tool",
+            tool: "question",
+            state: {
+              status: "completed",
+              input: {
+                questions: [
+                  {
+                    header: "探索策略",
+                    question: "是否启用只读并行探索？",
+                    options: [{ label: "启用只读并行探索 (Recommended)" }]
+                  }
+                ]
+              },
+              output: "启用只读并行探索 (Recommended)"
+            }
+          },
+          {
+            type: "text",
+            text: "我将启动 3 个子代理分别探索后端、前端和测试边界。"
+          },
+          {
+            type: "tool",
+            tool: "task",
+            state: {
+              status: "completed",
+              input: { subagent_type: "vela-explorer", description: "后端数据契约" },
+              output: '<task id="ses_child_1"><task_result>后端结论</task_result></task>'
+            }
+          },
+          {
+            type: "tool",
+            tool: "task",
+            state: {
+              status: "completed",
+              input: { subagent_type: "vela-explorer", description: "前端入口" },
+              output: '<task id="ses_child_2"><task_result>前端结论</task_result></task>'
+            }
+          },
+          {
+            type: "tool",
+            tool: "question",
+            state: {
+              status: "completed",
+              input: {
+                questions: [
+                  {
+                    header: "定时时间输入",
+                    question: "定时发布需要让用户设置未来发布时间。你希望用哪种交互方式？",
+                    options: [{ label: "日期时间选择器 (Recommended)" }]
+                  }
+                ]
+              },
+              output: "日期时间选择器 (Recommended)"
+            }
+          },
+          {
+            type: "tool",
+            tool: "task",
+            state: {
+              status: "completed",
+              input: { subagent_type: "vela-reviewer", description: "计划审查" },
+              output: '<task id="ses_child_3"><task_result>审查结论</task_result></task>'
+            }
+          }
+        ]
+      }
+    ];
+
+    const summary = summarizeRemoteOpenCodeMessages(messages);
+    const report = buildTaskReport({
+      task: { id: "task-1", title: "Task", stage: "planning", updatedAt: "now" },
+      snapshot: { task: { id: "task-1", stage: "planning" }, runtime: null, controls: {}, transcript: [], artifacts: [], permissions: [], diff: { files: [] }, logs: { lines: [] } },
+      remoteOpenCodeSession: summary
+    });
+
+    expect(summary.toolCounts).toMatchObject({ question: 2, task: 3 });
+    expect(summary.assistantClaimedSubagents).toBe(3);
+    expect(summary.explorationGate).toMatchObject({
+      asked: true,
+      selectedParallel: true,
+      taskCallsAfterAnswer: 2,
+      explorerTaskCallsAfterAnswer: 2,
+      reviewerTaskCallsAfterAnswer: 0,
+      explorationWindowClosedByQuestion: true
+    });
+    expect(summary.subagentResults).toHaveLength(3);
+    expect(report).toContain("assistant claimed subagents: 3");
+    expect(report).toContain("task calls before next question: 2");
+    expect(report).not.toContain("后端结论");
   });
 
   it("bounds local trace evidence and calls out plan-write and verification denials", () => {
@@ -845,7 +943,7 @@ describe("track-task operator helper", () => {
     });
     expect(report).toContain("Gate 1 exploration:");
     expect(report).toContain("selected parallel: yes");
-    expect(report).toContain("task calls after answer: 0");
+    expect(report).toContain("task calls before next question: 0");
     expect(report).toContain("first tool after answer: read");
     expect(report).toContain("assistant reported task unavailable: yes");
   });
@@ -911,9 +1009,9 @@ describe("track-task operator helper", () => {
       firstToolAfterAnswer: "task"
     });
     expect(localTrace.diagnostics.findings).toContain("parallel exploration selected but only 1 vela-explorer task call(s) observed");
-    expect(report).toContain("task calls after answer: 3");
-    expect(report).toContain("vela-explorer task calls after answer: 1");
-    expect(report).toContain("vela-reviewer task calls after answer: 2");
+    expect(report).toContain("task calls before next question: 3");
+    expect(report).toContain("vela-explorer task calls before next question: 1");
+    expect(report).toContain("vela-reviewer task calls before next question: 2");
     expect(report).toContain("tool=task");
     expect(report).toContain("subagent_type=vela-explorer");
     expect(report).toContain("parallel exploration selected but only 1 vela-explorer task call(s) observed");

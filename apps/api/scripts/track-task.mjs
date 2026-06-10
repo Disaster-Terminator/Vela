@@ -221,6 +221,36 @@ export function buildTaskReport(input) {
       lines.push(`- ${formatRemoteOpenCodeError(error)}`);
     }
   }
+  if (remoteOpenCodeSession?.toolCounts || remoteOpenCodeSession?.explorationGate) {
+    lines.push("", "remote opencode session evidence:");
+    lines.push(`message count: ${remoteOpenCodeSession.messageCount ?? 0}`);
+    lines.push(`tool counts: ${compactJson(remoteOpenCodeSession.toolCounts ?? {})}`);
+    if (remoteOpenCodeSession.assistantClaimedSubagents) {
+      lines.push(`assistant claimed subagents: ${remoteOpenCodeSession.assistantClaimedSubagents}`);
+    }
+    if (remoteOpenCodeSession.subagentResults?.length > 0) {
+      lines.push("subagent results:");
+      for (const result of remoteOpenCodeSession.subagentResults) {
+        const flags = [];
+        if (result.emptyResult) flags.push("empty_result");
+        lines.push(
+          `- ${result.subagentType ?? "(unknown)"} ${result.sessionId ?? "(no-session)"} status=${result.status ?? "(unknown)"} resultChars=${result.resultChars}${flags.length ? ` ${flags.join(" ")}` : ""} description=${result.description ?? ""}`.trim()
+        );
+      }
+    }
+    if (remoteOpenCodeSession.explorationGate) {
+      const gate = remoteOpenCodeSession.explorationGate;
+      lines.push("Gate 1 exploration:");
+      lines.push(`asked: ${gate.asked ? "yes" : "no"}`);
+      lines.push(`selected parallel: ${gate.selectedParallel ? "yes" : "no"}`);
+      lines.push(`task calls before next question: ${gate.taskCallsAfterAnswer}`);
+      lines.push(`vela-explorer task calls before next question: ${gate.explorerTaskCallsAfterAnswer}`);
+      lines.push(`empty vela-explorer results before next question: ${gate.emptyExplorerTaskResultsAfterAnswer}`);
+      lines.push(`vela-reviewer task calls before next question: ${gate.reviewerTaskCallsAfterAnswer}`);
+      lines.push(`empty vela-reviewer results before next question: ${gate.emptyReviewerTaskResultsAfterAnswer}`);
+      lines.push(`first tool after answer: ${gate.firstToolAfterAnswer ?? "(none)"}`);
+    }
+  }
   if (remoteOpenCodeSession?.error) {
     lines.push("", `opencode runtime evidence error: ${remoteOpenCodeSession.error}`);
   }
@@ -342,11 +372,11 @@ export function buildTaskReport(input) {
         lines.push("Gate 1 exploration:");
         lines.push(`asked: ${gate.asked ? "yes" : "no"}`);
         lines.push(`selected parallel: ${gate.selectedParallel ? "yes" : "no"}`);
-        lines.push(`task calls after answer: ${gate.taskCallsAfterAnswer}`);
-        lines.push(`vela-explorer task calls after answer: ${gate.explorerTaskCallsAfterAnswer}`);
-        lines.push(`empty vela-explorer results after answer: ${gate.emptyExplorerTaskResultsAfterAnswer}`);
-        lines.push(`vela-reviewer task calls after answer: ${gate.reviewerTaskCallsAfterAnswer}`);
-        lines.push(`empty vela-reviewer results after answer: ${gate.emptyReviewerTaskResultsAfterAnswer}`);
+        lines.push(`task calls before next question: ${gate.taskCallsAfterAnswer}`);
+        lines.push(`vela-explorer task calls before next question: ${gate.explorerTaskCallsAfterAnswer}`);
+        lines.push(`empty vela-explorer results before next question: ${gate.emptyExplorerTaskResultsAfterAnswer}`);
+        lines.push(`vela-reviewer task calls before next question: ${gate.reviewerTaskCallsAfterAnswer}`);
+        lines.push(`empty vela-reviewer results before next question: ${gate.emptyReviewerTaskResultsAfterAnswer}`);
         lines.push(`first tool after answer: ${gate.firstToolAfterAnswer ?? "(none)"}`);
         lines.push(`assistant reported task unavailable: ${gate.assistantReportedTaskUnavailable ? "yes" : "no"}`);
       }
@@ -697,7 +727,8 @@ function createExplorationGateEvidence() {
     emptyReviewerTaskResultsAfterAnswer: 0,
     otherTaskCallsAfterAnswer: 0,
     firstToolAfterAnswer: undefined,
-    assistantReportedTaskUnavailable: false
+    assistantReportedTaskUnavailable: false,
+    explorationWindowClosedByQuestion: false
   };
 }
 
@@ -740,6 +771,13 @@ function recordExplorationGateTool(partData, gate) {
   }
   if (!gate.firstToolAfterAnswer) {
     gate.firstToolAfterAnswer = tool;
+  }
+  if (tool === "question") {
+    gate.explorationWindowClosedByQuestion = true;
+    return;
+  }
+  if (gate.explorationWindowClosedByQuestion) {
+    return;
   }
   if (tool === "task") {
     gate.taskCallsAfterAnswer += 1;
@@ -927,7 +965,7 @@ async function fetchRemoteOpenCodeSessionEvidence({ snapshot, fetchImpl, request
   url.searchParams.set("directory", target.directory);
   try {
     const messages = await fetchJson(fetchImpl, url.toString(), requestHeaders);
-    return { value: { messageCount: Array.isArray(messages) ? messages.length : 0, errors: extractRemoteOpenCodeErrors(messages) } };
+    return { value: summarizeRemoteOpenCodeMessages(messages) };
   } catch (error) {
     return {
       value: { messageCount: 0, errors: [] },
@@ -937,6 +975,81 @@ async function fetchRemoteOpenCodeSessionEvidence({ snapshot, fetchImpl, request
       }
     };
   }
+}
+
+export function summarizeRemoteOpenCodeMessages(messages) {
+  if (!Array.isArray(messages)) {
+    return { messageCount: 0, errors: extractRemoteOpenCodeErrors(messages) };
+  }
+  const toolCounts = {};
+  const toolDetails = [];
+  const toolErrors = [];
+  const subagentResults = [];
+  const explorationGate = createExplorationGateEvidence();
+  let assistantClaimedSubagents;
+
+  for (const message of messages) {
+    const role = message?.info?.role ?? message?.role;
+    if (role !== "assistant") continue;
+    const parts = Array.isArray(message.parts) ? message.parts : [];
+    for (const part of parts) {
+      if (part?.type === "tool") {
+        toolCounts[part.tool] = (toolCounts[part.tool] ?? 0) + 1;
+        recordExplorationGateTool(part, explorationGate);
+        if (part.tool === "task") {
+          subagentResults.push(summarizeRemoteSubagentResult(part));
+        }
+        if ((part.state?.status ?? part.status) === "error" && toolErrors.length < 12) {
+          toolErrors.push(summarizeToolPart(part));
+        }
+        if (["invalid", "write", "edit", "question", "task"].includes(String(part.tool)) && toolDetails.length < 12) {
+          toolDetails.push(summarizeToolPart(part));
+        }
+      }
+      const text = typeof part?.text === "string" ? part.text : typeof part?.content === "string" ? part.content : "";
+      if (text) {
+        assistantClaimedSubagents ??= claimedSubagentCountFromText(text);
+      }
+      if (part?.type === "reasoning" && text) {
+        recordExplorationGateReasoning(text, explorationGate);
+      }
+    }
+  }
+
+  return {
+    messageCount: messages.length,
+    errors: extractRemoteOpenCodeErrors(messages),
+    toolCounts,
+    toolDetails,
+    toolErrors,
+    subagentResults,
+    assistantClaimedSubagents,
+    explorationGate: explorationGate.asked || explorationGate.answered || explorationGate.taskCallsAfterAnswer > 0 ? explorationGate : undefined
+  };
+}
+
+function summarizeRemoteSubagentResult(partData) {
+  const input = toolInput(partData);
+  const output = String(partData.state?.output ?? partData.output ?? "");
+  const resultText = extractTaskResult(output);
+  const sessionId = String(partData.state?.metadata?.sessionId ?? partData.metadata?.sessionId ?? extractTaskSessionId(output) ?? "");
+  return {
+    sessionId: sessionId || undefined,
+    subagentType: input.subagent_type,
+    description: input.description,
+    status: partData.state?.status ?? partData.status,
+    resultChars: resultText.length,
+    emptyResult: resultText.length === 0
+  };
+}
+
+function claimedSubagentCountFromText(text) {
+  const normalized = String(text).replace(/\s+/g, " ");
+  const digit = normalized.match(/(?:启动|起|开|调用|使用|spawn(?:ed)?|launch(?:ed)?)\s*(\d+)\s*(?:个|名|路)?\s*(?:只读)?(?:子代理|sub-?agents?|agents?)/i);
+  if (digit) return Number(digit[1]);
+  const chinese = normalized.match(/(?:启动|起|开|调用|使用)\s*([一二两三四])\s*(?:个|名|路)?\s*(?:只读)?子代理/);
+  if (!chinese) return undefined;
+  return { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4 }[chinese[1]];
 }
 
 function parseOpenCodeShellTarget(shellTarget) {
