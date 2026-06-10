@@ -39,6 +39,14 @@ describe("Vela React run console", () => {
     expect(html).not.toContain("opencode");
   });
 
+  it("shows the Conduit fork target in the home composer without the mock version selector", () => {
+    const html = renderToStaticMarkup(<HomePage />);
+
+    expect(html).toContain("Disaster-Terminator/conduit-realworld-example-app");
+    expect(html).not.toContain("Disaster-Terminator/R...");
+    expect(html).not.toContain(">1x<");
+  });
+
   it("uses L2 full-stack scenarios as the default home examples", () => {
     expect(homeExampleTasks).toHaveLength(3);
     expect(homeExampleTasks.join("\n")).toContain("后端");

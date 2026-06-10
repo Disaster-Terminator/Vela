@@ -10,7 +10,6 @@ import {
   FileCode2,
   GitBranch,
   GitPullRequest,
-  Layers3,
   LoaderCircle,
   MessageSquare,
   Mic,
@@ -731,17 +730,12 @@ export function HomePage({
             <div className="home-composer-controls">
               <span className="composer-pill">
                 <Monitor aria-hidden="true" size={15} />
-                Disaster-Terminator/R...
+                Disaster-Terminator/conduit-realworld-example-app
                 <ChevronDown aria-hidden="true" size={15} />
               </span>
               <span className="composer-pill">
                 <GitBranch aria-hidden="true" size={15} />
                 main
-                <ChevronDown aria-hidden="true" size={15} />
-              </span>
-              <span className="composer-pill">
-                <Layers3 aria-hidden="true" size={15} />
-                1x
                 <ChevronDown aria-hidden="true" size={15} />
               </span>
               <span className="sr-only">保存草稿</span>
