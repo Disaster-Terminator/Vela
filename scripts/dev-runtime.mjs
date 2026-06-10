@@ -70,6 +70,7 @@ export function parseDevRuntimeArgs(argv) {
  */
 export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) {
   const runtimeArgs = args ?? {};
+  const cloudMode = env.VELA_RUNTIME_MODE?.trim() === "cloud-single-tenant";
   const repoPath = resolvePath(runtimeArgs.repo ?? env.VELA_SANDBOX_REPO_PATH, root);
   if (!repoPath) {
     throw new Error("Missing sandbox repo. Pass --repo <path> or set VELA_SANDBOX_REPO_PATH.");
@@ -88,6 +89,7 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     ...env,
     ...(ghConfigDir ? { GH_CONFIG_DIR: ghConfigDir } : {}),
     VELA_PROJECT_ROOT: env.VELA_PROJECT_ROOT ?? root,
+    ...(env.VELA_RUNTIME_MODE ? { VELA_RUNTIME_MODE: env.VELA_RUNTIME_MODE } : {}),
     VELA_REQUIRE_RUNTIME: "1",
     VELA_RUNTIME_ROOT: velaRuntimeRoot,
     VELA_DATABASE_PATH: resolvePath(runtimeArgs.db ?? env.VELA_DATABASE_PATH ?? `${velaRuntimeRoot}/dev-${apiPort}.db`, root),
@@ -96,16 +98,22 @@ export function buildRuntimeDevEnv(args, env = process.env, root = projectRoot) 
     VELA_WORKTREE_ROOT: worktreeRoot,
     VELA_TASK_ARTIFACT_ROOT: env.VELA_TASK_ARTIFACT_ROOT ?? DEFAULT_VELA_TASK_ARTIFACT_ROOT,
     ...(worktreeLayout ? { VELA_WORKTREE_LAYOUT: worktreeLayout } : {}),
-    VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096",
+    ...(runtimeArgs.opencode || env.VELA_OPENCODE_SERVER_URL || !cloudMode
+      ? { VELA_OPENCODE_SERVER_URL: runtimeArgs.opencode ?? env.VELA_OPENCODE_SERVER_URL ?? "http://127.0.0.1:4096" }
+      : {}),
     ...(exposeOpenCodeShell ? { VELA_EXPOSE_OPENCODE_SHELL: "1" } : {}),
     ...(exposeOpenCodeShell
-      ? { VELA_OPENCODE_APP_URL: env.VELA_OPENCODE_APP_URL ?? `http://127.0.0.1:${runtimeArgs.opencodeAppPort ?? env.VELA_OPENCODE_APP_PORT ?? "5174"}` }
+      ? {
+          VELA_OPENCODE_APP_URL:
+            env.VELA_OPENCODE_APP_URL ??
+            (cloudMode ? env.VELA_OPENCODE_PUBLIC_URL : `http://127.0.0.1:${runtimeArgs.opencodeAppPort ?? env.VELA_OPENCODE_APP_PORT ?? "5174"}`)
+        }
       : {}),
     ...(runtimeArgs.opencodeShellChrome === true || launchFlag(env.VELA_OPENCODE_SHELL_CHROME)
       ? { VELA_OPENCODE_SHELL_CHROME: "1" }
       : {}),
     VELA_API_PORT: apiPort,
-    VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? `http://127.0.0.1:${apiPort}`,
+    ...(env.VELA_API_PUBLIC_URL || !cloudMode ? { VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? `http://127.0.0.1:${apiPort}` } : {}),
     ...(runtimeArgs.prepare || env.VELA_WORKTREE_PREPARE_COMMAND
       ? { VELA_WORKTREE_PREPARE_COMMAND: runtimeArgs.prepare ?? env.VELA_WORKTREE_PREPARE_COMMAND }
       : {}),
@@ -146,8 +154,12 @@ export function buildVelaOpenCodeProfileEnv(env = process.env, root = projectRoo
     // The vela-workflow plugin (see packages/opencode-runner/src/profile-files.ts)
     // calls Vela API when the native post-plan question is answered with
     // "执行计划", so Vela can project the same Pilot session into execution.
-    VELA_API_URL: env.VELA_API_URL ?? env.VELA_API_PUBLIC_URL,
-    VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? env.VELA_API_URL
+    ...(env.VELA_API_URL || env.VELA_API_PUBLIC_URL
+      ? {
+          VELA_API_URL: env.VELA_API_URL ?? env.VELA_API_PUBLIC_URL,
+          VELA_API_PUBLIC_URL: env.VELA_API_PUBLIC_URL ?? env.VELA_API_URL
+        }
+      : {})
   };
 }
 

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildApiApp } from "../src/index.js";
 import {
   apiOptionsFromEnv,
   createPrProviderFromEnv,
@@ -106,6 +107,117 @@ describe("API server environment", () => {
       taskWorktreeRoot: ".vela-worktrees",
       opencodeProfileRoot: ".opencode/vela"
     });
+  });
+
+  it("fails closed and reports missing cloud runtime inputs", () => {
+    const status = runtimeStatusFromEnv({
+      VELA_RUNTIME_MODE: "cloud-single-tenant",
+      VELA_DATABASE_PATH: ":memory:"
+    });
+
+    expect(status).toMatchObject({
+      deploymentMode: "cloud-single-tenant",
+      ready: false,
+      mode: "misconfigured",
+      requireRuntime: true,
+      checks: {
+        publicUrls: { ok: false, reason: "missing" },
+        allowedOrigins: { ok: false, reason: "missing" },
+        opencodeServer: { ok: false, reason: "missing" }
+      }
+    });
+    expect(status.missing).toEqual(
+      expect.arrayContaining([
+        "VELA_API_PUBLIC_URL",
+        "VELA_WEB_PUBLIC_URL",
+        "VELA_OPENCODE_PUBLIC_URL",
+        "VELA_ALLOWED_ORIGINS",
+        "VELA_DATABASE_PATH",
+        "VELA_SANDBOX_REPO_PATH",
+        "VELA_OPENCODE_SERVER_URL"
+      ])
+    );
+  });
+
+  it("reports cloud readiness without requiring host gh config when PR creation is disabled", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-cloud-ready-"));
+    mkdirSync(join(root, "runtime"));
+    mkdirSync(join(root, "worktrees"));
+    mkdirSync(join(root, "artifacts"));
+    mkdirSync(join(root, "opencode-profile"));
+    const status = runtimeStatusFromEnv({
+      VELA_RUNTIME_MODE: "cloud-single-tenant",
+      VELA_DATABASE_PATH: join(root, "runtime", "vela.db"),
+      VELA_SANDBOX_REPO_PATH: root,
+      VELA_WORKTREE_ROOT: join(root, "worktrees"),
+      VELA_TASK_ARTIFACT_ROOT: join(root, "artifacts"),
+      VELA_OPENCODE_PROFILE_ROOT: join(root, "opencode-profile"),
+      VELA_OPENCODE_SERVER_URL: "http://opencode.internal:4096",
+      VELA_API_PUBLIC_URL: "https://vela.example.com",
+      VELA_WEB_PUBLIC_URL: "https://vela.example.com",
+      VELA_OPENCODE_PUBLIC_URL: "https://opencode.example.com",
+      VELA_ALLOWED_ORIGINS: "https://vela.example.com",
+      VELA_GITHUB_PR_PROVIDER: "disabled"
+    });
+
+    expect(status).toMatchObject({
+      deploymentMode: "cloud-single-tenant",
+      ready: true,
+      mode: "full_runtime",
+      checks: {
+        database: { ok: true },
+        sandboxRepo: { ok: true },
+        worktreeRoot: { ok: true },
+        artifactRoot: { ok: true },
+        opencodeProfileRoot: { ok: true },
+        opencodeServer: { ok: true, mode: "configured" },
+        publicUrls: { ok: true },
+        allowedOrigins: { ok: true },
+        prProvider: { ok: true, mode: "disabled" }
+      },
+      allowedOrigins: ["https://vela.example.com"]
+    });
+    expect(JSON.stringify(status)).not.toContain("TOKEN");
+  });
+
+  it("blocks task creation when cloud runtime preflight is not ready", async () => {
+    const app = buildApiApp(
+      apiOptionsFromEnv({
+        VELA_RUNTIME_MODE: "cloud-single-tenant",
+        VELA_DATABASE_PATH: ":memory:"
+      })
+    );
+
+    const response = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现云部署预检" } });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "RUNTIME_NOT_CONFIGURED" });
+    await app.close();
+  });
+
+  it("allows only configured origins in cloud CORS mode", async () => {
+    const app = buildApiApp(
+      apiOptionsFromEnv({
+        VELA_RUNTIME_MODE: "cloud-single-tenant",
+        VELA_DATABASE_PATH: ":memory:",
+        VELA_ALLOWED_ORIGINS: "https://vela.example.com"
+      })
+    );
+
+    const allowed = await app.inject({
+      method: "OPTIONS",
+      url: "/api/runtime/status",
+      headers: { origin: "https://vela.example.com" }
+    });
+    const blocked = await app.inject({
+      method: "OPTIONS",
+      url: "/api/runtime/status",
+      headers: { origin: "https://evil.example.com" }
+    });
+
+    expect(allowed.headers["access-control-allow-origin"]).toBe("https://vela.example.com");
+    expect(blocked.headers["access-control-allow-origin"]).toBeUndefined();
+    await app.close();
   });
 
   it("accepts either VELA_DATABASE_PATH or file-style VELA_DATABASE_URL", () => {
@@ -275,6 +387,108 @@ describe("API server environment", () => {
     });
 
     expect(options.createPr).toBeDefined();
+  });
+
+  it("creates a GitHub PR through token provider without invoking gh", async () => {
+    const gitCalls: Array<{ cwd: string; args: string[] }> = [];
+    const ghCalls: Array<{ cwd: string; args: string[] }> = [];
+    const fetchCalls: Array<{ url: string; method: string; authorization: string | null; body: unknown }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(url, init);
+        fetchCalls.push({
+          url: request.url,
+          method: request.method,
+          authorization: request.headers.get("authorization"),
+          body: JSON.parse(String(init?.body ?? "{}"))
+        });
+        return new Response(JSON.stringify({ number: 14, html_url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/14" }), {
+          status: 201,
+          headers: { "content-type": "application/json" }
+        });
+      })
+    );
+    const provider = createPrProviderFromEnv(
+      {
+        VELA_GITHUB_PR_PROVIDER: "token",
+        VELA_GITHUB_TOKEN: "gh-secret",
+        VELA_GITHUB_OWNER: "Disaster-Terminator",
+        VELA_GITHUB_REPO: "conduit-realworld-example-app",
+        VELA_GITHUB_BASE_BRANCH: "main"
+      },
+      {
+        gitRun(cwd, args) {
+          gitCalls.push({ cwd, args });
+          return { stdout: "" };
+        },
+        ghRun(cwd, args) {
+          ghCalls.push({ cwd, args });
+          return { stdout: "" };
+        }
+      }
+    );
+    const binding = runtimeBindingForControl("task-1", "http://127.0.0.1:4097");
+
+    const artifact = await provider?.({
+      task: {
+        id: "task-1",
+        title: "实现文章阅读信息",
+        stage: "pr_ready",
+        createdAt: "2026-05-24T00:00:00.000Z",
+        updatedAt: "2026-05-24T00:00:00.000Z"
+      },
+      binding,
+      prHandoff: {
+        schemaVersion: "vela.pr_handoff.v1",
+        taskId: "task-1",
+        title: "实现文章阅读信息",
+        body: "## 概要\n- 增加文章阅读信息",
+        headBranch: "vela/task-1",
+        commitSha: "head",
+        verificationSummary: "pnpm test: passed"
+      },
+      changeArtifact: {
+        schemaVersion: "vela.change.v1",
+        baseSha: "base",
+        headSha: "head",
+        filesChanged: [],
+        diffSummary: "",
+        patch: "",
+        forbiddenFilesTouched: [],
+        riskFlags: [],
+        auditStatus: "passed"
+      },
+      verifyReport: {
+        schemaVersion: "vela.verify.v1",
+        commands: [],
+        status: "passed"
+      },
+      request: {}
+    });
+
+    expect(gitCalls).toEqual([{ cwd: "/tmp/vela/task-1", args: ["push", "origin", "vela/task-1"] }]);
+    expect(ghCalls).toEqual([]);
+    expect(fetchCalls).toEqual([
+      {
+        url: "https://api.github.com/repos/Disaster-Terminator/conduit-realworld-example-app/pulls",
+        method: "POST",
+        authorization: "Bearer gh-secret",
+        body: {
+          head: "vela/task-1",
+          base: "main",
+          title: "实现文章阅读信息",
+          body: "## 概要\n- 增加文章阅读信息"
+        }
+      }
+    ]);
+    expect(JSON.stringify(artifact)).not.toContain("gh-secret");
+    expect(artifact).toMatchObject({
+      provider: "github",
+      branch: "vela/task-1",
+      commitSha: "head",
+      url: "https://github.com/Disaster-Terminator/conduit-realworld-example-app/pull/14"
+    });
   });
 
   it("wires the gh CLI PR provider when only the provider flag is configured", async () => {

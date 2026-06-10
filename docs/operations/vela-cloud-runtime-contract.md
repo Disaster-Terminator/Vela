@@ -90,6 +90,15 @@ SQLite is acceptable for the first single-tenant cloud runtime if it is on a per
 
 Vela needs a machine-readable preflight endpoint for rollout and monitoring. It may extend `/api/runtime/status` or add a dedicated cloud readiness endpoint.
 
+Implemented product hook:
+
+- `GET /api/runtime/status` is the cloud preflight endpoint.
+- In `VELA_RUNTIME_MODE=cloud-single-tenant`, the API reports `deploymentMode`, `ready`, `checks`, `missing`, public URLs, allowed origins, runtime roots, OpenCode server configuration, and PR provider mode.
+- Cloud mode implies runtime-required behavior. If preflight is not ready, `POST /api/tasks` fails closed with `RUNTIME_NOT_CONFIGURED`.
+- CORS in cloud mode allows only `VELA_ALLOWED_ORIGINS`; local mode keeps localhost-only CORS.
+- The API process defaults to `0.0.0.0` in cloud mode unless `VELA_API_HOST` is set explicitly.
+- `scripts/dev-runtime.mjs` remains a local development launcher. When reused with `VELA_RUNTIME_MODE=cloud-single-tenant`, it no longer invents loopback public URLs.
+
 Minimum response fields:
 
 ```json
@@ -154,6 +163,12 @@ Requirements:
 - If PR creation is enabled, readiness verifies the provider is configured without printing the token.
 - If PR creation is disabled, the UI/API should show handoff-only behavior clearly.
 - Failures should happen at preflight or PR readiness time, not after a long execution path.
+
+Implemented product hook:
+
+- `VELA_GITHUB_PR_PROVIDER=token` uses `VELA_GITHUB_TOKEN` for the GitHub Pulls API and does not depend on host `~/.config/gh`.
+- `VELA_GITHUB_PR_PROVIDER=disabled` is treated as an explicit handoff-only mode by preflight.
+- The local/default `gh` path remains available for workstation development and compatibility.
 
 ## Startup Contract
 

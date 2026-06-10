@@ -205,6 +205,27 @@ describe("runtime dev launcher", () => {
     });
   });
 
+  it("does not invent loopback public URLs in cloud runtime mode", () => {
+    const root = mkdtempSync(join(tmpdir(), "vela-runtime-cloud-"));
+    const repo = join(root, "conduit");
+    mkdirSync(repo);
+
+    const env = buildRuntimeDevEnv(
+      {
+        repo,
+        port: "8788"
+      },
+      {
+        VELA_RUNTIME_MODE: "cloud-single-tenant"
+      },
+      root
+    );
+
+    expect(env.VELA_RUNTIME_MODE).toBe("cloud-single-tenant");
+    expect(env).not.toHaveProperty("VELA_API_PUBLIC_URL");
+    expect(env).not.toHaveProperty("VELA_OPENCODE_SERVER_URL");
+  });
+
   it("isolates Vela-managed OpenCode profile state under the project", () => {
     const root = mkdtempSync(join(tmpdir(), "vela-runtime-dev-profile-"));
     const repo = join(root, "conduit");

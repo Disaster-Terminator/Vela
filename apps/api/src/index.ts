@@ -70,8 +70,16 @@ export type RuntimeAdapter = {
 };
 
 export type RuntimeStatusMode = "chat_only" | "misconfigured" | "unreachable" | "full_runtime";
+export type VelaRuntimeDeploymentMode = "local" | "cloud-single-tenant";
+export type RuntimeStatusCheck = {
+  ok: boolean;
+  reason?: string;
+  mode?: string;
+};
 
 export type RuntimeStatusReport = {
+  deploymentMode?: VelaRuntimeDeploymentMode;
+  ready?: boolean;
   mode: RuntimeStatusMode;
   requireRuntime: boolean;
   sandboxRepoConfigured: boolean;
@@ -88,6 +96,11 @@ export type RuntimeStatusReport = {
   velaRuntimeRoot?: string;
   liveRunRoot?: string;
   opencodeServerUrl?: string;
+  apiPublicUrl?: string;
+  webPublicUrl?: string;
+  opencodePublicUrl?: string;
+  allowedOrigins?: string[];
+  checks?: Record<string, RuntimeStatusCheck>;
   runtimeUnavailableReason?: string;
   missing: string[];
 };
@@ -177,10 +190,15 @@ function createTaskEventBus() {
   };
 }
 
-function installLocalCors(app: FastifyInstance) {
+function installCors(app: FastifyInstance, env: Record<string, string | undefined> = {}) {
+  const deploymentMode = env.VELA_RUNTIME_MODE?.trim() === "cloud-single-tenant" ? "cloud-single-tenant" : "local";
+  const allowedOrigins = parseAllowedOrigins(env.VELA_ALLOWED_ORIGINS);
   app.addHook("onRequest", async (request, reply) => {
     const origin = request.headers.origin;
-    if (typeof origin === "string" && isAllowedLocalOrigin(origin)) {
+    const allowed =
+      typeof origin === "string" &&
+      (deploymentMode === "cloud-single-tenant" ? allowedOrigins.includes(origin) : isAllowedLocalOrigin(origin));
+    if (allowed) {
       reply.header("Access-Control-Allow-Origin", origin);
       reply.header("Vary", "Origin");
       reply.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
@@ -188,6 +206,13 @@ function installLocalCors(app: FastifyInstance) {
     }
     if (request.method === "OPTIONS") return reply.code(204).send();
   });
+}
+
+function parseAllowedOrigins(input?: string) {
+  return (input ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 }
 
 function isAllowedLocalOrigin(origin: string) {
@@ -205,7 +230,7 @@ export function describeApiApp(): string {
 
 export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
   const app = Fastify({ logger: false });
-  installLocalCors(app);
+  installCors(app, options.githubEnv);
   const storage = createSqliteStorage({ databasePath: options.databasePath });
   const eventBus = createTaskEventBus();
   storage.migrate();
@@ -688,6 +713,17 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
 
 async function runtimeRequiredError(options: BuildApiAppOptions) {
   if (!options.requireRuntime) return null;
+  const status = options.runtimeStatus;
+  if (status?.ready === false) {
+    const failedChecks = Object.entries(status.checks ?? {})
+      .filter(([, check]) => !check.ok)
+      .map(([name]) => name);
+    const details = status.missing.length > 0 ? status.missing.join(", ") : failedChecks.join(", ");
+    return {
+      code: "RUNTIME_NOT_CONFIGURED",
+      error: `Runtime-required mode is not ready.${details ? ` Missing or failed: ${details}` : ""}`
+    };
+  }
   if (!options.bindRuntime) return { code: "RUNTIME_NOT_CONFIGURED", error: "Runtime-required mode needs VELA_SANDBOX_REPO_PATH." };
   if (!options.runtimeAdapter) return { code: "RUNTIME_NOT_CONFIGURED", error: "Runtime-required mode needs VELA_OPENCODE_SERVER_URL." };
   return null;
