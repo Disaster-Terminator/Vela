@@ -274,7 +274,7 @@ export function SessionSidePanel(props: {
                         </Tabs.Trigger>
                         <Show when={artifactsAvailable() || artifactsOpen()}>
                           <Tabs.Trigger value="artifact">
-                            <div>产物</div>
+                            <div>Vela</div>
                           </Tabs.Trigger>
                         </Show>
                         <SortableProvider ids={openedTabs()}>

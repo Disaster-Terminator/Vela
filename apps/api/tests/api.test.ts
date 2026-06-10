@@ -61,10 +61,13 @@ describe("Vela OpenCode-native API", () => {
     await app.close();
   });
 
-  it("exposes the post-delivery skill proposal in the Vela artifact workspace", async () => {
+  it("keeps task delivery artifacts separate from the skill library", async () => {
     const worktree = mkdtempSync(join(tmpdir(), "vela-artifact-workspace-skill-"));
+    const skillRoot = mkdtempSync(join(tmpdir(), "vela-delivery-skills-"));
+    writeFileSync(join(skillRoot, "button-click.md"), "# Button click skill\n\nUse tracked button tests.");
     const app = buildApiApp({
       databasePath: ":memory:",
+      deliverySkillRoot: skillRoot,
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "沉淀可复用测试策略" } });
@@ -76,16 +79,65 @@ describe("Vela OpenCode-native API", () => {
     const workspace = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/artifact-workspace` });
 
     expect(workspace.statusCode).toBe(200);
-    expect(workspace.json().files).toEqual(
+    expect(workspace.json().files.map((file: { key: string }) => file.key)).toEqual(["plan", "pr"]);
+
+    const skills = await app.inject({ method: "GET", url: `/api/skills?taskId=${taskId}` });
+
+    expect(skills.statusCode).toBe(200);
+    expect(skills.json().builtIn.some((skill: { slug: string }) => skill.slug === "superpowers/brainstorming")).toBe(true);
+    expect(skills.json().custom).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          key: "skillProposal",
-          label: "Skill 草稿",
+          scope: "custom",
+          slug: "button-click",
+          title: "Button click skill",
+          editable: true
+        })
+      ])
+    );
+    expect(skills.json().drafts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scope: "draft",
+          taskId,
           path: ".vela/skill-proposal.md",
           content: expect.stringContaining("# 测试策略")
         })
       ])
     );
+    await app.close();
+  });
+
+  it("edits task delivery artifacts without treating skill proposal as a task artifact", async () => {
+    const worktree = mkdtempSync(join(tmpdir(), "vela-artifact-workspace-edit-"));
+    const app = buildApiApp({
+      databasePath: ":memory:",
+      bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree)
+    });
+    const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "修改计划和 PR 草稿" } });
+    const taskId = created.json().task.id;
+
+    const plan = await app.inject({
+      method: "PUT",
+      url: `/api/tasks/${taskId}/artifact-workspace/plan`,
+      payload: { content: "# Updated plan\n\n<!-- vela:plan-ready -->\n" }
+    });
+    const blocked = await app.inject({
+      method: "PUT",
+      url: `/api/tasks/${taskId}/artifact-workspace/skillProposal`,
+      payload: { content: "# Wrong surface\n" }
+    });
+    const draft = await app.inject({
+      method: "PUT",
+      url: `/api/tasks/${taskId}/skill-proposal`,
+      payload: { content: "# Skill draft\n\nReusable lesson." }
+    });
+
+    expect(plan.statusCode).toBe(200);
+    expect(blocked.statusCode).toBe(404);
+    expect(draft.statusCode).toBe(200);
+    expect(readFileSync(join(worktree, ".vela", "plan.md"), "utf8")).toContain("# Updated plan");
+    expect(readFileSync(join(worktree, ".vela", "skill-proposal.md"), "utf8")).toContain("# Skill draft");
     await app.close();
   });
 

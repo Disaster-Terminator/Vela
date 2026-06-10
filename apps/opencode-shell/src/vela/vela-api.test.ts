@@ -5,10 +5,14 @@ import {
   createVelaPullRequest,
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
+  fetchVelaSkillLibrary,
   fetchVelaTaskSnapshot,
   isVelaInternalAgent,
   postVelaRuntimeEvent,
   preferredVelaAgent,
+  saveVelaArtifactWorkspaceFile,
+  saveVelaCustomSkill,
+  saveVelaSkillDraft,
   velaPrActionState,
   velaTaskBindingNotice,
 } from "./vela-api"
@@ -70,7 +74,7 @@ describe("Vela artifact gate API", () => {
     })
   })
 
-  it("maps the artifact workspace to one user-facing living plan entry", () => {
+  it("maps the artifact workspace to task delivery entries only", () => {
     expect(
       artifactWorkspaceEntries({
         artifactWorkspace: {
@@ -85,7 +89,51 @@ describe("Vela artifact gate API", () => {
     ).toEqual([
       { key: "plan", label: "计划", path: ".vela/plan.md" },
       { key: "pr", label: "PR 草稿", path: ".vela/pr.md" },
-      { key: "skillProposal", label: "Skill 草稿", path: ".vela/skill-proposal.md" },
+    ])
+  })
+
+  it("saves task delivery artifacts through the task-bound API", async () => {
+    const calls: string[] = []
+    await saveVelaArtifactWorkspaceFile("http://vela.test/", "task/1", "plan", "# Plan\n", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    })
+
+    expect(calls).toEqual([
+      'PUT http://vela.test/api/tasks/task%2F1/artifact-workspace/plan {"content":"# Plan\\n"}',
+    ])
+  })
+
+  it("loads and saves Vela Skill Library entries without routing through task artifacts", async () => {
+    const calls: string[] = []
+    const library = await fetchVelaSkillLibrary("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)}`)
+      return new Response(
+        JSON.stringify({
+          schemaVersion: "vela.skill_library.v1",
+          taskId: "task-1",
+          roots: { custom: "/repo/delivery-skills" },
+          builtIn: [],
+          custom: [{ scope: "custom", slug: "x", title: "X", path: "/repo/delivery-skills/x.md", editable: true, content: "# X" }],
+          drafts: [{ scope: "draft", slug: "task-task-1", title: "Draft", path: ".vela/skill-proposal.md", editable: true, content: "# Draft" }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+    await saveVelaCustomSkill("http://vela.test/", "x", "# X2", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    })
+    await saveVelaSkillDraft("http://vela.test/", "task-1", "# Draft2", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    })
+
+    expect(library?.custom[0]?.slug).toBe("x")
+    expect(calls).toEqual([
+      "GET http://vela.test/api/skills?taskId=task-1",
+      'PUT http://vela.test/api/skills/custom/x {"content":"# X2"}',
+      'PUT http://vela.test/api/tasks/task-1/skill-proposal {"content":"# Draft2"}',
     ])
   })
 

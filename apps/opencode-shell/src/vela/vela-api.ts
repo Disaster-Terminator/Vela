@@ -29,6 +29,7 @@ export type VelaArtifactWorkspaceEntry = {
 }
 
 export type VelaArtifactWorkspaceFile = VelaArtifactWorkspaceEntry & {
+  editable?: boolean
   content: string
 }
 
@@ -54,6 +55,29 @@ export type VelaTaskSnapshot = {
     url?: string | null
     title?: string
   } | null
+}
+
+export type VelaSkillScope = "builtin" | "custom" | "draft"
+
+export type VelaSkillEntry = {
+  scope: VelaSkillScope
+  slug: string
+  title: string
+  path: string
+  editable: boolean
+  content: string
+  taskId?: string
+}
+
+export type VelaSkillLibrary = {
+  schemaVersion: "vela.skill_library.v1"
+  taskId?: string
+  roots: {
+    custom: string
+  }
+  builtIn: VelaSkillEntry[]
+  custom: VelaSkillEntry[]
+  drafts: VelaSkillEntry[]
 }
 
 export type VelaPrReadyGateReason =
@@ -130,6 +154,74 @@ export async function fetchVelaArtifactWorkspace(
   } catch {
     return undefined
   }
+}
+
+export async function saveVelaArtifactWorkspaceFile(
+  velaApiUrl: string,
+  taskId: string,
+  key: string,
+  content: string,
+  fetchImpl: FetchLike = fetch,
+) {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(
+    `${base}/api/tasks/${encodeURIComponent(taskId)}/artifact-workspace/${encodeURIComponent(key)}`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content }),
+    },
+  )
+  if (!response.ok) throw new Error(`Failed to save Vela artifact ${key}`)
+  return response.json()
+}
+
+export async function fetchVelaSkillLibrary(
+  velaApiUrl: string,
+  taskId?: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<VelaSkillLibrary | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const suffix = taskId ? `?taskId=${encodeURIComponent(taskId)}` : ""
+  try {
+    const response = await fetchImpl(`${base}/api/skills${suffix}`, { method: "GET" })
+    if (!response.ok) return undefined
+    return (await response.json()) as VelaSkillLibrary
+  } catch {
+    return undefined
+  }
+}
+
+export async function saveVelaCustomSkill(
+  velaApiUrl: string,
+  slug: string,
+  content: string,
+  fetchImpl: FetchLike = fetch,
+) {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(`${base}/api/skills/custom/${encodeURIComponent(slug)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content }),
+  })
+  if (!response.ok) throw new Error(`Failed to save Vela custom skill ${slug}`)
+  return response.json()
+}
+
+export async function saveVelaSkillDraft(
+  velaApiUrl: string,
+  taskId: string,
+  content: string,
+  fetchImpl: FetchLike = fetch,
+) {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/skill-proposal`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content }),
+  })
+  if (!response.ok) throw new Error("Failed to save Vela skill draft")
+  return response.json()
 }
 
 export async function fetchVelaTaskSnapshot(
@@ -248,13 +340,13 @@ export function artifactGateSummary(gates: Pick<VelaArtifactGates, "gates">) {
 const artifactWorkspaceLabels: Record<string, string> = {
   plan: "计划",
   pr: "PR 草稿",
-  skillProposal: "Skill 草稿",
 }
 
 export function artifactWorkspaceEntries(gates: Pick<VelaArtifactGates, "artifactWorkspace">): VelaArtifactWorkspaceEntry[] {
   const files = gates.artifactWorkspace?.files
   if (!files) return []
   return Object.entries(files)
+    .filter(([key]) => key === "plan" || key === "pr")
     .filter(([, path]) => Boolean(path))
     .map(([key, path]) => ({
       key,

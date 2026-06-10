@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import type {
   ArtifactKind,
@@ -27,6 +27,7 @@ import {
 import { createSqliteStorage, type QuestionRequestRecord, type SqliteStorage } from "@vela/storage";
 import {
   buildVelaArtifactWorkspace,
+  buildVelaOpenCodeProfileFiles,
   translateOpenCodeEvent,
   VELA_EXPLORER_AGENT,
   VELA_PLAN_READY_MARKER,
@@ -337,6 +338,49 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
     return artifactWorkspaceForTask(storage, task);
+  });
+
+  app.put<{ Params: { id: string; key: string }; Body: { content?: string } }>("/api/tasks/:id/artifact-workspace/:key", async (request, reply) => {
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
+    if (!task) return taskNotFound(reply);
+    const path = editableTaskArtifactPath(request.params.key);
+    if (!path) return reply.code(404).send({ error: "artifact is not editable", key: request.params.key });
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    writeWorkspaceArtifactText(binding.worktree.path, path, String(request.body?.content ?? ""));
+    const synced = syncArtifacts(storage, task, options);
+    return {
+      schemaVersion: "vela.artifact_workspace_update.v1",
+      taskId: task.id,
+      key: request.params.key,
+      path,
+      task: synced.task
+    };
+  });
+
+  app.get<{ Querystring: { taskId?: string } }>("/api/skills", async (request) => {
+    const task = request.query.taskId ? getTaskOrRecoverFromWorktree(storage, options, request.query.taskId) : undefined;
+    return skillLibraryForTask(storage, options, task);
+  });
+
+  app.put<{ Params: { slug: string }; Body: { content?: string } }>("/api/skills/custom/:slug", async (request, reply) => {
+    const slug = sanitizeSkillSlug(request.params.slug, "custom-skill");
+    const root = resolveDeliverySkillRoot(options);
+    const targetPath = resolvePath(root, `${slug}.md`);
+    if (!isSameOrInside(root, targetPath)) return reply.code(400).send({ error: "invalid skill target path" });
+    mkdirSync(root, { recursive: true });
+    writeFileSync(targetPath, String(request.body?.content ?? ""));
+    return { schemaVersion: "vela.skill_update.v1", scope: "custom", slug, path: targetPath };
+  });
+
+  app.put<{ Params: { id: string }; Body: { content?: string } }>("/api/tasks/:id/skill-proposal", async (request, reply) => {
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
+    if (!task) return taskNotFound(reply);
+    const binding = storage.getRuntimeBinding(task.id);
+    if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    const sourcePath = ".vela/skill-proposal.md";
+    writeWorkspaceArtifactText(binding.worktree.path, sourcePath, String(request.body?.content ?? ""));
+    return { schemaVersion: "vela.skill_draft_update.v1", taskId: task.id, path: sourcePath };
   });
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/snapshot", async (request, reply) => {
@@ -1575,17 +1619,89 @@ function artifactGatesForTask(storage: SqliteStorage, taskId: string) {
 function artifactWorkspaceForTask(storage: SqliteStorage, task: Task) {
   const workspace = buildVelaArtifactWorkspace(task.id);
   const binding = storage.getRuntimeBinding(task.id);
+  const deliveryKeys = new Set(["plan", "pr"]);
   return {
     schemaVersion: "vela.artifact_workspace.v1",
     taskId: task.id,
     sessionContinuity: "same_primary_session",
     root: workspace.root,
-    files: Object.entries(workspace.files).map(([key, path]) => ({
-      key,
-      label: key === "plan" ? "计划" : key === "pr" ? "PR 草稿" : key === "skillProposal" ? "Skill 草稿" : key,
-      path,
-      content: binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : ""
-    }))
+    files: Object.entries(workspace.files)
+      .filter(([key]) => deliveryKeys.has(key))
+      .map(([key, path]) => ({
+        key,
+        label: key === "plan" ? "计划" : key === "pr" ? "PR 草稿" : key,
+        path,
+        editable: true,
+        content: binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : ""
+      }))
+  };
+}
+
+function editableTaskArtifactPath(key: string): string | undefined {
+  if (key === "plan") return ".vela/plan.md";
+  if (key === "pr") return ".vela/pr.md";
+  return undefined;
+}
+
+function skillLibraryForTask(storage: SqliteStorage, options: BuildApiAppOptions, task?: Task) {
+  const customRoot = resolveDeliverySkillRoot(options);
+  const customSkills = existsSync(customRoot)
+    ? readdirSync(customRoot, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((entry) => {
+          const slug = entry.name.replace(/\.md$/, "");
+          const path = resolvePath(customRoot, entry.name);
+          const content = readFileSync(path, "utf8");
+          return {
+            scope: "custom",
+            slug,
+            title: firstMarkdownHeading(content) ?? slug,
+            path,
+            editable: true,
+            content
+          };
+        })
+    : [];
+  const builtInSkills = buildVelaOpenCodeProfileFiles()
+    .filter((file) => file.path.startsWith("skills/") && file.path.endsWith("/SKILL.md"))
+    .map((file) => {
+      const slug = file.path.replace(/^skills\//, "").replace(/\/SKILL\.md$/, "");
+      return {
+        scope: "builtin",
+        slug,
+        title: skillTitle(file.content) ?? slug,
+        path: file.path,
+        editable: false,
+        content: file.content
+      };
+    });
+  const draftSkills = [];
+  if (task) {
+    const binding = storage.getRuntimeBinding(task.id);
+    const path = ".vela/skill-proposal.md";
+    const content = binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : "";
+    if (content.trim()) {
+      draftSkills.push({
+        scope: "draft",
+        slug: `task-${task.id}`,
+        taskId: task.id,
+        title: firstMarkdownHeading(content) ?? "Skill 草稿",
+        path,
+        editable: true,
+        content
+      });
+    }
+  }
+  return {
+    schemaVersion: "vela.skill_library.v1",
+    taskId: task?.id,
+    roots: {
+      custom: customRoot
+    },
+    builtIn: builtInSkills,
+    custom: customSkills,
+    drafts: draftSkills
   };
 }
 
@@ -2024,6 +2140,14 @@ function readWorkspaceArtifactText(worktreePath: string, relativePath: string): 
   return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
 }
 
+function writeWorkspaceArtifactText(worktreePath: string, relativePath: string, content: string) {
+  const absolute = resolvePath(worktreePath, relativePath);
+  const worktreeRoot = resolvePath(worktreePath);
+  if (!isSameOrInside(worktreeRoot, absolute)) throw new Error(`refusing to write outside worktree: ${relativePath}`);
+  mkdirSync(dirname(absolute), { recursive: true });
+  writeFileSync(absolute, content);
+}
+
 function isSameOrInside(root: string, target: string) {
   return target === root || target.startsWith(`${root}/`);
 }
@@ -2037,6 +2161,11 @@ function firstMarkdownHeading(markdown: string) {
     .split(/\r?\n/)
     .map((line) => line.match(/^#+\s+(.+)$/)?.[1]?.trim())
     .find(Boolean);
+}
+
+function skillTitle(markdown: string): string | undefined {
+  const frontmatterName = markdown.match(/^---\s*[\s\S]*?\nname:\s*["']?([^"'\n]+)["']?\s*[\s\S]*?\n---/m)?.[1]?.trim();
+  return frontmatterName || firstMarkdownHeading(markdown);
 }
 
 function extractVerifyCommands(markdown: string): string[] {

@@ -262,7 +262,7 @@ test("Live PR acceptance creates a PR through visible Vela controls", async ({ p
     await expect(page.locator('[data-action="vela-home"]')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("[data-vela-task-metadata]")).toContainText(`trace ${taskId.slice(0, 8)}`);
     await expect(page.locator("[data-vela-task-metadata]")).toHaveAttribute("title", new RegExp(taskId));
-    await expect(page.getByText("产物").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Vela Workspace").first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('button[aria-label="Go back"], button[aria-label="Go forward"], button[aria-label="后退"], button[aria-label="前进"]')).toHaveCount(0);
     rec.push("opencode_shell_chrome_verified", { taskId, url: page.url() });
     const promptSubmitted = await submitPrefilledOpenCodePrompt(page, rec);
