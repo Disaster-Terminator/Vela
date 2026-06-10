@@ -173,6 +173,19 @@ describe("Vela React run console", () => {
     expect(questionContentBlock).toContain("padding: 6px 16px 14px;");
   });
 
+  it("keeps task cards readable in light theme", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
+    const taskCardLightBlock = css.match(/:root\[data-theme="light"\] \.delivery-plan-card,[\s\S]*?:root\[data-theme="light"\] \.runtime-relaunch\s*\{[^}]+\}/s)?.[0] ?? "";
+    const questionOptionLightBlock = css.match(/:root\[data-theme="light"\] \.question-option,[\s\S]*?:root\[data-theme="light"\] \.tool-event code\s*\{[^}]+\}/s)?.[0] ?? "";
+    const toolTitleLightBlock = css.match(/:root\[data-theme="light"\] \.ai-tool-event-title strong,[\s\S]*?:root\[data-theme="light"\] \.delivery-elapsed-link:hover\s*\{[^}]+\}/s)?.[0] ?? "";
+
+    expect(taskCardLightBlock).toContain("background: #ffffff;");
+    expect(taskCardLightBlock).toContain("color: var(--text);");
+    expect(questionOptionLightBlock).toContain("background: var(--surface-panel-muted);");
+    expect(questionOptionLightBlock).toContain("color: var(--code-text);");
+    expect(toolTitleLightBlock).toContain("color: var(--text);");
+  });
+
   it("renders recent tasks from Vela API data instead of a hardcoded sample", () => {
     const archiveCalls: string[] = [];
     const html = renderToStaticMarkup(

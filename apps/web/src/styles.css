@@ -2294,3 +2294,89 @@ textarea {
   font-size: 13px;
   line-height: 1.4;
 }
+
+:root[data-theme="light"] .delivery-plan-card,
+:root[data-theme="light"] .evidence-summary,
+:root[data-theme="light"] .inline-task-actions,
+:root[data-theme="light"] .delivery-files-card,
+:root[data-theme="light"] .ai-event-card,
+:root[data-theme="light"] .question-request,
+:root[data-theme="light"] .permission-request,
+:root[data-theme="light"] .question-dock-item,
+:root[data-theme="light"] .question-review-item,
+:root[data-theme="light"] .ai-tool-event,
+:root[data-theme="light"] .runtime-relaunch {
+  border-color: var(--border);
+  background: #ffffff;
+  color: var(--text);
+}
+
+:root[data-theme="light"] .question-option,
+:root[data-theme="light"] .question-request textarea,
+:root[data-theme="light"] .permission-request textarea,
+:root[data-theme="light"] .permissions textarea,
+:root[data-theme="light"] .ai-tool-event-icon,
+:root[data-theme="light"] .delivery-plan-meta code,
+:root[data-theme="light"] .evidence-summary code,
+:root[data-theme="light"] .delivery-test-list code,
+:root[data-theme="light"] .permission-request code,
+:root[data-theme="light"] .permission-patterns code,
+:root[data-theme="light"] .permission-always code,
+:root[data-theme="light"] .tool-event code {
+  border-color: var(--border);
+  background: var(--surface-panel-muted);
+  color: var(--code-text);
+}
+
+:root[data-theme="light"] .question-option {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .question-option[data-picked="true"] {
+  border-color: var(--text);
+  background: var(--surface-muted);
+}
+
+:root[data-theme="light"] .question-option[data-recommended="true"] {
+  border-color: var(--muted);
+}
+
+:root[data-theme="light"] .question-option[data-picked="true"] .question-option-mark {
+  border-color: var(--text);
+  background: var(--text);
+  box-shadow: inset 0 0 0 3px var(--surface-panel-muted);
+}
+
+:root[data-theme="light"] .question-progress-segment {
+  background: var(--surface-muted);
+}
+
+:root[data-theme="light"] .question-progress-segment[data-state="active"] {
+  background: var(--text);
+}
+
+:root[data-theme="light"] .question-progress-segment[data-state="active"][data-answered="true"] {
+  background: linear-gradient(90deg, #16a34a 0 50%, var(--text) 50% 100%);
+}
+
+:root[data-theme="light"] .ai-tool-event-title strong,
+:root[data-theme="light"] .delivery-file-list button,
+:root[data-theme="light"] .delivery-section p,
+:root[data-theme="light"] .delivery-section ul,
+:root[data-theme="light"] .delivery-elapsed-link:hover {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .ai-tool-event-title span,
+:root[data-theme="light"] .running-delivery-thread .transcript-message[data-role="assistant"],
+:root[data-theme="light"] .running-delivery-thread .transcript-message[data-role="system"] {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .topbar-action-error {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .question-request:focus-visible {
+  outline-color: var(--text);
+}
