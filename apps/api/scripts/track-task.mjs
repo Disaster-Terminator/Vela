@@ -222,7 +222,7 @@ export function buildTaskReport(input) {
         lines.push("TDD gate:");
         lines.push(`executing-plans loaded: ${gate.executingPlansLoaded ? "yes" : "no"}`);
         lines.push(`test-driven-development loaded: ${gate.tddLoaded ? "yes" : "no"}`);
-        lines.push(`first production edit before TDD: ${gate.firstProductionEditBeforeTdd ?? "(none)"}`);
+        lines.push(`first code/test/config edit before TDD: ${gate.firstTddGuardedEditBeforeTdd ?? "(none)"}`);
       }
       if (localTrace.openCodeSession.blockingPlainText) {
         lines.push("blocking plain-text prompt: yes");
@@ -439,7 +439,7 @@ export function collectOpenCodeSessionEvidence({ sessionId, projectRoot = defaul
       skills,
       timeline,
       explorationGate: explorationGate.asked ? explorationGate : undefined,
-      tddGate: tddGate.executingPlansLoaded || tddGate.tddLoaded || tddGate.firstProductionEditBeforeTdd ? tddGate : undefined,
+      tddGate: tddGate.executingPlansLoaded || tddGate.tddLoaded || tddGate.firstTddGuardedEditBeforeTdd ? tddGate : undefined,
       finalAssistantText,
       assistantTextStop,
       blockingPlainText: Boolean(finalAssistantText && assistantTextStop && isBlockingPlainTextPrompt(finalAssistantText))
@@ -471,7 +471,7 @@ function createTddGateEvidence() {
   return {
     executingPlansLoaded: false,
     tddLoaded: false,
-    firstProductionEditBeforeTdd: undefined
+    firstTddGuardedEditBeforeTdd: undefined
   };
 }
 
@@ -484,8 +484,8 @@ function recordTddGateTool(partData, gate) {
     if (/(^|\/)test-driven-development$/.test(name)) gate.tddLoaded = true;
     return;
   }
-  if ((tool === "edit" || tool === "write") && gate.executingPlansLoaded && !gate.tddLoaded && typeof input.filePath === "string" && isProductionBehaviorFile(input.filePath)) {
-    gate.firstProductionEditBeforeTdd ??= input.filePath;
+  if ((tool === "edit" || tool === "write") && gate.executingPlansLoaded && !gate.tddLoaded && typeof input.filePath === "string" && isTddGuardedEditFile(input.filePath)) {
+    gate.firstTddGuardedEditBeforeTdd ??= input.filePath;
   }
 }
 
@@ -799,9 +799,9 @@ function isTestFilePath(filePath) {
   return /(?:^|[/.\\_-])(test|spec)s?(?:[/.\\_-]|$)|(?:^|[/.\\])__tests__(?:[/.\\]|$)/i.test(filePath);
 }
 
-function isProductionBehaviorFile(filePath) {
+function isTddGuardedEditFile(filePath) {
   const normalized = String(filePath).replace(/\\/g, "/");
-  if (normalized.includes("/.vela/") || normalized.includes("/docs/") || isTestFilePath(normalized)) return false;
+  if (normalized.includes("/.vela/") || normalized.includes("/docs/")) return false;
   return /\.(?:cjs|mjs|js|jsx|ts|tsx|css|scss|sass|less|vue|svelte|py|rb|go|rs|java|kt|cs|php|swift)$/i.test(normalized);
 }
 
@@ -1006,8 +1006,8 @@ function buildLocalTraceDiagnostics({ agentStageDiagnostics, planExists, planWri
   if ((openCodeSession?.toolErrors?.length ?? 0) > 0) {
     findings.push(`opencode tool errors observed: ${openCodeSession.toolErrors.length}`);
   }
-  if (openCodeSession?.tddGate?.firstProductionEditBeforeTdd) {
-    findings.push("production behavior edit occurred before loading test-driven-development skill");
+  if (openCodeSession?.tddGate?.firstTddGuardedEditBeforeTdd) {
+    findings.push("code/test/config edit occurred before loading test-driven-development skill");
   }
   return {
     findings,

@@ -240,7 +240,7 @@ function velaExecutingPlansSkill(): string {
     "1. 读取 `.vela/plan.md`，确认其中包含 `<!-- vela:plan-ready -->`。",
     "2. 编辑前用当前仓库证据复核计划。",
     "3. 所有改动保持在计划和当前用户回答范围内。",
-    "4. 新功能、bug 修复、重构或行为变化，在编辑生产行为代码前必须加载并遵循 `superpowers/test-driven-development`。",
+    "4. 新功能、bug 修复、重构或行为变化，在写入代码、测试或测试配置前必须加载并遵循 `superpowers/test-driven-development`。RED 测试也属于 TDD 流程，不能在加载 TDD 前先写。",
     "5. 如果已批准计划缺少必要 RED/GREEN 覆盖，把它视为计划缺口：编辑前用 OpenCode 原生 `question` 上浮，或先修订计划。",
     "6. 如果用户拒绝测试豁免，必须回到执行并补可跟踪测试文件或 test seam；不能结束任务、写 `.vela/pr.md` 或声称完成。",
     "7. 测试或运行时行为出现混乱失败时，先用 `superpowers/systematic-debugging`，不要随机试修。",
@@ -904,17 +904,13 @@ function isTddSkillName(name) {
   return /(?:^|\\/)test-driven-development$/.test(String(name || ""))
 }
 
-function isTestPath(path) {
-  return /(?:^|\\/)(?:__tests__|tests?)(?:\\/|$)|(?:^|\\/)[^\\/]+\\.(?:test|spec)\\.[^.\\/]+$/.test(path)
-}
-
-function isProductionBehaviorPath(path, directory) {
+function isTddGuardedEditPath(path, directory) {
   if (!path) return false
   const normalized = path.replace(/\\\\/g, "/")
   const root = directory.replace(/\\\\/g, "/").replace(/\\/+$/, "")
   if (!normalized.startsWith(root + "/")) return false
   const relative = normalized.slice(root.length + 1)
-  if (!relative || relative.startsWith(".vela/") || relative.startsWith("docs/") || isTestPath(relative)) return false
+  if (!relative || relative.startsWith(".vela/") || relative.startsWith("docs/")) return false
   return /\\.(?:cjs|mjs|js|jsx|ts|tsx|css|scss|sass|less|vue|svelte|py|rb|go|rs|java|kt|cs|php|swift)$/.test(relative)
 }
 
@@ -1100,8 +1096,8 @@ export const VelaWorkflowPlugin = async (ctx) => {
         if (isPilot && targetPath && isSuperpowersSpecPath(targetPath)) {
           throw new Error("Vela Pilot 不得写 docs/superpowers/specs 文件。设计决策必须记录进 Vela 计划。")
         }
-        if (input.sessionID && isProductionBehaviorPath(targetPath, directory) && !tddSkillSessions.has(input.sessionID)) {
-          throw new Error("Vela 执行阶段在编辑生产行为代码前必须先加载 superpowers/test-driven-development。请先用 OpenCode skill 工具加载 TDD，写可跟踪测试文件或 test seam，再修改生产代码。")
+        if (input.sessionID && isTddGuardedEditPath(targetPath, directory) && !tddSkillSessions.has(input.sessionID)) {
+          throw new Error("Vela 执行阶段在写入代码、测试或测试配置前必须先加载 superpowers/test-driven-development。请先用 OpenCode skill 工具加载 TDD，再写 RED 测试或 test seam。")
         }
         if (input.sessionID && !isVelaRuntimeArtifactPath(targetPath, directory, input)) {
           editedSessions.add(input.sessionID)
