@@ -2,155 +2,168 @@
 
 更新时间：2026-06-10
 
-## 结论
-
-Vela 当前只有一个核心抽象：
+Vela 面向《实现一个可以端到端交付全栈项目的“超级个体”》赛题。产品入口是 PM 需求，交付出口是 Conduit 仓库里的可提测 PR。OpenCode 运行 coding-agent runtime，Vela 把 runtime 包装成 task、worktree、artifact、验证和 PR gate。
 
 ```txt
-OpenCode 负责真实 coding-agent runtime。
-Vela 负责把这个 runtime 产品化为 PM-to-PR 交付闭环。
+PM requirement
+  -> Vela task
+  -> Conduit worktree
+  -> OpenCode primary session
+  -> .vela/plan.md
+  -> OpenCode question
+  -> code / test / verify / commit
+  -> .vela/pr.md
+  -> pr_ready
+  -> GitHub PR
 ```
 
-不要把 Vela 做成第二套 Agent 框架、第二套 IDE、第二套 workflow DSL，或 planner / builder 双 Agent 产品。
+## 赛题要求覆盖
+
+| 赛题要求 | Vela 实现 | 状态 |
+| --- | --- | --- |
+| PM 自然语言输入 | `apps/web` 首页创建 task，`POST /api/tasks` 写入 requirement，随后跳转 task shell | 已覆盖 |
+| 澄清 Agent | Vela-managed OpenCode profile 内置 `vela-pilot`，通过 OpenCode `question` 记录澄清、计划批准、权限和 skill 反哺 | 已覆盖 |
+| 方案和模块定位 | Pilot 写 `.vela/plan.md`，`<!-- vela:plan-ready -->` 触发 plan artifact，同步到 task snapshot | 已覆盖 |
+| 写入 Conduit 实仓 | `packages/repo-runner` 基于 `VELA_SANDBOX_REPO_PATH` 创建 task worktree，分支命名为 `vela/<taskId>` | 已覆盖 |
+| Lint / 单测 / 验证 | `packages/verifier` 运行计划里的验证命令，`pr_ready` 读取 verify report、plugin verification 和测试证据 | 已覆盖 |
+| 提交 PR | `packages/pr` 支持 GitHub token provider 和 `gh` provider，`POST /api/tasks/:id/pr` 创建 PR artifact | 已覆盖 |
+| 前端对话页 + Node 后端 + AI 编排 | `apps/web`、`apps/api`、`packages/opencode-runner` 与 OpenCode profile / plugin 组成三端链路 | 已覆盖 |
+| 现场演示 | `pnpm run live` / `pnpm run acceptance:live-pr:*` 生成隔离 live run、固定端口、证据目录和 Playwright 报告 | 已覆盖 |
+| 官方豆包资源 | `.env.example` 暴露 OpenCode provider、model、LiteLLM base URL、API key 注入点；密钥留在本地环境 | 已覆盖 |
 
 ## 产品边界
 
-OpenCode 拥有：
+OpenCode 运行：
 
-- Agent session 和模型循环。
-- 文件读写、Shell、测试命令、工具调用。
-- `question`、permission、task/subagent 等原生能力。
-- OpenCode shell 的基础交互。
+- primary session、subagent、模型选择和模型调用。
+- 文件编辑、Shell、测试命令和工具调用。
+- `question`、permission、abort、diff、session status。
+- OpenCode shell 基础交互。
 
-Vela 拥有：
+Vela 管理：
 
-- Task 创建、状态机和 worktree 绑定。
-- Vela-managed OpenCode profile。
-- `.vela/plan.md`、`.vela/pr.md`、验证记录和 commit 的可信投影。
-- `pr_ready` 判断和 Create PR / View PR 控制。
-- 自定义 skill 的本地资产管理和 OpenCode profile 投影。
+- task、stage、event、artifact、worktree、runtime binding。
+- Vela-owned OpenCode profile、Pilot / Explorer / Reviewer agent、workflow plugin。
+- `.vela/plan.md`、`.vela/pr.md`、`.vela/skill-proposal.md`。
+- artifact sync、PR-ready gate、Create PR / View PR 控制。
+- 自定义 delivery skill 的本地资产和 OpenCode profile 投影。
 
 ## 交付闭环
 
-```txt
-1. 用户输入 PM 需求
-2. Vela 创建 task 和隔离 worktree
-3. Vela 启动或复用 OpenCode server
-4. Pilot 在同一个 OpenCode primary session 中澄清需求
-5. Pilot 写 .vela/plan.md，并追加 <!-- vela:plan-ready -->
-6. Pilot 发出 OpenCode question：执行计划 / 请求高标准审查 / 修改计划
-7. 用户选择执行计划
-8. 同一个 Pilot session 执行代码改动
-9. Pilot 先加载 TDD，再写可跟踪测试或 test seam
-10. Pilot 运行验证命令
-11. Pilot 创建本地 commit
-12. Pilot 写 .vela/pr.md
-13. Vela 同步产物并判断 pr_ready
-14. 用户点击创建 PR
-15. Vela API 创建 GitHub PR
-```
+1. 用户在 Vela 首页输入 PM 需求。
+2. API 创建 task，记录 requirement event。
+3. repo-runner 从 Conduit 基准分支创建隔离 worktree。
+4. runtime binder 绑定 OpenCode primary session 和 worktree。
+5. Vela Pilot 在同一 session 中读取任务、澄清需求、写 `.vela/plan.md`。
+6. artifact sync 读取 plan ready marker，把 task 推到 `plan_ready`。
+7. Pilot 发出计划决策 question：执行计划、请求高标准审查、修改计划。
+8. 用户批准执行后，Vela 通过 OpenCode session 继续同一任务。
+9. Pilot 改代码、补测试或记录用户测试豁免、运行验证命令。
+10. Pilot 创建本地 commit，写 `.vela/pr.md`。
+11. artifact sync 解析 PR handoff、verify report、diff、commit。
+12. PR gate 通过后，task 进入 `pr_ready`，前端显示 Create PR。
+13. API 创建 GitHub PR，保存 `pr_artifact`，task 进入 `pr_created`。
 
-`pr_ready` 至少需要：
+## PR Gate
 
-- plan ready。
-- 有真实代码变更。
-- 有验证通过或明确用户豁免。
-- 有基于任务分支的本地 commit。
-- 有 `.vela/pr.md`。
-- 没有阻塞性的 plugin failure。
+`pr_ready` 由 API 统一判断，触发位置在 `apps/api/src/index.ts` 的 artifact sync 和 snapshot 生成逻辑。门槛包含：
 
-## 四个问题门槛
+- runtime binding 存在，task 绑定到 Conduit worktree。
+- `.vela/pr.md` 已解析为 PR handoff。
+- 当前 worktree HEAD 相对 baseSha 产生 commit。
+- handoff commitSha 与当前 HEAD 一致。
+- verify report 通过，或 OpenCode plugin 写入通过状态。
+- 行为代码变更带有测试文件，或 handoff 里记录 OpenCode question 用户豁免。
+- pending question 和 pending permission 清空。
+- plugin verification 与 PR handoff verification 保持通过状态。
 
-Pilot 交付任务时，关键节点必须通过 OpenCode 原生 `question` 可观察：
+前端 snapshot 暴露 `prReadyGate.reasons`，Create PR 按钮只在 gate ready 时出现。失败原因进入 repair 路径，Pilot 收到缺口清单后补验证、补测试、补 handoff 或上浮阻塞 question。
 
-| Gate | 时机 | 目的 |
+## 评分映射
+
+| 评分项 | 仓库证据 | 说明 |
 | --- | --- | --- |
-| 探索策略 | 仓库探索前 | 询问是否启用只读并行子代理探索 |
-| 需求澄清 | 写计划前 | 问 PM 拥有的产品语义，不问路由/表/字段等实现细节 |
-| 计划决策 | `.vela/plan.md` ready 后 | 执行计划 / 高标准审查 / 修改计划 |
-| skill 反哺 | `pr_ready` 或 `pr_created` 后 | 询问是否沉淀可复用方法 |
+| 技术深度与创新性 30% | Vela-managed OpenCode profile、Pilot / Explorer / Reviewer、workflow plugin、delivery skill projection | 产品选择 OpenCode runtime 作为执行层，把比赛关注点放到交付协议、gate、artifact 和上下文纪律 |
+| 工程完整度 25% | `apps/api`、`apps/web`、`apps/opencode-shell`、`packages/repo-runner`、`packages/verifier`、`packages/pr` | task 创建、worktree、session、计划、执行、验证、PR 形成闭环 |
+| 业务价值 20% | question gate、PM-facing 澄清、任务列表、运行态日志、diff / verify 面板、PR 状态 | PM 看到需求进度、阻塞问题、代码差异、验证结果和 PR 出口 |
+| 代码质量与文档 10% | pnpm workspace、TypeScript、Vitest、Playwright、当前文档 | 包边界清晰，测试覆盖 API、runtime、profile、shell、前端状态 |
+| 数据与合规 5% | `.env.example`、本地 profile、SQLite schema、密钥环境变量 | 模型密钥经本地环境注入，公开仓库只保留配置位 |
+| 材料完整度 10% | README、工程文档、live run 脚本、证据目录、Playwright report | Demo、视频、架构图、AI 使用说明仍需按提交表补齐最终链接 |
 
-普通 assistant 文本不能替代这些 gate。
+## 加分锚点状态
 
-## 产物约定
+| 加分锚点 | Vela 命中情况 | 状态 |
+| --- | --- | --- |
+| 新需求模式新增 1 个 Skill 文件 | `delivery-skills/` 作为本地 skill 根目录，`scripts/dev-runtime.mjs` 投影到 `.opencode/vela/xdg/config/opencode/skills/vela-custom/<slug>/SKILL.md` | 已落地 |
+| 暂停 / 修改 / 重跑下游 | stage、question、permission、abort、repair、artifact sync 支持任务停顿和修复；通用事件重放产品化待补 | 部分落地 |
+| 跨栈一致性 | OpenCode Pilot 在 Conduit worktree 内执行前后端改动，PR gate 要求验证和测试证据；后端 schema 自动驱动前端类型 / Mock 待补 | 部分落地 |
+| 可观测性 | SQLite `model_calls` 记录 provider、model、purpose、latencyMs、promptTokens、completionTokens、totalTokens；监控面板待补 | 部分落地 |
+| 业务上下文反哺 | `delivery_memories` 表和 custom skill projection 支持历史结构沉淀与相似流程召回 | 部分落地 |
+| 澄清深度 | Vela Pilot 方法要求 PM-facing owner check，通过 OpenCode `question` 保存问题和回答 | 已落地 |
 
-任务 worktree 内稳定产物只有：
+## 实现亮点
+
+Vela 把“模型说完成”改成 artifact gate。`.vela/plan.md`、`.vela/pr.md`、verify report、commit、diff、question、permission、PR provider 返回值进入同一状态机，前端显示来自 API snapshot 的同一份事实。
+
+Vela 复用 OpenCode 原生 session。计划、执行、修复、权限、提问和高标准审查保持在 primary session 线索下，Explorer / Reviewer 作为只读 subagent 介入，产品运行在一套清晰的 agent runtime 上。
+
+Vela 让技能沉淀进入 OpenCode skill discovery。用户同意后生成的 skill 提案保存到本地 `delivery-skills/`，dev runtime 将它投影到隔离 OpenCode profile，新任务通过 skill 召回相似交付方法。
+
+## 演示链路
+
+推荐演示题使用 L1「文章详情页新增字数统计」：
 
 ```txt
-.vela/plan.md            当前任务计划
-.vela/pr.md              PR handoff
-.vela/skill-proposal.md  用户同意后生成的一次性 skill 提案
+需求：文章详情页新增字数统计和预计阅读时间，基于 Article.body 计算。
+目标仓库：Conduit fork / clone
+预期变更：Article detail 前端展示新增指标
+验证：前端 build 或相关测试通过
+交付：task 进入 pr_ready，点击 Create PR 生成 GitHub PR
 ```
 
-仓库级自定义 skill 默认位于本地 `delivery-skills/`，该目录被 git ignore。运行时会把它投影到 Vela-managed OpenCode profile：
-
-```txt
-.opencode/vela/xdg/config/opencode/skills/vela-custom/<slug>/SKILL.md
-```
-
-这样新任务可以通过 OpenCode skill discovery 召回相似流程，但不会把每次沉淀都提交进公开仓库。
-
-## 运行命令
-
-常用命令：
+本地演示命令：
 
 ```bash
 pnpm install
 pnpm run build
-pnpm run test
-pnpm dev
 pnpm run opencode:sync-env
-pnpm run opencode:doctor
-pnpm run build:opencode-shell
+pnpm dev
 ```
 
-live 验收优先证明真实链路，而不是 mock：
+live 验收命令：
+
+```bash
+pnpm run live
+pnpm run live:status
+pnpm run live:stop
+```
+
+live run 产物位于 `.vela-live-runs/<run-id>/`：
 
 ```txt
-真实目标仓库 worktree
-  -> 真实 OpenCode session
-  -> 真实 .vela/plan.md
-  -> 真实 diff
-  -> 真实测试或验证命令
-  -> 真实 commit
-  -> 真实 .vela/pr.md
-  -> 真实 GitHub PR
+runtime/vela-api.db
+worktrees/
+opencode-profile/
+evidence/
+playwright-report/index.html
+live-pr.log
+status.json
 ```
 
-## 比赛口径
+## 提交材料清单
 
-MVP 对齐：
+| 材料 | 仓库位置或来源 | 当前状态 |
+| --- | --- | --- |
+| README / 运行说明 | `README.md`、`.env.example`、本文件 | 已补齐 |
+| 系统架构说明 | 本文件的产品边界、交付闭环、PR Gate、评分映射 | 已补齐 |
+| 端到端使用流程 | 本文件的交付闭环和演示链路 | 已补齐 |
+| 在线 Demo / 本地 Demo | `pnpm dev`、`pnpm run live` | 已具备 |
+| 演示视频 | 录制 live run 的需求输入、计划批准、执行、验证、PR 创建 | 待提交链接 |
+| 源代码仓库链接 | Vela 主仓 + Conduit fork | 待提交链接 |
+| AI 使用说明 | OpenCode profile、Vela Pilot、Explorer、Reviewer、custom skill、模型 env 配置 | 已补齐 |
+| 工程难点说明 | artifact gate、single-session runtime、skill projection、PR gate | 已补齐 |
+| 性能指标 | `model_calls` schema、live run logs | 面板待补 |
 
-- PM 自然语言输入。
-- 主动需求澄清。
-- 方案和模块定位。
-- 写入 Conduit 实仓。
-- Lint / 单测 / 验证。
-- 创建 PR。
+## 文档维护
 
-加分项当前对应：
-
-- 状态机和产物 gate 可观测。
-- 真实 OpenCode session，可通过同一会话追踪。
-- 自定义 skill 沉淀和相似流程召回。
-- 高标准审查使用 OpenCode 原生 task 子代理。
-- live 端到端验收脚本。
-
-## 不做什么
-
-- 不恢复 planner / builder 双 Agent 主线。
-- 不恢复旧 DSL、PlanAttempt、GateResult 作为产品主状态。
-- 不保留旧 handoff 和一次性执行计划。
-- 不用大量 mock 冒充 Agent 效果。
-- 不把私人文档、答辩稿、宣传稿放进仓内工程文档。
-
-## 写文档规则
-
-默认不新增文档。
-
-必须新增时，先问：新同事明天是否真的会读它并按它行动？
-
-- 当前事实：更新本文件。
-- API / runtime 细节：优先写代码注释或测试名。
-- 一次性计划：不要进仓。
-- 私人交接：放本地个人目录，不进公开仓库。
+仓内长期文档集中到 `docs/README.md`。当前事实进入本文件；API、runtime、gate 的细节进入代码、测试名和少量必要注释；一次性交接、答辩稿、宣传稿留在提交材料目录或外部系统。

@@ -1,29 +1,35 @@
 # Vela
 
-Vela 是一个 **OpenCode-native 的 PM-to-PR 交付层**。
+Vela 是 OpenCode-native 的 PM-to-PR 交付层。
 
-它不重写 Agent runtime。OpenCode 负责会话、工具、Shell、提问、权限和代码执行；Vela 负责任务、worktree、状态投影、产物同步、验证门槛和 PR 创建入口。
-
-一句话：
+OpenCode 运行 coding-agent session、模型循环、工具、Shell、提问、权限和代码执行。Vela 管理任务、Conduit worktree、状态投影、交付产物、验证门槛和 PR 创建入口。
 
 ```txt
-一个 Vela Task = 一个目标仓库 worktree + 一个 OpenCode primary session + 一个 Pilot Agent + 一组可信交付状态。
+Vela Task
+  = Conduit worktree
+  + OpenCode primary session
+  + Vela Pilot agent
+  + .vela/plan.md
+  + .vela/pr.md
+  + verification / commit / PR gate
 ```
 
-## 主链路
+## 交付链路
 
 ```txt
-PM 自然语言需求
-  -> Vela 创建任务和隔离 worktree
-  -> OpenCode Pilot 澄清需求并写 .vela/plan.md
-  -> 用户通过 OpenCode question 批准计划
-  -> 同一个 session 执行、测试、验证、commit
+PM 输入自然语言需求
+  -> Vela 创建 task 和隔离 worktree
+  -> Pilot 在 OpenCode primary session 中澄清需求
+  -> Pilot 写 .vela/plan.md
+  -> 用户通过 OpenCode question 批准执行
+  -> 同一 session 改代码、跑验证、创建 commit
   -> Pilot 写 .vela/pr.md
-  -> Vela 判断 pr_ready
-  -> 用户点击创建 PR
+  -> Vela 检查 pr_ready
+  -> 用户点击 Create PR
+  -> Vela API 创建 GitHub PR
 ```
 
-Vela 的状态不相信模型最后一句“完成了”，只相信可观察事实：plan、question、diff、验证记录、commit、`.vela/pr.md` 和 PR provider 返回结果。
+`pr_ready` 读取可观察证据：ready plan、真实 diff、验证记录、跟踪测试或用户豁免、本地 commit、`.vela/pr.md`、pending question / permission 状态、PR provider 返回结果。
 
 ## 快速启动
 
@@ -36,15 +42,16 @@ pnpm run opencode:sync-env
 pnpm dev
 ```
 
-`.env` 至少需要配置：
+`.env` 需要连接本地 Conduit 仓库、OpenCode server、模型和 PR provider：
 
 ```txt
 VELA_SANDBOX_REPO_PATH=../conduit-realworld-example-app
+VELA_OPENCODE_SERVER_URL=http://127.0.0.1:4096
+VELA_OPENCODE_PROFILE_ROOT=.opencode/vela
 VELA_OPENCODE_PROVIDER=your-provider-id
+VELA_OPENCODE_MODEL=your-provider-id/your-model-id
 VELA_LITELLM_BASE_URL=http://127.0.0.1:4000/v1
 VELA_LITELLM_API_KEY=
-VELA_OPENCODE_MODEL=your-provider-id/your-model-id
-VELA_OPENCODE_MODELS=your-model-id
 VELA_GITHUB_PR_PROVIDER=gh
 ```
 
@@ -57,20 +64,19 @@ pnpm run opencode:doctor
 ## 工作区
 
 ```txt
-apps/api                 Vela API、状态机、产物同步、PR 入口
-apps/opencode-shell      Vela 定制的 OpenCode shell 前端
-packages/opencode-runner OpenCode profile / plugin / session 适配
-packages/repo-runner     worktree 和 git 能力
-packages/verifier        验证能力
-packages/pr              PR provider 抽象
+apps/api                 Vela API、状态机、artifact sync、PR 入口
+apps/web                 Vela home、task console、diff / logs / verify 面板
+apps/opencode-shell      Vela 定制 OpenCode shell 与 Workspace 面板
+packages/opencode-runner OpenCode profile、agent、plugin、session 适配
+packages/repo-runner     Conduit worktree 和 git 能力
+packages/verifier        验证命令发现与执行
+packages/pr              GitHub PR provider
 packages/core            共享 schema
-packages/storage         存储
+packages/storage         SQLite / Drizzle 存储
 ```
 
-## 文档
+## 工程文档
 
-仓内文档只保留一个入口：
+比赛要求、功能覆盖、加分锚点、演示链路和材料清单集中在：
 
 - [`docs/README.md`](docs/README.md)
-
-旧计划、旧 handoff、私人交接、过时 trace 和 AI 生成草稿不长期保留。有效结论吸收到当前文档，原文删除。
