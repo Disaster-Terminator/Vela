@@ -57,7 +57,7 @@ export type VelaTaskSnapshot = {
   } | null
 }
 
-export type VelaSkillScope = "builtin" | "custom" | "draft"
+export type VelaSkillScope = "builtin" | "custom"
 
 export type VelaSkillEntry = {
   scope: VelaSkillScope
@@ -77,7 +77,6 @@ export type VelaSkillLibrary = {
   }
   builtIn: VelaSkillEntry[]
   custom: VelaSkillEntry[]
-  drafts: VelaSkillEntry[]
 }
 
 export type VelaPrReadyGateReason =
@@ -208,19 +207,16 @@ export async function saveVelaCustomSkill(
   return response.json()
 }
 
-export async function saveVelaSkillDraft(
+export async function deleteVelaCustomSkill(
   velaApiUrl: string,
-  taskId: string,
-  content: string,
+  slug: string,
   fetchImpl: FetchLike = fetch,
 ) {
   const base = velaApiUrl.replace(/\/+$/, "")
-  const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/skill-proposal`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ content }),
+  const response = await fetchImpl(`${base}/api/skills/custom/${encodeURIComponent(slug)}`, {
+    method: "DELETE",
   })
-  if (!response.ok) throw new Error("Failed to save Vela skill draft")
+  if (!response.ok) throw new Error(`Failed to delete Vela custom skill ${slug}`)
   return response.json()
 }
 

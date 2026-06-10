@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import type {
   ArtifactKind,
@@ -371,6 +371,16 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     mkdirSync(root, { recursive: true });
     writeFileSync(targetPath, String(request.body?.content ?? ""));
     return { schemaVersion: "vela.skill_update.v1", scope: "custom", slug, path: targetPath };
+  });
+
+  app.delete<{ Params: { slug: string } }>("/api/skills/custom/:slug", async (request, reply) => {
+    const slug = sanitizeSkillSlug(request.params.slug, "custom-skill");
+    const root = resolveDeliverySkillRoot(options);
+    const targetPath = resolvePath(root, `${slug}.md`);
+    if (!isSameOrInside(root, targetPath)) return reply.code(400).send({ error: "invalid skill target path" });
+    if (!existsSync(targetPath)) return reply.code(404).send({ error: "skill not found", slug });
+    unlinkSync(targetPath);
+    return { schemaVersion: "vela.skill_delete.v1", scope: "custom", slug, path: targetPath, deleted: true };
   });
 
   app.put<{ Params: { id: string }; Body: { content?: string } }>("/api/tasks/:id/skill-proposal", async (request, reply) => {
@@ -1703,32 +1713,16 @@ function skillLibraryForTask(storage: SqliteStorage, options: BuildApiAppOptions
     .filter((file) => file.path.startsWith("skills/") && file.path.endsWith("/SKILL.md"))
     .map((file) => {
       const slug = file.path.replace(/^skills\//, "").replace(/\/SKILL\.md$/, "");
+      const title = skillTitle(file.content) ?? slug;
       return {
         scope: "builtin",
         slug,
-        title: skillTitle(file.content) ?? slug,
+        title,
         path: file.path,
         editable: false,
-        content: file.content
+        content: publicBuiltInSkillPreview({ title, slug, path: file.path, markdown: file.content })
       };
     });
-  const draftSkills = [];
-  if (task) {
-    const binding = storage.getRuntimeBinding(task.id);
-    const path = ".vela/skill-proposal.md";
-    const content = binding ? (readWorkspaceArtifactText(binding.worktree.path, path) ?? "") : "";
-    if (content.trim()) {
-      draftSkills.push({
-        scope: "draft",
-        slug: `task-${task.id}`,
-        taskId: task.id,
-        title: firstMarkdownHeading(content) ?? "Skill 草稿",
-        path,
-        editable: true,
-        content
-      });
-    }
-  }
   return {
     schemaVersion: "vela.skill_library.v1",
     taskId: task?.id,
@@ -1736,8 +1730,7 @@ function skillLibraryForTask(storage: SqliteStorage, options: BuildApiAppOptions
       custom: customRoot
     },
     builtIn: builtInSkills,
-    custom: customSkills,
-    drafts: draftSkills
+    custom: customSkills
   };
 }
 
@@ -2202,6 +2195,30 @@ function firstMarkdownHeading(markdown: string) {
 function skillTitle(markdown: string): string | undefined {
   const frontmatterName = markdown.match(/^---\s*[\s\S]*?\nname:\s*["']?([^"'\n]+)["']?\s*[\s\S]*?\n---/m)?.[1]?.trim();
   return frontmatterName || firstMarkdownHeading(markdown);
+}
+
+function skillDescription(markdown: string): string | undefined {
+  return markdown.match(/^---\s*[\s\S]*?\ndescription:\s*["']?([^"'\n]+)["']?\s*[\s\S]*?\n---/m)?.[1]?.trim();
+}
+
+function publicBuiltInSkillPreview(input: { title: string; slug: string; path: string; markdown: string }) {
+  const description = skillDescription(input.markdown) ?? "Vela 内置方法论。";
+  return [
+    `# ${input.title}`,
+    "",
+    "## 触发条件",
+    description,
+    "",
+    "## 使用方式",
+    "这是 Vela 随运行时注入的内置方法论，页面仅展示用户可读摘要。实际执行时由 OpenCode skill 工具加载完整内容。",
+    "",
+    "## 可编辑性",
+    "内置 skill 只读。需要调整交付方法时，应修改 Vela 内置运行时方法论或新增自定义 skill。",
+    "",
+    "## 来源",
+    `- slug: \`${input.slug}\``,
+    `- path: \`${input.path}\``
+  ].join("\n");
 }
 
 function extractVerifyCommands(markdown: string): string[] {

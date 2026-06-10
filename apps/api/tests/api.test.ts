@@ -85,6 +85,10 @@ describe("Vela OpenCode-native API", () => {
 
     expect(skills.statusCode).toBe(200);
     expect(skills.json().builtIn.some((skill: { slug: string }) => skill.slug === "superpowers/brainstorming")).toBe(true);
+    const builtInPreview = skills.json().builtIn.find((skill: { slug: string }) => skill.slug === "superpowers/brainstorming")?.content;
+    expect(builtInPreview).not.toContain("Claude Code");
+    expect(builtInPreview).not.toContain("Gemini");
+    expect(builtInPreview).not.toContain("profile");
     expect(skills.json().custom).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -95,16 +99,13 @@ describe("Vela OpenCode-native API", () => {
         })
       ])
     );
-    expect(skills.json().drafts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          scope: "draft",
-          taskId,
-          path: ".vela/skill-proposal.md",
-          content: expect.stringContaining("# 测试策略")
-        })
-      ])
-    );
+    expect(skills.json()).not.toHaveProperty("drafts");
+
+    const deleted = await app.inject({ method: "DELETE", url: "/api/skills/custom/button-click" });
+
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({ deleted: true, scope: "custom", slug: "button-click" });
+    expect(existsSync(join(skillRoot, "button-click.md"))).toBe(false);
     await app.close();
   });
 

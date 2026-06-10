@@ -278,12 +278,12 @@ function velaWritingSkillsSkill(): string {
     "## Vela 约束",
     "",
     "- 使用 OpenCode 原生 skill 工具加载该 skill 后再动笔。",
-    "- 只在当前 worktree 内写 skill 草稿：`.vela/skill-proposal.md`。",
+    "- 只在当前 worktree 内写一次性 skill 提案：`.vela/skill-proposal.md`。",
     "- 不要直接写工作树外目录、全局 skill 目录或仓库级资产目录；这些位置由 Vela API 负责提升和落盘。",
-    "- 草稿写完后，如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，调用 `POST /api/tasks/<taskId>/skill-proposals/promote` 提升为 Vela 仓库级 skill 资产。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
+    "- 提案写完后，如果环境提供 `VELA_API_URL` 或 `VELA_API_PUBLIC_URL`，调用 `POST /api/tasks/<taskId>/skill-proposals/promote` 提升为 Vela 仓库级 skill 资产。task id 使用 Vela launch prompt 或 `VELA_TASK_ID`/`VELA_CURRENT_TASK_ID`，不要从绝对目录臆测。",
     "- 如果 Vela API 不可用，报告 `.vela/skill-proposal.md` 已写好但未提升，不要声称已沉淀为仓库级 skill。",
     "- 不要把 `.vela/plan.md`、`.vela/pr.md`、Vela task id、session id 或绝对 worktree 路径写进可复用 skill。",
-    "- 如果无法验证新 skill 是否真的改进行为，明确标注为草稿，不要声称已验证。"
+    "- 如果无法验证新 skill 是否真的改进行为，明确标注为未验证提案，不要声称已验证。"
   ].join("\n");
 }
 

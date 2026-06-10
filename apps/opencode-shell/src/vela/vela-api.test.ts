@@ -3,6 +3,7 @@ import {
   artifactGateSummary,
   artifactWorkspaceEntries,
   createVelaPullRequest,
+  deleteVelaCustomSkill,
   fetchVelaArtifactGates,
   fetchVelaArtifactWorkspace,
   fetchVelaSkillLibrary,
@@ -12,7 +13,6 @@ import {
   preferredVelaAgent,
   saveVelaArtifactWorkspaceFile,
   saveVelaCustomSkill,
-  saveVelaSkillDraft,
   velaPrActionState,
   velaTaskBindingNotice,
 } from "./vela-api"
@@ -104,7 +104,7 @@ describe("Vela artifact gate API", () => {
     ])
   })
 
-  it("loads and saves Vela Skill Library entries without routing through task artifacts", async () => {
+  it("loads, saves, and deletes Vela Skill Library entries without routing through task artifacts", async () => {
     const calls: string[] = []
     const library = await fetchVelaSkillLibrary("http://vela.test/", "task-1", async (input, init) => {
       calls.push(`${init?.method ?? "GET"} ${String(input)}`)
@@ -115,7 +115,6 @@ describe("Vela artifact gate API", () => {
           roots: { custom: "/repo/delivery-skills" },
           builtIn: [],
           custom: [{ scope: "custom", slug: "x", title: "X", path: "/repo/delivery-skills/x.md", editable: true, content: "# X" }],
-          drafts: [{ scope: "draft", slug: "task-task-1", title: "Draft", path: ".vela/skill-proposal.md", editable: true, content: "# Draft" }],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       )
@@ -124,7 +123,7 @@ describe("Vela artifact gate API", () => {
       calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
     })
-    await saveVelaSkillDraft("http://vela.test/", "task-1", "# Draft2", async (input, init) => {
+    await deleteVelaCustomSkill("http://vela.test/", "x", async (input, init) => {
       calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
     })
@@ -133,7 +132,7 @@ describe("Vela artifact gate API", () => {
     expect(calls).toEqual([
       "GET http://vela.test/api/skills?taskId=task-1",
       'PUT http://vela.test/api/skills/custom/x {"content":"# X2"}',
-      'PUT http://vela.test/api/tasks/task-1/skill-proposal {"content":"# Draft2"}',
+      "DELETE http://vela.test/api/skills/custom/x ",
     ])
   })
 

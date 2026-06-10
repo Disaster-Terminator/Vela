@@ -2,11 +2,11 @@ import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from
 import { Markdown } from "@opencode-ai/ui/markdown"
 import { ScrollView } from "@opencode-ai/ui/scroll-view"
 import {
+  deleteVelaCustomSkill,
   fetchVelaArtifactWorkspace,
   fetchVelaSkillLibrary,
   saveVelaArtifactWorkspaceFile,
   saveVelaCustomSkill,
-  saveVelaSkillDraft,
   type VelaArtifactWorkspace,
   type VelaArtifactWorkspaceFile,
   type VelaSkillEntry,
@@ -14,7 +14,7 @@ import {
 } from "./vela-api"
 
 type WorkspaceTab = "task" | "delivery" | "skills"
-type SkillFilter = "drafts" | "custom" | "builtIn"
+type SkillFilter = "custom" | "builtIn"
 
 export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   const source = createMemo(() => {
@@ -26,7 +26,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   const [loading, setLoading] = createSignal(false)
   const [activeTab, setActiveTab] = createSignal<WorkspaceTab>("delivery")
   const [selectedArtifactKey, setSelectedArtifactKey] = createSignal<string>()
-  const [skillFilter, setSkillFilter] = createSignal<SkillFilter>("drafts")
+  const [skillFilter, setSkillFilter] = createSignal<SkillFilter>("custom")
   const [selectedSkillKey, setSelectedSkillKey] = createSignal<string>()
   const [saveMessage, setSaveMessage] = createSignal<string>()
   let requestSeq = 0
@@ -76,11 +76,20 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
     setSaveMessage("正在保存...")
     if (skill.scope === "custom") {
       await saveVelaCustomSkill(input.apiUrl, skill.slug, content)
-    } else if (skill.scope === "draft") {
-      await saveVelaSkillDraft(input.apiUrl, input.taskId, content)
     }
     await refreshWorkspace()
     setSaveMessage("已保存")
+  }
+
+  async function deleteSkill(skill: VelaSkillEntry) {
+    const input = source()
+    if (!input || skill.scope !== "custom") return
+    if (!window.confirm(`删除自定义 skill「${skill.title}」？`)) return
+    setSaveMessage("正在删除...")
+    await deleteVelaCustomSkill(input.apiUrl, skill.slug)
+    setSelectedSkillKey(undefined)
+    await refreshWorkspace()
+    setSaveMessage("已删除")
   }
 
   createEffect(() => {
@@ -100,7 +109,6 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
   createEffect(() => {
     const library = skillLibrary()
     if (!library) return
-    if (skillFilter() === "drafts" && library.drafts.length === 0 && library.custom.length > 0) setSkillFilter("custom")
     if (skillFilter() !== "builtIn" && visibleSkills().length === 0 && library.builtIn.length > 0) setSkillFilter("builtIn")
   })
 
@@ -175,6 +183,7 @@ export function VelaArtifactPanel(props: { taskId?: string; apiUrl?: string }) {
                   onFilter={setSkillFilter}
                   onSelect={setSelectedSkillKey}
                   onSave={saveSkill}
+                  onDelete={deleteSkill}
                 />
               </Match>
             </Switch>
@@ -239,8 +248,7 @@ function TaskSummary(props: {
       </div>
       <div>
         <div class="text-12-medium text-text-strong">Skill Library</div>
-        <div class="mt-2 grid grid-cols-3 gap-2 text-center text-11-regular text-text-weak">
-          <div class="rounded-md border border-border-weak-base p-2">草稿 {props.skillLibrary?.drafts.length ?? 0}</div>
+        <div class="mt-2 grid grid-cols-2 gap-2 text-center text-11-regular text-text-weak">
           <div class="rounded-md border border-border-weak-base p-2">自定义 {props.skillLibrary?.custom.length ?? 0}</div>
           <div class="rounded-md border border-border-weak-base p-2">内置 {props.skillLibrary?.builtIn.length ?? 0}</div>
         </div>
@@ -306,14 +314,12 @@ function SkillsPanel(props: {
   onFilter: (filter: SkillFilter) => void
   onSelect: (key: string) => void
   onSave: (skill: VelaSkillEntry, content: string) => Promise<void>
+  onDelete: (skill: VelaSkillEntry) => Promise<void>
 }) {
   return (
     <section class="min-h-0">
       <Show when={props.library} fallback={<div class="text-12-regular text-text-weaker">暂无可读取的 Skill Library。</div>}>
         <div role="tablist" aria-label="Skill Library" class="mb-4 flex gap-1">
-          <SkillFilterButton filter="drafts" active={props.filter} count={props.library?.drafts.length ?? 0} onClick={props.onFilter}>
-            草稿
-          </SkillFilterButton>
           <SkillFilterButton filter="custom" active={props.filter} count={props.library?.custom.length ?? 0} onClick={props.onFilter}>
             自定义
           </SkillFilterButton>
@@ -346,9 +352,10 @@ function SkillsPanel(props: {
                 path={skill.path}
                 content={skill.content}
                 editable={skill.editable}
-                readOnlyLabel={skill.scope === "builtin" ? "内置 skill 由 Vela profile 生成，只读预览" : undefined}
+                readOnlyLabel={skill.scope === "builtin" ? "内置 skill 由 Vela 运行时注入，只读预览" : undefined}
                 saveMessage={props.saveMessage}
                 onSave={(content) => props.onSave(skill, content)}
+                onDelete={skill.scope === "custom" ? () => props.onDelete(skill) : undefined}
               />
             )}
           </Show>
@@ -388,6 +395,7 @@ function EditableMarkdown(props: {
   readOnlyLabel?: string
   saveMessage?: string
   onSave: (content: string) => Promise<void>
+  onDelete?: () => Promise<void>
 }) {
   const [editing, setEditing] = createSignal(false)
   const [draft, setDraft] = createSignal(props.content)
@@ -408,6 +416,11 @@ function EditableMarkdown(props: {
     }
   }
 
+  function cancel() {
+    setDraft(props.content)
+    setEditing(false)
+  }
+
   return (
     <section class="min-h-0">
       <header class="mb-4 flex min-w-0 items-center justify-between gap-3 border-b border-border-weaker-base pb-2">
@@ -423,9 +436,9 @@ function EditableMarkdown(props: {
             <button
               type="button"
               class="rounded-md border border-border-weak-base px-2.5 py-1 text-11-medium text-text-weak hover:text-text"
-              onClick={() => setEditing(!editing())}
+              onClick={() => (editing() ? cancel() : setEditing(true))}
             >
-              {editing() ? "预览" : "编辑"}
+              {editing() ? "取消" : "编辑"}
             </button>
             <Show when={editing()}>
               <button
@@ -435,6 +448,15 @@ function EditableMarkdown(props: {
                 onClick={() => void save()}
               >
                 保存
+              </button>
+            </Show>
+            <Show when={!editing() && props.onDelete}>
+              <button
+                type="button"
+                class="rounded-md border border-border-weak-base px-2.5 py-1 text-11-medium text-text-weak hover:border-text-diff-delete-base hover:text-text-diff-delete-base"
+                onClick={() => void props.onDelete?.()}
+              >
+                删除
               </button>
             </Show>
           </Show>
