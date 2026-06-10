@@ -1783,7 +1783,7 @@ describe("Vela OpenCode-native API", () => {
     const prResponse = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/pr`, payload: {} });
     const prCreatedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const shellTarget = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/shell-target` });
-    const expectedShellUrl = new URL(`http://127.0.0.1:5174/${base64UrlEncode(worktree)}/session`);
+    const expectedShellUrl = new URL(`http://127.0.0.1:5174/${base64UrlEncode(worktree)}/session/ses_task`);
     expectedShellUrl.searchParams.set("server_url", "http://opencode.test");
     expectedShellUrl.searchParams.set("vela_task_id", taskId);
     expectedShellUrl.searchParams.set("vela_home_url", "http://127.0.0.1:5173");
@@ -1816,9 +1816,8 @@ describe("Vela OpenCode-native API", () => {
     });
     expect(shellTarget.json()).toMatchObject({
       href: expectedShellUrl.toString(),
-      sessionBound: false
+      sessionBound: true
     });
-    expect(shellTarget.json().href).not.toContain("/session/ses_task");
     await app.close();
   });
 

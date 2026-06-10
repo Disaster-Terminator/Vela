@@ -2045,7 +2045,7 @@ function taskShellTarget(storage: SqliteStorage, options: BuildApiAppOptions, ta
   const binding = storage.getRuntimeBinding(task.id);
   const runtimeStatus = binding?.runtime.status ?? "not_bound";
   const hasOpenCodeSession = Boolean(binding && isOpenCodeSessionId(binding.runtime.primarySessionRef.rawId));
-  const sessionBound = hasOpenCodeSession && task.stage !== "pr_created";
+  const sessionBound = hasOpenCodeSession;
   const base = options.opencodeAppUrl?.replace(/\/+$/, "") || "";
   return {
     schemaVersion: "vela.task_shell_target.v1",
