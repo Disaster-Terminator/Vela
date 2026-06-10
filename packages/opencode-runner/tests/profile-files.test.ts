@@ -217,8 +217,11 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("合理默认值只允许用于不会改变代码形状、测试、契约或用户可见行为的细节");
     expect(pilot).not.toContain("简单且无歧义的维护工作可以采用合理默认值继续");
     expect(pilot).toContain("加载 compact `superpowers/brainstorming`");
+    expect(pilot).toContain("加载 compact `superpowers/brainstorming` -> Gate 1 探索策略");
     const planContract = pilot.slice(pilot.indexOf("## 计划契约"), pilot.indexOf("## 计划后置决策门禁"));
     expect(planContract).toContain("必须先用 OpenCode 原生 skill 工具加载 compact `superpowers/brainstorming`");
+    expect(planContract).toContain("加载后先完成任务阅读和 Gate 1");
+    expect(planContract).toContain("Gate 1 后完成仓库探索、PM-facing 澄清和来源审计");
     expect(planContract).toContain("确认没有阻塞澄清后，才加载 compact `superpowers/writing-plans`");
     expect(planContract.indexOf("superpowers/brainstorming")).toBeLessThan(planContract.indexOf("superpowers/writing-plans"));
     expect(planContract).not.toContain("加载 compact `superpowers/writing-plans`。新功能");
@@ -249,6 +252,8 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain("启动 2-4 个只读子代理并行梳理模块");
     expect(pilot).toContain("在任何仓库探索、读取、搜索或列目录前");
     expect(pilot).toContain("不要先 read/search/ls/grep 后再问 Gate 1");
+    expect(pilot).toContain("必须先加载 compact `superpowers/brainstorming` 作为规划方法论");
+    expect(pilot).toContain("不要执行该 skill 中的仓库探索步骤，直到 Gate 1 已完成");
     expect(pilot).toContain('subagent_type: "vela-explorer"');
     expect(pilot).toContain("少于 2 个不算并行，多于 4 个属于浪费");
     expect(pilot).toContain("空结果、只有错误、缺少模块地图/候选文件/测试入口，或子会话出现权限/工具错误，都不算可用探索报告");
@@ -299,6 +304,7 @@ describe("Vela OpenCode profile files", () => {
     expect(pilot).toContain('subagent_type: "vela-reviewer"');
     expect(pilot).toContain("Gate 1 必须发生在任何仓库探索、读取、搜索或列目录前");
     expect(pilot).toContain("不要先 read/search/ls/grep 后再问 Gate 1");
+    expect(pilot).toContain("必须先加载 compact `superpowers/brainstorming` 作为规划方法论");
     expect(pilot).toContain("PM-facing");
     expect(pilot).toContain("普通 assistant 文本不能替代");
     expect(pilot).not.toContain("可以先用 OpenCode 原生 `question` 问用户是否启用只读并行探索");
@@ -343,6 +349,9 @@ describe("Vela OpenCode profile files", () => {
 
     expect(brainstorming).toContain("# 需求澄清");
     expect(brainstorming).toContain("硬性门禁：新功能、bug 修复、重构或行为变化");
+    expect(brainstorming).toContain("任务阅读 -> Gate 1 探索策略 -> 仓库探索 -> Gate 2 PM-facing 澄清");
+    expect(brainstorming).toContain("加载本 skill 不算仓库探索");
+    expect(brainstorming).toContain("Gate 1 结束后再检查相关仓库上下文");
     expect(brainstorming).toContain("问题归属边界：仓库/系统事实");
     expect(brainstorming).not.toContain("Vela 适配版");
     expect(brainstorming).not.toContain("SP hard gate");
