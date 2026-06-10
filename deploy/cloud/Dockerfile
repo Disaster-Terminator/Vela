@@ -17,8 +17,7 @@ COPY packages ./packages
 COPY apps ./apps
 COPY scripts ./scripts
 
-RUN corepack enable \
-  && corepack prepare pnpm@10.11.0 --activate \
+RUN npm install --global pnpm@10.11.0 \
   && pnpm install --frozen-lockfile \
   && pnpm run build
 
