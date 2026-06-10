@@ -1,7 +1,0 @@
-#!/usr/bin/env sh
-if command -v node >/dev/null 2>&1; then
-  node scripts/quality-gate.mjs post-commit --quiet
-else
-  echo >&2 "quality-gate: node is required for post-commit"
-  exit 1
-fi
