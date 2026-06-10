@@ -1,6 +1,8 @@
+# syntax=docker/dockerfile:1.7
 FROM node:24-bookworm
 
 ENV PNPM_HOME=/pnpm
+ENV PNPM_STORE_PATH=/pnpm/store
 ENV PATH=/pnpm:/app/node_modules/.bin:$PATH
 ENV NODE_ENV=production
 
@@ -11,14 +13,21 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY tsconfig.base.json ./
 COPY patches ./patches
+
+RUN npm install --global pnpm@10.11.0 \
+  && pnpm config set store-dir "$PNPM_STORE_PATH"
+
+RUN --mount=type=cache,id=vela-pnpm-store,target=/pnpm/store \
+  pnpm fetch --frozen-lockfile
+
+COPY tsconfig.base.json ./
 COPY packages ./packages
 COPY apps ./apps
 COPY scripts ./scripts
 
-RUN npm install --global pnpm@10.11.0 \
-  && pnpm install --frozen-lockfile \
+RUN --mount=type=cache,id=vela-pnpm-store,target=/pnpm/store \
+  pnpm install --frozen-lockfile --offline \
   && pnpm run build
 
 COPY conduit-realworld-example-app /app/repos/conduit-realworld-example-app
