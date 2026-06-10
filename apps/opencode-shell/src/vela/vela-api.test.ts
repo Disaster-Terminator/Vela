@@ -11,9 +11,10 @@ import {
   isVelaInternalAgent,
   postVelaRuntimeEvent,
   preferredVelaAgent,
+  repairVelaTask,
   saveVelaArtifactWorkspaceFile,
   saveVelaCustomSkill,
-  velaPrActionState,
+  velaTaskActionState,
   velaTaskBindingNotice,
 } from "./vela-api"
 
@@ -187,7 +188,7 @@ describe("Vela artifact gate API", () => {
       "GET http://vela.test/api/tasks/task-1/snapshot",
     ])
     expect(result?.controls.canCreatePr).toBe(true)
-    expect(velaPrActionState(result)).toEqual({ kind: "create", label: "创建 PR" })
+    expect(velaTaskActionState(result)).toEqual({ kind: "create", label: "创建 PR" })
   })
 
   it("creates a Vela PR through the task-bound API without calling GitHub directly from the shell", async () => {
@@ -271,21 +272,35 @@ describe("Vela artifact gate API", () => {
     ])
   })
 
-  it("derives the titlebar PR action from the Vela task snapshot", () => {
-    expect(velaPrActionState(undefined)).toEqual({ kind: "none" })
-    expect(velaPrActionState({ task: { stage: "executing" }, controls: { canCreatePr: false }, pr: null })).toEqual({
+  it("requests generic Vela task repair through the task repair endpoint", async () => {
+    const calls: string[] = []
+    const result = await repairVelaTask("http://vela.test/", "task-1", async (input, init) => {
+      calls.push(`${init?.method ?? "GET"} ${String(input)} ${String(init?.body ?? "")}`)
+      return new Response(JSON.stringify({ accepted: true, forwardedToExecution: true }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      })
+    })
+
+    expect(calls).toEqual(["POST http://vela.test/api/tasks/task-1/repair {}"])
+    expect(result).toEqual({ accepted: true, forwardedToExecution: true })
+  })
+
+  it("derives the titlebar task action from the Vela task snapshot", () => {
+    expect(velaTaskActionState(undefined)).toEqual({ kind: "none" })
+    expect(velaTaskActionState({ task: { stage: "executing" }, controls: { canCreatePr: false }, pr: null })).toEqual({
       kind: "none",
     })
     expect(
-      velaPrActionState({
+      velaTaskActionState({
         task: { stage: "needs_repair" },
-        controls: { canCreatePr: false, canRepairPr: true },
+        controls: { canCreatePr: false, canRepairTask: true, canRepairPr: true },
         prReadyGate: { ready: false, reasons: ["missing_pr_handoff", "verification_missing"] },
         pr: null,
       }),
-    ).toEqual({ kind: "repair", label: "修复 PR", notice: "PR 未就绪：缺少 .vela/pr.md、缺少验证通过证据" })
+    ).toEqual({ kind: "repair", target: "pr", label: "修复 PR", notice: "PR 未就绪：缺少 .vela/pr.md、缺少验证通过证据" })
     expect(
-      velaPrActionState({
+      velaTaskActionState({
         task: { stage: "executing" },
         controls: { canCreatePr: false, canRepairPr: true },
         prReadyGate: { ready: false, reasons: ["verification_failed"] },
@@ -293,14 +308,22 @@ describe("Vela artifact gate API", () => {
       }),
     ).toEqual({ kind: "none", label: "PR 未就绪：验证失败" })
     expect(
-      velaPrActionState({
+      velaTaskActionState({
+        task: { stage: "needs_repair" },
+        controls: { canCreatePr: false, canRepairTask: true, canRepairPr: false },
+        repair: { reason: "opencode_session_error", message: "OpenCode 会话发生异常" },
+        pr: null,
+      }),
+    ).toEqual({ kind: "repair", target: "task", label: "修复任务", notice: "OpenCode 会话发生异常" })
+    expect(
+      velaTaskActionState({
         task: { stage: "pr_ready" },
         controls: { canCreatePr: true },
         pr: { status: "ready", url: null, title: "实现 PR 闭环" },
       }),
     ).toEqual({ kind: "create", label: "创建 PR" })
     expect(
-      velaPrActionState({
+      velaTaskActionState({
         task: { stage: "pr_created" },
         controls: { canCreatePr: false },
         pr: { status: "created", url: "https://github.com/owner/repo/pull/1" },

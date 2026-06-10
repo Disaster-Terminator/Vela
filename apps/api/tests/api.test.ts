@@ -2306,10 +2306,19 @@ describe("Vela OpenCode-native API", () => {
   it("moves executing tasks to repair when OpenCode reports a session error", async () => {
     const databasePath = join(mkdtempSync(join(tmpdir(), "vela-session-error-db-")), "vela.db");
     const worktree = mkdtempSync(join(tmpdir(), "vela-session-error-"));
+    const steerCalls: string[] = [];
     const app = buildApiApp({
       databasePath,
       bindRuntime: ({ task, now }) => runtimeBindingForTask(task, now, worktree),
-      gitRun: gitRunWithChangedFiles()
+      gitRun: gitRunWithChangedFiles(),
+      runtimeAdapter: {
+        async startPlanning() {},
+        async steer(_binding, message) {
+          steerCalls.push(message);
+        },
+        async abort() {},
+        async respondPermission() {}
+      }
     });
     const created = await app.inject({ method: "POST", url: "/api/tasks", payload: { requirement: "实现草稿状态" } });
     const taskId = created.json().task.id;
@@ -2323,8 +2332,10 @@ describe("Vela OpenCode-native API", () => {
       payload: sessionErrorEvent(worktree, "Authentication Error, All connection attempts failed")
     });
     const snapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
+    const repair = await app.inject({ method: "POST", url: `/api/tasks/${taskId}/repair` });
+    const repairedSnapshot = await app.inject({ method: "GET", url: `/api/tasks/${taskId}/snapshot` });
     const store = createSqliteStorage({ databasePath });
-    const run = store.listExecutionRuns(taskId).at(-1);
+    const run = store.listExecutionRuns(taskId).find((candidate) => candidate.status === "failed");
     store.close();
 
     expect(execute.statusCode).toBe(202);
@@ -2332,6 +2343,12 @@ describe("Vela OpenCode-native API", () => {
     expect(sessionError.json()).toMatchObject({ action: "runtime_session_error", task: { stage: "needs_repair" } });
     expect(snapshot.json().task.stage).toBe("needs_repair");
     expect(snapshot.json().runtime.status).toBe("failed");
+    expect(snapshot.json().repair).toMatchObject({
+      reason: "opencode_session_error",
+      message: expect.stringContaining("Authentication Error, All connection attempts failed")
+    });
+    expect(snapshot.json().controls.canRepairTask).toBe(true);
+    expect(snapshot.json().controls.canRepairPr).toBe(false);
     expect(run).toMatchObject({
       status: "failed",
       result: { reason: "opencode_session_error: Authentication Error, All connection attempts failed" }
@@ -2352,6 +2369,12 @@ describe("Vela OpenCode-native API", () => {
         })
       ])
     );
+    expect(repair.statusCode).toBe(202);
+    expect(repair.json()).toMatchObject({ accepted: true, forwardedToExecution: true, task: { stage: "executing" } });
+    expect(repairedSnapshot.json().task.stage).toBe("executing");
+    expect(steerCalls).toHaveLength(1);
+    expect(steerCalls[0]).toContain("OpenCode 会话发生异常");
+    expect(steerCalls[0]).toContain("必须用 OpenCode question 上浮阻塞");
     await app.close();
   });
 

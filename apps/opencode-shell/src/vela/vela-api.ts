@@ -47,8 +47,13 @@ export type VelaTaskSnapshot = {
   }
   controls?: {
     canCreatePr?: boolean
+    canRepairTask?: boolean
     canRepairPr?: boolean
   }
+  repair?: {
+    reason?: string
+    message?: string
+  } | null
   prReadyGate?: VelaPrReadyGate
   pr?: {
     status?: string
@@ -99,10 +104,10 @@ export type VelaPrReadyGate = {
   handoffCommitSha?: string
 }
 
-export type VelaPrAction =
+export type VelaTaskAction =
   | { kind: "none"; label?: string }
   | { kind: "create"; label: "创建 PR" }
-  | { kind: "repair"; label: "修复 PR"; notice?: string }
+  | { kind: "repair"; target: "task" | "pr"; label: "修复任务" | "修复 PR"; notice?: string }
   | { kind: "view"; label: "查看 PR"; url: string }
 
 export type VelaSnapshotStatus = "idle" | "loading" | "ready" | "error"
@@ -266,6 +271,21 @@ export async function repairVelaPullRequest(
   return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean }
 }
 
+export async function repairVelaTask(
+  velaApiUrl: string,
+  taskId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ accepted?: boolean; forwardedToExecution?: boolean } | undefined> {
+  const base = velaApiUrl.replace(/\/+$/, "")
+  const response = await fetchImpl(`${base}/api/tasks/${encodeURIComponent(taskId)}/repair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  })
+  if (!response.ok) return undefined
+  return (await response.json()) as { accepted?: boolean; forwardedToExecution?: boolean }
+}
+
 export async function postVelaRuntimeEvent(
   velaApiUrl: string,
   taskId: string,
@@ -285,12 +305,15 @@ export async function postVelaRuntimeEvent(
   }
 }
 
-export function velaPrActionState(snapshot: VelaTaskSnapshot | undefined): VelaPrAction {
+export function velaTaskActionState(snapshot: VelaTaskSnapshot | undefined): VelaTaskAction {
   const url = snapshot?.pr?.url
   if (url) return { kind: "view", label: "查看 PR", url }
   if (snapshot?.controls?.canCreatePr) return { kind: "create", label: "创建 PR" }
   const notice = snapshot?.prReadyGate && !snapshot.prReadyGate.ready ? velaPrReadyGateNotice(snapshot.prReadyGate) : undefined
-  if (snapshot?.task.stage === "needs_repair" && snapshot.controls?.canRepairPr) return { kind: "repair", label: "修复 PR", notice }
+  if (snapshot?.task.stage === "needs_repair" && snapshot.controls?.canRepairPr) return { kind: "repair", target: "pr", label: "修复 PR", notice }
+  if (snapshot?.task.stage === "needs_repair" && snapshot.controls?.canRepairTask) {
+    return { kind: "repair", target: "task", label: "修复任务", notice: snapshot.repair?.message ?? notice }
+  }
   return notice ? { kind: "none", label: notice } : { kind: "none" }
 }
 

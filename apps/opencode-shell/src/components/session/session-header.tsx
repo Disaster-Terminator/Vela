@@ -30,7 +30,8 @@ import {
   createVelaPullRequest,
   fetchVelaTaskSnapshot,
   repairVelaPullRequest,
-  velaPrActionState,
+  repairVelaTask,
+  velaTaskActionState,
   velaTaskBindingNotice,
   type VelaSnapshotStatus,
   type VelaTaskSnapshot,
@@ -182,10 +183,10 @@ export function SessionHeader() {
   })
   const [velaSnapshot, setVelaSnapshot] = createSignal<VelaTaskSnapshot>()
   const [velaSnapshotStatus, setVelaSnapshotStatus] = createSignal<VelaSnapshotStatus>("idle")
-  const [runningVelaPrAction, setRunningVelaPrAction] = createSignal(false)
-  const velaPrAction = createMemo(() => velaPrActionState(velaSnapshot()))
+  const [runningVelaTaskAction, setRunningVelaTaskAction] = createSignal(false)
+  const velaTaskAction = createMemo(() => velaTaskActionState(velaSnapshot()))
   const velaPrReadyNotice = createMemo(() => {
-    const action = velaPrAction()
+    const action = velaTaskAction()
     return action.kind === "none" ? action.label : undefined
   })
   const velaBindingNotice = createMemo(() =>
@@ -197,13 +198,13 @@ export function SessionHeader() {
     }),
   )
   const visibleVelaNotice = createMemo(() => velaBindingNotice() ?? velaPrReadyNotice())
-  const viewVelaPrAction = createMemo(() => {
-    const action = velaPrAction()
+  const viewVelaTaskAction = createMemo(() => {
+    const action = velaTaskAction()
     return action.kind === "view" ? action : undefined
   })
   let velaSnapshotRequestSeq = 0
 
-  async function refreshVelaPrAction() {
+  async function refreshVelaTaskAction() {
     const source = velaPrSource()
     if (!source) {
       velaSnapshotRequestSeq += 1
@@ -219,16 +220,16 @@ export function SessionHeader() {
     setVelaSnapshotStatus(snapshot ? "ready" : "error")
   }
 
-  async function runVelaPrActionFromTitlebar() {
+  async function runVelaTaskActionFromTitlebar() {
     const source = velaPrSource()
-    const action = velaPrAction()
-    if (!source || runningVelaPrAction()) return
-    setRunningVelaPrAction(true)
+    const action = velaTaskAction()
+    if (!source || runningVelaTaskAction()) return
+    setRunningVelaTaskAction(true)
     try {
       if (action.kind === "create") {
         const result = await createVelaPullRequest(source.apiUrl, source.taskId)
         if (!result?.pr) throw new Error("PR 创建失败")
-        await refreshVelaPrAction()
+        await refreshVelaTaskAction()
         showToast({
           variant: "success",
           icon: "circle-check",
@@ -237,28 +238,30 @@ export function SessionHeader() {
         })
       }
       if (action.kind === "repair") {
-        const result = await repairVelaPullRequest(source.apiUrl, source.taskId)
-        if (!result?.accepted) throw new Error("PR 修复请求失败")
-        await refreshVelaPrAction()
+        const result = action.target === "pr"
+          ? await repairVelaPullRequest(source.apiUrl, source.taskId)
+          : await repairVelaTask(source.apiUrl, source.taskId)
+        if (!result?.accepted) throw new Error(`${action.label}请求失败`)
+        await refreshVelaTaskAction()
         showToast({
           variant: "success",
           icon: "circle-check",
-          title: "已请求修复 PR",
+          title: `已请求${action.label}`,
           description: action.notice ?? source.taskId,
         })
       }
     } catch (err: unknown) {
       showRequestError(language, err)
     } finally {
-      setRunningVelaPrAction(false)
+      setRunningVelaTaskAction(false)
     }
   }
 
   createEffect(() => {
     const source = velaPrSource()
-    void refreshVelaPrAction()
+    void refreshVelaTaskAction()
     if (!source) return
-    const timer = window.setInterval(() => void refreshVelaPrAction(), 5_000)
+    const timer = window.setInterval(() => void refreshVelaTaskAction(), 5_000)
     onCleanup(() => window.clearInterval(timer))
   })
 
@@ -534,10 +537,10 @@ export function SessionHeader() {
                     class="flex h-6 min-w-0 items-center gap-1 rounded-md border border-border-weak-base bg-surface-panel px-1"
                     data-vela-task-topbar
                   >
-                    <Show when={velaPrAction().kind !== "none"}>
-                      <Tooltip value={velaPrAction().label ?? ""} placement="bottom">
+                    <Show when={velaTaskAction().kind !== "none"}>
+                      <Tooltip value={velaTaskAction().label ?? ""} placement="bottom">
                         <Show
-                          when={viewVelaPrAction()}
+                          when={viewVelaTaskAction()}
                           fallback={
                             <Button
                               variant="ghost"
@@ -545,11 +548,11 @@ export function SessionHeader() {
                               icon="github"
                               class="h-5 px-1.5 gap-1 shrink-0 border-none shadow-none"
                               data-vela-create-pr
-                              disabled={runningVelaPrAction()}
-                              onClick={() => void runVelaPrActionFromTitlebar()}
-                              aria-label={velaPrAction().label ?? "Vela PR"}
+                              disabled={runningVelaTaskAction()}
+                              onClick={() => void runVelaTaskActionFromTitlebar()}
+                              aria-label={velaTaskAction().label ?? "Vela 任务动作"}
                             >
-                              <span class="text-11-regular">{runningVelaPrAction() ? "处理中" : (velaPrAction().label ?? "创建 PR")}</span>
+                              <span class="text-11-regular">{runningVelaTaskAction() ? "处理中" : (velaTaskAction().label ?? "创建 PR")}</span>
                             </Button>
                           }
                         >

@@ -670,6 +670,25 @@ export function buildApiApp(options: BuildApiAppOptions): FastifyInstance {
     return reply.code(202).send({ accepted: true, forwardedToExecution: true, task: started.task, executionRunId: started.executionRunId });
   });
 
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/repair", async (request, reply) => {
+    const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
+    if (!task) return taskNotFound(reply);
+    const synced = syncArtifacts(storage, task, options);
+    const currentTask = synced.task;
+    const snapshot = taskSnapshot(storage, options, currentTask);
+    if (!snapshot.controls.canRepairTask || !snapshot.repair) {
+      return reply.code(409).send({ error: "task is not in a repairable state", task: currentTask });
+    }
+    const binding = storage.getRuntimeBinding(currentTask.id);
+    if (!binding) return reply.code(409).send({ error: "task has no runtime binding" });
+    if (!options.runtimeAdapter?.steer) return reply.code(409).send({ error: "task session is not bound", code: "TASK_SESSION_NOT_BOUND" });
+    const started = startTaskRepairExecution(storage, currentTask, binding, snapshot.repair.reason);
+    const message = taskRepairPrompt(snapshot.repair, snapshot.prReadyGate);
+    await options.runtimeAdapter.steer(started.binding, message, "deferred");
+    appendEvent(storage, currentTask.id, "message_received", started.task.stage, { message, source: "vela_task_repair" });
+    return reply.code(202).send({ accepted: true, forwardedToExecution: true, task: started.task, executionRunId: started.executionRunId });
+  });
+
   app.post<{ Params: { id: string }; Body: CreatePrRequest }>("/api/tasks/:id/pr", async (request, reply) => {
     const task = getTaskOrRecoverFromWorktree(storage, options, request.params.id);
     if (!task) return taskNotFound(reply);
@@ -1176,11 +1195,19 @@ function taskRepair(task: Task, events: TaskEvent[], runtimeBinding: TaskRuntime
   const pluginRepair = runtimeBinding ? pluginVerificationRepair(runtimeBinding.worktree.path) : undefined;
   if (pluginRepair) return pluginRepair;
 
-  const repairReason = latestRepairReason(events);
+  const repairEvent = latestRepairEvent(events);
+  const repairReason = repairEvent?.payload.reason;
   if (repairReason === "post_plan_decision_before_plan_ready") {
     return {
       reason: repairReason,
       message: "已收到“执行计划”，但计划文件还没有 ready marker，已阻止进入执行。"
+    };
+  }
+  if (repairReason === "opencode_session_error") {
+    const message = typeof repairEvent?.payload.message === "string" ? repairEvent.payload.message : "OpenCode 会话异常";
+    return {
+      reason: repairReason,
+      message: `OpenCode 会话发生异常，当前执行已停止并进入修复态：${message}`
     };
   }
   if (repairReason === "pr_delivery_gate_failed") {
@@ -1192,8 +1219,14 @@ function taskRepair(task: Task, events: TaskEvent[], runtimeBinding: TaskRuntime
   return undefined;
 }
 
-function isPrRepairable(task: Task, gate: PrReadyGate) {
-  return task.stage === "needs_repair" && !gate.ready;
+function isTaskRepairable(task: Task, repair: ReturnType<typeof taskRepair>) {
+  return task.stage === "needs_repair" && Boolean(repair);
+}
+
+function isPrRepairable(task: Task, gate: PrReadyGate, repair: ReturnType<typeof taskRepair>) {
+  if (task.stage !== "needs_repair" || gate.ready) return false;
+  if (repair?.reason === "opencode_session_error" || repair?.reason === "post_plan_decision_before_plan_ready") return false;
+  return true;
 }
 
 function startPrRepairExecution(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding) {
@@ -1219,6 +1252,49 @@ function startPrRepairExecution(storage: SqliteStorage, task: Task, binding: Tas
   return { task: updatedTask, binding: activeBinding, executionRunId: run };
 }
 
+function startTaskRepairExecution(storage: SqliteStorage, task: Task, binding: TaskRuntimeBinding, reason: string) {
+  const run = storage.createExecutionRun({
+    id: randomUUID(),
+    taskId: task.id,
+    worktreeId: binding.worktree.id,
+    opencodeSessionId: binding.runtime.primarySessionRef.rawId,
+    status: "running",
+    startedAt: new Date().toISOString()
+  }).id;
+  const updatedTask = storage.updateTaskStage(task.id, "executing", new Date().toISOString());
+  appendEvent(storage, task.id, "stage_transitioned", "executing", { reason: "task_repair_started", repairReason: reason });
+  storage.saveArtifact({
+    taskId: task.id,
+    kind: "execution_run",
+    payload: { schemaVersion: "vela.execution_run.v1", taskId: task.id, executionRunId: run, status: "running", reason: "task_repair", repairReason: reason }
+  });
+  const activeBinding = storage.updateRuntimeBinding(task.id, {
+    runtime: { ...binding.runtime, status: "executing", primarySessionRef: binding.runtime.primarySessionRef, currentExecutionRunId: run },
+    updatedAt: new Date().toISOString()
+  });
+  return { task: updatedTask, binding: activeBinding, executionRunId: run };
+}
+
+function taskRepairPrompt(repair: { reason: string; message: string }, gate: PrReadyGate | undefined) {
+  if (repair.reason === "pr_delivery_gate_failed" || repair.reason === "plugin_verification_failed") {
+    return prRepairPrompt(gate);
+  }
+  return [
+    "Vela 检测到当前任务进入 needs_repair，需要你在同一个 OpenCode session 中修复任务状态。",
+    "",
+    `修复原因: ${repair.reason}`,
+    `状态说明: ${repair.message}`,
+    "",
+    "请按以下顺序处理:",
+    "1. 先读取当前 snapshot、近期事件和工作树状态，确认任务停在哪个阶段。",
+    "2. 如果是 OpenCode 会话认证、连接或供应商错误，先验证当前模型/供应商配置是否可用；不可用时必须用 OpenCode question 上浮阻塞，不要假装完成。",
+    "3. 如果任务代码已经完成但状态未闭环，补齐缺失的测试、验证、commit、.vela/pr.md 或 artifact sync。",
+    "4. 修复后重新读取 snapshot；只有 snapshot 达到 pr_ready/pr_created 或进入明确 blocking question，才报告阶段结果。",
+    "",
+    "不要新开任务或新 session。只有遇到真正 blocking 的用户决策时，才使用 OpenCode question 上浮。"
+  ].join("\n");
+}
+
 function prRepairPrompt(gate: PrReadyGate | undefined) {
   const reasons = gate?.reasons.length ? gate.reasons.join(", ") : "unknown";
   return [
@@ -1238,9 +1314,13 @@ function prRepairPrompt(gate: PrReadyGate | undefined) {
 }
 
 function latestRepairReason(events: TaskEvent[]) {
+  return latestRepairEvent(events)?.payload.reason;
+}
+
+function latestRepairEvent(events: TaskEvent[]) {
   return [...events]
     .reverse()
-    .find((event) => event.type === "stage_transitioned" && event.stage === "needs_repair" && typeof event.payload.reason === "string")?.payload.reason;
+    .find((event) => event.type === "stage_transitioned" && event.stage === "needs_repair" && typeof event.payload.reason === "string");
 }
 
 function hasPassedPluginVerificationStatus(worktreePath: string) {
@@ -1829,7 +1909,8 @@ function taskSnapshot(storage: SqliteStorage, options: BuildApiAppOptions, task:
       canRun: ["plan_ready", "failed"].includes(task.stage),
       canAbort: ["planning", "executing", "waiting_permission", "waiting_question"].includes(task.stage),
       canCreatePr: prHandoffReady,
-      canRepairPr: isPrRepairable(task, prReadyGate)
+      canRepairTask: isTaskRepairable(task, repair),
+      canRepairPr: isPrRepairable(task, prReadyGate, repair)
     },
     shellTarget: taskShellTarget(storage, options, task)
   };
