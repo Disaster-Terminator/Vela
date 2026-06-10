@@ -42,6 +42,11 @@ describe("track-task operator helper", () => {
     expect(parseArgs(["--task", "task-1", "--latest"])).toMatchObject({ latest: true, taskId: "task-1" });
     expect(parseArgs(["--trace", "task-1:ses_1"])).toMatchObject({ trace: "task-1:ses_1", taskId: "task-1", sessionId: "ses_1" });
     expect(parseArgs(["vela_trace=task-2:ses_2"])).toMatchObject({ trace: "vela_trace=task-2:ses_2", taskId: "task-2", sessionId: "ses_2" });
+    expect(parseArgs(["d36ed315-f4e4-47c2-b3b3-a316c617b768:ses_17example"])).toMatchObject({
+      trace: "d36ed315-f4e4-47c2-b3b3-a316c617b768:ses_17example",
+      taskId: "d36ed315-f4e4-47c2-b3b3-a316c617b768",
+      sessionId: "ses_17example"
+    });
     expect(parseArgs([], { VELA_TRACE: "task-3:ses_3" })).toMatchObject({ trace: "task-3:ses_3", taskId: "task-3", sessionId: "ses_3" });
   });
 
@@ -741,12 +746,12 @@ describe("track-task operator helper", () => {
     expect(localTrace.openCodeSession.tddGate).toMatchObject({
       executingPlansLoaded: true,
       tddLoaded: false,
-      firstProductionEditBeforeTdd: "src/app.ts"
+      firstTddGuardedEditBeforeTdd: "src/app.ts"
     });
     expect(localTrace.diagnostics.findings).toContain("parallel exploration had 1 empty vela-explorer task result(s)");
     expect(localTrace.diagnostics.findings).toContain("subagent child sessions had tool errors: 1");
     expect(localTrace.diagnostics.findings).toContain("opencode tool errors observed: 1");
-    expect(localTrace.diagnostics.findings).toContain("production behavior edit occurred before loading test-driven-development skill");
+    expect(localTrace.diagnostics.findings).toContain("code/test/config edit occurred before loading test-driven-development skill");
     expect(report).toContain("subagent results:");
     expect(report).toContain("tool errors:");
     expect(report).toContain("TDD gate:");

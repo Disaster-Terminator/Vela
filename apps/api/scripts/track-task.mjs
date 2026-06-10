@@ -832,7 +832,10 @@ export function parseArgs(argv, env = process.env) {
   const json = argv.includes("--json");
   const help = argv.includes("--help") || argv.includes("-h");
   const intervalIndex = argv.indexOf("--interval");
-  const positionalTrace = argv.find((value) => String(value).startsWith("vela_trace="));
+  const positionalTrace = argv.find((value) => {
+    const text = String(value);
+    return text.startsWith("vela_trace=") || (/^[0-9a-f-]{8,}:ses_/.test(text) && !text.startsWith("--"));
+  });
   const trace = traceIndex >= 0 ? argv[traceIndex + 1] : positionalTrace ?? env.VELA_TRACE;
   const parsedTrace = parseTraceArg(trace);
   return {
@@ -1100,6 +1103,7 @@ Examples:
   pnpm run track-task -- --task 075ba644-21ee-487b-9a56-43e65ded55f5
   pnpm run track-task -- --trace vela_trace=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
   pnpm run track-task -- vela_trace=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
+  pnpm run track-task -- 075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example
   VELA_TRACE=075ba644-21ee-487b-9a56-43e65ded55f5:ses_17example pnpm run track-task
   VELA_API_BASE_URL=http://127.0.0.1:8787 pnpm run track-task -- --watch
 `);
